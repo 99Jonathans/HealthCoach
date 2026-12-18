@@ -1,0 +1,134 @@
+package com.example.healthcoach.data
+
+import android.app.Application
+import android.content.Context
+import android.net.Uri
+import androidx.test.core.app.ApplicationProvider
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.io.File
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [33], application = Application::class)
+class BackupTest {
+    private lateinit var ctx: Context
+    private lateinit var dao: HealthDao
+
+    @Before
+    fun setUp() {
+        ctx = ApplicationProvider.getApplicationContext()
+        clearPrefs()
+        runBlocking(Dispatchers.IO) { AppDb.get(ctx).clearAllTables() }
+        dao = AppDb.get(ctx).dao()
+    }
+
+    private fun clearPrefs() {
+        for (name in listOf("secure_prefs_fallback", "secure_prefs")) {
+            ctx.getSharedPreferences(name, Context.MODE_PRIVATE).edit().clear().commit()
+        }
+    }
+
+    private fun seed() = runBlocking {
+        dao.upsertDaily(Daily(date = "2026-12-15", steps = 8000, kcalBurned = 2200.0, avgHr = 62, minHr = 48, maxHr = 120, sleepMin = 450, deepMin = 80, remMin = 100, lightMin = 250, awakeMin = 20))
+        dao.upsertBody(listOf(Body(1700000000000L, 82.5, 18.2, null)))
+        dao.upsertWorkouts(listOf(Workout(42L, "2026-12-15", 1700000000000L, "Push day", "WeightTraining", 45, 0.0, 320.0, 110.0, "Bench Press: 80x8", "manual")))
+        dao.addFood(Food(date = "2026-12-15", text = "Oats", kcal = 300, protein = 10, carbs = 54, fat = 6, meal = "breakfast", fiber = 8, sugar = 12, sodium = 450))
+        dao.addFood(Food(date = "2026-12-15", text = "Apple", kcal = 80, protein = 0, carbs = 20, fat = 0, meal = "snack", fiber = 3))
+        dao.addWater(WaterEntry(date = "2026-12-15", amountMl = 250, ts = 1700000001000L))
+        dao.addReport(Report(weekStart = "2026-12-09", createdTs = 1700000002000L, text = "Weekly summary", kind = "weekly"))
+        dao.addCustom(CustomFood(name = "Protein shake", kcal = 200, protein = 30, carbs = 5, fat = 2, fiber = 1))
+        dao.addTemplate(MealTemplate(name = "Usual breakfast", meal = "breakfast", items = "Oats|300|10|54|6|8"))
+        val threadId = dao.addThread(ChatThread(title = "New chat", createdTs = 1700000003000L, context = "nutrition"))
+        dao.addChat(Chat(role = "user", content = "I ate oats", ts = 1700000004000L, context = "nutrition", threadId = threadId))
+        dao.addChat(Chat(role = "assistant", content = "Logged.", ts = 1700000005000L, context = "nutrition", threadId = threadId))
+        dao.addRoutine(Routine(name = "Push day", createdTs = 1700000006000L, items = "Bench Press: 80x8, 80x8\nIncline DB Press: 30x10"))
+        val t = Tokens(ctx)
+        t.put("profile", "31M, 182 cm, lean bulk")
+        t.put("t_kcal", 2600L); t.put("t_protein", 160L); t.put("t_carbs", 280L); t.put("t_fat", 80L)
+        t.put("water_goal", 2500L)
+        t.put("rem_meals", 1L); t.put("rem_water", 1L); t.put("rem_wi", 2L)
+        t.put("style_general", "detailed")
+    }
+
+    @Test
+    fun backupRoundTripKeepsAllTablesAndSettings() = runBlocking {
+        seed()
+        val file = File(ctx.cacheDir, "backup-roundtrip.json")
+        file.delete()
+        Backup.exportJson(ctx, Uri.fromFile(file))
+        assertTrue(file.exists() && file.length() > 0)
+
+        runBlocking(Dispatchers.IO) { AppDb.get(ctx).clearAllTables() }
+        clearPrefs()
+        assertEquals(0, dao.allFood().size)
+
+        Backup.restoreJson(ctx, Uri.fromFile(file))
+
+        assertEquals("2026-12-15", dao.allDaily().single().date)
+        assertEquals(8000L, dao.allDaily().single().steps)
+        assertEquals(82.5, dao.allBody().single().weightKg!!, 0.001)
+        val w = dao.allWorkoutsList().single()
+        assertEquals("Push day", w.name); assertEquals("Bench Press: 80x8", w.description)
+        val foods = dao.allFood()
+        assertEquals(2, foods.size)
+        val oats = foods.first { it.text == "Oats" }
+        assertEquals(12, oats.sugar); assertEquals(450, oats.sodium); assertEquals(8, oats.fiber)
+        assertEquals("breakfast", oats.meal)
+        assertEquals(250, dao.allWater().single().amountMl)
+        assertEquals("Weekly summary", dao.allReports().single().text)
+        assertEquals("Protein shake", dao.allCustom().single().name)
+        assertEquals("Usual breakfast", dao.allTemplates().single().name)
+        val thread = dao.allThreads().single()
+        assertEquals("New chat", thread.title); assertEquals("nutrition", thread.context)
+        assertEquals(2, dao.allChats().size)
+        assertTrue(dao.allChats().all { it.threadId == thread.id })
+        val routine = dao.allRoutines().single()
+        assertEquals("Push day", routine.name)
+        assertEquals("Bench Press: 80x8, 80x8\nIncline DB Press: 30x10", routine.items)
+
+        val t = Tokens(ctx)
+        assertEquals("31M, 182 cm, lean bulk", t.str("profile"))
+        assertEquals(2600L, t.long("t_kcal")); assertEquals(160L, t.long("t_protein"))
+        assertEquals(280L, t.long("t_carbs")); assertEquals(80L, t.long("t_fat"))
+        assertEquals(2500L, t.long("water_goal"))
+        assertEquals(1L, t.long("rem_meals")); assertEquals(1L, t.long("rem_water")); assertEquals(2L, t.long("rem_wi"))
+        assertEquals("detailed", t.str("style_general"))
+    }
+
+    @Test
+    fun oldBackupWithoutSugarSodiumRestoresWithDefaults() = runBlocking {
+        val file = File(ctx.cacheDir, "backup-old.json")
+        val json = """
+            {"app":"HealthCoach","schema":6,"exportedAt":1,"profile":"","targets":{"t_kcal":0,"t_protein":0,"t_carbs":0,"t_fat":0},
+             "settings":{},
+             "daily":[],"body":[],"workouts":[],"water":[],"reports":[],"customFoods":[],"templates":[],"threads":[],"chats":[],"routines":[],
+             "food":[{"id":1,"date":"2026-12-01","text":"Legacy meal","kcal":400,"protein":20,"carbs":40,"fat":10,"fiber":5,"meal":"lunch"}]}
+        """.trimIndent()
+        file.writeText(json)
+        Backup.restoreJson(ctx, Uri.fromFile(file))
+        val f = dao.allFood().single()
+        assertEquals("Legacy meal", f.text)
+        assertEquals(5, f.fiber)
+        assertEquals(0, f.sugar)
+        assertEquals(0, f.sodium)
+    }
+
+    @Test
+    fun exportFoodCsvIncludesSecondaryFields() = runBlocking {
+        dao.addFood(Food(date = "2026-12-15", text = "Oats", kcal = 300, protein = 10, carbs = 54, fat = 6, meal = "breakfast", fiber = 8, sugar = 12, sodium = 450))
+        val file = File(ctx.cacheDir, "food.csv")
+        val msg = Backup.exportFoodCsv(ctx, Uri.fromFile(file))
+        assertNotNull(msg)
+        val lines = file.readLines()
+        assertTrue(lines[0].contains("sugar_g") && lines[0].contains("sodium_mg"))
+        assertTrue(lines[1].contains(",12,450"))
+    }
+}

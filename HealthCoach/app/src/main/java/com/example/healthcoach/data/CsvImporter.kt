@@ -162,8 +162,8 @@ object CsvImporter {
             ?: return CsvResult(emptyList(), ctx.getString(R.string.data_csv_bad_date_format))
 
         val durCol = find("duration", "dauer", "elapsed", "total time", "length", "minutes", "mins", "time spent")
-        val descCol0 = find("description", "notes", "note", "comments", "comment", "details", "summary", "beschreibung")
-        val kcalCol = find("calories", "kcal", "energy")
+        val descCol0 = find("description", "notes", "note", "notiz", "notizen", "comments", "comment", "details", "summary", "beschreibung")
+        val kcalCol = find("calories", "kcal", "kalorien", "energy", "energie")
         val repsCol = find("reps", "repetitions")
         val weightCol = find("weight", "load", "kg", "lbs")
         val nameCol = find("workout name", "workout", "name", "title", "routine", "session", "program")

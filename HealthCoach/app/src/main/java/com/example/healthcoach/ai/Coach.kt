@@ -187,7 +187,7 @@ DAILY METRICS (Pixel Watch via Health Connect; sleep is for the night ending tha
     }
 
     /** Executes action tags, returns the reply with tags stripped plus a confirmation list. */
-    private suspend fun applyActions(raw: String, userText: String, mealOverride: String?): String {
+    internal suspend fun applyActions(raw: String, userText: String, mealOverride: String?): String {
         var reply = raw
         val notes = mutableListOf<String>()
         fun obj(s: String) = runCatching { Json.parseToJsonElement(s).jsonObject }.getOrNull()
@@ -451,7 +451,7 @@ DAILY METRICS (Pixel Watch via Health Connect; sleep is for the night ending tha
                 })
             })
         }
-        return completion(payload).replace(Regex("<[a-z_]+>.*?</[a-z_]+>", RegexOption.DOT_MATCHES_ALL), "").trim()
+        return sanitizeReport(completion(payload))
     }
 
     /** Structured monthly report over the last 30 days. Not stored in a chat thread; callers save it to reports. */
@@ -474,7 +474,7 @@ DAILY METRICS (Pixel Watch via Health Connect; sleep is for the night ending tha
                 })
             })
         }
-        return completion(payload).replace(Regex("<[a-z_]+>.*?</[a-z_]+>", RegexOption.DOT_MATCHES_ALL), "").trim()
+        return sanitizeReport(completion(payload))
     }
 
     /** Structured report over the last 7 days (sleep, training, nutrition, water). Not stored in a chat thread. */
@@ -497,6 +497,10 @@ DAILY METRICS (Pixel Watch via Health Connect; sleep is for the night ending tha
                 })
             })
         }
-        return completion(payload).replace(Regex("<[a-z_]+>.*?</[a-z_]+>", RegexOption.DOT_MATCHES_ALL), "").trim()
+        return sanitizeReport(completion(payload))
     }
+
+    /** Reports and briefings are read-only: tags in the answer are stripped and never executed. */
+    internal fun sanitizeReport(s: String): String =
+        s.replace(Regex("<[a-z_]+>.*?</[a-z_]+>", RegexOption.DOT_MATCHES_ALL), "").trim()
 }
