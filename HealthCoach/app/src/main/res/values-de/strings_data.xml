@@ -66,9 +66,9 @@
     <string name="data_csv_no_date_column">CSV-Import: keine Datumsspalte gefunden</string>
     <string name="data_csv_bad_date_format">CSV-Import: Datumsformat nicht erkannt</string>
     <string name="data_csv_result_base">CSV-Import: %1$d Trainings</string>
-    <string name="data_csv_result_perset_suffix"> (Sätze je Zeile gruppiert)</string>
+    <string name="data_csv_result_perset_suffix">" (Sätze je Zeile gruppiert)"</string>
     <string name="data_csv_result_skipped_suffix">, %1$d unlesbare Zeilen übersprungen</string>
-    <string name="data_csv_result_columns"> · Datum=%1$s Name=%2$s Dauer=%3$s Beschreibung=%4$s</string>
+    <string name="data_csv_result_columns">" · Datum=%1$s Name=%2$s Dauer=%3$s Beschreibung=%4$s"</string>
     <string name="data_csv_no_valid_rows">CSV-Import: keine gültigen Zeilen gefunden</string>
 
     <!-- Coach -->
@@ -80,7 +80,7 @@
     <string name="data_coach_targets_updated">🎯 Ziele aktualisiert: %1$d kcal, P %2$d / C %3$d / F %4$d g</string>
     <string name="data_coach_water_logged">💧 Wasser eingetragen: +%1$d ml</string>
     <string name="data_coach_workout_logged">🏋 Training eingetragen: %1$s</string>
-    <string name="data_coach_workout_minutes"> (%1$d min)</string>
+    <string name="data_coach_workout_minutes">" (%1$d min)"</string>
     <string name="data_ai_no_key">Kein KI-Schlüssel konfiguriert. Füge AI_API_KEY in local.properties hinzu und baue die App neu.</string>
     <string name="data_ai_rate_limit">Die KI bekommt gerade zu viele Anfragen. Warte ein paar Sekunden und tippe auf Erneut versuchen.</string>
     <string name="data_ai_bad_key">Die KI hat deinen API-Schlüssel abgelehnt. Prüfe AI_API_KEY in local.properties.</string>

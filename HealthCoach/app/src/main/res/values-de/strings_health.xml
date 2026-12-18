@@ -29,7 +29,7 @@
     <string name="health_varies">Dein Schlaf schwankt etwas. Eine feste Aufwachzeit hilft.</string>
     <string name="health_irregular">Dein Schlaf ist unregelmäßig — halte ein festes Schlaffenster ein.</string>
     <string name="health_sleep_duration">Schlafdauer · Ziel 8 h</string>
-    <string name="health_weekly_avg"> · Wochenmittel</string>
+    <string name="health_weekly_avg">" · Wochenmittel"</string>
     <string name="health_average_nights">Durchschnitt %1$s über %2$d Nächte</string>
     <string name="health_average_weeks">Durchschnitt %1$s über %2$d Wochen</string>
     <string name="health_activity">AKTIVITÄT</string>

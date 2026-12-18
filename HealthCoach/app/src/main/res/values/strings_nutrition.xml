@@ -54,7 +54,7 @@
     <string name="nut_cd_add_to">Add to %1$s</string>
     <string name="nut_meal_empty">Nothing logged — tap + to add</string>
     <string name="nut_macros_short">P %1$d · C %2$d · F %3$d</string>
-    <string name="nut_fiber_suffix"> · fiber %1$d</string>
+    <string name="nut_fiber_suffix">" · fiber %1$d"</string>
     <string name="nut_macros_full">%1$s kcal · P %2$d · C %3$d · F %4$d</string>
     <string name="nut_add_food_title">Add food</string>
     <string name="nut_edit_food_title">Edit food</string>
@@ -67,8 +67,8 @@
     <string name="nut_sodium_mg">Sodium %1$d mg</string>
     <string name="nut_sugar_g_optional">Sugar g (optional)</string>
     <string name="nut_sodium_mg_optional">Sodium mg (optional)</string>
-    <string name="nut_sugar_suffix"> · sugar %1$d g</string>
-    <string name="nut_sodium_suffix"> · sodium %1$d mg</string>
+    <string name="nut_sugar_suffix">" · sugar %1$d g"</string>
+    <string name="nut_sodium_suffix">" · sodium %1$d mg"</string>
     <string name="nut_save_to_my_foods">Save to My foods</string>
     <string name="nut_delete_food">Delete this food</string>
     <string name="nut_daily_targets">Daily targets</string>
@@ -77,7 +77,7 @@
     <!-- Water card and portion dialog -->
     <string name="nut_water_title">WATER</string>
     <string name="nut_goal">Goal</string>
-    <string name="nut_of_goal_ml"> / %1$s ml</string>
+    <string name="nut_of_goal_ml">" / %1$s ml"</string>
     <string name="nut_goal_reached">🎉 Goal reached</string>
     <string name="nut_water_goal_title">Daily water goal</string>
     <string name="nut_water_goal_label">Water goal per day (ml)</string>

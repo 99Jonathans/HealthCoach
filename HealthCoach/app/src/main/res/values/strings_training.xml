@@ -2,7 +2,7 @@
 <resources>
     <!-- TrainingScreen -->
     <string name="train_tab_title">Training</string>
-    <string name="train_header_sub">%1$d workouts logged</string>
+    <string name="train_header_sub">Workouts logged: %1$d</string>
     <string name="train_import_csv">Import CSV</string>
     <string name="train_ask_trainer">Ask Trainer</string>
     <string name="train_search_hint">Search workouts or exercises</string>
@@ -11,7 +11,7 @@
     <string name="train_routines_title">ROUTINES</string>
     <string name="train_new">+ New</string>
     <string name="train_routines_empty">Save your usual sessions as a routine and start them with one tap.</string>
-    <string name="train_exercises_count">%1$d exercises</string>
+    <string name="train_exercises_count">Exercises: %1$d</string>
     <string name="train_start">Start</string>
     <string name="train_deleted_routine">Deleted routine %1$s</string>
     <string name="train_deleted_workout">Deleted %1$s</string>

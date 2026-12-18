@@ -10,8 +10,8 @@
     <string name="set_hc_label">Health Connect (Pixel Watch 2 + scale)</string>
     <string name="set_hc_unavailable">Health Connect unavailable — install/update it from Play Store</string>
     <string name="set_hc_note">Sleep, steps, calories, heart rate, workouts, weight, body fat</string>
-    <string name="set_hc_missing_perm"> · some permissions missing (tap Re-check)</string>
-    <string name="set_hc_no_bg"> · background access not granted</string>
+    <string name="set_hc_missing_perm">" · some permissions missing (tap Re-check)"</string>
+    <string name="set_hc_no_bg">" · background access not granted"</string>
     <string name="set_recheck">Re-check</string>
     <string name="set_grant">Grant</string>
     <string name="set_allow">Allow</string>

@@ -10,8 +10,8 @@
     <string name="set_hc_label">Health Connect (Pixel Watch 2 + Waage)</string>
     <string name="set_hc_unavailable">Health Connect nicht verfügbar — installiere/aktualisiere es im Play Store</string>
     <string name="set_hc_note">Schlaf, Schritte, Kalorien, Herzfrequenz, Workouts, Gewicht, Körperfett</string>
-    <string name="set_hc_missing_perm"> · einige Berechtigungen fehlen (tippe auf Erneut prüfen)</string>
-    <string name="set_hc_no_bg"> · Hintergrundzugriff nicht erteilt</string>
+    <string name="set_hc_missing_perm">" · einige Berechtigungen fehlen (tippe auf Erneut prüfen)"</string>
+    <string name="set_hc_no_bg">" · Hintergrundzugriff nicht erteilt"</string>
     <string name="set_recheck">Erneut prüfen</string>
     <string name="set_grant">Erteilen</string>
     <string name="set_allow">Erlauben</string>

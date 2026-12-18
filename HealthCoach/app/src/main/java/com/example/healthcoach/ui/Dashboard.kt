@@ -104,7 +104,7 @@ fun DashboardScreen(vm: MainViewModel, onNavigate: (Int) -> Unit, onOpenSettings
                         .padding(12.dp)
                 ) {
                     ScreenHeader(
-                        greeting, today.format(DateTimeFormatter.ofPattern("EEEE, d MMMM")) + " \u00B7 " + syncText
+                        greeting, today.format(DateTimeFormatter.ofPattern(android.text.format.DateFormat.getBestDateTimePattern(java.util.Locale.getDefault(), "EEEEdMMMM"), java.util.Locale.getDefault())) + " \u00B7 " + syncText
                     ) {
                         if (streak >= 2) AssistChip(onClick = {}, label = { Text("\uD83D\uDD25 $streak", fontSize = 12.sp) })
                         if (syncing) CircularProgressIndicator(Modifier.padding(horizontal = 12.dp).size(22.dp), strokeWidth = 2.dp)

@@ -29,7 +29,7 @@
     <string name="health_varies">Your sleep varies a little. A fixed wake-up time helps.</string>
     <string name="health_irregular">Your sleep is irregular — keep a steady sleep window.</string>
     <string name="health_sleep_duration">Sleep duration · goal 8 h</string>
-    <string name="health_weekly_avg"> · weekly avg</string>
+    <string name="health_weekly_avg">" · weekly avg"</string>
     <string name="health_average_nights">Average %1$s over %2$d nights</string>
     <string name="health_average_weeks">Average %1$s over %2$d weeks</string>
     <string name="health_activity">ACTIVITY</string>
