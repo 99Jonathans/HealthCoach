@@ -58,7 +58,13 @@ class MainActivity : ComponentActivity() {
         when (intent.action) {
             android.content.Intent.ACTION_SEND -> {
                 val text = intent.getStringExtra(android.content.Intent.EXTRA_TEXT)
-                if (!text.isNullOrBlank()) vm.importSharedText(text)
+                val stream: android.net.Uri? = if (android.os.Build.VERSION.SDK_INT >= 33)
+                    intent.getParcelableExtra(android.content.Intent.EXTRA_STREAM, android.net.Uri::class.java)
+                else @Suppress("DEPRECATION") intent.getParcelableExtra(android.content.Intent.EXTRA_STREAM)
+                when {
+                    !text.isNullOrBlank() -> vm.importSharedText(text)
+                    stream != null -> vm.importSharedUri(stream)
+                }
             }
             else -> {
                 if (intent.getBooleanExtra("open_photo", false)) {

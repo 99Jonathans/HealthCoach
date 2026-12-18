@@ -20,6 +20,7 @@ import androidx.glance.appwidget.GlanceAppWidgetReceiver
 import androidx.glance.appwidget.LinearProgressIndicator
 import androidx.glance.appwidget.action.ActionCallback
 import androidx.glance.appwidget.action.actionRunCallback
+import androidx.glance.appwidget.action.actionStartActivity
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.provideContent
 import androidx.glance.appwidget.updateAll
@@ -116,7 +117,7 @@ private fun WidgetContent(s: Snap, ring: Bitmap) {
             )
             Box(
                 GlanceModifier.background(ColorProvider(Color(0xFF60A5FA))).cornerRadius(14.dp)
-                    .padding(horizontal = 10.dp, vertical = 7.dp).clickable(actionRunCallback<OpenLogFoodAction>())
+                    .padding(horizontal = 10.dp, vertical = 7.dp).clickable(actionStartActivity(openPhotoIntent()))
             ) {
                 Text("Log food", style = TextStyle(color = ColorProvider(Color.White), fontSize = 12.sp, fontWeight = FontWeight.Bold))
             }
@@ -137,16 +138,12 @@ class AddWaterAction : ActionCallback {
     }
 }
 
-/** Opens the Nutrition tab with the meal photo chooser (quick logging). */
-class OpenLogFoodAction : ActionCallback {
-    override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
-        context.startActivity(
-            Intent(context, MainActivity::class.java)
-                .putExtra("tab", 1).putExtra("open_photo", true)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-        )
-    }
-}
+/** Intent for the widget "Log food" button: opens the Nutrition tab and the meal photo chooser. */
+private fun openPhotoIntent(): Intent = Intent(Intent.ACTION_VIEW)
+    .setClassName("com.example.healthcoach", MainActivity::class.java.name)
+    .putExtra("tab", 1)
+    .putExtra("open_photo", true)
+    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
 
 class HealthWidgetReceiver : GlanceAppWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = HealthWidget()

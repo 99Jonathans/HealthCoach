@@ -186,6 +186,20 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         messages.tryEmit(msg)
     }
 
+    /** Imports a shared file (EXTRA_STREAM content URI) as CSV / JSON / plain text. */
+    fun importSharedUri(uri: Uri) = viewModelScope.launch {
+        val msg = try {
+            withContext(Dispatchers.IO) {
+                val text = ctx.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                    ?: error("couldn't open the shared file")
+                SharedImport.importInto(ctx, text)
+            }
+        } catch (e: Exception) {
+            "Share import failed: ${e.message?.take(100)}"
+        }
+        messages.tryEmit(msg)
+    }
+
     // ---- coach: personas, threads, messages ----
     private suspend fun ensureThread(ctxId: String): Long {
         val saved = tokens.long("thread_$ctxId")
