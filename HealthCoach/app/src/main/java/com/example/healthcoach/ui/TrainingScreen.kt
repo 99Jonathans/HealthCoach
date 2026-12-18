@@ -1,5 +1,8 @@
 package com.example.healthcoach.ui
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -32,6 +35,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.healthcoach.MainViewModel
 import com.example.healthcoach.R
@@ -41,7 +45,7 @@ import com.example.healthcoach.data.ParsedWorkout
 import com.example.healthcoach.data.Routine
 import com.example.healthcoach.data.Workout
 import com.example.healthcoach.data.parseWorkout
-import kotlinx.coroutines.delay
+import com.example.healthcoach.notify.RestTimer
 import kotlinx.coroutines.launch
 import java.time.DayOfWeek
 import java.time.LocalDate
@@ -80,22 +84,23 @@ fun TrainingScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: (
     var showNewRoutine by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
 
-    // ---- rest timer ----
-    var restLeft by remember { mutableStateOf<Int?>(null) }
-    var restTotal by remember { mutableStateOf(90) }
-    var restRunning by remember { mutableStateOf(false) }
-    LaunchedEffect(restLeft, restRunning) {
-        val left = restLeft
-        if (left != null && left > 0 && restRunning) {
-            delay(1000)
-            val next = left - 1
-            restLeft = next
-            if (next == 0) {
-                restRunning = false
-                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                vm.say(ctx.getString(R.string.train_rest_done))
-            }
+    // ---- rest timer (state lives in a singleton; shows a countdown notification with Skip) ----
+    val rest by RestTimer.state.collectAsStateWithLifecycle()
+    val notifPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) RestTimer.refreshNotification(ctx)
+    }
+    LaunchedEffect(Unit) {
+        RestTimer.done.collect {
+            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+            vm.say(ctx.getString(R.string.train_rest_done))
         }
+    }
+    fun startRest(sec: Int) {
+        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) notifPerm.launch(Manifest.permission.POST_NOTIFICATIONS)
+        RestTimer.start(ctx, sec)
     }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -191,19 +196,22 @@ fun TrainingScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: (
                 // rest timer
                 item {
                     AppCard(stringResource(R.string.train_rest_title), Orange, trailing = {
-                        if (restLeft != null) TextButton(onClick = { restLeft = null; restRunning = false }, contentPadding = PaddingValues(0.dp)) {
+                        if (rest != null) TextButton(onClick = { RestTimer.reset(ctx) }, contentPadding = PaddingValues(0.dp)) {
                             Text(stringResource(R.string.train_reset), fontSize = 12.sp)
                         }
                     }) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             Text(
-                                restLeft?.let { "%d:%02d".format(it / 60, it % 60) } ?: "0:00",
+                                rest?.let { "%d:%02d".format(it.remainingSec / 60, it.remainingSec % 60) } ?: "0:00",
                                 fontSize = 28.sp, fontWeight = FontWeight.Bold,
-                                color = if ((restLeft ?: 1) == 0) Green else Color.Unspecified
+                                color = if ((rest?.remainingSec ?: 1) == 0) Green else Color.Unspecified
                             )
-                            if (restLeft != null && restLeft!! > 0) {
-                                FilledTonalButton(onClick = { restRunning = !restRunning }) {
-                                    Text(if (restRunning) stringResource(R.string.train_pause) else stringResource(R.string.train_resume))
+                            val current = rest
+                            if (current != null && current.remainingSec > 0) {
+                                FilledTonalButton(onClick = {
+                                    if (current.running) RestTimer.pause(ctx) else RestTimer.resume(ctx)
+                                }) {
+                                    Text(if (current.running) stringResource(R.string.train_pause) else stringResource(R.string.train_resume))
                                 }
                             }
                             Spacer(Modifier.weight(1f))
@@ -212,10 +220,7 @@ fun TrainingScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: (
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             listOf(60, 90, 120, 180).forEach { sec ->
                                 AssistChip(
-                                    onClick = {
-                                        restTotal = sec; restLeft = sec; restRunning = true
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    },
+                                    onClick = { startRest(sec) },
                                     label = { Text("${sec}s") }
                                 )
                             }

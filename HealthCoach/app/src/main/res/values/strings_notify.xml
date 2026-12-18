@@ -5,6 +5,10 @@
     <string name="notify_meal_text">Tap to add what you ate, or tell the Coach.</string>
     <string name="notify_water_title">Drink some water 💧</string>
     <string name="notify_water_text">%1$d / %2$d ml so far today</string>
+    <string name="notify_rest_channel">Rest timer</string>
+    <string name="notify_rest_title">Rest timer</string>
+    <string name="notify_rest_text">Rest \u00B7 %1$s</string>
+    <string name="notify_rest_skip">Skip</string>
     <string name="tile_toast">+250 ml · %1$s ml today</string>
     <string name="tile_subtitle">%1$s ml today</string>
     <string name="widget_kcal">%1$d kcal</string>
