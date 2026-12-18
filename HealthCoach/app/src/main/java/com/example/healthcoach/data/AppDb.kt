@@ -1,0 +1,91 @@
+package com.example.healthcoach.data
+
+import android.content.Context
+import androidx.room.Database
+import androidx.room.Room
+import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
+
+/** v2 -> v3: meals for food entries, one chat thread per coach persona. */
+val MIGRATION_2_3 = object : Migration(2, 3) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE food ADD COLUMN meal TEXT NOT NULL DEFAULT 'snack'")
+        db.execSQL("ALTER TABLE chat ADD COLUMN context TEXT NOT NULL DEFAULT 'general'")
+    }
+}
+
+/** v3 -> v4: water tracking, weekly reports, Health Connect export ids. */
+val MIGRATION_3_4 = object : Migration(3, 4) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE food ADD COLUMN hcId TEXT")
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS water (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                "date TEXT NOT NULL, amountMl INTEGER NOT NULL, ts INTEGER NOT NULL, hcId TEXT)"
+        )
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS report (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                "weekStart TEXT NOT NULL, createdTs INTEGER NOT NULL, text TEXT NOT NULL)"
+        )
+    }
+}
+
+/** v4 -> v5: fiber, favorite foods, meal templates. Keeps all existing data. */
+val MIGRATION_4_5 = object : Migration(4, 5) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE food ADD COLUMN fiber INTEGER NOT NULL DEFAULT 0")
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS custom_food (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, name TEXT NOT NULL, " +
+                "kcal INTEGER NOT NULL, protein INTEGER NOT NULL, carbs INTEGER NOT NULL, fat INTEGER NOT NULL, " +
+                "fiber INTEGER NOT NULL, favorite INTEGER NOT NULL)"
+        )
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS meal_template (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                "name TEXT NOT NULL, meal TEXT NOT NULL, items TEXT NOT NULL)"
+        )
+    }
+}
+
+/** v5 -> v6: chat threads. Existing messages are moved into one "Earlier chat" thread per persona. */
+val MIGRATION_5_6 = object : Migration(5, 6) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS chat_thread (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, title TEXT NOT NULL, createdTs INTEGER NOT NULL, context TEXT NOT NULL)")
+        db.execSQL("ALTER TABLE chat ADD COLUMN threadId INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE chat ADD COLUMN imagePath TEXT")
+        db.execSQL("INSERT INTO chat_thread (title, createdTs, context) SELECT 'Earlier chat', CAST(strftime('%s','now') AS INTEGER) * 1000, context FROM (SELECT DISTINCT context FROM chat)")
+        db.execSQL("UPDATE chat SET threadId = (SELECT id FROM chat_thread WHERE chat_thread.context = chat.context)")
+    }
+}
+
+/** v6 -> v7: report kind (daily/weekly/monthly) and workout routines. Keeps all existing data. */
+val MIGRATION_6_7 = object : Migration(6, 7) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE report ADD COLUMN kind TEXT NOT NULL DEFAULT 'weekly'")
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS routine (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                "name TEXT NOT NULL, createdTs INTEGER NOT NULL, items TEXT NOT NULL)"
+        )
+    }
+}
+
+@Database(
+    entities = [
+        Daily::class, Body::class, Workout::class, Food::class, Chat::class, WaterEntry::class, Report::class,
+        CustomFood::class, MealTemplate::class, ChatThread::class, Routine::class
+    ],
+    version = 7,
+    exportSchema = false
+)
+abstract class AppDb : RoomDatabase() {
+    abstract fun dao(): HealthDao
+
+    companion object {
+        @Volatile private var inst: AppDb? = null
+        fun get(c: Context): AppDb = inst ?: synchronized(this) {
+            inst ?: Room.databaseBuilder(c.applicationContext, AppDb::class.java, "health.db")
+                .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
+                .fallbackToDestructiveMigration()
+                .build().also { inst = it }
+        }
+    }
+}

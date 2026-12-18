@@ -1,0 +1,160 @@
+package com.example.healthcoach.widget
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.RectF
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.glance.GlanceId
+import androidx.glance.GlanceModifier
+import androidx.glance.Image
+import androidx.glance.ImageProvider
+import androidx.glance.action.ActionParameters
+import androidx.glance.action.clickable
+import androidx.glance.appwidget.GlanceAppWidget
+import androidx.glance.appwidget.GlanceAppWidgetReceiver
+import androidx.glance.appwidget.LinearProgressIndicator
+import androidx.glance.appwidget.action.ActionCallback
+import androidx.glance.appwidget.action.actionRunCallback
+import androidx.glance.appwidget.cornerRadius
+import androidx.glance.appwidget.provideContent
+import androidx.glance.appwidget.updateAll
+import androidx.glance.background
+import androidx.glance.layout.*
+import androidx.glance.text.FontWeight
+import androidx.glance.text.Text
+import androidx.glance.text.TextStyle
+import androidx.glance.unit.ColorProvider
+import androidx.work.*
+import com.example.healthcoach.data.AppDb
+import com.example.healthcoach.data.Repo
+import com.example.healthcoach.data.Tokens
+import com.example.healthcoach.data.waterGoalMl
+import com.example.healthcoach.ui.MainActivity
+import android.content.Intent
+import java.time.LocalDate
+import java.util.concurrent.TimeUnit
+import kotlin.math.abs
+
+private class Snap(val kcal: Int, val kcalT: Int, val protein: Int, val proteinT: Int, val water: Int, val waterGoal: Int)
+
+class HealthWidget : GlanceAppWidget() {
+    override suspend fun provideGlance(context: Context, id: GlanceId) {
+        val dao = AppDb.get(context).dao()
+        val t = Tokens(context)
+        val today = LocalDate.now().toString()
+        val food = dao.foodOnList(today)
+        val s = Snap(
+            food.sumOf { it.kcal }, t.long("t_kcal").toInt(), food.sumOf { it.protein }, t.long("t_protein").toInt(),
+            dao.waterTotalNow(today), waterGoalMl(context)
+        )
+        val over = s.kcalT > 0 && s.kcal > s.kcalT
+        val ring = ringBitmap(if (s.kcalT > 0) s.kcal.toFloat() / s.kcalT else 0f, if (over) 0xFFF87171.toInt() else 0xFFF472B6.toInt())
+        provideContent { WidgetContent(s, ring) }
+    }
+
+    companion object {
+        /** Hourly refresh; the widget is also refreshed whenever food or water changes (see Repo). */
+        fun schedule(ctx: Context) {
+            WorkManager.getInstance(ctx).enqueueUniquePeriodicWork(
+                "widget_update", ExistingPeriodicWorkPolicy.KEEP,
+                PeriodicWorkRequestBuilder<WidgetUpdateWorker>(1, TimeUnit.HOURS).build()
+            )
+        }
+    }
+}
+
+/** Glance has no Canvas, so the calorie ring is drawn into a bitmap. */
+private fun ringBitmap(progress: Float, color: Int, size: Int = 240): Bitmap {
+    val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+    val c = Canvas(bmp)
+    val stroke = size * 0.13f
+    val rect = RectF(stroke / 2, stroke / 2, size - stroke / 2, size - stroke / 2)
+    val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = stroke; strokeCap = Paint.Cap.ROUND }
+    p.color = (color and 0x00FFFFFF) or 0x2E000000
+    c.drawArc(rect, 0f, 360f, false, p)
+    p.color = color
+    c.drawArc(rect, -90f, 360f * progress.coerceIn(0f, 1f), false, p)
+    return bmp
+}
+
+@Composable
+private fun WidgetContent(s: Snap, ring: Bitmap) {
+    val text = ColorProvider(Color(0xFFE6EDF3))
+    val muted = ColorProvider(Color(0xFF8B98A9))
+    Column(GlanceModifier.fillMaxSize().background(ColorProvider(Color(0xFF151B23))).padding(14.dp).cornerRadius(22.dp)) {
+        Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Image(ImageProvider(ring), null, GlanceModifier.size(72.dp))
+            Spacer(GlanceModifier.width(12.dp))
+            Column(GlanceModifier.defaultWeight()) {
+                Text("${s.kcal} kcal", style = TextStyle(color = text, fontSize = 20.sp, fontWeight = FontWeight.Bold))
+                Text(
+                    if (s.kcalT > 0) "of ${s.kcalT} \u00B7 ${abs(s.kcalT - s.kcal)} ${if (s.kcal > s.kcalT) "over" else "left"}" else "no target set",
+                    style = TextStyle(color = muted, fontSize = 11.sp)
+                )
+                Spacer(GlanceModifier.height(6.dp))
+                Text(
+                    "Protein ${s.protein}${if (s.proteinT > 0) " / ${s.proteinT}" else ""} g",
+                    style = TextStyle(color = text, fontSize = 12.sp)
+                )
+                LinearProgressIndicator(
+                    progress = if (s.proteinT > 0) (s.protein.toFloat() / s.proteinT).coerceIn(0f, 1f) else 0f,
+                    modifier = GlanceModifier.fillMaxWidth().height(6.dp),
+                    color = ColorProvider(Color(0xFF60A5FA)), backgroundColor = ColorProvider(Color(0x3360A5FA))
+                )
+            }
+        }
+        Spacer(GlanceModifier.height(10.dp))
+        Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "\uD83D\uDCA7 ${s.water} / ${s.waterGoal} ml", modifier = GlanceModifier.defaultWeight(),
+                style = TextStyle(color = text, fontSize = 13.sp)
+            )
+            Box(
+                GlanceModifier.background(ColorProvider(Color(0xFF60A5FA))).cornerRadius(14.dp)
+                    .padding(horizontal = 10.dp, vertical = 7.dp).clickable(actionRunCallback<OpenLogFoodAction>())
+            ) {
+                Text("Log food", style = TextStyle(color = ColorProvider(Color.White), fontSize = 12.sp, fontWeight = FontWeight.Bold))
+            }
+            Spacer(GlanceModifier.width(6.dp))
+            Box(
+                GlanceModifier.background(ColorProvider(Color(0xFF4ADE80))).cornerRadius(14.dp)
+                    .padding(horizontal = 12.dp, vertical = 7.dp).clickable(actionRunCallback<AddWaterAction>())
+            ) {
+                Text("+250 ml", style = TextStyle(color = ColorProvider(Color.Black), fontSize = 13.sp, fontWeight = FontWeight.Bold))
+            }
+        }
+    }
+}
+
+class AddWaterAction : ActionCallback {
+    override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
+        Repo.addWater(context, 250) // also refreshes the widget and exports to Health Connect
+    }
+}
+
+/** Opens the Nutrition tab with the meal photo chooser (quick logging). */
+class OpenLogFoodAction : ActionCallback {
+    override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
+        context.startActivity(
+            Intent(context, MainActivity::class.java)
+                .putExtra("tab", 1).putExtra("open_photo", true)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        )
+    }
+}
+
+class HealthWidgetReceiver : GlanceAppWidgetReceiver() {
+    override val glanceAppWidget: GlanceAppWidget = HealthWidget()
+}
+
+class WidgetUpdateWorker(ctx: Context, p: WorkerParameters) : CoroutineWorker(ctx, p) {
+    override suspend fun doWork(): Result {
+        HealthWidget().updateAll(applicationContext)
+        return Result.success()
+    }
+}

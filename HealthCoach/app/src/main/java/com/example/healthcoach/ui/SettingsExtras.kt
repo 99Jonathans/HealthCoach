@@ -1,0 +1,178 @@
+package com.example.healthcoach.ui
+
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.core.content.ContextCompat
+import androidx.health.connect.client.PermissionController
+import com.example.healthcoach.data.HcExport
+import com.example.healthcoach.data.Tokens
+import com.example.healthcoach.data.WatchFolder
+import com.example.healthcoach.notify.Reminders
+import com.example.healthcoach.notify.intOr
+
+@Composable
+private fun SwitchRow(title: String, sub: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(title, fontWeight = FontWeight.SemiBold)
+            Text(sub, color = Muted, fontSize = 12.sp)
+        }
+        Switch(checked, onChange)
+    }
+}
+
+/** LiftOff has no public API and no Health Connect support: offer share target, watched folder and CSV import. */
+@Composable
+fun LiftOffCard() {
+    val ctx = LocalContext.current
+    val t = remember { Tokens(ctx) }
+    var folder by remember { mutableStateOf(t.str("watch_folder")) }
+    var last by remember { mutableStateOf(t.str("wf_last")) }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) {
+            runCatching {
+                ctx.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            t.put("watch_folder", uri.toString())
+            folder = uri.toString()
+            WatchFolder.schedule(ctx)
+            last = "Watching folder \u2014 new CSV/JSON/TXT exports are imported automatically (about every 15 min)."
+        }
+    }
+    AppCard("LIFTOFF INTEGRATION", Orange) {
+        Text(
+            "LiftOff has no public API and no Health Connect support. Three ways to get workouts in: share a text/JSON/CSV export to Health Coach, auto-import from a watched folder, or import a CSV file above. Strava sync is not enabled in this build.",
+            color = Muted, fontSize = 12.sp
+        )
+        if (folder == null) {
+            Button(onClick = { picker.launch(null) }, Modifier.fillMaxWidth()) { Text("Choose watched folder (e.g. Downloads/LiftOff)") }
+        } else {
+            Text("\u2713 Watched folder is set", color = Green, fontSize = 12.sp)
+            last?.takeIf { it.isNotBlank() }?.let { Text(it, color = Muted, fontSize = 11.sp) }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { picker.launch(null) }) { Text("Change folder") }
+                TextButton(onClick = {
+                    WatchFolder.cancel(ctx); t.put("watch_folder", ""); folder = null; last = null
+                }) { Text("Stop watching") }
+            }
+        }
+    }
+}
+
+/** Settings switch: write food + water to Health Connect. Asks for the write permissions when enabled. */
+@Composable
+fun ExportCard() {
+    val ctx = LocalContext.current
+    val t = remember { Tokens(ctx) }
+    var on by remember { mutableStateOf(t.long("hc_export") == 1L) }
+    val perm = rememberLauncherForActivityResult(PermissionController.createRequestPermissionResultContract()) { granted ->
+        if (!granted.containsAll(HcExport.WRITE)) { on = false; t.put("hc_export", 0L) }
+    }
+    AppCard("HEALTH CONNECT EXPORT", Blue) {
+        SwitchRow(
+            "Write nutrition & water to Health Connect",
+            "New food and water entries are also saved as NutritionRecord / HydrationRecord. Older entries are not exported.", on
+        ) { v ->
+            on = v; t.put("hc_export", if (v) 1L else 0L)
+            if (v) perm.launch(HcExport.WRITE)
+        }
+    }
+}
+
+private fun fmt(m: Int) = "%02d:%02d".format(m / 60, m % 60)
+
+@Composable
+private fun TimeRow(label: String, minutes: Int, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, Modifier.weight(1f), fontSize = 14.sp)
+        TextButton(onClick = onClick) { Text(fmt(minutes)) }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun TimeDialog(initial: Int, onDismiss: () -> Unit, onPick: (Int) -> Unit) {
+    val st = rememberTimePickerState(initial / 60, initial % 60, is24Hour = true)
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(shape = CardShape, color = Surf2) {
+            Column(Modifier.padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                TimePicker(state = st)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    TextButton(onClick = onDismiss) { Text("Cancel") }
+                    TextButton(onClick = { onPick(st.hour * 60 + st.minute); onDismiss() }) { Text("OK") }
+                }
+            }
+        }
+    }
+}
+
+/** Meal + water reminders (WorkManager). Times, interval and active hours are customisable. */
+@Composable
+fun ReminderCard() {
+    val ctx = LocalContext.current
+    val t = remember { Tokens(ctx) }
+    var meals by remember { mutableStateOf(t.long("rem_meals") == 1L) }
+    var water by remember { mutableStateOf(t.long("rem_water") == 1L) }
+    var m1 by remember { mutableStateOf(t.intOr("rem_m1", 720)) }
+    var m2 by remember { mutableStateOf(t.intOr("rem_m2", 1080)) }
+    var ws by remember { mutableStateOf(t.intOr("rem_ws", 540)) }
+    var we by remember { mutableStateOf(t.intOr("rem_we", 1260)) }
+    var wi by remember { mutableStateOf(t.intOr("rem_wi", 2)) }
+    var picking by remember { mutableStateOf<String?>(null) }
+    val notifPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    fun askNotifications() {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) notifPerm.launch(Manifest.permission.POST_NOTIFICATIONS)
+    }
+
+    AppCard("REMINDERS", Orange) {
+        SwitchRow("Meal reminders", "A nudge to log what you ate", meals) {
+            meals = it; t.put("rem_meals", if (it) 1L else 0L); if (it) askNotifications(); Reminders.reschedule(ctx)
+        }
+        if (meals) {
+            TimeRow("Reminder 1", m1) { picking = "rem_m1" }
+            TimeRow("Reminder 2", m2) { picking = "rem_m2" }
+        }
+        HorizontalDivider()
+        SwitchRow("Water reminders", "Only inside your active hours, and only while below 3 L", water) {
+            water = it; t.put("rem_water", if (it) 1L else 0L); if (it) askNotifications(); Reminders.reschedule(ctx)
+        }
+        if (water) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Every", Modifier.padding(end = 4.dp), fontSize = 14.sp)
+                listOf(1, 2, 3).forEach { h ->
+                    FilterChip(selected = wi == h, onClick = { wi = h; t.put("rem_wi", h.toLong()); Reminders.reschedule(ctx) }, label = { Text("$h h") })
+                }
+            }
+            TimeRow("From", ws) { picking = "rem_ws" }
+            TimeRow("Until", we) { picking = "rem_we" }
+        }
+    }
+    picking?.let { key ->
+        TimeDialog(
+            initial = when (key) { "rem_m1" -> m1; "rem_m2" -> m2; "rem_ws" -> ws; else -> we },
+            onDismiss = { picking = null }
+        ) { v ->
+            t.put(key, v.toLong())
+            when (key) { "rem_m1" -> m1 = v; "rem_m2" -> m2 = v; "rem_ws" -> ws = v; else -> we = v }
+            Reminders.reschedule(ctx)
+        }
+    }
+}

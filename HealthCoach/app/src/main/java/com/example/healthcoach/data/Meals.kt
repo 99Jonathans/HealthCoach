@@ -1,0 +1,52 @@
+package com.example.healthcoach.data
+
+import java.time.LocalTime
+
+val MEALS = listOf("breakfast", "lunch", "dinner", "snack")
+
+fun mealLabel(m: String) = when (m) {
+    "breakfast" -> "Breakfast"
+    "lunch" -> "Lunch"
+    "dinner" -> "Dinner"
+    else -> "Snacks"
+}
+
+fun mealEmoji(m: String) = when (m) {
+    "breakfast" -> "\uD83C\uDF73"
+    "lunch" -> "\uD83E\uDD57"
+    "dinner" -> "\uD83C\uDF5D"
+    else -> "\uD83C\uDF4E"
+}
+
+/** Maps free text ("Breakfast", "lunch", "supper", ...) to one of [MEALS], or null. */
+fun normalizeMeal(s: String?): String? {
+    val t = s?.trim()?.lowercase() ?: return null
+    return when {
+        t.startsWith("break") -> "breakfast"
+        t.startsWith("lunch") -> "lunch"
+        t.startsWith("din") || t.startsWith("supper") -> "dinner"
+        t.startsWith("snack") -> "snack"
+        else -> null
+    }
+}
+
+/** Meal that fits the time of day: breakfast until 10:30, lunch until 15:00, dinner until 21:00, else snack. */
+fun suggestedMeal(now: LocalTime = LocalTime.now()): String = when {
+    now.hour < 10 || (now.hour == 10 && now.minute < 30) -> "breakfast"
+    now.hour < 15 -> "lunch"
+    now.hour < 21 -> "dinner"
+    else -> "snack"
+}
+
+/** Template items are stored as lines "name|kcal|protein|carbs|fat|fiber". */
+fun encodeItems(l: List<Food>): String = l.joinToString("\n") {
+    listOf(it.text.replace('|', '/').replace('\n', ' '), it.kcal, it.protein, it.carbs, it.fat, it.fiber).joinToString("|")
+}
+
+fun decodeItems(s: String): List<Food> = s.lines().mapNotNull { line ->
+    val p = line.split('|')
+    if (p.size < 5) null else Food(
+        date = "", text = p[0], kcal = p[1].toIntOrNull() ?: 0, protein = p[2].toIntOrNull() ?: 0,
+        carbs = p[3].toIntOrNull() ?: 0, fat = p[4].toIntOrNull() ?: 0, fiber = p.getOrNull(5)?.toIntOrNull() ?: 0
+    )
+}

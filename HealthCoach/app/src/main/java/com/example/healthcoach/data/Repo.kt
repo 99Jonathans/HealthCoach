@@ -1,0 +1,147 @@
+package com.example.healthcoach.data
+
+import android.content.Context
+import androidx.glance.appwidget.updateAll
+import androidx.health.connect.client.HealthConnectClient
+import androidx.health.connect.client.permission.HealthPermission
+import androidx.health.connect.client.records.HydrationRecord
+import androidx.health.connect.client.records.MealType
+import androidx.health.connect.client.records.NutritionRecord
+import androidx.health.connect.client.units.Energy
+import androidx.health.connect.client.units.Mass
+import androidx.health.connect.client.units.Volume
+import com.example.healthcoach.widget.HealthWidget
+import kotlinx.coroutines.CancellationException
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.ZoneOffset
+
+/** Best-effort export of food + water to Health Connect (only when enabled in Settings and permitted). */
+object HcExport {
+    val WRITE = setOf(
+        HealthPermission.getWritePermission(NutritionRecord::class),
+        HealthPermission.getWritePermission(HydrationRecord::class)
+    )
+
+    fun enabled(ctx: Context) = Tokens(ctx).long("hc_export") == 1L
+
+    private suspend fun client(ctx: Context): HealthConnectClient? {
+        if (!enabled(ctx) || HealthConnectClient.getSdkStatus(ctx) != HealthConnectClient.SDK_AVAILABLE) return null
+        val c = HealthConnectClient.getOrCreate(ctx)
+        return c.takeIf { it.permissionController.getGrantedPermissions().containsAll(WRITE) }
+    }
+
+    /** One-minute window ending now (today) or at noon (past days). */
+    private fun span(date: String, ts: Long?): Triple<Instant, Instant, ZoneOffset> {
+        val zone = ZoneId.systemDefault()
+        val end = if (date == LocalDate.now().toString()) Instant.ofEpochMilli(ts ?: System.currentTimeMillis())
+        else LocalDate.parse(date).atTime(12, 0).atZone(zone).toInstant()
+        return Triple(end.minusSeconds(60), end, zone.rules.getOffset(end))
+    }
+
+    private fun mealType(m: String) = when (m) {
+        "breakfast" -> MealType.MEAL_TYPE_BREAKFAST
+        "lunch" -> MealType.MEAL_TYPE_LUNCH
+        "dinner" -> MealType.MEAL_TYPE_DINNER
+        else -> MealType.MEAL_TYPE_SNACK
+    }
+
+    /** Writes (or replaces) the NutritionRecord of food row [id] and stores the record id. */
+    suspend fun pushFood(ctx: Context, dao: HealthDao, id: Long) {
+        try {
+            val c = client(ctx) ?: return
+            val f = dao.foodById(id) ?: return
+            f.hcId?.let { c.deleteRecords(NutritionRecord::class, listOf(it), emptyList()) }
+            val (s, e, off) = span(f.date, null)
+            val rec = NutritionRecord(
+                startTime = s, startZoneOffset = off, endTime = e, endZoneOffset = off,
+                energy = Energy.kilocalories(f.kcal.toDouble()), protein = Mass.grams(f.protein.toDouble()),
+                totalCarbohydrate = Mass.grams(f.carbs.toDouble()), totalFat = Mass.grams(f.fat.toDouble()),
+                dietaryFiber = Mass.grams(f.fiber.toDouble()),
+                name = f.text, mealType = mealType(f.meal)
+            )
+            dao.setFoodHcId(id, c.insertRecords(listOf(rec)).recordIdsList.firstOrNull())
+        } catch (ex: CancellationException) { throw ex } catch (ex: Exception) { /* best effort */ }
+    }
+
+    suspend fun removeFood(ctx: Context, f: Food) {
+        try {
+            val id = f.hcId ?: return
+            client(ctx)?.deleteRecords(NutritionRecord::class, listOf(id), emptyList())
+        } catch (ex: CancellationException) { throw ex } catch (ex: Exception) { }
+    }
+
+    suspend fun pushWater(ctx: Context, dao: HealthDao, id: Long, w: WaterEntry) {
+        try {
+            val c = client(ctx) ?: return
+            val (s, e, off) = span(w.date, w.ts)
+            val rec = HydrationRecord(
+                startTime = s, startZoneOffset = off, endTime = e, endZoneOffset = off,
+                volume = Volume.milliliters(w.amountMl.toDouble())
+            )
+            dao.setWaterHcId(id, c.insertRecords(listOf(rec)).recordIdsList.firstOrNull())
+        } catch (ex: CancellationException) { throw ex } catch (ex: Exception) { }
+    }
+
+    suspend fun removeWater(ctx: Context, w: WaterEntry) {
+        try {
+            val id = w.hcId ?: return
+            client(ctx)?.deleteRecords(HydrationRecord::class, listOf(id), emptyList())
+        } catch (ex: CancellationException) { throw ex } catch (ex: Exception) { }
+    }
+}
+
+const val DEFAULT_WATER_GOAL = 3000
+
+/** Daily water goal in ml (user setting, default 3000). */
+fun waterGoalMl(ctx: Context): Int = Tokens(ctx).long("water_goal").toInt().takeIf { it in 500..10000 } ?: DEFAULT_WATER_GOAL
+
+/** Single place for food/water writes: DB + Health Connect export + widget refresh. Used by UI, Coach, tile and widget. */
+object Repo {
+    suspend fun refreshWidget(ctx: Context) {
+        try { HealthWidget().updateAll(ctx) } catch (ex: CancellationException) { throw ex } catch (ex: Exception) { }
+    }
+
+    suspend fun addFood(ctx: Context, f: Food): Long {
+        val dao = AppDb.get(ctx).dao()
+        val id = dao.addFood(f)
+        HcExport.pushFood(ctx, dao, id)
+        refreshWidget(ctx)
+        return id
+    }
+
+    suspend fun updateFood(ctx: Context, f: Food) {
+        val dao = AppDb.get(ctx).dao()
+        dao.updateFood(f.copy(hcId = dao.foodById(f.id)?.hcId)) // keep the Health Connect link
+        HcExport.pushFood(ctx, dao, f.id)
+        refreshWidget(ctx)
+    }
+
+    suspend fun deleteFood(ctx: Context, f: Food) {
+        val dao = AppDb.get(ctx).dao()
+        HcExport.removeFood(ctx, dao.foodById(f.id) ?: f)
+        dao.deleteFood(f.id)
+        refreshWidget(ctx)
+    }
+
+    suspend fun addWater(ctx: Context, ml: Int, date: String = LocalDate.now().toString()): Long {
+        val dao = AppDb.get(ctx).dao()
+        val ts = if (date == LocalDate.now().toString()) System.currentTimeMillis()
+        else LocalDate.parse(date).atTime(12, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        val w = WaterEntry(date = date, amountMl = ml, ts = ts)
+        val id = dao.addWater(w)
+        HcExport.pushWater(ctx, dao, id, w)
+        refreshWidget(ctx)
+        return id
+    }
+
+    suspend fun undoWater(ctx: Context, date: String = LocalDate.now().toString()): Boolean {
+        val dao = AppDb.get(ctx).dao()
+        val last = dao.lastWater(date) ?: return false
+        HcExport.removeWater(ctx, last)
+        dao.deleteWater(last.id)
+        refreshWidget(ctx)
+        return true
+    }
+}

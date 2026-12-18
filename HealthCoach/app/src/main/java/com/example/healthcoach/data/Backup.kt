@@ -1,0 +1,188 @@
+package com.example.healthcoach.data
+
+import android.content.Context
+import android.net.Uri
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.*
+
+/** JSON backup / restore of every table (+ profile, targets and settings) and CSV export of food / workouts. */
+object Backup {
+    private val LONG_SETTINGS = listOf(
+        "t_kcal", "t_protein", "t_carbs", "t_fat", "water_goal",
+        "rem_meals", "rem_water", "rem_m1", "rem_m2", "rem_ws", "rem_we", "rem_wi"
+    )
+    private val STRING_SETTINGS = listOf("profile", "style_general", "style_nutrition", "style_training", "style_health")
+
+    private fun JsonObject.s(k: String) = this[k].str().orEmpty()
+    private fun JsonObject.l(k: String) = this[k].lng()
+    private fun JsonObject.i(k: String) = this[k].lng().toInt()
+    private fun JsonObject.d(k: String) = this[k].dbl() ?: 0.0
+    private fun JsonObject.dn(k: String) = this[k].dbl()
+
+    suspend fun exportJson(ctx: Context, uri: Uri): String = withContext(Dispatchers.IO) {
+        val dao = AppDb.get(ctx).dao()
+        val t = Tokens(ctx)
+        val daily = dao.allDaily(); val body = dao.allBody(); val workouts = dao.allWorkoutsList()
+        val food = dao.allFood(); val water = dao.allWater(); val reports = dao.allReports()
+        val custom = dao.allCustom(); val templates = dao.allTemplates()
+        val chats = dao.allChats(); val threads = dao.allThreads(); val routines = dao.allRoutines()
+        val root = buildJsonObject {
+            put("app", "HealthCoach"); put("schema", 6); put("exportedAt", System.currentTimeMillis())
+            put("profile", t.str("profile").orEmpty())
+            put("targets", buildJsonObject {
+                listOf("t_kcal", "t_protein", "t_carbs", "t_fat").forEach { k -> put(k, t.long(k)) }
+            })
+            put("settings", buildJsonObject {
+                LONG_SETTINGS.forEach { k -> t.long(k).takeIf { it != 0L }?.let { put(k, it) } }
+                STRING_SETTINGS.forEach { k -> t.str(k)?.let { put(k, it) } }
+            })
+            put("daily", buildJsonArray {
+                daily.forEach { x ->
+                    add(buildJsonObject {
+                        put("date", x.date); put("steps", x.steps); put("kcalBurned", x.kcalBurned); put("avgHr", x.avgHr)
+                        put("minHr", x.minHr); put("maxHr", x.maxHr); put("sleepMin", x.sleepMin); put("deepMin", x.deepMin)
+                        put("remMin", x.remMin); put("lightMin", x.lightMin); put("awakeMin", x.awakeMin)
+                    })
+                }
+            })
+            put("body", buildJsonArray {
+                body.forEach { x ->
+                    add(buildJsonObject { put("ts", x.ts); put("weightKg", x.weightKg); put("fatPct", x.fatPct); put("muscleKg", x.muscleKg) })
+                }
+            })
+            put("workouts", buildJsonArray {
+                workouts.forEach { x ->
+                    add(buildJsonObject {
+                        put("id", x.id); put("date", x.date); put("startTs", x.startTs); put("name", x.name); put("type", x.type)
+                        put("durationMin", x.durationMin); put("distanceKm", x.distanceKm); put("kcal", x.kcal)
+                        put("avgHr", x.avgHr); put("description", x.description); put("source", x.source)
+                    })
+                }
+            })
+            put("food", buildJsonArray {
+                food.forEach { x ->
+                    add(buildJsonObject {
+                        put("id", x.id); put("date", x.date); put("text", x.text); put("kcal", x.kcal); put("protein", x.protein)
+                        put("carbs", x.carbs); put("fat", x.fat); put("fiber", x.fiber); put("meal", x.meal)
+                    })
+                }
+            })
+            put("water", buildJsonArray {
+                water.forEach { x -> add(buildJsonObject { put("id", x.id); put("date", x.date); put("amountMl", x.amountMl); put("ts", x.ts) }) }
+            })
+            put("reports", buildJsonArray {
+                reports.forEach { x ->
+                    add(buildJsonObject {
+                        put("id", x.id); put("weekStart", x.weekStart); put("createdTs", x.createdTs); put("text", x.text); put("kind", x.kind)
+                    })
+                }
+            })
+            put("customFoods", buildJsonArray {
+                custom.forEach { x ->
+                    add(buildJsonObject {
+                        put("id", x.id); put("name", x.name); put("kcal", x.kcal); put("protein", x.protein); put("carbs", x.carbs)
+                        put("fat", x.fat); put("fiber", x.fiber); put("favorite", x.favorite)
+                    })
+                }
+            })
+            put("templates", buildJsonArray {
+                templates.forEach { x -> add(buildJsonObject { put("id", x.id); put("name", x.name); put("meal", x.meal); put("items", x.items) }) }
+            })
+            put("threads", buildJsonArray {
+                threads.forEach { x ->
+                    add(buildJsonObject { put("id", x.id); put("title", x.title); put("createdTs", x.createdTs); put("context", x.context) })
+                }
+            })
+            put("chats", buildJsonArray {
+                chats.forEach { x ->
+                    add(buildJsonObject {
+                        put("id", x.id); put("role", x.role); put("content", x.content); put("ts", x.ts)
+                        put("context", x.context); put("threadId", x.threadId)
+                    })
+                }
+            })
+            put("routines", buildJsonArray {
+                routines.forEach { x ->
+                    add(buildJsonObject { put("id", x.id); put("name", x.name); put("createdTs", x.createdTs); put("items", x.items) })
+                }
+            })
+        }
+        ctx.contentResolver.openOutputStream(uri, "wt")?.use { it.write(root.toString().toByteArray()) }
+            ?: error("Couldn't open the file")
+        "Backup saved: ${daily.size} days, ${food.size} food, ${workouts.size} workouts, ${water.size} water entries, ${threads.size} chats"
+    }
+
+    /** Merge-restore: rows with the same id are overwritten, everything else is kept. */
+    suspend fun restoreJson(ctx: Context, uri: Uri): String = withContext(Dispatchers.IO) {
+        val text = ctx.contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) }
+            ?: error("Couldn't open the file")
+        val root = Json.parseToJsonElement(text).jsonObject
+        require(root["app"].str() == "HealthCoach") { "This is not a Health Coach backup" }
+        val dao = AppDb.get(ctx).dao()
+        val t = Tokens(ctx)
+        fun arr(k: String): List<JsonObject> = root[k]?.jsonArray?.map { it.jsonObject } ?: emptyList()
+
+        val daily = arr("daily").map {
+            Daily(it.s("date"), it.l("steps"), it.d("kcalBurned"), it.l("avgHr"), it.l("minHr"), it.l("maxHr"),
+                it.l("sleepMin"), it.l("deepMin"), it.l("remMin"), it.l("lightMin"), it.l("awakeMin"))
+        }
+        val body = arr("body").map { Body(it.l("ts"), it.dn("weightKg"), it.dn("fatPct"), it.dn("muscleKg")) }
+        val workouts = arr("workouts").map {
+            Workout(it.l("id"), it.s("date"), it.l("startTs"), it.s("name"), it.s("type"), it.i("durationMin"),
+                it.d("distanceKm"), it.d("kcal"), it.d("avgHr"), it.s("description"), it.s("source").ifBlank { "csv" })
+        }
+        val food = arr("food").map {
+            Food(id = it.l("id"), date = it.s("date"), text = it.s("text"), kcal = it.i("kcal"), protein = it.i("protein"),
+                carbs = it.i("carbs"), fat = it.i("fat"), meal = it.s("meal").ifBlank { "snack" }, fiber = it.i("fiber"))
+        }
+        val water = arr("water").map { WaterEntry(it.l("id"), it.s("date"), it.i("amountMl"), it.l("ts")) }
+        val reports = arr("reports").map {
+            Report(it.l("id"), it.s("weekStart"), it.l("createdTs"), it.s("text"), it.s("kind").ifBlank { "weekly" })
+        }
+        val custom = arr("customFoods").map {
+            CustomFood(it.l("id"), it.s("name"), it.i("kcal"), it.i("protein"), it.i("carbs"), it.i("fat"), it.i("fiber"),
+                (it["favorite"] as? JsonPrimitive)?.booleanOrNull ?: true)
+        }
+        val templates = arr("templates").map { MealTemplate(it.l("id"), it.s("name"), it.s("meal"), it.s("items")) }
+        val threads = arr("threads").map { ChatThread(it.l("id"), it.s("title"), it.l("createdTs"), it.s("context").ifBlank { "general" }) }
+        val chats = arr("chats").map {
+            Chat(it.l("id"), it.s("role"), it.s("content"), it.l("ts"), it.s("context").ifBlank { "general" },
+                it.l("threadId"), it.s("imagePath").ifBlank { null })
+        }
+        val routines = arr("routines").map { Routine(it.l("id"), it.s("name"), it.l("createdTs"), it.s("items")) }
+
+        dao.restoreDaily(daily); dao.upsertBody(body); dao.upsertWorkouts(workouts); dao.restoreFood(food)
+        dao.restoreWater(water); dao.restoreReports(reports); dao.restoreCustom(custom); dao.restoreTemplates(templates)
+        dao.restoreThreads(threads); dao.restoreChats(chats); dao.restoreRoutines(routines)
+        root["profile"].str()?.takeIf { it.isNotBlank() }?.let { t.put("profile", it) }
+        root["targets"]?.jsonObject?.let { o -> listOf("t_kcal", "t_protein", "t_carbs", "t_fat").forEach { k -> t.put(k, o[k].lng()) } }
+        root["settings"]?.jsonObject?.let { o ->
+            STRING_SETTINGS.forEach { k -> o[k].str()?.let { v -> t.put(k, v) } }
+            LONG_SETTINGS.forEach { k -> o[k]?.lng()?.takeIf { it != 0L }?.let { v -> t.put(k, v) } }
+        }
+        "Restored ${daily.size} days, ${food.size} food, ${workouts.size} workouts, ${water.size} water entries, ${threads.size} chats"
+    }
+
+    suspend fun exportFoodCsv(ctx: Context, uri: Uri): String = withContext(Dispatchers.IO) {
+        val food = AppDb.get(ctx).dao().allFood()
+        fun q(s: String) = "\"" + s.replace("\"", "\"\"") + "\""
+        val sb = StringBuilder("date,meal,name,kcal,protein_g,carbs_g,fat_g,fiber_g\n")
+        food.forEach { sb.append("${it.date},${it.meal},${q(it.text)},${it.kcal},${it.protein},${it.carbs},${it.fat},${it.fiber}\n") }
+        ctx.contentResolver.openOutputStream(uri, "wt")?.use { it.write(sb.toString().toByteArray()) }
+            ?: error("Couldn't open the file")
+        "Food log exported (${food.size} entries)"
+    }
+
+    suspend fun exportWorkoutsCsv(ctx: Context, uri: Uri): String = withContext(Dispatchers.IO) {
+        val workouts = AppDb.get(ctx).dao().allWorkoutsList().sortedBy { it.startTs }
+        fun q(s: String) = "\"" + s.replace("\"", "\"\"") + "\""
+        val sb = StringBuilder("Date,Name,Type,Duration_min,Calories,Avg_hr,Description,Source\n")
+        workouts.forEach {
+            sb.append("${it.date},${q(it.name)},${q(it.type)},${it.durationMin},${it.kcal.toInt()},${it.avgHr.toInt()},${q(it.description)},${it.source}\n")
+        }
+        ctx.contentResolver.openOutputStream(uri, "wt")?.use { it.write(sb.toString().toByteArray()) }
+            ?: error("Couldn't open the file")
+        "Workouts exported (${workouts.size} entries)"
+    }
+}

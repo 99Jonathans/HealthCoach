@@ -1,0 +1,543 @@
+package com.example.healthcoach
+
+import android.app.Application
+import android.content.Context
+import android.net.Uri
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.healthcoach.ai.Coach
+import com.example.healthcoach.data.*
+import com.example.healthcoach.sync.*
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneId
+
+data class Connections(
+    val hcAvailable: Boolean = false, val hc: Boolean = false, val hcExercise: Boolean = false,
+    val hcBody: Boolean = false, val hcBg: Boolean = false,
+    val error: String? = null
+)
+
+data class Targets(val kcal: Int = 0, val protein: Int = 0, val carbs: Int = 0, val fat: Int = 0)
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class MainViewModel(app: Application) : AndroidViewModel(app) {
+    companion object { private const val STALE_MS = 15 * 60_000L }
+
+    private val ctx: Context = app.applicationContext
+    private val dao = AppDb.get(ctx).dao()
+    private val tokens = Tokens(ctx)
+    private val hc = HealthConnectSource(ctx, dao)
+    private val coach = Coach(ctx)
+
+    private fun <T> Flow<T>.state(init: T) = stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), init)
+
+    // ---- data ----
+    private val todayKey = MutableStateFlow(LocalDate.now().toString())
+    val daily = dao.dailyFlow(LocalDate.now().minusDays(89).toString()).state(emptyList())
+    val body = dao.bodyFlow().state(emptyList())
+    val allWorkouts = dao.workoutsFlow(LocalDate.now().minusDays(400).toString()).state(emptyList())
+    /** food of the real "today" (Today tab, streak) */
+    val food = todayKey.flatMapLatest { dao.foodOn(it) }.state(emptyList())
+    /** day selected in the Nutrition tab (food + water) */
+    val selectedDate = MutableStateFlow(LocalDate.now())
+    val dayFood = selectedDate.flatMapLatest { dao.foodOn(it.toString()) }.state(emptyList())
+    val water = selectedDate.flatMapLatest { dao.waterTotal(it.toString()) }.state(0)
+    val recentFoods = dao.recentFoods().state(emptyList())
+    val streak = dao.foodDays(LocalDate.now().minusDays(60).toString()).map { computeStreak(it) }.state(0)
+    val reports = dao.reports().state(emptyList())
+    val customFoods = dao.customFoods().state(emptyList())
+    val templates = dao.templates().state(emptyList())
+    val routines = dao.routines().state(emptyList())
+    val waterGoal = MutableStateFlow(waterGoalMl(ctx))
+    val onboarded = MutableStateFlow(tokens.long("onboarded") == 1L)
+    /** one-off navigation requests from shortcuts / widget */
+    val pendingTab = MutableStateFlow<Int?>(null)
+    val openPhoto = MutableStateFlow(false)
+
+    // ---- coach ----
+    val coachContext = MutableStateFlow("general")
+    val activeThread = MutableStateFlow(0L)
+    val threads = coachContext.flatMapLatest { dao.threads(it) }.state(emptyList())
+    val chat = activeThread.flatMapLatest { dao.chatFlow(it) }.state(emptyList())
+    /** partial assistant text while a reply streams in (null when idle) */
+    val streaming = MutableStateFlow<String?>(null)
+    /** "short" | "detailed" per persona */
+    val chatStyles = MutableStateFlow(
+        listOf("general", "nutrition", "training", "health").associateWith { tokens.str("style_$it") ?: "short" }
+    )
+    val thinking = MutableStateFlow(false)
+    val briefing = MutableStateFlow(
+        if (tokens.str("briefing_date") == LocalDate.now().toString()) tokens.str("briefing_text") else null
+    )
+    val briefingLoading = MutableStateFlow(false)
+    val reportLoading = MutableStateFlow(false)
+    val briefingError = MutableStateFlow<String?>(null)
+    val syncStep = MutableStateFlow("")
+    private var sendJob: Job? = null
+
+    // ---- nutrition helpers ----
+    val busy = MutableStateFlow<String?>(null)       // "Analysing your meal..." overlay
+    val scanned = MutableStateFlow<Product?>(null)   // barcode result waiting for portion confirmation
+
+    // ---- sync / settings ----
+    val syncing = MutableStateFlow(false)
+    val status = MutableStateFlow(tokens.str("last_sync") ?: "Not synced yet")
+    val lastSyncMs = MutableStateFlow(tokens.long("last_sync_ms"))
+    val connections = MutableStateFlow(Connections())
+    val profile = MutableStateFlow(tokens.str("profile") ?: "")
+    /** One-off messages for the app-wide Snackbar. */
+    val messages = MutableSharedFlow<String>(extraBufferCapacity = 8)
+
+    private fun readTargets() = Targets(
+        tokens.long("t_kcal").toInt(), tokens.long("t_protein").toInt(),
+        tokens.long("t_carbs").toInt(), tokens.long("t_fat").toInt()
+    )
+    val targets = MutableStateFlow(readTargets())
+
+    init { refreshConnections(); syncIfStale(); openContext("general") }
+
+    private fun computeStreak(days: List<String>): Int {
+        val set = days.toSet()
+        var d = LocalDate.now()
+        if (d.toString() !in set) d = d.minusDays(1)
+        var n = 0
+        while (d.toString() in set) { n++; d = d.minusDays(1) }
+        return n
+    }
+
+    fun say(m: String) { messages.tryEmit(m) }
+
+    fun completeOnboarding() { tokens.put("onboarded", 1L); onboarded.value = true }
+    fun requestTab(t: Int) { pendingTab.value = t }
+    fun consumeTab() { pendingTab.value = null }
+    fun requestPhoto() { openPhoto.value = true }
+    fun consumePhoto() { openPhoto.value = false }
+    fun saveWaterGoal(ml: Int) {
+        val v = ml.coerceIn(500, 10000)
+        tokens.put("water_goal", v.toLong()); waterGoal.value = v
+        viewModelScope.launch { Repo.refreshWidget(ctx) }
+    }
+
+    /** Called from MainActivity.onResume (new day while the app stayed alive). */
+    fun onResumed() { todayKey.value = LocalDate.now().toString() }
+
+    fun refreshConnections() = viewModelScope.launch {
+        val g = runCatching { hc.granted() }.getOrDefault(emptySet())
+        connections.value = Connections(
+            hcAvailable = hc.available(), hc = g.containsAll(HealthConnectSource.REQUIRED),
+            hcExercise = g.containsAll(HealthConnectSource.EXERCISE),
+            hcBody = g.containsAll(HealthConnectSource.BODY),
+            hcBg = g.containsAll(HealthConnectSource.BACKGROUND),
+            error = tokens.str("err_hc")?.takeIf { it.isNotBlank() }
+        )
+    }
+
+    fun syncIfStale() {
+        if (System.currentTimeMillis() - tokens.long("last_sync_ms") > STALE_MS) sync()
+    }
+
+    fun sync() = viewModelScope.launch {
+        if (syncing.value) return@launch
+        syncing.value = true
+        try {
+            status.value = SyncManager.syncAll(ctx) { syncStep.value = it }
+            lastSyncMs.value = tokens.long("last_sync_ms")
+            val detail = status.value.substringAfter("\u2014").trim()
+            messages.tryEmit(if (detail.contains("\u2717")) "Sync finished with errors: $detail" else "Sync complete: $detail")
+        } finally {
+            syncing.value = false
+            syncStep.value = ""
+        }
+        refreshConnections()
+    }
+
+    /** Imports a workout CSV; ids derive from date + name, so importing the same file twice only updates. */
+    fun importWorkoutsCsv(uri: Uri) = viewModelScope.launch {
+        val res = try {
+            withContext(Dispatchers.IO) { CsvImporter.parse(ctx.contentResolver, uri) }
+        } catch (e: Exception) {
+            messages.tryEmit("CSV import failed: ${e.message?.take(100)}")
+            return@launch
+        }
+        if (res.workouts.isEmpty()) { messages.tryEmit(res.note); return@launch }
+        val existing = dao.csvWorkoutIds().toSet()
+        val added = res.workouts.count { it.id !in existing }
+        dao.upsertWorkouts(res.workouts)
+        messages.tryEmit("CSV import: $added added, ${res.workouts.size - added} updated, ${res.skipped} skipped")
+    }
+
+    /** Imports workouts shared from LiftOff (or any app) as text / JSON / CSV. */
+    fun importSharedText(text: String) = viewModelScope.launch {
+        val msg = try {
+            withContext(Dispatchers.IO) { SharedImport.importInto(ctx, text) }
+        } catch (e: Exception) {
+            "Share import failed: ${e.message?.take(100)}"
+        }
+        messages.tryEmit(msg)
+    }
+
+    // ---- coach: personas, threads, messages ----
+    private suspend fun ensureThread(ctxId: String): Long {
+        val saved = tokens.long("thread_$ctxId")
+        dao.threadById(saved)?.takeIf { it.context == ctxId }?.let { return it.id }
+        dao.threadsNow(ctxId).firstOrNull()?.let { return it.id }
+        return dao.addThread(ChatThread(title = "New chat", createdTs = System.currentTimeMillis(), context = ctxId))
+    }
+
+    private fun openContext(c: String) = viewModelScope.launch {
+        val id = ensureThread(c)
+        tokens.put("thread_$c", id)
+        if (coachContext.value == c) activeThread.value = id
+    }
+
+    fun setCoachContext(c: String) {
+        if (coachContext.value == c && activeThread.value != 0L) return
+        if (coachContext.value != c) activeThread.value = 0L
+        coachContext.value = c
+        openContext(c)
+    }
+    fun selectThread(id: Long) { activeThread.value = id; tokens.put("thread_${coachContext.value}", id) }
+
+    fun newChat() = viewModelScope.launch {
+        val id = dao.addThread(ChatThread(title = "New chat", createdTs = System.currentTimeMillis(), context = coachContext.value))
+        selectThread(id)
+    }
+    fun renameThread(id: Long, title: String) = viewModelScope.launch { dao.renameThread(id, title.trim().take(40)) }
+    fun deleteThread(id: Long) = viewModelScope.launch {
+        if (activeThread.value == id) { sendJob?.cancel(); sendJob?.join() }
+        dao.imagePathsOf(id).forEach { runCatching { File(it).delete() } }
+        dao.deleteChatsOf(id)
+        dao.deleteThread(id)
+        if (activeThread.value == id) selectThread(ensureThread(coachContext.value))
+    }
+
+    fun setStyle(ctxId: String, style: String) {
+        chatStyles.value = chatStyles.value + (ctxId to style)
+        tokens.put("style_$ctxId", style)
+    }
+    private fun styleOf(ctxId: String) = chatStyles.value[ctxId] ?: "short"
+
+    private suspend fun autoTitle(threadId: Long, text: String) {
+        val t = dao.threadById(threadId) ?: return
+        if (t.title == "New chat") dao.renameThread(threadId, text.replace("\n", " ").trim().take(32).ifBlank { "Photo" })
+    }
+
+    /** Runs one (streamed) assistant turn for the last user message of the thread; [stopReply] cancels it. */
+    private fun launchReply(
+        ctxId: String, meal: String?, resolveThread: suspend () -> Long, prepare: suspend (Long) -> Unit = {}
+    ) {
+        if (thinking.value) return
+        sendJob = viewModelScope.launch {
+            thinking.value = true
+            streaming.value = null
+            var threadId = 0L
+            try {
+                threadId = resolveThread()
+                if (threadId == 0L) return@launch
+                prepare(threadId)
+                coach.reply(threadId, ctxId, meal, styleOf(ctxId)) { partial -> streaming.value = coach.stripTags(partial) }
+                targets.value = readTargets() // the coach may have changed targets
+            } catch (e: CancellationException) {
+                val partial = streaming.value
+                if (threadId != 0L && !partial.isNullOrBlank()) withContext(NonCancellable) {
+                    dao.addChat(Chat(role = "assistant", content = partial.trimEnd() + " \u2026 (stopped)", ts = System.currentTimeMillis(), context = ctxId, threadId = threadId))
+                }
+                throw e
+            } finally {
+                streaming.value = null
+                thinking.value = false
+            }
+        }
+    }
+
+    fun stopReply() { sendJob?.cancel() }
+
+    fun send(text: String, meal: String? = null, image: Uri? = null) {
+        if (text.isBlank() && image == null) return
+        val ctxId = coachContext.value
+        launchReply(ctxId, meal, resolveThread = {
+            val current = activeThread.value
+            val id = current.takeIf { it != 0L && dao.threadById(it)?.context == ctxId } ?: ensureThread(ctxId)
+            if (activeThread.value != id) { activeThread.value = id; tokens.put("thread_$ctxId", id) }
+            id
+        }) { thread ->
+            val path = image?.let { withContext(Dispatchers.IO) { ImageUtil.saveJpeg(ctx, it) } }
+            val body = text.trim().ifBlank { "\uD83D\uDCF7 Photo" }
+            autoTitle(thread, body)
+            dao.addChat(Chat(role = "user", content = body, ts = System.currentTimeMillis(), context = ctxId, threadId = thread, imagePath = path))
+        }
+    }
+
+    /** "Retry" under a failed answer: removes the error bubble and asks again (photo included). */
+    fun retry(meal: String? = null) {
+        val ctxId = coachContext.value
+        launchReply(ctxId, meal, resolveThread = { activeThread.value }) { thread ->
+            dao.recentChat(thread, 8).firstOrNull { it.role == "assistant" && it.content.startsWith("\u26A0\uFE0F") }
+                ?.let { dao.deleteChat(it.id) }
+        }
+    }
+
+    /** Edit a user message: later messages (the old answer) are removed and a new answer is generated. */
+    fun editMessage(m: Chat, newText: String) {
+        if (m.role != "user" || newText.isBlank()) return
+        launchReply(m.context, null, resolveThread = { m.threadId }) {
+            dao.setChatText(m.id, newText.trim())
+            dao.deleteChatsAfter(m.threadId, m.id)
+        }
+    }
+
+    /** Regenerate an assistant message: it and everything after it is removed, then the question is answered again. */
+    fun regenerate(m: Chat) {
+        if (m.role != "assistant") return
+        launchReply(m.context, null, resolveThread = { m.threadId }) { dao.deleteChatsFrom(m.threadId, m.id) }
+    }
+
+    fun deleteMessage(m: Chat) = viewModelScope.launch {
+        m.imagePath?.let { runCatching { File(it).delete() } }
+        dao.deleteChat(m.id)
+    }
+
+    fun loadBriefing() = viewModelScope.launch {
+        if (briefingLoading.value) return@launch
+        briefingLoading.value = true
+        briefingError.value = null
+        try {
+            val text = coach.briefing()
+            tokens.put("briefing_date", LocalDate.now().toString())
+            tokens.put("briefing_text", text)
+            briefing.value = text
+            // Daily briefings are kept in the reports table (history + delete).
+            val today = LocalDate.now().toString()
+            dao.deleteReportByDay("daily", today)
+            dao.addReport(Report(weekStart = today, createdTs = System.currentTimeMillis(), text = text, kind = "daily"))
+        } catch (e: Exception) {
+            briefingError.value = coach.friendly(e)
+        } finally {
+            briefingLoading.value = false
+        }
+    }
+
+    fun generateReport(monthly: Boolean = false) = viewModelScope.launch {
+        if (reportLoading.value) return@launch
+        reportLoading.value = true
+        try {
+            val text = if (monthly) coach.monthlyReport() else coach.weeklyReport()
+            val start = if (monthly) LocalDate.now().withDayOfMonth(1).toString() else LocalDate.now().minusDays(6).toString()
+            dao.addReport(Report(weekStart = start, createdTs = System.currentTimeMillis(), text = text, kind = if (monthly) "monthly" else "weekly"))
+            messages.tryEmit(if (monthly) "Monthly report ready" else "Weekly report ready")
+        } catch (e: Exception) {
+            messages.tryEmit(coach.friendly(e))
+        } finally {
+            reportLoading.value = false
+        }
+    }
+    fun deleteReport(id: Long) = viewModelScope.launch { dao.deleteReport(id) }
+
+    // ---- nutrition ----
+    fun shiftDay(delta: Int) {
+        val d = selectedDate.value.plusDays(delta.toLong())
+        selectedDate.value = if (d.isAfter(LocalDate.now())) LocalDate.now() else d
+    }
+    fun goToToday() { selectedDate.value = LocalDate.now() }
+
+    fun addFood(
+        name: String, kcal: Int, protein: Int, carbs: Int, fat: Int,
+        meal: String = suggestedMeal(), date: LocalDate = selectedDate.value, fiber: Int = 0
+    ) = viewModelScope.launch {
+        Repo.addFood(ctx, Food(date = date.toString(), text = name, kcal = kcal, protein = protein, carbs = carbs, fat = fat, fiber = fiber, meal = meal))
+    }
+
+    fun quickAdd(f: Food) = addFood(f.text, f.kcal, f.protein, f.carbs, f.fat, suggestedMeal(), fiber = f.fiber)
+    fun updateFood(f: Food) = viewModelScope.launch { Repo.updateFood(ctx, f) }
+    fun deleteFood(f: Food) = viewModelScope.launch { Repo.deleteFood(ctx, f) }
+    fun restoreFood(f: Food) = viewModelScope.launch { Repo.addFood(ctx, f.copy(id = 0, hcId = null)) }
+
+    /** Copies one meal of the selected day into another meal (default: same entries, new meal). */
+    fun copyMeal(entries: List<Food>, toMeal: String) = viewModelScope.launch {
+        if (entries.isEmpty()) return@launch
+        val date = selectedDate.value.toString()
+        entries.forEach { Repo.addFood(ctx, it.copy(id = 0, date = date, meal = toMeal, hcId = null)) }
+        messages.tryEmit("Copied ${entries.size} items to ${mealLabel(toMeal)}")
+    }
+
+    fun copyYesterday() = viewModelScope.launch {
+        val target = selectedDate.value
+        val src = dao.foodOnList(target.minusDays(1).toString())
+        if (src.isEmpty()) { messages.tryEmit("Nothing logged the day before"); return@launch }
+        src.forEach { Repo.addFood(ctx, it.copy(id = 0, date = target.toString(), hcId = null)) }
+        messages.tryEmit("Copied ${src.size} entries")
+    }
+
+    fun saveTargets(kcal: Int, protein: Int, carbs: Int, fat: Int) {
+        tokens.put("t_kcal", kcal.toLong()); tokens.put("t_protein", protein.toLong())
+        tokens.put("t_carbs", carbs.toLong()); tokens.put("t_fat", fat.toLong())
+        targets.value = Targets(kcal, protein, carbs, fat)
+        viewModelScope.launch { Repo.refreshWidget(ctx) }
+    }
+
+    // water
+    fun addWater(ml: Int) = viewModelScope.launch { Repo.addWater(ctx, ml, selectedDate.value.toString()) }
+    fun undoWater() = viewModelScope.launch {
+        if (!Repo.undoWater(ctx, selectedDate.value.toString())) messages.tryEmit("Nothing to undo")
+    }
+
+    // AI photo logging: the <food> tags in the reply do the actual logging (answer lives in the Dietitian thread)
+    fun logPhoto(uri: Uri, meal: String? = null) = viewModelScope.launch {
+        busy.value = "Analysing your meal\u2026"
+        try {
+            val path = withContext(Dispatchers.IO) { ImageUtil.saveJpeg(ctx, uri) }
+            if (path == null) { messages.tryEmit("Couldn't read the photo"); return@launch }
+            val thread = ensureThread("nutrition")
+            autoTitle(thread, "Meal photo")
+            val reply = coach.ask("\uD83D\uDCF7 Photo of my meal", "nutrition", thread, meal, imagePath = path, style = styleOf("nutrition"))
+            val logged = reply?.lines()?.filter { it.startsWith("\u2705") }.orEmpty()
+            messages.tryEmit(
+                when {
+                    logged.isNotEmpty() -> logged.joinToString(" \u00B7 ")
+                    reply != null -> "Analysed \u2014 see the Dietitian chat for details"
+                    else -> "Photo analysis failed \u2014 open the Dietitian chat and tap Retry"
+                }
+            )
+        } finally {
+            busy.value = null
+        }
+    }
+
+    // barcode -> Open Food Facts
+    fun lookupBarcode(code: String) = viewModelScope.launch {
+        busy.value = "Looking up $code\u2026"
+        try {
+            if (!Net.isOnline(ctx)) { messages.tryEmit("You're offline \u2014 barcode lookup needs internet"); return@launch }
+            val p = OpenFoodFacts.fetch(code)
+            if (p == null) messages.tryEmit("Product not found in Open Food Facts") else scanned.value = p
+        } catch (e: Exception) {
+            messages.tryEmit("Lookup failed: ${e.message?.take(80)}")
+        } finally {
+            busy.value = null
+        }
+    }
+    fun dismissScan() { scanned.value = null }
+    fun isOnline() = Net.isOnline(ctx)
+    /** Online name search; empty list when offline or on any error. */
+    suspend fun searchFoods(q: String): List<Product> = try {
+        if (Net.isOnline(ctx)) OpenFoodFacts.search(q) else emptyList()
+    } catch (e: Exception) { emptyList() }
+
+    // ---- training ----
+    fun logWorkout(name: String, minutes: Int, kcal: Int, notes: String, daysAgo: Int) = viewModelScope.launch {
+        val day = LocalDate.now().minusDays(daysAgo.toLong())
+        val start = day.atTime(LocalTime.now().withSecond(0).withNano(0))
+            .atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        dao.upsertWorkouts(
+            listOf(
+                Workout(
+                    id = (1L shl 42) + start, date = day.toString(), startTs = start, name = name, type = "Workout",
+                    durationMin = minutes, distanceKm = 0.0, kcal = kcal.toDouble(), avgHr = 0.0,
+                    description = notes.lines().map { it.trim() }.filter { it.isNotEmpty() }.joinToString("; "), source = "manual"
+                )
+            )
+        )
+        messages.tryEmit("Workout logged")
+    }
+    fun updateWorkout(w: Workout) = viewModelScope.launch { dao.upsertWorkouts(listOf(w)); messages.tryEmit("Workout updated") }
+    fun deleteWorkout(w: Workout) = viewModelScope.launch { dao.deleteWorkout(w.id) }
+    fun restoreWorkout(w: Workout) = viewModelScope.launch { dao.upsertWorkouts(listOf(w)) }
+
+    // ---- workout routines ----
+    fun saveRoutine(name: String, items: String) = viewModelScope.launch {
+        val clean = items.lines().map { it.trim() }.filter { it.isNotEmpty() }.joinToString("\n")
+        if (name.isBlank() || clean.isBlank()) return@launch
+        dao.addRoutine(Routine(name = name.trim().take(60), createdTs = System.currentTimeMillis(), items = clean))
+        messages.tryEmit("Routine \u201C${name.trim().take(40)}\u201D saved")
+    }
+    fun deleteRoutine(r: Routine) = viewModelScope.launch { dao.deleteRoutine(r.id) }
+    fun restoreRoutine(r: Routine) = viewModelScope.launch { dao.restoreRoutines(listOf(r)) }
+
+    // ---- favorites / templates / voice / backup ----
+    fun saveFavorite(name: String, kcal: Int, protein: Int, carbs: Int, fat: Int, fiber: Int) = viewModelScope.launch {
+        dao.addCustom(CustomFood(name = name, kcal = kcal, protein = protein, carbs = carbs, fat = fat, fiber = fiber))
+    }
+    fun deleteCustom(c: CustomFood) = viewModelScope.launch { dao.deleteCustom(c.id) }
+    fun restoreCustom(c: CustomFood) = viewModelScope.launch { dao.restoreCustom(listOf(c)) }
+    fun logCustom(c: CustomFood, meal: String = suggestedMeal()) = addFood(c.name, c.kcal, c.protein, c.carbs, c.fat, meal, fiber = c.fiber)
+
+    fun saveTemplate(name: String, meal: String, entries: List<Food>) = viewModelScope.launch {
+        dao.addTemplate(MealTemplate(name = name, meal = meal, items = encodeItems(entries)))
+        messages.tryEmit("Template \u201C$name\u201D saved")
+    }
+    fun applyTemplate(t: MealTemplate) = viewModelScope.launch {
+        val date = selectedDate.value.toString()
+        val items = decodeItems(t.items)
+        items.forEach { Repo.addFood(ctx, it.copy(date = date, meal = t.meal)) }
+        messages.tryEmit("Added ${items.size} items from \u201C${t.name}\u201D")
+    }
+    fun deleteTemplate(t: MealTemplate) = viewModelScope.launch { dao.deleteTemplate(t.id) }
+    fun restoreTemplate(t: MealTemplate) = viewModelScope.launch { dao.restoreTemplates(listOf(t)) }
+
+    fun voiceLog(text: String) = viewModelScope.launch {
+        busy.value = "Logging \u201C${text.take(40)}\u201D\u2026"
+        try {
+            val thread = ensureThread("nutrition")
+            autoTitle(thread, text)
+            val reply = coach.ask(text, "nutrition", thread, null, style = styleOf("nutrition"))
+            val logged = reply?.lines()?.filter { it.startsWith("\u2705") }.orEmpty()
+            messages.tryEmit(
+                when {
+                    logged.isNotEmpty() -> logged.joinToString(" \u00B7 ")
+                    reply != null -> "Heard \u201C${text.take(40)}\u201D \u2014 see the Dietitian chat"
+                    else -> "Couldn't reach the AI \u2014 open the Dietitian chat and tap Retry"
+                }
+            )
+        } finally {
+            busy.value = null
+        }
+    }
+
+    fun exportBackup(uri: Uri) = viewModelScope.launch {
+        messages.tryEmit(try { Backup.exportJson(ctx, uri) } catch (e: Exception) { "Backup failed: ${e.message?.take(100)}" })
+    }
+    fun exportFoodCsv(uri: Uri) = viewModelScope.launch {
+        messages.tryEmit(try { Backup.exportFoodCsv(ctx, uri) } catch (e: Exception) { "Export failed: ${e.message?.take(100)}" })
+    }
+    fun exportWorkoutsCsv(uri: Uri) = viewModelScope.launch {
+        messages.tryEmit(try { Backup.exportWorkoutsCsv(ctx, uri) } catch (e: Exception) { "Export failed: ${e.message?.take(100)}" })
+    }
+    fun restoreBackup(uri: Uri) = viewModelScope.launch {
+        messages.tryEmit(
+            try {
+                Backup.restoreJson(ctx, uri).also {
+                    targets.value = readTargets()
+                    profile.value = tokens.str("profile") ?: ""
+                    waterGoal.value = waterGoalMl(ctx)
+                    chatStyles.value = listOf("general", "nutrition", "training", "health").associateWith { tokens.str("style_$it") ?: "short" }
+                }
+            } catch (e: Exception) { "Restore failed: ${e.message?.take(100)}" }
+        )
+    }
+
+    // ---- body ----
+    fun addWeight(kg: Double, fatPct: Double?) = viewModelScope.launch {
+        dao.upsertBody(listOf(Body(System.currentTimeMillis(), kg, fatPct, null)))
+        messages.tryEmit("Weight saved")
+    }
+
+    fun saveProfile(s: String) { profile.value = s; tokens.put("profile", s) }
+    /** Clears every chat thread (used by Settings). */
+    fun clearChat() = viewModelScope.launch {
+        sendJob?.cancel(); sendJob?.join()
+        dao.clearChat()
+        dao.clearThreads()
+        File(ctx.filesDir, "chat_images").deleteRecursively()
+        selectThread(ensureThread(coachContext.value))
+    }
+}

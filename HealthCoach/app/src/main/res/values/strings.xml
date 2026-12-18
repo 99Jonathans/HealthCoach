@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Health Coach</string>
+    <string name="shortcut_log_food">Log food</string>
+    <string name="shortcut_log_food_long">Log food in Health Coach</string>
+    <string name="shortcut_ask_coach">Ask Coach</string>
+    <string name="shortcut_ask_coach_long">Ask your AI Coach</string>
+</resources>

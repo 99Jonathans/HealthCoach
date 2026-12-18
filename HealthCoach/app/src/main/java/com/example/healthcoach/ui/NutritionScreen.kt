@@ -1,0 +1,609 @@
+package com.example.healthcoach.ui
+
+import android.Manifest
+import android.app.Activity
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.speech.RecognizerIntent
+import android.content.pm.PackageManager
+import android.net.Uri
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.material.icons.filled.QrCodeScanner
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.BookmarkAdd
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.healthcoach.MainViewModel
+import com.example.healthcoach.Targets
+import com.example.healthcoach.data.*
+import kotlinx.coroutines.launch
+import java.io.File
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import kotlin.math.abs
+
+private class Editor(val food: Food?, val meal: String)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun NutritionScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: () -> Unit) {
+    val food by vm.dayFood.collectAsStateWithLifecycle()
+    val date by vm.selectedDate.collectAsStateWithLifecycle()
+    val targets by vm.targets.collectAsStateWithLifecycle()
+    val recent by vm.recentFoods.collectAsStateWithLifecycle()
+    val water by vm.water.collectAsStateWithLifecycle()
+    val scanned by vm.scanned.collectAsStateWithLifecycle()
+    val busy by vm.busy.collectAsStateWithLifecycle()
+    val custom by vm.customFoods.collectAsStateWithLifecycle()
+    val templates by vm.templates.collectAsStateWithLifecycle()
+    val waterGoal by vm.waterGoal.collectAsStateWithLifecycle()
+    val openPhotoReq by vm.openPhoto.collectAsStateWithLifecycle()
+    val haptic = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+    val ctx = LocalContext.current
+
+    var editor by remember { mutableStateOf<Editor?>(null) }
+    var showTargets by remember { mutableStateOf(false) }
+    var fabOpen by remember { mutableStateOf(false) }
+    var scanning by remember { mutableStateOf(false) }
+    var showLibrary by remember { mutableStateOf(false) }
+    var showSearch by remember { mutableStateOf(false) }
+    var showRecipe by remember { mutableStateOf(false) }
+    var lastMeal by remember { mutableStateOf(suggestedMeal()) } // keeps the meal preset while logging several foods
+    var templateFor by remember { mutableStateOf<String?>(null) }
+    var photoMenu by remember { mutableStateOf(false) }
+    var copying by remember { mutableStateOf<String?>(null) } // source meal being copied
+
+    // widget action / shortcut: open the photo chooser
+    LaunchedEffect(openPhotoReq) { if (openPhotoReq) { photoMenu = true; vm.consumePhoto() } }
+
+    // ---- photo of a meal -> AI ----
+    var photoUri by rememberSaveable { mutableStateOf<Uri?>(null) }
+    val takePicture = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
+        if (ok) photoUri?.let { vm.logPhoto(it, lastMeal) }
+    }
+    val pickGallery = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) vm.logPhoto(uri, lastMeal)
+    }
+    fun startCamera() {
+        val dir = File(ctx.cacheDir, "photos").apply { mkdirs() }
+        val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", File.createTempFile("meal_", ".jpg", dir))
+        photoUri = uri
+        takePicture.launch(uri)
+    }
+    val camPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) startCamera() else vm.say("Camera permission is needed for photos")
+    }
+    fun photo() {
+        if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) startCamera()
+        else camPerm.launch(Manifest.permission.CAMERA)
+    }
+    BackHandler(enabled = scanning) { scanning = false }
+
+    // ---- voice logging (system speech recognizer) -> Dietitian ----
+    val voice = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        val text = r.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+        if (r.resultCode == Activity.RESULT_OK && !text.isNullOrBlank()) vm.voiceLog(text)
+    }
+    fun startVoice() {
+        try {
+            voice.launch(
+                Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                    .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                    .putExtra(RecognizerIntent.EXTRA_PROMPT, "What did you eat?")
+            )
+        } catch (e: ActivityNotFoundException) {
+            vm.say("Voice input is not available on this device")
+        }
+    }
+
+    val today = LocalDate.now()
+    val kcal = food.sumOf { it.kcal }
+    val prot = food.sumOf { it.protein }
+    val carbs = food.sumOf { it.carbs }
+    val fat = food.sumOf { it.fat }
+    val fiber = food.sumOf { it.fiber }
+
+    fun delete(f: Food) {
+        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+        vm.deleteFood(f)
+        scope.launch {
+            if (snackbar.showSnackbar("Removed ${f.text}", actionLabel = "Undo", duration = SnackbarDuration.Short) == SnackbarResult.ActionPerformed)
+                vm.restoreFood(f)
+        }
+    }
+
+    fun savedHint() {
+        scope.launch {
+            if (snackbar.showSnackbar("Saved \u00B7 +250 ml water?", actionLabel = "+250 ml", duration = SnackbarDuration.Short) == SnackbarResult.ActionPerformed)
+                vm.addWater(250)
+        }
+    }
+
+    Box(Modifier.fillMaxSize()) {
+        LazyColumn(
+            Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 120.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            item { DateBar(date, today, { vm.shiftDay(-1) }, { vm.shiftDay(1) }, { vm.goToToday() }) }
+            item {
+                Surface(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable { showSearch = true },
+                    shape = RoundedCornerShape(16.dp), color = Surf2
+                ) {
+                    Row(Modifier.padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Filled.Search, null, tint = Muted)
+                        Spacer(Modifier.width(10.dp))
+                        Text("Search food\u2026", color = Muted)
+                    }
+                }
+            }
+            item { RingsCard(kcal, prot, carbs, fat, fiber, targets) { showTargets = true } }
+            item {
+                WaterCard(
+                    water, waterGoal, { vm.addWater(it) }, { vm.undoWater() },
+                    onSetGoal = { ml -> vm.saveWaterGoal(ml) }
+                )
+            }
+            if (food.isEmpty()) item {
+                AppCard("NOTHING LOGGED YET", Green) {
+                    Text("Pick the fastest way to add your first food.", color = Muted, fontSize = 13.sp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(
+                            Triple("Search", Icons.Filled.Search) { showSearch = true },
+                            Triple("Scan", Icons.Filled.QrCodeScanner) { scanning = true }
+                        ).forEach { (label, icon, action) ->
+                            FilledTonalButton(
+                                onClick = action, Modifier.weight(1f).height(70.dp), shape = RoundedCornerShape(16.dp),
+                                contentPadding = PaddingValues(4.dp)
+                            ) {
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Icon(icon, null)
+                                    Text(label, fontSize = 12.sp)
+                                }
+                            }
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(
+                            Triple("Photo", Icons.Filled.PhotoCamera) { photoMenu = true },
+                            Triple("Manual", Icons.Filled.Add) { editor = Editor(null, lastMeal) }
+                        ).forEach { (label, icon, action) ->
+                            FilledTonalButton(
+                                onClick = action, Modifier.weight(1f).height(70.dp), shape = RoundedCornerShape(16.dp),
+                                contentPadding = PaddingValues(4.dp)
+                            ) {
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Icon(icon, null)
+                                    Text(label, fontSize = 12.sp)
+                                }
+                            }
+                        }
+                    }
+                    OutlinedButton(onClick = { vm.copyYesterday() }, Modifier.fillMaxWidth()) { Text("Copy the previous day's food") }
+                }
+            }
+            if (recent.isNotEmpty() || custom.isNotEmpty()) item {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    SectionTitle("Quick add \u00B7 adds to ${mealLabel(lastMeal)}")
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        custom.take(4).forEach { c ->
+                            AssistChip(
+                                onClick = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); vm.logCustom(c, lastMeal); savedHint() },
+                                label = { Text("\u2605 ${c.name} \u00B7 ${c.kcal}", maxLines = 1) }
+                            )
+                        }
+                        recent.take(6).forEach { f ->
+                            AssistChip(
+                                onClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    vm.addFood(f.text, f.kcal, f.protein, f.carbs, f.fat, lastMeal, fiber = f.fiber)
+                                    savedHint()
+                                },
+                                label = { Text("${f.text} \u00B7 ${f.kcal}", maxLines = 1) },
+                                leadingIcon = { Icon(Icons.Filled.Add, null, Modifier.size(16.dp)) }
+                            )
+                        }
+                    }
+                }
+            }
+            items(MEALS, key = { it }) { meal ->
+                MealCard(
+                    meal, food.filter { (normalizeMeal(it.meal) ?: "snack") == meal },
+                    onAdd = { lastMeal = meal; editor = Editor(null, meal) },
+                    onEdit = { editor = Editor(it, meal) },
+                    onDelete = { delete(it) },
+                    onCopy = { copying = meal },
+                    onSaveTemplate = { templateFor = meal }
+                )
+            }
+            item { Text("Swipe left to delete \u00B7 swipe right or tap to edit", color = Muted, fontSize = 11.sp) }
+        }
+
+        // Expandable FAB
+        Column(
+            Modifier.align(Alignment.BottomEnd).padding(16.dp),
+            horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            AnimatedVisibility(fabOpen, enter = fadeIn() + slideInVertically { it / 2 }, exit = fadeOut() + slideOutVertically { it / 2 }) {
+                Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    ExtendedFloatingActionButton(
+                        text = { Text("Ask Dietitian") }, icon = { Icon(Icons.Filled.AutoAwesome, null) },
+                        onClick = { fabOpen = false; onAskCoach() }, containerColor = Surf2
+                    )
+                    ExtendedFloatingActionButton(
+                        text = { Text("Photo of meal") }, icon = { Icon(Icons.Filled.PhotoCamera, null) },
+                        onClick = { fabOpen = false; photoMenu = true }, containerColor = Surf2
+                    )
+                    ExtendedFloatingActionButton(
+                        text = { Text("Scan barcode") }, icon = { Icon(Icons.Filled.QrCodeScanner, null) },
+                        onClick = { fabOpen = false; scanning = true }, containerColor = Surf2
+                    )
+                    ExtendedFloatingActionButton(
+                        text = { Text("Voice log") }, icon = { Icon(Icons.Filled.Mic, null) },
+                        onClick = { fabOpen = false; startVoice() }, containerColor = Surf2
+                    )
+                    ExtendedFloatingActionButton(
+                        text = { Text("My foods & templates") }, icon = { Icon(Icons.Filled.Star, null) },
+                        onClick = { fabOpen = false; showLibrary = true }, containerColor = Surf2
+                    )
+                    ExtendedFloatingActionButton(
+                        text = { Text("Add food manually") }, icon = { Icon(Icons.Filled.Add, null) },
+                        onClick = { fabOpen = false; editor = Editor(null, lastMeal) }, containerColor = Surf2
+                    )
+                }
+            }
+            FloatingActionButton(
+                onClick = { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); fabOpen = !fabOpen },
+                containerColor = Green, contentColor = Color.Black
+            ) { Icon(if (fabOpen) Icons.Filled.Close else Icons.Filled.Add, if (fabOpen) "Close" else "Add") }
+        }
+
+        busy?.let {
+            Surface(
+                Modifier.align(Alignment.TopCenter).padding(top = 8.dp), shape = RoundedCornerShape(24.dp),
+                color = Surf2, shadowElevation = 6.dp
+            ) {
+                Row(
+                    Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                    Text(it, fontSize = 13.sp)
+                }
+            }
+        }
+        if (scanning) BarcodeScannerScreen(onCode = { scanning = false; vm.lookupBarcode(it) }, onClose = { scanning = false })
+    }
+
+    editor?.let { e ->
+        FoodEditorDialog(
+            initial = e.food, defaultMeal = e.meal, onDismiss = { editor = null },
+            onSave = { name, k, p, c, f, fib, meal, fav ->
+                if (e.food == null) {
+                    vm.addFood(name, k, p, c, f, meal, fiber = fib)
+                    lastMeal = meal; savedHint()
+                    if (fav) vm.saveFavorite(name, k, p, c, f, fib)
+                } else vm.updateFood(e.food.copy(text = name, kcal = k, protein = p, carbs = c, fat = f, fiber = fib, meal = meal))
+            },
+            onDelete = e.food?.let { f -> { editor = null; delete(f) } }
+        )
+    }
+    if (showTargets) TargetsDialog(targets, { showTargets = false }) { k, p, c, f -> vm.saveTargets(k, p, c, f) }
+    scanned?.let { p ->
+        PortionDialog(p, onDismiss = { vm.dismissScan() }) { n, k, pr, c, f, fib, m -> vm.addFood(n, k, pr, c, f, m, fiber = fib); lastMeal = m; savedHint() }
+    }
+    if (showSearch) FoodSearchDialog(
+        recent, custom, online = vm.isOnline(), search = { vm.searchFoods(it) },
+        onLogRecent = { f ->
+            showSearch = false
+            vm.addFood(f.text, f.kcal, f.protein, f.carbs, f.fat, lastMeal, fiber = f.fiber); savedHint()
+        },
+        onLogCustom = { c -> showSearch = false; vm.logCustom(c, lastMeal); savedHint() },
+        onPickProduct = { p -> showSearch = false; vm.scanned.value = p },
+        onDismiss = { showSearch = false }
+    )
+    if (showRecipe) RecipeDialog(onDismiss = { showRecipe = false }) { n, k, p, c, f, fib ->
+        vm.saveFavorite(n, k, p, c, f, fib)
+        vm.say("Recipe saved to My foods")
+    }
+    if (showLibrary) MyFoodsDialog(
+        custom, templates, onNewRecipe = { showLibrary = false; showRecipe = true },
+        onLogCustom = { vm.logCustom(it) },
+        onDeleteCustom = { c ->
+            vm.deleteCustom(c)
+            scope.launch {
+                if (snackbar.showSnackbar("Removed ${c.name}", actionLabel = "Undo", duration = SnackbarDuration.Short) == SnackbarResult.ActionPerformed)
+                    vm.restoreCustom(c)
+            }
+        },
+        onApplyTemplate = { vm.applyTemplate(it) },
+        onDeleteTemplate = { t ->
+            vm.deleteTemplate(t)
+            scope.launch {
+                if (snackbar.showSnackbar("Removed ${t.name}", actionLabel = "Undo", duration = SnackbarDuration.Short) == SnackbarResult.ActionPerformed)
+                    vm.restoreTemplate(t)
+            }
+        },
+        onDismiss = { showLibrary = false }
+    )
+    templateFor?.let { m ->
+        NameDialog("Save as template", "Usual ${mealLabel(m).lowercase()}", onDismiss = { templateFor = null }) { name ->
+            vm.saveTemplate(name, m, food.filter { (normalizeMeal(it.meal) ?: "snack") == m })
+        }
+    }
+    if (photoMenu) {
+        ModalBottomSheet(onDismissRequest = { photoMenu = false }, containerColor = Surf) {
+            Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Meal photo", style = MaterialTheme.typography.titleLarge)
+                Text("The photo is analysed by the AI and logged to the meal you choose.", color = Muted, fontSize = 12.sp)
+                FilledTonalButton(onClick = { photoMenu = false; photo() }, Modifier.fillMaxWidth()) {
+                    Icon(Icons.Filled.PhotoCamera, null); Spacer(Modifier.width(8.dp)); Text("Take photo")
+                }
+                OutlinedButton(
+                    onClick = {
+                        photoMenu = false
+                        pickGallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                    }, Modifier.fillMaxWidth()
+                ) { Text("Choose from gallery") }
+                TextButton(onClick = { photoMenu = false }, Modifier.fillMaxWidth()) { Text("Cancel") }
+            }
+        }
+    }
+    copying?.let { source ->
+        val entries = food.filter { (normalizeMeal(it.meal) ?: "snack") == source }
+        AlertDialog(
+            onDismissRequest = { copying = null },
+            title = { Text("Copy ${mealLabel(source)}") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Copy ${entries.size} items to:", color = Muted, fontSize = 13.sp)
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        MEALS.forEach { m ->
+                            FilterChip(selected = false, onClick = {
+                                vm.copyMeal(entries, m); lastMeal = m; copying = null; savedHint()
+                            }, label = { Text(mealLabel(m)) })
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { copying = null }) { Text("Cancel") } }
+        )
+    }
+}
+
+@Composable
+private fun DateBar(date: LocalDate, today: LocalDate, onPrev: () -> Unit, onNext: () -> Unit, onToday: () -> Unit) {
+    val label = when (date) {
+        today -> "Today"
+        today.minusDays(1) -> "Yesterday"
+        else -> date.format(DateTimeFormatter.ofPattern("EEE, d MMM"))
+    }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        IconButton(onClick = onPrev) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Previous day") }
+        Column(Modifier.weight(1f).clickable(onClick = onToday), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(label, style = MaterialTheme.typography.titleLarge)
+            Text("Nutrition", color = Muted, fontSize = 12.sp)
+        }
+        IconButton(onClick = onNext, enabled = date < today) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Next day") }
+    }
+}
+
+@Composable
+private fun RingsCard(kcal: Int, p: Int, c: Int, f: Int, fiber: Int, t: Targets, onSetTargets: () -> Unit) {
+    fun frac(v: Int, target: Int) = if (target > 0) v.toFloat() / target else 0f
+    val over = t.kcal > 0 && kcal > t.kcal
+    AppCard {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            ConcentricRings(
+                listOf(
+                    RingSpec(frac(kcal, t.kcal), if (over) Warn else Pink),
+                    RingSpec(frac(p, t.protein), Blue),
+                    RingSpec(frac(c, t.carbs), Orange),
+                    RingSpec(frac(f, t.fat), Purple)
+                ),
+                Modifier.size(150.dp)
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(if (t.kcal > 0) "${abs(t.kcal - kcal)}" else "$kcal", fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                    Text(if (t.kcal > 0) (if (over) "kcal over" else "kcal left") else "kcal", color = Muted, fontSize = 11.sp)
+                }
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                LegendRow("Calories", Pink, "$kcal", t.kcal, " kcal")
+                LegendRow("Protein", Blue, "$p", t.protein, " g")
+                LegendRow("Carbs", Orange, "$c", t.carbs, " g")
+                LegendRow("Fat", Purple, "$f", t.fat, " g")
+            }
+        }
+        Text("Fiber $fiber g", color = Muted, fontSize = 12.sp)
+        TextButton(onClick = onSetTargets, contentPadding = PaddingValues(0.dp)) {
+            Text(if (t.kcal == 0) "Set daily targets" else "Edit daily targets", fontSize = 13.sp)
+        }
+    }
+}
+
+@Composable
+private fun LegendRow(label: String, color: Color, value: String, target: Int, unit: String) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(8.dp).background(color, CircleShape))
+        Spacer(Modifier.width(8.dp))
+        Column {
+            Text(label, color = Muted, fontSize = 11.sp)
+            Text(if (target > 0) "$value / $target$unit" else "$value$unit", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        }
+    }
+}
+
+@Composable
+private fun MealCard(
+    meal: String, entries: List<Food>, onAdd: () -> Unit, onEdit: (Food) -> Unit, onDelete: (Food) -> Unit,
+    onCopy: () -> Unit, onSaveTemplate: () -> Unit
+) {
+    AppCard {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("${mealEmoji(meal)}  ${mealLabel(meal)}", Modifier.weight(1f), fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            Text("${entries.sumOf { it.kcal }} kcal", color = Muted, fontSize = 13.sp)
+            if (entries.isNotEmpty()) IconButton(onClick = onCopy, Modifier.size(36.dp)) {
+                Icon(Icons.Filled.ContentCopy, "Copy to another meal", tint = Muted)
+            }
+            if (entries.isNotEmpty()) IconButton(onClick = onSaveTemplate, Modifier.size(36.dp)) {
+                Icon(Icons.Filled.BookmarkAdd, "Save as template", tint = Muted)
+            }
+            IconButton(onClick = onAdd, Modifier.size(36.dp)) { Icon(Icons.Filled.Add, "Add to ${mealLabel(meal)}", tint = Green) }
+        }
+        if (entries.isEmpty()) Text("Nothing logged \u2014 tap + to add", color = Muted, fontSize = 13.sp)
+        entries.forEach { f -> key(f.id) { FoodEntryRow(f, { onEdit(f) }, { onDelete(f) }) } }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun FoodEntryRow(f: Food, onEdit: () -> Unit, onDelete: () -> Unit) {
+    val state = rememberSwipeToDismissBoxState(confirmValueChange = { v ->
+        when (v) {
+            SwipeToDismissBoxValue.EndToStart -> { onDelete(); true }   // swipe left = delete (with Undo)
+            SwipeToDismissBoxValue.StartToEnd -> { onEdit(); false }    // swipe right = edit, the row snaps back
+            else -> false
+        }
+    })
+    SwipeToDismissBox(
+        state = state,
+        backgroundContent = {
+            val right = state.dismissDirection == SwipeToDismissBoxValue.StartToEnd
+            val tint = if (right) Blue else Warn
+            Box(
+                Modifier.fillMaxSize().clip(RoundedCornerShape(10.dp)).background(tint.copy(alpha = 0.22f)).padding(horizontal = 16.dp),
+                contentAlignment = if (right) Alignment.CenterStart else Alignment.CenterEnd
+            ) { Icon(if (right) Icons.Filled.Edit else Icons.Filled.Delete, if (right) "Edit" else "Delete", tint = tint) }
+        }
+    ) {
+        Row(
+            Modifier.fillMaxWidth().background(Surf).clickable(onClick = onEdit).padding(vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(f.text, fontSize = 14.sp, maxLines = 1)
+                Text("P ${f.protein} \u00B7 C ${f.carbs} \u00B7 F ${f.fat}" + if (f.fiber > 0) " \u00B7 fiber ${f.fiber}" else "", color = Muted, fontSize = 11.sp)
+            }
+            Text("${f.kcal}", fontWeight = FontWeight.SemiBold)
+            Text(" kcal", color = Muted, fontSize = 11.sp)
+        }
+    }
+}
+
+@Composable
+private fun FoodEditorDialog(
+    initial: Food?, defaultMeal: String, onDismiss: () -> Unit,
+    onSave: (String, Int, Int, Int, Int, Int, String, Boolean) -> Unit,
+    onDelete: (() -> Unit)? = null
+) {
+    var name by remember { mutableStateOf(initial?.text ?: "") }
+    var kcal by remember { mutableStateOf(initial?.kcal?.toString() ?: "") }
+    var protein by remember { mutableStateOf(initial?.protein?.toString() ?: "") }
+    var carbs by remember { mutableStateOf(initial?.carbs?.toString() ?: "") }
+    var fat by remember { mutableStateOf(initial?.fat?.toString() ?: "") }
+    var fiber by remember { mutableStateOf(initial?.fiber?.takeIf { it > 0 }?.toString() ?: "") }
+    var meal by remember { mutableStateOf(normalizeMeal(initial?.meal) ?: defaultMeal) }
+    var fav by remember { mutableStateOf(false) }
+
+    AppSheet(
+        title = if (initial == null) "Add food" else "Edit food", onDismiss = onDismiss,
+        confirmEnabled = name.isNotBlank() && kcal.isNotEmpty(),
+        onConfirm = {
+            onSave(
+                name.trim(), kcal.toIntOrNull() ?: 0, protein.toIntOrNull() ?: 0,
+                carbs.toIntOrNull() ?: 0, fat.toIntOrNull() ?: 0, fiber.toIntOrNull() ?: 0, meal, fav
+            )
+        }
+    ) {
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            MEALS.forEach { m -> FilterChip(selected = meal == m, onClick = { meal = m }, label = { Text(mealLabel(m)) }) }
+        }
+        OutlinedTextField(name, { name = it.take(60) }, Modifier.fillMaxWidth(), label = { Text("Name") }, singleLine = true)
+        NumField("Calories (kcal)", kcal, Modifier.fillMaxWidth()) { kcal = it }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            NumField("Protein g", protein, Modifier.weight(1f)) { protein = it }
+            NumField("Carbs g", carbs, Modifier.weight(1f)) { carbs = it }
+            NumField("Fat g", fat, Modifier.weight(1f)) { fat = it }
+        }
+        NumField("Fiber g (optional)", fiber, Modifier.fillMaxWidth()) { fiber = it }
+        if (initial == null) Row(Modifier.fillMaxWidth().clickable { fav = !fav }, verticalAlignment = Alignment.CenterVertically) {
+            Checkbox(fav, { fav = it })
+            Text("Save to My foods", fontSize = 14.sp)
+        }
+        if (onDelete != null) {
+            TextButton(onClick = onDelete, contentPadding = PaddingValues(0.dp)) {
+                Icon(Icons.Filled.Delete, null, Modifier.size(18.dp), tint = Warn)
+                Spacer(Modifier.width(6.dp))
+                Text("Delete this food", color = Warn)
+            }
+        }
+    }
+}
+
+@Composable
+private fun TargetsDialog(initial: Targets, onDismiss: () -> Unit, onSave: (Int, Int, Int, Int) -> Unit) {
+    fun s(v: Int) = if (v > 0) v.toString() else ""
+    var kcal by remember { mutableStateOf(s(initial.kcal)) }
+    var protein by remember { mutableStateOf(s(initial.protein)) }
+    var carbs by remember { mutableStateOf(s(initial.carbs)) }
+    var fat by remember { mutableStateOf(s(initial.fat)) }
+    AppSheet(
+        title = "Daily targets", onDismiss = onDismiss,
+        onConfirm = { onSave(kcal.toIntOrNull() ?: 0, protein.toIntOrNull() ?: 0, carbs.toIntOrNull() ?: 0, fat.toIntOrNull() ?: 0) }
+    ) {
+        NumField("Calories (kcal)", kcal, Modifier.fillMaxWidth()) { kcal = it }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            NumField("Protein g", protein, Modifier.weight(1f)) { protein = it }
+            NumField("Carbs g", carbs, Modifier.weight(1f)) { carbs = it }
+            NumField("Fat g", fat, Modifier.weight(1f)) { fat = it }
+        }
+        Text("Leave a field empty to clear that target.", color = Muted, fontSize = 12.sp)
+    }
+}

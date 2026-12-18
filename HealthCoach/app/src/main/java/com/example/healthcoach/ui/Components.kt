@@ -1,0 +1,160 @@
+package com.example.healthcoach.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.*
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateIntAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.unit.TextUnit
+import kotlinx.coroutines.delay
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.healthcoach.data.Daily
+import kotlin.math.roundToInt
+
+fun hm(min: Long) = "${min / 60}h ${min % 60}m"
+
+/**
+ * App-computed sleep score (0-100), NOT a medical value:
+ * 55 pts duration (8 h = full), 30 pts restorative share (deep + REM >= 40% = full), 15 pts efficiency (>= 90% = full).
+ */
+fun sleepScore(d: Daily): Int = sleepParts(d).sumOf { it.points }.coerceIn(0, 100)
+
+fun scoreLabel(s: Int) = when {
+    s >= 85 -> "Excellent"
+    s >= 70 -> "Good"
+    s >= 50 -> "Fair"
+    else -> "Poor"
+}
+
+fun scoreColor(s: Int): Color = when {
+    s >= 85 -> Green
+    s >= 70 -> Blue
+    s >= 50 -> Orange
+    else -> Warn
+}
+
+@Composable
+fun Stat(label: String, value: String, sub: String = "") {
+    Column {
+        Text(label, color = Muted, fontSize = 12.sp)
+        Text(value, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+        if (sub.isNotEmpty()) Text(sub, color = Muted, fontSize = 11.sp)
+    }
+}
+
+@Composable
+fun ScreenHeader(title: String, subtitle: String? = null, actions: @Composable RowScope.() -> Unit = {}) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.headlineMedium)
+            if (subtitle != null) Text(subtitle, color = Muted, fontSize = 13.sp)
+        }
+        actions()
+    }
+}
+
+@Composable
+fun SectionTitle(text: String) {
+    Text(text.uppercase(), color = Muted, style = MaterialTheme.typography.labelSmall)
+}
+
+enum class CardStyle { Flat, Outlined, Elevated }
+
+/**
+ * Standard card: 18 dp padding, soft 1 dp border (Outlined, default), optional haptic click and trailing action.
+ * [enterIndex] >= 0 fades/slides the card in with a 40 ms stagger per index.
+ */
+@Composable
+fun AppCard(
+    title: String? = null, accent: Color = Muted, onClick: (() -> Unit)? = null,
+    trailing: (@Composable () -> Unit)? = null, style: CardStyle = CardStyle.Outlined, enterIndex: Int = -1,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val haptic = LocalHapticFeedback.current
+    val enter = remember { Animatable(if (enterIndex >= 0) 0f else 1f) }
+    LaunchedEffect(Unit) {
+        if (enterIndex >= 0) { delay(enterIndex * 40L); enter.animateTo(1f, tween(320)) }
+    }
+    Card(
+        Modifier.fillMaxWidth()
+            .graphicsLayer { alpha = enter.value; translationY = (1f - enter.value) * 24f }
+            .clip(CardShape)
+            .then(
+                if (onClick != null) Modifier.clickable {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onClick()
+                } else Modifier
+            ),
+        shape = CardShape,
+        colors = CardDefaults.cardColors(containerColor = if (style == CardStyle.Elevated) Surf2 else Surf),
+        border = if (style == CardStyle.Outlined) BorderStroke(1.dp, Surf2) else null,
+        elevation = CardDefaults.cardElevation(defaultElevation = if (style == CardStyle.Elevated) Elevation.mid else Elevation.flat)
+    ) {
+        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (title != null || trailing != null) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(title.orEmpty().uppercase(), Modifier.weight(1f), color = accent, style = MaterialTheme.typography.labelSmall)
+                    trailing?.invoke()
+                }
+            }
+            content()
+        }
+    }
+}
+
+/** Number that counts up/down smoothly when [value] changes (e.g. on tab load). */
+@Composable
+fun AnimatedNumber(value: Int, size: TextUnit, color: Color = Color.Unspecified, format: (Int) -> String = { it.toString() }) {
+    val v by animateIntAsState(value, tween(800, easing = FastOutSlowInEasing), label = "num")
+    Text(format(v), fontSize = size, fontWeight = FontWeight.Bold, color = color)
+}
+
+@Composable
+fun EmptyState(icon: ImageVector, title: String, text: String, actionLabel: String? = null, onAction: (() -> Unit)? = null) {
+    Column(
+        Modifier.fillMaxWidth().padding(vertical = 32.dp, horizontal = 24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Box(Modifier.size(64.dp).background(Surf2, CircleShape), contentAlignment = Alignment.Center) {
+            Icon(icon, null, tint = Green, modifier = Modifier.size(30.dp))
+        }
+        Spacer(Modifier.height(4.dp))
+        Text(title, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+        Text(text, color = Muted, fontSize = 13.sp, textAlign = TextAlign.Center)
+        if (actionLabel != null && onAction != null) {
+            Spacer(Modifier.height(4.dp))
+            Button(onClick = onAction) { Text(actionLabel) }
+        }
+    }
+}
+
+@Composable
+fun NumField(label: String, value: String, modifier: Modifier = Modifier, onChange: (String) -> Unit) {
+    OutlinedTextField(
+        value, { onChange(it.filter(Char::isDigit).take(5)) }, modifier,
+        label = { Text(label, maxLines = 1) }, singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+    )
+}

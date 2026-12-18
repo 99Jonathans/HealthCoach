@@ -1,0 +1,68 @@
+import java.util.Properties
+
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+    id("org.jetbrains.kotlin.plugin.compose")
+    id("com.google.devtools.ksp")
+}
+
+val lp = Properties().apply {
+    val f = rootProject.file("local.properties")
+    if (f.exists()) f.inputStream().use { load(it) }
+}
+fun p(k: String, d: String = "") = lp.getProperty(k, d).trim()
+
+android {
+    namespace = "com.example.healthcoach"
+    compileSdk = 35
+    defaultConfig {
+        applicationId = "com.example.healthcoach"
+        minSdk = 28
+        targetSdk = 35
+        versionCode = 1
+        versionName = "1.0"
+        buildConfigField("String", "STRAVA_CLIENT_ID", "\"${p("STRAVA_CLIENT_ID")}\"")
+        buildConfigField("String", "STRAVA_CLIENT_SECRET", "\"${p("STRAVA_CLIENT_SECRET")}\"")
+        buildConfigField("String", "WITHINGS_CLIENT_ID", "\"${p("WITHINGS_CLIENT_ID")}\"")
+        buildConfigField("String", "WITHINGS_CLIENT_SECRET", "\"${p("WITHINGS_CLIENT_SECRET")}\"")
+        buildConfigField("String", "AI_API_KEY", "\"${p("AI_API_KEY")}\"")
+        buildConfigField("String", "AI_BASE_URL", "\"${p("AI_BASE_URL", "https://generativelanguage.googleapis.com/v1beta/openai")}\"")
+        buildConfigField("String", "AI_MODEL", "\"${p("AI_MODEL", "gemini-2.5-flash")}\"")
+    }
+    buildFeatures { compose = true; buildConfig = true }
+    compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
+    kotlinOptions { jvmTarget = "17" }
+    packaging { resources.excludes += "/META-INF/{AL2.0,LGPL2.1}" }
+}
+
+dependencies {
+    implementation("androidx.core:core-ktx:1.15.0")
+    implementation("androidx.activity:activity-compose:1.9.3")
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
+    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
+    implementation(platform("androidx.compose:compose-bom:2024.10.01"))
+    implementation("androidx.compose.ui:ui")
+    implementation("androidx.compose.material3:material3")
+    implementation("androidx.compose.material:material-icons-extended")
+    implementation("androidx.room:room-runtime:2.6.1")
+    implementation("androidx.room:room-ktx:2.6.1")
+    ksp("androidx.room:room-compiler:2.6.1")
+    implementation("androidx.work:work-runtime-ktx:2.9.1")
+    implementation("androidx.health.connect:connect-client:1.1.0-alpha10")
+    implementation("androidx.security:security-crypto:1.1.0-alpha06")
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+
+    // Home-screen widget (Glance)
+    implementation("androidx.glance:glance-appwidget:1.1.1")
+    // Barcode scanner: CameraX + ML Kit (bundled model, works without Google Play services)
+    implementation("androidx.camera:camera-core:1.4.1")
+    implementation("androidx.camera:camera-camera2:1.4.1")
+    implementation("androidx.camera:camera-lifecycle:1.4.1")
+    implementation("androidx.camera:camera-view:1.4.1")
+    // CameraX returns Guava ListenableFuture; keep it on the compile classpath (already present at runtime).
+    implementation("com.google.guava:guava:31.1-android")
+    implementation("com.google.mlkit:barcode-scanning:17.3.0")
+}

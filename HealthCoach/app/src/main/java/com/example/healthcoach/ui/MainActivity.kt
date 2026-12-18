@@ -1,0 +1,173 @@
+package com.example.healthcoach.ui
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FitnessCenter
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Bedtime
+import androidx.compose.material.icons.filled.Restaurant
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.healthcoach.MainViewModel
+import kotlinx.coroutines.flow.collectLatest
+
+class MainActivity : ComponentActivity() {
+    private val vm: MainViewModel by viewModels()
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        handleIntent(intent)
+        setContent { AppTheme { Root(vm) } }
+    }
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIntent(intent)
+    }
+
+    /** Handles share targets (LiftOff text/JSON/CSV), app shortcuts and widget actions. */
+    private fun handleIntent(intent: android.content.Intent?) {
+        intent ?: return
+        when (intent.action) {
+            android.content.Intent.ACTION_SEND -> {
+                val text = intent.getStringExtra(android.content.Intent.EXTRA_TEXT)
+                if (!text.isNullOrBlank()) vm.importSharedText(text)
+            }
+            else -> {
+                if (intent.getBooleanExtra("open_photo", false)) {
+                    vm.requestPhoto()
+                    vm.requestTab(1)
+                }
+                if (intent.hasExtra("tab")) vm.requestTab(intent.getIntExtra("tab", 0))
+                intent.getStringExtra("persona")?.let { vm.setCoachContext(it) }
+            }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        vm.onResumed()
+        vm.refreshConnections()
+        vm.syncIfStale()
+    }
+}
+
+private class TabDef(val label: String, val icon: ImageVector)
+
+private val TABS = listOf(
+    TabDef("Today", Icons.Filled.Home),
+    TabDef("Nutrition", Icons.Filled.Restaurant),
+    TabDef("Training", Icons.Filled.FitnessCenter),
+    TabDef("Health", Icons.Filled.Favorite),
+    TabDef("Coach", Icons.Filled.AutoAwesome)
+)
+
+private const val TAB_COACH = 4
+
+@Composable
+fun Root(vm: MainViewModel) {
+    var tab by rememberSaveable { mutableStateOf(0) }
+    var showSettings by rememberSaveable { mutableStateOf(false) }
+    val snackbar = remember { SnackbarHostState() }
+    val haptic = LocalHapticFeedback.current
+    val persona by vm.coachContext.collectAsStateWithLifecycle()
+    val onboarded by vm.onboarded.collectAsStateWithLifecycle()
+    val pendingTab by vm.pendingTab.collectAsStateWithLifecycle()
+    LaunchedEffect(pendingTab) { pendingTab?.let { tab = it; vm.consumeTab() } }
+    val personaIcon = when (persona) {
+        "nutrition" -> Icons.Filled.Restaurant
+        "training" -> Icons.Filled.FitnessCenter
+        "health" -> Icons.Filled.Bedtime
+        else -> Icons.Filled.AutoAwesome
+    }
+
+    // App-wide snackbar: sync results, import results, errors ... (works on every tab)
+    LaunchedEffect(Unit) { vm.messages.collectLatest { snackbar.showSnackbar(it) } }
+    BackHandler(enabled = showSettings || tab != 0) { if (showSettings) showSettings = false else tab = 0 }
+
+    if (!onboarded) {
+        Surface(color = Bg, modifier = Modifier.fillMaxSize()) { OnboardingScreen(vm) }
+        return
+    }
+
+    /** "Ask Coach" buttons: open the Coach tab with the matching persona. */
+    fun askCoach(context: String) { vm.setCoachContext(context); showSettings = false; tab = TAB_COACH }
+
+    Scaffold(
+        containerColor = Bg,
+        snackbarHost = { SnackbarHost(snackbar) },
+        bottomBar = {
+            NavigationBar(containerColor = Surf) {
+                TABS.forEachIndexed { i, t ->
+                    NavigationBarItem(
+                        selected = !showSettings && tab == i,
+                        onClick = {
+                            if (showSettings || tab != i) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            tab = i; showSettings = false
+                        },
+                        icon = { Icon(if (i == TAB_COACH && tab == TAB_COACH && !showSettings) personaIcon else t.icon, t.label) },
+                        label = { Text(t.label, fontSize = 11.sp, maxLines = 1) },
+                        colors = NavigationBarItemDefaults.colors(
+                            selectedIconColor = Green, selectedTextColor = Green, indicatorColor = Green.copy(alpha = 0.16f),
+                            unselectedIconColor = Muted, unselectedTextColor = Muted
+                        )
+                    )
+                }
+            }
+        }
+    ) { pad ->
+        Box(Modifier.fillMaxSize().padding(pad).statusBarsPadding()) {
+            AnimatedContent(
+                targetState = if (showSettings) -1 else tab,
+                transitionSpec = {
+                    val dir = if (targetState > initialState) 1 else -1
+                    (fadeIn(tween(220)) + slideInHorizontally(tween(260)) { dir * it / 8 }) togetherWith
+                        (fadeOut(tween(140)) + slideOutHorizontally(tween(260)) { -dir * it / 8 })
+                },
+                label = "page"
+            ) { page ->
+                when (page) {
+                    -1 -> Column(Modifier.fillMaxSize()) {
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(onClick = { showSettings = false }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
+                            Text("Sources & settings", style = MaterialTheme.typography.titleMedium)
+                        }
+                        Box(Modifier.weight(1f)) { SettingsScreen(vm) }
+                    }
+                    0 -> DashboardScreen(vm, onNavigate = { tab = it }, onOpenSettings = { showSettings = true })
+                    1 -> NutritionScreen(vm, snackbar, onAskCoach = { askCoach("nutrition") })
+                    2 -> TrainingScreen(vm, snackbar, onAskCoach = { askCoach("training") })
+                    3 -> HealthScreen(vm, onAskCoach = { askCoach("health") }, onOpenSettings = { showSettings = true })
+                    else -> ChatScreen(vm)
+                }
+            }
+        }
+    }
+}

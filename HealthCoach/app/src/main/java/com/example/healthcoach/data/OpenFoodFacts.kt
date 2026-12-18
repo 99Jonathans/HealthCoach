@@ -1,0 +1,60 @@
+package com.example.healthcoach.data
+
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import okhttp3.Request
+import java.io.IOException
+import kotlin.math.roundToInt
+
+/** Nutrition per 100 g from Open Food Facts. */
+data class Product(
+    val name: String, val kcal100: Double, val protein100: Double, val carbs100: Double, val fat100: Double,
+    val servingG: Int?, val fiber100: Double = 0.0
+)
+
+object OpenFoodFacts {
+    /** Returns null if the product is unknown or has no energy value. */
+    suspend fun fetch(code: String): Product? {
+        val clean = code.filter { it.isDigit() }
+        if (clean.isEmpty()) return null
+        val url = "https://world.openfoodfacts.org/api/v2/product/$clean.json?fields=product_name,brands,serving_quantity,nutriments"
+        val j = try {
+            Http.json(Request.Builder().url(url).header("User-Agent", "HealthCoach/1.0 (Android personal app)").build()).jsonObject
+        } catch (e: IOException) {
+            if (e.message?.startsWith("HTTP 404") == true) return null else throw e
+        }
+        if (j["status"].lng() != 1L) return null
+        val p = j["product"]?.jsonObject ?: return null
+        val n = p["nutriments"]?.jsonObject ?: return null
+        val kcal = n["energy-kcal_100g"].dbl() ?: n["energy_100g"].dbl()?.div(4.184) ?: return null
+        val name = p["product_name"].str()?.takeIf { it.isNotBlank() } ?: "Product $clean"
+        val brand = p["brands"].str()?.substringBefore(',')?.trim()?.takeIf { it.isNotBlank() }
+        return Product(
+            listOfNotNull(name, brand?.let { "($it)" }).joinToString(" ").take(60), kcal,
+            n["proteins_100g"].dbl() ?: 0.0, n["carbohydrates_100g"].dbl() ?: 0.0, n["fat_100g"].dbl() ?: 0.0,
+            p["serving_quantity"].dbl()?.roundToInt()?.takeIf { it > 0 },
+            fiber100 = n["fiber_100g"].dbl() ?: 0.0
+        )
+    }
+
+    /** Name search; returns products that have an energy value (per 100 g). */
+    suspend fun search(query: String): List<Product> {
+        val q = java.net.URLEncoder.encode(query.trim(), "UTF-8")
+        val url = "https://world.openfoodfacts.org/cgi/search.pl?search_terms=$q&search_simple=1&action=process&json=1" +
+            "&page_size=15&fields=product_name,brands,serving_quantity,nutriments"
+        val j = Http.json(Request.Builder().url(url).header("User-Agent", "HealthCoach/1.0 (Android personal app)").build()).jsonObject
+        return j["products"]?.jsonArray?.mapNotNull { e ->
+            val p = e.jsonObject
+            val n = p["nutriments"]?.jsonObject ?: return@mapNotNull null
+            val kcal = n["energy-kcal_100g"].dbl() ?: n["energy_100g"].dbl()?.div(4.184) ?: return@mapNotNull null
+            val name = p["product_name"].str()?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            val brand = p["brands"].str()?.substringBefore(',')?.trim()?.takeIf { it.isNotBlank() }
+            Product(
+                listOfNotNull(name, brand?.let { "($it)" }).joinToString(" ").take(60), kcal,
+                n["proteins_100g"].dbl() ?: 0.0, n["carbohydrates_100g"].dbl() ?: 0.0, n["fat_100g"].dbl() ?: 0.0,
+                p["serving_quantity"].dbl()?.roundToInt()?.takeIf { it > 0 },
+                fiber100 = n["fiber_100g"].dbl() ?: 0.0
+            )
+        } ?: emptyList()
+    }
+}

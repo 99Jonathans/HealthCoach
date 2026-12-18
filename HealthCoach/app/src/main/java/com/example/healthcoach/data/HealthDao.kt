@@ -1,0 +1,117 @@
+package com.example.healthcoach.data
+
+import androidx.room.Dao
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import androidx.room.Update
+import kotlinx.coroutines.flow.Flow
+
+@Dao
+interface HealthDao {
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun upsertDaily(d: Daily)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun upsertBody(l: List<Body>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun upsertWorkouts(l: List<Workout>)
+    @Insert suspend fun addFood(f: Food): Long
+    @Insert suspend fun addFoods(l: List<Food>)
+    @Insert suspend fun addChat(c: Chat): Long
+
+    // ---- food ----
+    @Update suspend fun updateFood(f: Food)
+    @Query("SELECT * FROM food WHERE id = :id") suspend fun foodById(id: Long): Food?
+    @Query("DELETE FROM food WHERE id = :id") suspend fun deleteFood(id: Long)
+    @Query("UPDATE food SET hcId = :hc WHERE id = :id") suspend fun setFoodHcId(id: Long, hc: String?)
+    @Query("DELETE FROM workout WHERE id = :id") suspend fun deleteWorkout(id: Long)
+
+    /** Last 8 distinct foods (by name) for quick-add. */
+    @Query("SELECT * FROM food WHERE id IN (SELECT MAX(id) FROM food GROUP BY text) ORDER BY id DESC LIMIT 8")
+    fun recentFoods(): Flow<List<Food>>
+    @Query("SELECT DISTINCT date FROM food WHERE date >= :from") fun foodDays(from: String): Flow<List<String>>
+
+    // ---- water ----
+    @Insert suspend fun addWater(w: WaterEntry): Long
+    @Query("UPDATE water SET hcId = :hc WHERE id = :id") suspend fun setWaterHcId(id: Long, hc: String?)
+    @Query("SELECT COALESCE(SUM(amountMl), 0) FROM water WHERE date = :d") fun waterTotal(d: String): Flow<Int>
+    @Query("SELECT COALESCE(SUM(amountMl), 0) FROM water WHERE date = :d") suspend fun waterTotalNow(d: String): Int
+    @Query("SELECT * FROM water WHERE date >= :from ORDER BY ts") suspend fun waterSince(from: String): List<WaterEntry>
+    @Query("SELECT * FROM water WHERE date = :d ORDER BY ts DESC LIMIT 1") suspend fun lastWater(d: String): WaterEntry?
+    @Query("DELETE FROM water WHERE id = :id") suspend fun deleteWater(id: Long)
+
+    // ---- weekly reports ----
+    @Insert suspend fun addReport(r: Report)
+    @Query("SELECT * FROM report ORDER BY createdTs DESC") fun reports(): Flow<List<Report>>
+    @Query("DELETE FROM report WHERE id = :id") suspend fun deleteReport(id: Long)
+    @Query("DELETE FROM report WHERE kind = :kind AND weekStart = :start") suspend fun deleteReportByDay(kind: String, start: String)
+
+    @Query(
+        "DELETE FROM workout WHERE source = 'health_connect' AND EXISTS " +
+            "(SELECT 1 FROM workout AS s WHERE s.source = 'strava' AND ABS(s.startTs - workout.startTs) < 900000)"
+    )
+    suspend fun dedupeWorkouts()
+
+    @Query("SELECT * FROM daily WHERE date >= :from ORDER BY date DESC") fun dailyFlow(from: String): Flow<List<Daily>>
+    @Query("SELECT * FROM daily WHERE date >= :from ORDER BY date ASC") suspend fun dailySince(from: String): List<Daily>
+    @Query("SELECT * FROM body ORDER BY ts DESC LIMIT 200") fun bodyFlow(): Flow<List<Body>>
+    @Query("SELECT * FROM body WHERE ts >= :from ORDER BY ts ASC") suspend fun bodySince(from: Long): List<Body>
+    @Query("SELECT * FROM workout WHERE date >= :from ORDER BY startTs DESC") fun workoutsFlow(from: String): Flow<List<Workout>>
+    @Query("SELECT * FROM workout WHERE date >= :from ORDER BY startTs ASC") suspend fun workoutsSince(from: String): List<Workout>
+    @Query("SELECT * FROM food WHERE date = :d ORDER BY id") fun foodOn(d: String): Flow<List<Food>>
+    @Query("SELECT * FROM food WHERE date = :d ORDER BY id") suspend fun foodOnList(d: String): List<Food>
+    @Query("SELECT * FROM food WHERE date >= :from ORDER BY id") suspend fun foodSince(from: String): List<Food>
+
+    @Query("SELECT * FROM chat WHERE threadId = :thread ORDER BY id") fun chatFlow(thread: Long): Flow<List<Chat>>
+    @Query("SELECT * FROM chat WHERE threadId = :thread ORDER BY id DESC LIMIT :n") suspend fun recentChat(thread: Long, n: Int): List<Chat>
+    @Query("UPDATE chat SET content = :text WHERE id = :id") suspend fun setChatText(id: Long, text: String)
+    @Query("DELETE FROM chat WHERE threadId = :thread AND id >= :fromId") suspend fun deleteChatsFrom(thread: Long, fromId: Long)
+    @Query("DELETE FROM chat WHERE threadId = :thread AND id > :afterId") suspend fun deleteChatsAfter(thread: Long, afterId: Long)
+    @Query("DELETE FROM chat WHERE threadId = :thread") suspend fun deleteChatsOf(thread: Long)
+    @Query("SELECT imagePath FROM chat WHERE threadId = :thread AND imagePath IS NOT NULL") suspend fun imagePathsOf(thread: Long): List<String>
+
+    // ---- chat threads ----
+    @Insert suspend fun addThread(t: ChatThread): Long
+    @Query("SELECT * FROM chat_thread WHERE context = :ctx ORDER BY createdTs DESC, id DESC") fun threads(ctx: String): Flow<List<ChatThread>>
+    @Query("SELECT * FROM chat_thread WHERE context = :ctx ORDER BY createdTs DESC, id DESC") suspend fun threadsNow(ctx: String): List<ChatThread>
+    @Query("SELECT * FROM chat_thread WHERE id = :id") suspend fun threadById(id: Long): ChatThread?
+    @Query("UPDATE chat_thread SET title = :title WHERE id = :id") suspend fun renameThread(id: Long, title: String)
+    @Query("DELETE FROM chat_thread WHERE id = :id") suspend fun deleteThread(id: Long)
+    @Query("DELETE FROM chat_thread") suspend fun clearThreads()
+    @Query("DELETE FROM chat WHERE id = :id") suspend fun deleteChat(id: Long)
+    @Query("DELETE FROM chat") suspend fun clearChat()
+
+    // ---- favorites / templates ----
+    @Insert suspend fun addCustom(c: CustomFood): Long
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun restoreCustom(l: List<CustomFood>)
+    @Query("SELECT * FROM custom_food ORDER BY favorite DESC, name COLLATE NOCASE") fun customFoods(): Flow<List<CustomFood>>
+    @Query("DELETE FROM custom_food WHERE id = :id") suspend fun deleteCustom(id: Long)
+    @Insert suspend fun addTemplate(t: MealTemplate): Long
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun restoreTemplates(l: List<MealTemplate>)
+    @Query("SELECT * FROM meal_template ORDER BY name COLLATE NOCASE") fun templates(): Flow<List<MealTemplate>>
+    @Query("DELETE FROM meal_template WHERE id = :id") suspend fun deleteTemplate(id: Long)
+
+    @Query("SELECT id FROM workout WHERE source = 'csv'") suspend fun csvWorkoutIds(): List<Long>
+
+    // ---- workout routines ----
+    @Insert suspend fun addRoutine(r: Routine): Long
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun restoreRoutines(l: List<Routine>)
+    @Query("SELECT * FROM routine ORDER BY createdTs DESC, id DESC") fun routines(): Flow<List<Routine>>
+    @Query("SELECT * FROM routine") suspend fun allRoutines(): List<Routine>
+    @Query("DELETE FROM routine WHERE id = :id") suspend fun deleteRoutine(id: Long)
+
+    // ---- backup / restore ----
+    @Query("SELECT * FROM daily") suspend fun allDaily(): List<Daily>
+    @Query("SELECT * FROM body") suspend fun allBody(): List<Body>
+    @Query("SELECT * FROM workout") suspend fun allWorkoutsList(): List<Workout>
+    @Query("SELECT * FROM food ORDER BY id") suspend fun allFood(): List<Food>
+    @Query("SELECT * FROM water ORDER BY ts") suspend fun allWater(): List<WaterEntry>
+    @Query("SELECT * FROM report") suspend fun allReports(): List<Report>
+    @Query("SELECT * FROM custom_food") suspend fun allCustom(): List<CustomFood>
+    @Query("SELECT * FROM meal_template") suspend fun allTemplates(): List<MealTemplate>
+    @Query("SELECT * FROM chat") suspend fun allChats(): List<Chat>
+    @Query("SELECT * FROM chat_thread") suspend fun allThreads(): List<ChatThread>
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun restoreThreads(l: List<ChatThread>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun restoreChats(l: List<Chat>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun restoreDaily(l: List<Daily>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun restoreFood(l: List<Food>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun restoreWater(l: List<WaterEntry>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun restoreReports(l: List<Report>)
+}
