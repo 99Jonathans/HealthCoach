@@ -2,6 +2,7 @@ package com.example.healthcoach.ui
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.annotation.StringRes
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -31,12 +32,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.healthcoach.MainViewModel
 import com.example.healthcoach.R
+import com.example.healthcoach.notify.RestTimer
 import kotlinx.coroutines.flow.collectLatest
 
 class MainActivity : ComponentActivity() {
@@ -44,7 +47,11 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        // The app is always dark, so keep light status/navigation icons even when the phone uses a light theme.
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+        )
         handleIntent(intent)
         setContent { AppTheme { Root(vm) } }
     }
@@ -106,6 +113,7 @@ fun Root(vm: MainViewModel) {
     var showSettings by rememberSaveable { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
     val haptic = LocalHapticFeedback.current
+    val ctx = LocalContext.current
     val persona by vm.coachContext.collectAsStateWithLifecycle()
     val onboarded by vm.onboarded.collectAsStateWithLifecycle()
     val pendingTab by vm.pendingTab.collectAsStateWithLifecycle()
@@ -119,6 +127,13 @@ fun Root(vm: MainViewModel) {
 
     // App-wide snackbar: sync results, import results, errors ... (works on every tab)
     LaunchedEffect(Unit) { vm.messages.collectLatest { snackbar.showSnackbar(it) } }
+    // Rest-done feedback also works when the user switched to another tab while the timer was running.
+    LaunchedEffect(Unit) {
+        RestTimer.done.collect {
+            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+            vm.say(ctx.getString(R.string.train_rest_done))
+        }
+    }
     BackHandler(enabled = showSettings || tab != 0) { if (showSettings) showSettings = false else tab = 0 }
 
     if (!onboarded) {
@@ -152,7 +167,7 @@ fun Root(vm: MainViewModel) {
             }
         }
     ) { pad ->
-        Box(Modifier.fillMaxSize().padding(pad).statusBarsPadding()) {
+        Box(Modifier.fillMaxSize().padding(pad)) {
             AnimatedContent(
                 targetState = if (showSettings) -1 else tab,
                 transitionSpec = {

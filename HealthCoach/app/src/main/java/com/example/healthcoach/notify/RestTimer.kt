@@ -8,6 +8,8 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.AudioAttributes
+import android.media.RingtoneManager
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
@@ -95,7 +97,7 @@ object RestTimer {
                 val left = ceil((endAtMs - System.currentTimeMillis()) / 1000.0).toInt().coerceAtLeast(0)
                 if (left <= 0) {
                     _state.value = null
-                    RestTimerNotifier.cancel(app)
+                    // The end worker replaces the countdown with the "rest finished" notification.
                     _done.tryEmit(Unit)
                     return@launch
                 }
@@ -109,6 +111,7 @@ object RestTimer {
 /** Notification with a live countdown and a Skip action. */
 object RestTimerNotifier {
     const val CHANNEL = "rest_timer"
+    const val CHANNEL_DONE = "rest_timer_done"
     const val NOTIF_ID = 88
     private const val WORK = "rest_timer_end"
     const val ACTION_SKIP = "com.example.healthcoach.action.REST_TIMER_SKIP"
@@ -119,9 +122,51 @@ object RestTimerNotifier {
 
     private fun ensureChannel(ctx: Context) {
         val nm = ctx.getSystemService(NotificationManager::class.java) ?: return
+        if (nm.getNotificationChannel(CHANNEL) != null) return
         nm.createNotificationChannel(
             NotificationChannel(CHANNEL, ctx.getString(R.string.notify_rest_channel), NotificationManager.IMPORTANCE_LOW)
         )
+    }
+
+    private fun ensureDoneChannel(ctx: Context) {
+        val nm = ctx.getSystemService(NotificationManager::class.java) ?: return
+        if (nm.getNotificationChannel(CHANNEL_DONE) != null) return
+        val channel = NotificationChannel(
+            CHANNEL_DONE, ctx.getString(R.string.notify_rest_done_channel), NotificationManager.IMPORTANCE_HIGH
+        ).apply {
+            enableVibration(true)
+            vibrationPattern = longArrayOf(0, 350, 150, 350)
+            setSound(
+                RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION),
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build()
+            )
+        }
+        nm.createNotificationChannel(channel)
+    }
+
+    /** Replaces the countdown with a high-priority "rest finished" notification that rings and vibrates. */
+    fun showDone(ctx: Context) {
+        if (!canNotify(ctx)) return
+        ensureDoneChannel(ctx)
+        val nm = ctx.getSystemService(NotificationManager::class.java) ?: return
+        val open = PendingIntent.getActivity(
+            ctx, 2,
+            Intent(ctx, MainActivity::class.java).putExtra("tab", 2)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        val notification = NotificationCompat.Builder(ctx, CHANNEL_DONE)
+            .setSmallIcon(R.drawable.ic_tile_water)
+            .setContentTitle(ctx.getString(R.string.notify_rest_done_title))
+            .setContentText(ctx.getString(R.string.notify_rest_done_text))
+            .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setAutoCancel(true)
+            .setContentIntent(open)
+            .build()
+        nm.notify(NOTIF_ID, notification)
     }
 
     fun show(ctx: Context, endAtMs: Long, totalSec: Int) {
@@ -181,7 +226,7 @@ class RestTimerReceiver : BroadcastReceiver() {
 
 class RestTimerEndWorker(ctx: Context, p: WorkerParameters) : CoroutineWorker(ctx, p) {
     override suspend fun doWork(): Result {
-        applicationContext.getSystemService(NotificationManager::class.java)?.cancel(RestTimerNotifier.NOTIF_ID)
+        RestTimerNotifier.showDone(applicationContext)
         return Result.success()
     }
 }

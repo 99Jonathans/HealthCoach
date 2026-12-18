@@ -29,7 +29,7 @@
     <string name="set_reminder_1">Erinnerung 1</string>
     <string name="set_reminder_2">Erinnerung 2</string>
     <string name="set_water_reminders">Wasser-Erinnerungen</string>
-    <string name="set_water_reminders_note">Nur innerhalb deiner aktiven Stunden und nur unter 3 l</string>
+    <string name="set_water_reminders_note">Nur innerhalb deiner aktiven Stunden und nur unter deinem Wasserziel</string>
     <string name="set_every">Alle</string>
     <string name="set_hours">%1$d Std.</string>
     <string name="set_from">Von</string>

@@ -29,7 +29,7 @@
     <string name="set_reminder_1">Reminder 1</string>
     <string name="set_reminder_2">Reminder 2</string>
     <string name="set_water_reminders">Water reminders</string>
-    <string name="set_water_reminders_note">Only inside your active hours, and only while below 3 L</string>
+    <string name="set_water_reminders_note">Only inside your active hours, and only while below your water goal</string>
     <string name="set_every">Every</string>
     <string name="set_hours">%1$d h</string>
     <string name="set_from">From</string>

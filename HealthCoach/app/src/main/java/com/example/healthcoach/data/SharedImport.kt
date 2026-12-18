@@ -180,32 +180,6 @@ object WatchFolder {
         WorkManager.getInstance(ctx).cancelUniqueWork(WORK)
     }
 
-    private fun children(cr: ContentResolver, tree: Uri): List<Triple<String, String, Long>> {
-        val out = mutableListOf<Triple<String, String, Long>>()
-        val rootDoc = DocumentsContract.getTreeDocumentId(tree)
-        val uri = DocumentsContract.buildChildDocumentsUriUsingTree(tree, rootDoc)
-        cr.query(
-            uri,
-            arrayOf(
-                DocumentsContract.Document.COLUMN_DOCUMENT_ID,
-                DocumentsContract.Document.COLUMN_DISPLAY_NAME,
-                DocumentsContract.Document.COLUMN_LAST_MODIFIED,
-                DocumentsContract.Document.COLUMN_MIME_TYPE
-            ),
-            null, null, null
-        )?.use { c ->
-            while (c.moveToNext()) {
-                val id = c.getString(0)
-                val name = c.getString(1) ?: continue
-                val modified = c.getLong(2)
-                val mime = c.getString(3).orEmpty()
-                if (mime == DocumentsContract.Document.MIME_TYPE_DIR) out += children(cr, tree) // flat fallback below
-                else out += Triple(id, name, modified)
-            }
-        }
-        return out
-    }
-
     private fun listFiles(cr: ContentResolver, tree: Uri): List<Pair<Uri, Pair<String, Long>>> {
         val out = mutableListOf<Pair<Uri, Pair<String, Long>>>()
         val rootDoc = DocumentsContract.getTreeDocumentId(tree)

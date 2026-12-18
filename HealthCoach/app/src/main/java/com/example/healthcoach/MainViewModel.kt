@@ -7,6 +7,8 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.healthcoach.ai.Coach
 import com.example.healthcoach.data.*
+import com.example.healthcoach.notify.FastReminder
+import com.example.healthcoach.notify.Reminders
 import com.example.healthcoach.sync.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -384,7 +386,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         Repo.addFood(ctx, Food(date = date.toString(), text = name, kcal = kcal, protein = protein, carbs = carbs, fat = fat, fiber = fiber, meal = meal, sugar = sugar, sodium = sodium))
     }
 
-    fun quickAdd(f: Food) = addFood(f.text, f.kcal, f.protein, f.carbs, f.fat, suggestedMeal(), fiber = f.fiber)
+    fun quickAdd(f: Food) = addFood(
+        f.text, f.kcal, f.protein, f.carbs, f.fat, suggestedMeal(),
+        fiber = f.fiber, sugar = f.sugar, sodium = f.sodium
+    )
     fun updateFood(f: Food) = viewModelScope.launch { Repo.updateFood(ctx, f) }
     fun deleteFood(f: Food) = viewModelScope.launch { Repo.deleteFood(ctx, f) }
     fun restoreFood(f: Food) = viewModelScope.launch { Repo.addFood(ctx, f.copy(id = 0, hcId = null)) }
@@ -420,13 +425,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     // intermittent fasting
     fun startFast() = viewModelScope.launch {
         if (dao.activeFastNow() != null) return@launch
-        dao.addFast(Fast(startTs = System.currentTimeMillis(), goalMin = fastGoalMin.value))
+        val f = Fast(startTs = System.currentTimeMillis(), goalMin = fastGoalMin.value)
+        dao.addFast(f)
+        FastReminder.schedule(ctx, f)
         messages.tryEmit(ctx.getString(R.string.data_fast_started))
     }
     fun endFast() = viewModelScope.launch {
         val active = dao.activeFastNow() ?: return@launch
         val now = System.currentTimeMillis()
         dao.endFast(active.id, now)
+        FastReminder.cancel(ctx)
         val mins = ((now - active.startTs) / 60000).coerceAtLeast(0)
         val dur = if (mins >= 60) ctx.getString(R.string.data_fast_duration_h, (mins / 60).toInt(), (mins % 60).toInt())
         else ctx.getString(R.string.data_fast_duration_m, mins.toInt())
@@ -488,13 +496,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- training ----
     fun logWorkout(name: String, minutes: Int, kcal: Int, notes: String, daysAgo: Int) = viewModelScope.launch {
+        val nowMs = System.currentTimeMillis()
         val day = LocalDate.now().minusDays(daysAgo.toLong())
-        val start = day.atTime(LocalTime.now().withSecond(0).withNano(0))
+        val start = if (daysAgo == 0) nowMs else day.atTime(LocalTime.now().withSecond(0).withNano(0))
             .atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
         dao.upsertWorkouts(
             listOf(
                 Workout(
-                    id = (1L shl 42) + start, date = day.toString(), startTs = start, name = name, type = "Workout",
+                    id = (1L shl 42) + nowMs, date = day.toString(), startTs = start, name = name, type = "Workout",
                     durationMin = minutes, distanceKm = 0.0, kcal = kcal.toDouble(), avgHr = 0.0,
                     description = notes.lines().map { it.trim() }.filter { it.isNotEmpty() }.joinToString("; "), source = "manual"
                 )
@@ -572,18 +581,21 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         messages.tryEmit(try { Backup.importRecipesJson(ctx, uri) } catch (e: Exception) { ctx.getString(R.string.data_recipe_import_failed, e.message?.take(100).orEmpty()) })
     }
     fun restoreBackup(uri: Uri) = viewModelScope.launch {
-        messages.tryEmit(
-            try {
-                Backup.restoreJson(ctx, uri).also {
-                    targets.value = readTargets()
-                    profile.value = tokens.str("profile") ?: ""
-                    waterGoal.value = waterGoalMl(ctx)
-                    weightGoal.value = readWeightGoal()
-                    fastGoalMin.value = readFastGoal()
-                    chatStyles.value = listOf("general", "nutrition", "training", "health").associateWith { tokens.str("style_$it") ?: "short" }
-                }
-            } catch (e: Exception) { ctx.getString(R.string.data_restore_failed, e.message?.take(100).orEmpty()) }
-        )
+        val msg = try {
+            val result = Backup.restoreJson(ctx, uri)
+            targets.value = readTargets()
+            profile.value = tokens.str("profile") ?: ""
+            waterGoal.value = waterGoalMl(ctx)
+            weightGoal.value = readWeightGoal()
+            fastGoalMin.value = readFastGoal()
+            chatStyles.value = listOf("general", "nutrition", "training", "health").associateWith { tokens.str("style_$it") ?: "short" }
+            // Keep background jobs, notifications and the widget in sync with the restored settings.
+            Reminders.reschedule(ctx)
+            Repo.refreshWidget(ctx)
+            dao.activeFastNow()?.let { FastReminder.schedule(ctx, it) }
+            result
+        } catch (e: Exception) { ctx.getString(R.string.data_restore_failed, e.message?.take(100).orEmpty()) }
+        messages.tryEmit(msg)
     }
 
     // ---- body ----

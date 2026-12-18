@@ -1,5 +1,6 @@
 package com.example.healthcoach.data
 
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import okhttp3.Request
@@ -9,10 +10,15 @@ import kotlin.math.roundToInt
 /** Nutrition per 100 g from Open Food Facts. */
 data class Product(
     val name: String, val kcal100: Double, val protein100: Double, val carbs100: Double, val fat100: Double,
-    val servingG: Int?, val fiber100: Double = 0.0
+    val servingG: Int?, val fiber100: Double = 0.0,
+    /** optional secondary nutrients per 100 g: sugar in g, sodium in mg */
+    val sugar100: Double = 0.0, val sodium100: Double = 0.0
 )
 
 object OpenFoodFacts {
+    /** Open Food Facts stores sodium in grams and/or salt in grams; 1 g salt contains about 400 mg sodium. */
+    private fun sodiumMg(n: JsonObject): Double =
+        n["sodium_100g"].dbl()?.let { it * 1000.0 } ?: n["salt_100g"].dbl()?.let { it * 400.0 } ?: 0.0
     /** Returns null if the product is unknown or has no energy value. */
     suspend fun fetch(code: String): Product? {
         val clean = code.filter { it.isDigit() }
@@ -33,7 +39,8 @@ object OpenFoodFacts {
             listOfNotNull(name, brand?.let { "($it)" }).joinToString(" ").take(60), kcal,
             n["proteins_100g"].dbl() ?: 0.0, n["carbohydrates_100g"].dbl() ?: 0.0, n["fat_100g"].dbl() ?: 0.0,
             p["serving_quantity"].dbl()?.roundToInt()?.takeIf { it > 0 },
-            fiber100 = n["fiber_100g"].dbl() ?: 0.0
+            fiber100 = n["fiber_100g"].dbl() ?: 0.0,
+            sugar100 = n["sugars_100g"].dbl() ?: 0.0, sodium100 = sodiumMg(n)
         )
     }
 
@@ -53,7 +60,8 @@ object OpenFoodFacts {
                 listOfNotNull(name, brand?.let { "($it)" }).joinToString(" ").take(60), kcal,
                 n["proteins_100g"].dbl() ?: 0.0, n["carbohydrates_100g"].dbl() ?: 0.0, n["fat_100g"].dbl() ?: 0.0,
                 p["serving_quantity"].dbl()?.roundToInt()?.takeIf { it > 0 },
-                fiber100 = n["fiber_100g"].dbl() ?: 0.0
+                fiber100 = n["fiber_100g"].dbl() ?: 0.0,
+                sugar100 = n["sugars_100g"].dbl() ?: 0.0, sodium100 = sodiumMg(n)
             )
         } ?: emptyList()
     }

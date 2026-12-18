@@ -7,6 +7,7 @@ import android.content.Intent
 import android.speech.RecognizerIntent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -123,6 +124,7 @@ fun NutritionScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: 
     val camPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) startCamera() else vm.say(ctx.getString(R.string.nut_camera_permission))
     }
+    val fastNotifPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     fun photo() {
         if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) startCamera()
         else camPerm.launch(Manifest.permission.CAMERA)
@@ -200,7 +202,13 @@ fun NutritionScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: 
             item {
                 FastingCard(
                     activeFast, fastHistory, fastGoalMin,
-                    onStart = { vm.startFast() }, onEnd = { vm.endFast() },
+                    onStart = {
+                        if (Build.VERSION.SDK_INT >= 33 &&
+                            ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                        ) fastNotifPerm.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        vm.startFast()
+                    },
+                    onEnd = { vm.endFast() },
                     onGoal = { vm.setFastGoal(it) }, onDelete = { vm.deleteFast(it) }
                 )
             }
@@ -350,7 +358,9 @@ fun NutritionScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: 
     }
     if (showTargets) TargetsDialog(targets, { showTargets = false }) { k, p, c, f -> vm.saveTargets(k, p, c, f) }
     scanned?.let { p ->
-        PortionDialog(p, onDismiss = { vm.dismissScan() }) { n, k, pr, c, f, fib, m -> vm.addFood(n, k, pr, c, f, m, fiber = fib); lastMeal = m; savedHint() }
+        PortionDialog(p, onDismiss = { vm.dismissScan() }) { n, k, pr, c, f, fib, sug, sod, m ->
+            vm.addFood(n, k, pr, c, f, m, fiber = fib, sugar = sug, sodium = sod); lastMeal = m; savedHint()
+        }
     }
     if (showSearch) FoodSearchDialog(
         recent, custom, online = vm.isOnline(), search = { vm.searchFoods(it) },
@@ -368,7 +378,7 @@ fun NutritionScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: 
     }
     if (showLibrary) MyFoodsDialog(
         custom, templates, onNewRecipe = { showLibrary = false; showRecipe = true },
-        onLogCustom = { vm.logCustom(it) },
+        onLogCustom = { vm.logCustom(it, lastMeal); savedHint() },
         onDeleteCustom = { c ->
             vm.deleteCustom(c)
             scope.launch {

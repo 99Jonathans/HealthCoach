@@ -55,18 +55,40 @@ object Reminders {
     fun delayTo(minutes: Int): Long {
         val now = ZonedDateTime.now()
         var at = now.toLocalDate().atStartOfDay(now.zone).plusMinutes(minutes.toLong())
-        if (!at.isAfter(now.plusMinutes(1))) at = at.plusDays(1)
+        if (!at.isAfter(now)) at = at.plusDays(1)
         return Duration.between(now, at).toMillis()
     }
 
+    /** True if [minute] of day is inside the water window; windows after midnight (start > end) are supported. */
+    fun inWaterWindow(minute: Int, start: Int, end: Int): Boolean =
+        if (start <= end) minute in start..end else minute >= start || minute <= end
+
+    /**
+     * Delay to the next water reminder on a fixed grid (window start + n * interval).
+     * Aligning to the grid keeps reminders stable when the app is reopened or rescheduled.
+     */
     fun nextWaterDelay(t: Tokens): Long {
         val now = ZonedDateTime.now()
         val day0 = now.toLocalDate().atStartOfDay(now.zone)
-        val start = day0.plusMinutes(t.intOr("rem_ws", 540).toLong())
-        val end = day0.plusMinutes(t.intOr("rem_we", 1260).toLong())
-        var next = now.plusHours(t.intOr("rem_wi", 2).toLong())
-        if (next.isBefore(start)) next = start else if (next.isAfter(end)) next = start.plusDays(1)
-        return Duration.between(now, next).toMillis()
+        val start = t.intOr("rem_ws", 540).coerceIn(0, 1439)
+        val end = t.intOr("rem_we", 1260).coerceIn(0, 1439)
+        val interval = t.intOr("rem_wi", 2).coerceIn(1, 12) * 60
+        if (start == end) {
+            var at = day0.plusMinutes(start.toLong())
+            if (!at.isAfter(now)) at = at.plusDays(1)
+            return Duration.between(now, at).toMillis()
+        }
+        val span = if (end > start) end - start else 24 * 60 - start + end
+        val lastK = span / interval
+        var next: ZonedDateTime? = null
+        for (dayOffset in longArrayOf(-1L, 0L, 1L)) {
+            for (k in 0..lastK) {
+                val at = day0.plusDays(dayOffset).plusMinutes((start + k * interval).toLong())
+                if (at.isAfter(now) && (next == null || at.isBefore(next))) next = at
+            }
+        }
+        val at = next ?: day0.plusDays(1).plusMinutes(start.toLong())
+        return Duration.between(now, at).toMillis()
     }
 
     fun show(ctx: Context, id: Int, title: String, text: String) {
@@ -76,7 +98,8 @@ object Reminders {
         val nm = ctx.getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CH, ctx.getString(R.string.notify_channel_reminders), NotificationManager.IMPORTANCE_DEFAULT))
         val open = PendingIntent.getActivity(
-            ctx, 0, Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            ctx, 0, Intent(ctx, MainActivity::class.java).putExtra("tab", 1)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
         nm.notify(
@@ -100,7 +123,9 @@ class ReminderWorker(ctx: Context, p: WorkerParameters) : CoroutineWorker(ctx, p
             "water" -> if (t.long("rem_water") == 1L) {
                 val now = LocalTime.now()
                 val m = now.hour * 60 + now.minute
-                val inWindow = m >= t.intOr("rem_ws", 540) && m <= t.intOr("rem_we", 1260)
+                val inWindow = Reminders.inWaterWindow(
+                    m, t.intOr("rem_ws", 540).coerceIn(0, 1439), t.intOr("rem_we", 1260).coerceIn(0, 1439)
+                )
                 val ml = AppDb.get(c).dao().waterTotalNow(LocalDate.now().toString())
                 val goal = waterGoalMl(c)
                 if (inWindow && ml < goal)

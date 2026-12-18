@@ -89,12 +89,6 @@ fun TrainingScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: (
     val notifPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) RestTimer.refreshNotification(ctx)
     }
-    LaunchedEffect(Unit) {
-        RestTimer.done.collect {
-            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-            vm.say(ctx.getString(R.string.train_rest_done))
-        }
-    }
     fun startRest(sec: Int) {
         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         if (Build.VERSION.SDK_INT >= 33 &&

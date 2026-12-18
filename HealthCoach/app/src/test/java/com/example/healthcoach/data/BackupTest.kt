@@ -130,6 +130,27 @@ class BackupTest {
     }
 
     @Test
+    fun restoreAppliesZeroSettingsAndKeepsChatPhotoPath() = runBlocking {
+        val t = Tokens(ctx)
+        t.put("t_kcal", 2000L); t.put("rem_meals", 0L); t.put("weight_goal", 0L)
+        val threadId = dao.addThread(ChatThread(title = "Photo chat", createdTs = 1L, context = "nutrition"))
+        dao.addChat(Chat(role = "user", content = "Lunch", ts = 2L, context = "nutrition", threadId = threadId, imagePath = "/data/photo.jpg"))
+        val file = File(ctx.cacheDir, "backup-zero.json")
+        file.delete()
+        Backup.exportJson(ctx, Uri.fromFile(file))
+
+        // Simulate settings that are currently switched on before restoring the backup.
+        t.put("rem_meals", 1L); t.put("weight_goal", 785L)
+        val threadId2 = dao.addThread(ChatThread(title = "Extra chat", createdTs = 3L, context = "general"))
+        dao.addChat(Chat(role = "user", content = "Extra", ts = 4L, context = "general", threadId = threadId2))
+
+        Backup.restoreJson(ctx, Uri.fromFile(file))
+        assertEquals(0L, t.long("rem_meals"))
+        assertEquals(0L, t.long("weight_goal"))
+        assertEquals("/data/photo.jpg", dao.allChats().first { it.content == "Lunch" }.imagePath)
+    }
+
+    @Test
     fun exportFoodCsvIncludesSecondaryFields() = runBlocking {
         dao.addFood(Food(date = "2026-12-15", text = "Oats", kcal = 300, protein = 10, carbs = 54, fat = 6, meal = "breakfast", fiber = 8, sugar = 12, sodium = 450))
         val file = File(ctx.cacheDir, "food.csv")

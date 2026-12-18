@@ -65,7 +65,7 @@ fun WaterCard(ml: Int, goal: Int, onAdd: (Int) -> Unit, onUndo: () -> Unit, onSe
 
 /** Barcode / search result: per-100 g values, adjustable portion, live totals, meal selector (bottom sheet). */
 @Composable
-fun PortionDialog(p: Product, onDismiss: () -> Unit, onSave: (String, Int, Int, Int, Int, Int, String) -> Unit) {
+fun PortionDialog(p: Product, onDismiss: () -> Unit, onSave: (String, Int, Int, Int, Int, Int, Int, Int, String) -> Unit) {
     val ctx = LocalContext.current
     var grams by remember { mutableStateOf((p.servingG ?: 100).toString()) }
     var meal by remember { mutableStateOf(suggestedMeal()) }
@@ -73,7 +73,12 @@ fun PortionDialog(p: Product, onDismiss: () -> Unit, onSave: (String, Int, Int, 
     fun v(per100: Double) = (per100 * g / 100.0).roundToInt()
     AppSheet(
         title = p.name, onDismiss = onDismiss, confirmEnabled = g > 0,
-        onConfirm = { onSave("${p.name} ($g g)", v(p.kcal100), v(p.protein100), v(p.carbs100), v(p.fat100), v(p.fiber100), meal) }
+        onConfirm = {
+            onSave(
+                "${p.name} ($g g)", v(p.kcal100), v(p.protein100), v(p.carbs100), v(p.fat100),
+                v(p.fiber100), v(p.sugar100), v(p.sodium100), meal
+            )
+        }
     ) {
         Text(
             stringResource(

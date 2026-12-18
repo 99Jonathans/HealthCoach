@@ -9,6 +9,12 @@
     <string name="notify_rest_title">Pausen-Timer</string>
     <string name="notify_rest_text">Pause \u00B7 %1$s</string>
     <string name="notify_rest_skip">Überspringen</string>
+    <string name="notify_rest_done_channel">Pause beendet</string>
+    <string name="notify_rest_done_title">Pause beendet</string>
+    <string name="notify_rest_done_text">Zeit für den nächsten Satz.</string>
+    <string name="notify_fast_channel">Fastenziel</string>
+    <string name="notify_fast_title">Fastenziel erreicht</string>
+    <string name="notify_fast_text">%1$d h gefastet. Tippe, um das Fasten zu beenden oder weiterzumachen.</string>
     <string name="tile_toast">+250 ml · %1$s ml heute</string>
     <string name="tile_subtitle">%1$s ml heute</string>
     <string name="widget_kcal">%1$d kcal</string>

@@ -9,6 +9,12 @@
     <string name="notify_rest_title">Rest timer</string>
     <string name="notify_rest_text">Rest \u00B7 %1$s</string>
     <string name="notify_rest_skip">Skip</string>
+    <string name="notify_rest_done_channel">Rest finished</string>
+    <string name="notify_rest_done_title">Rest finished</string>
+    <string name="notify_rest_done_text">Time for the next set.</string>
+    <string name="notify_fast_channel">Fasting goal</string>
+    <string name="notify_fast_title">Fasting goal reached</string>
+    <string name="notify_fast_text">%1$d h fasted. Tap to end the fast or keep going.</string>
     <string name="tile_toast">+250 ml · %1$s ml today</string>
     <string name="tile_subtitle">%1$s ml today</string>
     <string name="widget_kcal">%1$d kcal</string>

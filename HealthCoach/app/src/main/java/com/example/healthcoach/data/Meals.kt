@@ -42,15 +42,19 @@ fun suggestedMeal(now: LocalTime = LocalTime.now()): String = when {
     else -> "snack"
 }
 
-/** Template items are stored as lines "name|kcal|protein|carbs|fat|fiber". */
+/** Template items are stored as lines "name|kcal|protein|carbs|fat|fiber|sugar|sodium" (older templates end after fiber). */
 fun encodeItems(l: List<Food>): String = l.joinToString("\n") {
-    listOf(it.text.replace('|', '/').replace('\n', ' '), it.kcal, it.protein, it.carbs, it.fat, it.fiber).joinToString("|")
+    listOf(
+        it.text.replace('|', '/').replace('\n', ' '), it.kcal, it.protein, it.carbs, it.fat,
+        it.fiber, it.sugar, it.sodium
+    ).joinToString("|")
 }
 
 fun decodeItems(s: String): List<Food> = s.lines().mapNotNull { line ->
     val p = line.split('|')
     if (p.size < 5) null else Food(
         date = "", text = p[0], kcal = p[1].toIntOrNull() ?: 0, protein = p[2].toIntOrNull() ?: 0,
-        carbs = p[3].toIntOrNull() ?: 0, fat = p[4].toIntOrNull() ?: 0, fiber = p.getOrNull(5)?.toIntOrNull() ?: 0
+        carbs = p[3].toIntOrNull() ?: 0, fat = p[4].toIntOrNull() ?: 0, fiber = p.getOrNull(5)?.toIntOrNull() ?: 0,
+        sugar = p.getOrNull(6)?.toIntOrNull() ?: 0, sodium = p.getOrNull(7)?.toIntOrNull() ?: 0
     )
 }

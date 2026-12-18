@@ -31,13 +31,14 @@ object Backup {
         val chats = dao.allChats(); val threads = dao.allThreads(); val routines = dao.allRoutines()
         val fasts = dao.allFasts()
         val root = buildJsonObject {
-            put("app", "HealthCoach"); put("schema", 7); put("exportedAt", System.currentTimeMillis())
+            put("app", "HealthCoach"); put("schema", 8); put("exportedAt", System.currentTimeMillis())
             put("profile", t.str("profile").orEmpty())
             put("targets", buildJsonObject {
                 listOf("t_kcal", "t_protein", "t_carbs", "t_fat").forEach { k -> put(k, t.long(k)) }
             })
             put("settings", buildJsonObject {
-                LONG_SETTINGS.forEach { k -> t.long(k).takeIf { it != 0L }?.let { put(k, it) } }
+                // Include zero values so a restore can switch reminders/goals off again.
+                LONG_SETTINGS.forEach { k -> put(k, t.long(k)) }
                 STRING_SETTINGS.forEach { k -> t.str(k)?.let { put(k, it) } }
             })
             put("daily", buildJsonArray {
@@ -102,7 +103,7 @@ object Backup {
                 chats.forEach { x ->
                     add(buildJsonObject {
                         put("id", x.id); put("role", x.role); put("content", x.content); put("ts", x.ts)
-                        put("context", x.context); put("threadId", x.threadId)
+                        put("context", x.context); put("threadId", x.threadId); put("imagePath", x.imagePath)
                     })
                 }
             })
@@ -172,7 +173,7 @@ object Backup {
         root["targets"]?.jsonObject?.let { o -> listOf("t_kcal", "t_protein", "t_carbs", "t_fat").forEach { k -> t.put(k, o[k].lng()) } }
         root["settings"]?.jsonObject?.let { o ->
             STRING_SETTINGS.forEach { k -> o[k].str()?.let { v -> t.put(k, v) } }
-            LONG_SETTINGS.forEach { k -> o[k]?.lng()?.takeIf { it != 0L }?.let { v -> t.put(k, v) } }
+            LONG_SETTINGS.forEach { k -> (o[k] as? JsonPrimitive)?.longOrNull?.let { v -> t.put(k, v) } }
         }
         ctx.getString(R.string.data_backup_restored, daily.size, food.size, workouts.size, water.size, threads.size)
     }

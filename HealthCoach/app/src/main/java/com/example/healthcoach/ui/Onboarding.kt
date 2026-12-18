@@ -44,7 +44,8 @@ fun OnboardingScreen(vm: MainViewModel) {
     val aiReady = BuildConfig.AI_API_KEY.isNotBlank()
 
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp).statusBarsPadding(),
+        Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(20.dp)
+            .statusBarsPadding().navigationBarsPadding(),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         Spacer(Modifier.height(8.dp))
