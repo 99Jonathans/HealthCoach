@@ -101,6 +101,7 @@ fun OnboardingScreen(vm: MainViewModel) {
             NumField(stringResource(R.string.onb_water_goal), water, Modifier.fillMaxWidth()) { water = it }
             Text(stringResource(R.string.onb_empty_hint), color = Muted, fontSize = 11.sp)
         }
+        Text(stringResource(R.string.onb_hyperos_hint), color = Muted, fontSize = 11.sp)
         Button(
             onClick = {
                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)

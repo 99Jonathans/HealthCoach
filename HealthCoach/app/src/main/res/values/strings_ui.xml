@@ -40,6 +40,7 @@
     <string name="onb_empty_hint">Leave fields empty to set them later in the app.</string>
     <string name="onb_start">Start using Health Coach</string>
     <string name="onb_skip">Skip for now — I\'ll set this up in Settings</string>
+    <string name="onb_hyperos_hint">Using a Xiaomi / Poco (HyperOS) phone? After setup, allow Autostart and disable battery optimization in Sources &amp; settings so sync, reminders and the rest timer keep working.</string>
 
     <!-- Today / Dashboard -->
     <string name="dash_greeting_morning">Good morning</string>

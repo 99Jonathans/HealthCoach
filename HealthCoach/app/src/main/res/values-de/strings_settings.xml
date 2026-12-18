@@ -60,4 +60,20 @@
     <string name="set_restore_title">Sicherung wiederherstellen?</string>
     <string name="set_restore_note">Einträge aus der Datei werden mit deinen Daten zusammengeführt; Einträge mit derselben ID werden überschrieben, sonst wird nichts gelöscht.</string>
     <string name="set_restore">Wiederherstellen</string>
+    <string name="set_diag_title">DIAGNOSE</string>
+    <string name="set_diag_hc_connected">Health Connect: verbunden</string>
+    <string name="set_diag_hc_disconnected">Health Connect: nicht verbunden</string>
+    <string name="set_diag_hc_unavailable">Health Connect: auf diesem Telefon nicht verfügbar</string>
+    <string name="set_diag_last_sync">Letzte Synchronisierung: %1$s</string>
+    <string name="set_diag_last_sync_error">Letzter Synchronisierungsfehler: %1$s</string>
+    <string name="set_diag_ai_yes">KI-Schlüssel konfiguriert: ja</string>
+    <string name="set_diag_ai_no">KI-Schlüssel konfiguriert: nein</string>
+    <string name="set_diag_widget_placed">Widget: auf dem Startbildschirm platziert</string>
+    <string name="set_diag_widget_not_placed">Widget: verfügbar, nicht auf dem Startbildschirm platziert</string>
+    <string name="set_diag_tile">Schnelleinstellungs-Kachel: verfügbar</string>
+    <string name="set_diag_notifications_on">Benachrichtigungen: erlaubt</string>
+    <string name="set_diag_notifications_off">Benachrichtigungen: nicht erlaubt</string>
+    <string name="set_diag_folder_set">Überwachter Ordner: festgelegt</string>
+    <string name="set_diag_folder_not_set">Überwachter Ordner: nicht festgelegt</string>
+    <string name="set_diag_folder_last">Letzter Ordner-Import: %1$s</string>
 </resources>

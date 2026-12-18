@@ -1,8 +1,13 @@
 package com.example.healthcoach.ui
 
+import android.Manifest
+import android.appwidget.AppWidgetManager
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -23,10 +28,14 @@ import androidx.compose.ui.unit.sp
 import androidx.health.connect.client.PermissionController
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.healthcoach.BuildConfig
 import com.example.healthcoach.MainViewModel
 import com.example.healthcoach.R
+import com.example.healthcoach.data.Tokens
 import com.example.healthcoach.sync.HealthConnectSource
+import com.example.healthcoach.widget.HealthWidgetReceiver
 
 internal val Warn = Color(0xFFF87171)
 
@@ -149,6 +158,7 @@ fun SettingsScreen(vm: MainViewModel) {
             Spacer(Modifier.height(4.dp))
             Text(status, color = if (status.contains("\u2717")) Warn else Muted, fontSize = 12.sp)
         }
+        item { DiagnosticsCard(vm) }
         item {
             Text(stringResource(R.string.set_profile_title), fontWeight = FontWeight.SemiBold)
             OutlinedTextField(
@@ -159,6 +169,47 @@ fun SettingsScreen(vm: MainViewModel) {
             Button(onClick = { vm.saveProfile(draft) }) { Text(stringResource(R.string.set_save_profile)) }
         }
         item { OutlinedButton(onClick = { vm.clearChat() }) { Text(stringResource(R.string.set_clear_chat)) } }
+    }
+}
+
+/** Read-only diagnostics: connection states, last sync, AI key presence (never the key), widget/tile, watched folder. */
+@Composable
+private fun DiagnosticsCard(vm: MainViewModel) {
+    val ctx = LocalContext.current
+    val c by vm.connections.collectAsStateWithLifecycle()
+    val status by vm.status.collectAsStateWithLifecycle()
+    var refresh by remember { mutableStateOf(0) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { refresh++ }
+    val tokens = remember { Tokens(ctx) }
+    val widgetPlaced = remember(refresh) {
+        runCatching {
+            AppWidgetManager.getInstance(ctx)
+                .getAppWidgetIds(ComponentName(ctx, HealthWidgetReceiver::class.java)).isNotEmpty()
+        }.getOrDefault(false)
+    }
+    val folder = remember(refresh) { tokens.str("watch_folder")?.takeIf { it.isNotBlank() } }
+    val folderLast = remember(refresh) { tokens.str("wf_last")?.takeIf { it.isNotBlank() } }
+    val syncError = remember(refresh) { tokens.str("err_hc")?.takeIf { it.isNotBlank() } }
+    val notificationsOn = Build.VERSION.SDK_INT < 33 || runCatching {
+        ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+    }.getOrDefault(false)
+    val aiReady = BuildConfig.AI_API_KEY.isNotBlank()
+    val hcLine = when {
+        !c.hcAvailable -> stringResource(R.string.set_diag_hc_unavailable)
+        c.hc -> stringResource(R.string.set_diag_hc_connected)
+        else -> stringResource(R.string.set_diag_hc_disconnected)
+    }
+
+    AppCard(stringResource(R.string.set_diag_title), Muted) {
+        Text(hcLine, fontSize = 12.sp)
+        Text(stringResource(R.string.set_diag_last_sync, status), fontSize = 12.sp, color = if (status.contains("\u2717")) Warn else Muted)
+        if (syncError != null) Text(stringResource(R.string.set_diag_last_sync_error, syncError), fontSize = 12.sp, color = Warn)
+        Text(stringResource(if (aiReady) R.string.set_diag_ai_yes else R.string.set_diag_ai_no), fontSize = 12.sp)
+        Text(stringResource(if (widgetPlaced) R.string.set_diag_widget_placed else R.string.set_diag_widget_not_placed), fontSize = 12.sp)
+        Text(stringResource(R.string.set_diag_tile), fontSize = 12.sp)
+        Text(stringResource(if (notificationsOn) R.string.set_diag_notifications_on else R.string.set_diag_notifications_off), fontSize = 12.sp)
+        Text(stringResource(if (folder != null) R.string.set_diag_folder_set else R.string.set_diag_folder_not_set), fontSize = 12.sp)
+        if (folder != null && folderLast != null) Text(stringResource(R.string.set_diag_folder_last, folderLast), fontSize = 11.sp, color = Muted)
     }
 }
 

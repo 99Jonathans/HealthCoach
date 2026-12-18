@@ -40,6 +40,7 @@
     <string name="onb_empty_hint">Lass Felder leer, um sie später in der App zu setzen.</string>
     <string name="onb_start">Health Coach starten</string>
     <string name="onb_skip">Vorerst überspringen — ich stelle das in den Einstellungen ein</string>
+    <string name="onb_hyperos_hint">Du nutzt ein Xiaomi-/Poco-Telefon (HyperOS)? Erlaube nach der Einrichtung Autostart und deaktiviere die Akku-Optimierung in „Quellen &amp; Einstellungen“, damit Synchronisierung, Erinnerungen und der Pausen-Timer weiter funktionieren.</string>
 
     <!-- Today / Dashboard -->
     <string name="dash_greeting_morning">Guten Morgen</string>

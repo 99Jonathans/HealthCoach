@@ -60,4 +60,20 @@
     <string name="set_restore_title">Restore backup?</string>
     <string name="set_restore_note">Entries from the file are merged into your data; entries with the same id are overwritten, nothing else is deleted.</string>
     <string name="set_restore">Restore</string>
+    <string name="set_diag_title">DIAGNOSTICS</string>
+    <string name="set_diag_hc_connected">Health Connect: connected</string>
+    <string name="set_diag_hc_disconnected">Health Connect: not connected</string>
+    <string name="set_diag_hc_unavailable">Health Connect: not available on this phone</string>
+    <string name="set_diag_last_sync">Last sync: %1$s</string>
+    <string name="set_diag_last_sync_error">Last sync error: %1$s</string>
+    <string name="set_diag_ai_yes">AI key configured: yes</string>
+    <string name="set_diag_ai_no">AI key configured: no</string>
+    <string name="set_diag_widget_placed">Widget: placed on home screen</string>
+    <string name="set_diag_widget_not_placed">Widget: available, not placed on home screen</string>
+    <string name="set_diag_tile">Quick Settings tile: available</string>
+    <string name="set_diag_notifications_on">Notifications: allowed</string>
+    <string name="set_diag_notifications_off">Notifications: not allowed</string>
+    <string name="set_diag_folder_set">Watched folder: set</string>
+    <string name="set_diag_folder_not_set">Watched folder: not set</string>
+    <string name="set_diag_folder_last">Last folder import: %1$s</string>
 </resources>
