@@ -120,6 +120,7 @@ fun ChatScreen(vm: MainViewModel) {
     var attachMenu by remember { mutableStateOf(false) }
     var threadMenu by remember { mutableStateOf(false) }
     var moreMenu by remember { mutableStateOf(false) }
+    var threadQuery by remember { mutableStateOf("") }
     val state = rememberLazyListState()
     val lastId = msgs.lastOrNull()?.id
     val activeTitle = threads.firstOrNull { it.id == active }?.title ?: "New chat"
@@ -190,7 +191,14 @@ fun ChatScreen(vm: MainViewModel) {
                         Icon(Icons.Filled.ArrowDropDown, null)
                     }
                     DropdownMenu(threadMenu, { threadMenu = false }) {
-                        threads.forEach { t ->
+                        if (threads.size > 4) {
+                            OutlinedTextField(
+                                threadQuery, { threadQuery = it.take(40) }, Modifier.padding(horizontal = 12.dp).width(220.dp),
+                                singleLine = true, label = { Text("Search chats") }
+                            )
+                        }
+                        val q = threadQuery.trim().lowercase()
+                        threads.filter { q.isEmpty() || it.title.lowercase().contains(q) }.forEach { t ->
                             DropdownMenuItem(
                                 text = { Text(t.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                 onClick = { threadMenu = false; vm.selectThread(t.id) },

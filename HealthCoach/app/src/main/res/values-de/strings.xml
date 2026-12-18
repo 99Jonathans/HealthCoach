@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Health Coach</string>
+    <string name="shortcut_log_food">Essen eintragen</string>
+    <string name="shortcut_log_food_long">Essen in Health Coach eintragen</string>
+    <string name="shortcut_ask_coach">Coach fragen</string>
+    <string name="shortcut_ask_coach_long">Deinen KI-Coach fragen</string>
+</resources>

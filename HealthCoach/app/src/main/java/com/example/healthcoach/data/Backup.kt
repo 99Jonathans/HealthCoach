@@ -174,6 +174,62 @@ object Backup {
         "Food log exported (${food.size} entries)"
     }
 
+    /** Share/export recipes (= custom foods + meal templates) as a small JSON file. */
+    suspend fun exportRecipesJson(ctx: Context, uri: Uri): String = withContext(Dispatchers.IO) {
+        val dao = AppDb.get(ctx).dao()
+        val custom = dao.allCustom(); val templates = dao.allTemplates()
+        val root = buildJsonObject {
+            put("app", "HealthCoachRecipes"); put("schema", 1); put("exportedAt", System.currentTimeMillis())
+            put("customFoods", buildJsonArray {
+                custom.forEach { x ->
+                    add(buildJsonObject {
+                        put("name", x.name); put("kcal", x.kcal); put("protein", x.protein); put("carbs", x.carbs)
+                        put("fat", x.fat); put("fiber", x.fiber); put("favorite", x.favorite)
+                    })
+                }
+            })
+            put("templates", buildJsonArray {
+                templates.forEach { x ->
+                    add(buildJsonObject { put("name", x.name); put("meal", x.meal); put("items", x.items) })
+                }
+            })
+        }
+        ctx.contentResolver.openOutputStream(uri, "wt")?.use { it.write(root.toString().toByteArray()) }
+            ?: error("Couldn't open the file")
+        "Recipes exported (${custom.size} foods, ${templates.size} templates)"
+    }
+
+    /** Imports recipes JSON; entries with an existing name are skipped (no duplicates). */
+    suspend fun importRecipesJson(ctx: Context, uri: Uri): String = withContext(Dispatchers.IO) {
+        val text = ctx.contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) }
+            ?: error("Couldn't open the file")
+        val root = Json.parseToJsonElement(text).jsonObject
+        require(root["app"].str() == "HealthCoachRecipes" || root["app"].str() == "HealthCoach") { "This is not a Health Coach recipe file" }
+        val dao = AppDb.get(ctx).dao()
+        val existingFoods = dao.allCustom().map { it.name.lowercase() }.toSet()
+        val existingTemplates = dao.allTemplates().map { it.name.lowercase() }.toSet()
+        var addedFoods = 0; var addedTemplates = 0; var skipped = 0
+        arr(root, "customFoods").forEach { o ->
+            val name = o.s("name").trim()
+            if (name.isBlank() || name.lowercase() in existingFoods) { skipped++; return@forEach }
+            dao.addCustom(CustomFood(
+                name = name, kcal = o.i("kcal"), protein = o.i("protein"), carbs = o.i("carbs"), fat = o.i("fat"),
+                fiber = o.i("fiber"), favorite = (o["favorite"] as? JsonPrimitive)?.booleanOrNull ?: true
+            ))
+            addedFoods++
+        }
+        arr(root, "templates").forEach { o ->
+            val name = o.s("name").trim()
+            if (name.isBlank() || o.s("items").isBlank() || name.lowercase() in existingTemplates) { skipped++; return@forEach }
+            dao.addTemplate(MealTemplate(name = name, meal = o.s("meal").ifBlank { "snack" }, items = o.s("items")))
+            addedTemplates++
+        }
+        "Recipes imported: $addedFoods foods, $addedTemplates templates, $skipped skipped"
+    }
+
+    private fun arr(root: JsonObject, k: String): List<JsonObject> =
+        root[k]?.jsonArray?.map { it.jsonObject } ?: emptyList()
+
     suspend fun exportWorkoutsCsv(ctx: Context, uri: Uri): String = withContext(Dispatchers.IO) {
         val workouts = AppDb.get(ctx).dao().allWorkoutsList().sortedBy { it.startTs }
         fun q(s: String) = "\"" + s.replace("\"", "\"\"") + "\""

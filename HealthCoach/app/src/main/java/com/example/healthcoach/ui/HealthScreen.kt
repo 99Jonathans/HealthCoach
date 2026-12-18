@@ -91,6 +91,7 @@ fun HealthScreen(vm: MainViewModel, onAskCoach: () -> Unit, onOpenSettings: () -
     val ready = remember(daily, workouts) { readiness(daily, workouts) }
     val debt = remember(daily) { sleepDebtMin(daily) }
     val consistency = remember(daily) { sleepConsistency(daily) }
+    val insight = remember(daily, workouts) { sleepTrainingInsight(daily, workouts) }
 
     LazyColumn(
         Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
@@ -140,6 +141,14 @@ fun HealthScreen(vm: MainViewModel, onAskCoach: () -> Unit, onOpenSettings: () -
                     }
                     ready.parts.forEach { Text("${it.label}: ${it.detail}", color = Muted, fontSize = 11.sp) }
                     Text("App-computed estimate, not medical advice.", color = Muted, fontSize = 10.sp)
+                }
+            }
+
+            // ---- Trend insight ----
+            if (insight != null) item {
+                AppCard("TREND INSIGHT", Blue) {
+                    Text(insight, style = MaterialTheme.typography.bodyMedium)
+                    Text("Sleep vs training over the last 30 days. A correlation, not proof of cause.", color = Muted, fontSize = 11.sp)
                 }
             }
 

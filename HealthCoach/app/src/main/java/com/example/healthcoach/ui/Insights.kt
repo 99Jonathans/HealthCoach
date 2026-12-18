@@ -3,6 +3,7 @@ package com.example.healthcoach.ui
 import com.example.healthcoach.data.Daily
 import com.example.healthcoach.data.Workout
 import java.time.LocalDate
+import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
@@ -33,6 +34,24 @@ fun sleepConsistency(days: List<Daily>, nights: Int = 14): Int? {
     val mean = v.average()
     val sd = sqrt(v.sumOf { (it - mean) * (it - mean) } / v.size)
     return (100 - sd * 0.8).roundToInt().coerceIn(0, 100)
+}
+
+/** Simple correlation: training minutes per day after 7h+ sleep vs after under 7h (last 30 days). Null when data is thin. */
+fun sleepTrainingInsight(days: List<Daily>, workouts: List<Workout>, windowDays: Int = 30): String? {
+    val from = LocalDate.now().minusDays(windowDays.toLong()).toString()
+    val training = workouts.filter { it.date >= from }
+    if (training.isEmpty()) return null
+    val minutes = training.groupBy { it.date }.mapValues { (_, l) -> l.sumOf { it.durationMin } }
+    val slept = days.filter { it.date >= from && it.sleepMin > 0 }
+    val good = slept.filter { it.sleepMin >= 420 }.map { minutes[it.date] ?: 0 }
+    val poor = slept.filter { it.sleepMin < 420 }.map { minutes[it.date] ?: 0 }
+    if (good.size < 5 || poor.size < 3) return null
+    val diff = good.average() - poor.average()
+    return when {
+        abs(diff) < 5 -> "Your training time is about the same after short and long sleep nights."
+        diff > 0 -> "After 7 h+ sleep you train about ${diff.roundToInt()} min more per day than after short sleep."
+        else -> "After short sleep you train about ${(-diff).roundToInt()} min more per day \u2014 watch recovery."
+    }
 }
 
 class ReadinessPart(val label: String, val score: Int, val weight: Int, val detail: String)

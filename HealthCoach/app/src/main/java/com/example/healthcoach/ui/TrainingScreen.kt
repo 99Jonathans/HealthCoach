@@ -17,6 +17,7 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FitnessCenter
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.ListAlt
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material3.*
@@ -73,6 +74,7 @@ fun TrainingScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: (
     var editWorkout by remember { mutableStateOf<Workout?>(null) }
     var routinePrefill by remember { mutableStateOf<Routine?>(null) }
     var showNewRoutine by remember { mutableStateOf(false) }
+    var query by remember { mutableStateOf("") }
 
     // ---- rest timer ----
     var restLeft by remember { mutableStateOf<Int?>(null) }
@@ -106,6 +108,11 @@ fun TrainingScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: (
     val byWeek = remember(workouts) {
         workouts.groupBy { weekStart(it.date) }.toSortedMap(compareByDescending<LocalDate> { it })
     }
+    val shownByWeek = remember(workouts, query) {
+        val q = query.trim().lowercase()
+        workouts.filter { q.isEmpty() || it.name.lowercase().contains(q) || it.description.lowercase().contains(q) || it.date.contains(q) }
+            .groupBy { weekStart(it.date) }.toSortedMap(compareByDescending<LocalDate> { it })
+    }
 
     fun volumeOf(list: List<Workout>?) = list?.sumOf { parsed[it.id]?.volume ?: 0 } ?: 0
     fun minutesOf(list: List<Workout>?) = list?.sumOf { it.durationMin } ?: 0
@@ -136,6 +143,13 @@ fun TrainingScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: (
                     IconButton(onClick = { importCsv() }) { Icon(Icons.Filled.UploadFile, "Import CSV") }
                     IconButton(onClick = onAskCoach) { Icon(Icons.Filled.AutoAwesome, "Ask Trainer") }
                 }
+            }
+            if (workouts.isNotEmpty()) item {
+                OutlinedTextField(
+                    query, { query = it.take(50) }, Modifier.fillMaxWidth(), singleLine = true,
+                    label = { Text("Search workouts or exercises") },
+                    leadingIcon = { Icon(Icons.Filled.Search, null) }
+                )
             }
             if (workouts.isEmpty() && routines.isEmpty()) item {
                 EmptyState(
@@ -222,7 +236,10 @@ fun TrainingScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: (
                     }
                 }
                 item { ExerciseCard(progress, unit) { openEx = it } }
-                byWeek.forEach { (ws, list) ->
+                if (shownByWeek.isEmpty()) item {
+                    Text("No workouts match your search.", color = Muted, fontSize = 13.sp)
+                }
+                shownByWeek.forEach { (ws, list) ->
                     item(key = "week_$ws") {
                         val label = when (ws) {
                             thisWeek -> "This week"

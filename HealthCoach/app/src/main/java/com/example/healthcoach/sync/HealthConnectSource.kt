@@ -203,11 +203,16 @@ class HealthConnectSource(private val ctx: Context, private val dao: HealthDao) 
         return coroutineScope {
             onProgress("reading sleep, steps & heart rate")
             val gate = Semaphore(6)
-            val sleepD = async { sleepByDay(first, zone) }
-            val stepsD = async { stepsPerDay(first, zone) }
+            // Each independent source is isolated: one failing source never blocks the others.
+            val sleepD = async { runCatching { sleepByDay(first, zone) }.getOrDefault(emptyMap()) }
+            val stepsD = async { runCatching { stepsPerDay(first, zone) }.getOrDefault(emptyMap()) }
             val aggD = (0 until days).map { i ->
                 val d = today.minusDays(i.toLong())
-                d to async { gate.withPermit { dayAgg(d) } }
+                d to async {
+                    gate.withPermit {
+                        runCatching { dayAgg(d) }.getOrElse { DayAgg(0.0, 0, 0, 0) }
+                    }
+                }
             }
             val exD = if (g.containsAll(EXERCISE)) async { runCatching { syncExercise(first, zone) }.exceptionOrNull() } else null
             val bodyD = if (P_WEIGHT in g || P_FAT in g) async { runCatching { syncBody(g, bodyDays) }.exceptionOrNull() } else null

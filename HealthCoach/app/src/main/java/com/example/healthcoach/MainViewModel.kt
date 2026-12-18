@@ -512,6 +512,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun exportWorkoutsCsv(uri: Uri) = viewModelScope.launch {
         messages.tryEmit(try { Backup.exportWorkoutsCsv(ctx, uri) } catch (e: Exception) { "Export failed: ${e.message?.take(100)}" })
     }
+    fun exportRecipes(uri: Uri) = viewModelScope.launch {
+        messages.tryEmit(try { Backup.exportRecipesJson(ctx, uri) } catch (e: Exception) { "Export failed: ${e.message?.take(100)}" })
+    }
+    fun importRecipes(uri: Uri) = viewModelScope.launch {
+        messages.tryEmit(try { Backup.importRecipesJson(ctx, uri) } catch (e: Exception) { "Recipe import failed: ${e.message?.take(100)}" })
+    }
     fun restoreBackup(uri: Uri) = viewModelScope.launch {
         messages.tryEmit(
             try {
