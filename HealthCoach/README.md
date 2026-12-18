@@ -1,6 +1,6 @@
 # Health Coach (Android)
 
-Kotlin + Jetpack Compose + Room (v8) + WorkManager + Health Connect + Glance widget + CameraX/ML Kit + any OpenAI-compatible LLM (default: Gemini).
+Kotlin + Jetpack Compose + Room (v9) + WorkManager + Health Connect + Glance widget + CameraX/ML Kit + any OpenAI-compatible LLM (default: Gemini).
 
 ## Run
 1. Android Studio Ladybug (2024.2) or newer -> File > Open -> `HealthCoach/`, wait for Gradle sync (JDK 17 = bundled JBR).
@@ -22,9 +22,9 @@ Today | Nutrition | Training | Health | Coach (General, Dietitian, Trainer, Slee
 
 ## Features
 - **Today**: calm summary with links to detail tabs, AI briefing (saved to reports), weekly + monthly reports, calorie ring, today's workout, last night's sleep, quick stats.
-- **Nutrition**: search (recent, My foods, Open Food Facts per 100 g), barcode scanner with portion dialog, meal photo (camera or gallery) via AI vision, voice logging, manual food editor (incl. optional fiber, sugar and sodium), copy previous day, copy meal, water goals (+250/+500 ml, undo, custom goal), fiber/sugar/sodium secondary totals, favorites, recipes, meal templates, swipe-to-delete with undo, "Saved · add water?" chip.
+- **Nutrition**: search (recent, My foods, Open Food Facts per 100 g), barcode scanner with portion dialog, meal photo (camera or gallery) via AI vision, voice logging, manual food editor (incl. optional fiber, sugar and sodium), copy previous day, copy meal, water goals (+250/+500 ml, undo, custom goal), intermittent fasting timer (start/end, 14:10 / 16:8 / 18:6 goals, live timer, recent fasts), fiber/sugar/sodium secondary totals, favorites, recipes, meal templates, swipe-to-delete with undo, "Saved · add water?" chip.
 - **Training**: LiftOff share target (text/JSON/CSV), watched folder auto-import (SAF + WorkManager), CSV import with added/updated/skipped counts, manual workout log (edit/delete with undo, optional RPE), routines started with one tap, rest timer with live countdown notification and Skip action, "Last time", progressive-overload hint, PR badges, best session volume, weekly volume/minutes chart, source labels.
-- **Health**: readiness, sleep score breakdown, 7-night sleep debt + consistency interpretations, sleep stages donut, steps/heart-rate/active energy, 7/14/30/90 day ranges (weekly averages for 30/90 days), weight/body-fat trends and manual weight entry, trend insight (sleep vs training).
+- **Health**: readiness, sleep score breakdown, 7-night sleep debt + consistency interpretations, sleep stages donut, steps/heart-rate/active energy, 7/14/30/90 day ranges (weekly averages for 30/90 days), weight/body-fat trends and manual weight entry, goal weight with progress bar, trend insight (sleep vs training).
 - **Coach**: multiple threads per persona (new, switch, search, rename, delete), message actions (edit, delete, copy, regenerate), photo messages with vision, voice input, Short/Detailed toggle per persona, SSE streaming with Stop, multiline input, compact memory for long threads. AI actions: food add/edit/delete, targets, water logging, workout logging with plain-language confirmation. Reports and briefings never write to the database.
 - **Ecosystem**: JSON backup/restore including chats, routines and settings; CSV export for food and workouts; recipe JSON export/import; Health Connect export (NutritionRecord / HydrationRecord); home-screen widget (calorie ring, protein, water +250 ml, Log food action); Quick Settings tile "Log Water"; meal/water reminders with active hours; app shortcuts (Log food, Ask Coach).
 - **Settings**: read-only Diagnostics card (Health Connect status, last sync and error, AI key configured yes/no, widget placed, tile, notification permission, watched folder and last import), HyperOS battery optimization and autostart guidance.
@@ -37,8 +37,8 @@ LiftOff has no public API and no Health Connect support. Use one of:
 Strava sync is not enabled in this build.
 
 ## Database
-Room version 8. Migrations 2->3, 3->4, 4->5, 5->6, 6->7 and 7->8 keep all existing data
-(5->6 moves old chat messages into an "Earlier chat" thread per persona; 6->7 adds report kind and workout routines; 7->8 adds optional food sugar and sodium with default 0).
+Room version 9. Migrations 2->3, 3->4, 4->5, 5->6, 6->7, 7->8 and 8->9 keep all existing data
+(5->6 moves old chat messages into an "Earlier chat" thread per persona; 6->7 adds report kind and workout routines; 7->8 adds optional food sugar and sodium with default 0; 8->9 adds intermittent fasting sessions).
 
 ## Real-device test checklist (Poco F8 Ultra / HyperOS)
 

@@ -28,6 +28,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.roundToInt
 import java.time.DayOfWeek
 import java.time.temporal.TemporalAdjusters
@@ -71,8 +72,10 @@ fun HealthScreen(vm: MainViewModel, onAskCoach: () -> Unit, onOpenSettings: () -
     val daily by vm.daily.collectAsStateWithLifecycle()
     val body by vm.body.collectAsStateWithLifecycle()
     val workouts by vm.allWorkouts.collectAsStateWithLifecycle()
+    val weightGoal by vm.weightGoal.collectAsStateWithLifecycle()
     var range by rememberSaveable { mutableStateOf(7) }
     var showWeight by remember { mutableStateOf(false) }
+    var showGoal by remember { mutableStateOf(false) }
     val ctx = LocalContext.current
 
     val today = LocalDate.now()
@@ -296,6 +299,7 @@ fun HealthScreen(vm: MainViewModel, onAskCoach: () -> Unit, onOpenSettings: () -
                 val weights = spanDays.map { byDay[it] }
                 val fats = spanDays.map { fatByDay[it] }
                 val latest = body.firstOrNull { it.weightKg != null }
+                val earliestWeight = body.lastOrNull { it.weightKg != null }?.weightKg
                 val fat = body.firstOrNull { it.fatPct != null }
                 AppCard(stringResource(R.string.health_body), Blue) {
                     if (latest == null) Text(stringResource(R.string.health_no_weight), color = Muted, fontSize = 13.sp)
@@ -322,12 +326,45 @@ fun HealthScreen(vm: MainViewModel, onAskCoach: () -> Unit, onOpenSettings: () -
                                 stringResource(R.string.health_fat_change, "%+.1f".format(lf - ff), span),
                                 color = Muted, fontSize = 12.sp
                             )
+                        val goal = weightGoal
+                        if (goal != null) {
+                            val start = earliestWeight ?: latest.weightKg!!
+                            val cur = latest.weightKg!!
+                            val total = abs(goal - start)
+                            val done = if (total < 0.05) 1f else {
+                                val moved = if (goal < start) start - cur else cur - start
+                                (moved / total).coerceIn(0.0, 1.0).toFloat()
+                            }
+                            val toGo = abs(goal - cur)
+                            val reached = toGo < 0.05
+                            HorizontalDivider()
+                            Text(
+                                stringResource(R.string.health_goal_summary, "%.1f".format(start), "%.1f".format(goal)),
+                                fontSize = 13.sp, fontWeight = FontWeight.SemiBold
+                            )
+                            LinearProgressIndicator(
+                                progress = { done }, modifier = Modifier.fillMaxWidth().height(6.dp),
+                                color = if (reached) Green else Blue, trackColor = Blue.copy(alpha = 0.16f),
+                                strokeCap = StrokeCap.Round
+                            )
+                            Text(
+                                if (reached) stringResource(R.string.health_goal_reached)
+                                else stringResource(R.string.health_goal_progress, "%.1f".format(toGo)),
+                                color = if (reached) Green else Muted, fontSize = 12.sp
+                            )
+                        }
                     }
-                    FilledTonalButton(onClick = { showWeight = true }) { Text(stringResource(R.string.health_add_weight)) }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        FilledTonalButton(onClick = { showWeight = true }) { Text(stringResource(R.string.health_add_weight)) }
+                        if (latest != null) TextButton(onClick = { showGoal = true }) {
+                            Text(stringResource(if (weightGoal == null) R.string.health_set_goal else R.string.health_edit_goal))
+                        }
+                    }
                 }
             }
         }
     }
 
     if (showWeight) WeightDialog(onDismiss = { showWeight = false }) { kg, fat -> vm.addWeight(kg, fat) }
+    if (showGoal) WeightGoalDialog(weightGoal, onDismiss = { showGoal = false }) { kg -> vm.saveWeightGoal(kg) }
 }

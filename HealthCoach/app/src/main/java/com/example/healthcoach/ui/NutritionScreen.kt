@@ -83,6 +83,9 @@ fun NutritionScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: 
     val custom by vm.customFoods.collectAsStateWithLifecycle()
     val templates by vm.templates.collectAsStateWithLifecycle()
     val waterGoal by vm.waterGoal.collectAsStateWithLifecycle()
+    val activeFast by vm.activeFast.collectAsStateWithLifecycle()
+    val fastHistory by vm.fastHistory.collectAsStateWithLifecycle()
+    val fastGoalMin by vm.fastGoalMin.collectAsStateWithLifecycle()
     val openPhotoReq by vm.openPhoto.collectAsStateWithLifecycle()
     val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
@@ -192,6 +195,13 @@ fun NutritionScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: 
                 WaterCard(
                     water, waterGoal, { vm.addWater(it) }, { vm.undoWater() },
                     onSetGoal = { ml -> vm.saveWaterGoal(ml) }
+                )
+            }
+            item {
+                FastingCard(
+                    activeFast, fastHistory, fastGoalMin,
+                    onStart = { vm.startFast() }, onEnd = { vm.endFast() },
+                    onGoal = { vm.setFastGoal(it) }, onDelete = { vm.deleteFast(it) }
                 )
             }
             if (food.isEmpty()) item {

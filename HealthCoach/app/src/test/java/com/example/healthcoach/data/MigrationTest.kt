@@ -51,6 +51,7 @@ class MigrationTest {
             try {
                 MIGRATION_6_7.migrate(db)
                 MIGRATION_7_8.migrate(db)
+                MIGRATION_8_9.migrate(db)
                 db.setTransactionSuccessful()
             } finally {
                 db.endTransaction()
@@ -75,6 +76,17 @@ class MigrationTest {
             db.query("SELECT COUNT(*) FROM routine").use { c ->
                 assertEquals(true, c.moveToFirst())
                 assertEquals(1, c.getInt(0))
+            }
+
+            // v9 fast table exists and works (running fast has no endTs)
+            db.execSQL("INSERT INTO fast (startTs, goalMin) VALUES (1700000000000, 960)")
+            db.query("SELECT COUNT(*) FROM fast WHERE endTs IS NULL").use { c ->
+                assertEquals(true, c.moveToFirst())
+                assertEquals(1, c.getInt(0))
+            }
+            db.query("SELECT goalMin FROM fast").use { c ->
+                assertEquals(true, c.moveToFirst())
+                assertEquals(960, c.getInt(0))
             }
         } finally {
             helper.close()

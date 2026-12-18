@@ -76,12 +76,22 @@ val MIGRATION_7_8 = object : Migration(7, 8) {
     }
 }
 
+/** v8 -> v9: intermittent fasting sessions. Keeps all existing data. */
+val MIGRATION_8_9 = object : Migration(8, 9) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS fast (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                "startTs INTEGER NOT NULL, endTs INTEGER, goalMin INTEGER NOT NULL)"
+        )
+    }
+}
+
 @Database(
     entities = [
         Daily::class, Body::class, Workout::class, Food::class, Chat::class, WaterEntry::class, Report::class,
-        CustomFood::class, MealTemplate::class, ChatThread::class, Routine::class
+        CustomFood::class, MealTemplate::class, ChatThread::class, Routine::class, Fast::class
     ],
-    version = 8,
+    version = 9,
     exportSchema = false
 )
 abstract class AppDb : RoomDatabase() {
@@ -91,7 +101,7 @@ abstract class AppDb : RoomDatabase() {
         @Volatile private var inst: AppDb? = null
         fun get(c: Context): AppDb = inst ?: synchronized(this) {
             inst ?: Room.databaseBuilder(c.applicationContext, AppDb::class.java, "health.db")
-                .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
+                .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
                 .fallbackToDestructiveMigration()
                 .build().also { inst = it }
         }

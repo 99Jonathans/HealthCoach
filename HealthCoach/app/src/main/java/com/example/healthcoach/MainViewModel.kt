@@ -20,6 +20,7 @@ import java.io.File
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
+import kotlin.math.roundToLong
 
 data class Connections(
     val hcAvailable: Boolean = false, val hc: Boolean = false, val hcExercise: Boolean = false,
@@ -59,6 +60,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val templates = dao.templates().state(emptyList())
     val routines = dao.routines().state(emptyList())
     val waterGoal = MutableStateFlow(waterGoalMl(ctx))
+    /** goal weight in kg (null = no goal set) */
+    val weightGoal = MutableStateFlow(readWeightGoal())
+    val activeFast = dao.activeFast().state(null)
+    val fastHistory = dao.fastHistory().state(emptyList())
+    val fastGoalMin = MutableStateFlow(readFastGoal())
     val onboarded = MutableStateFlow(tokens.long("onboarded") == 1L)
     /** one-off navigation requests from shortcuts / widget */
     val pendingTab = MutableStateFlow<Int?>(null)
@@ -103,6 +109,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         tokens.long("t_carbs").toInt(), tokens.long("t_fat").toInt()
     )
     val targets = MutableStateFlow(readTargets())
+    private fun readWeightGoal(): Double? = tokens.long("weight_goal").takeIf { it in 300..4000 }?.let { it / 10.0 }
+    private fun readFastGoal(): Int = tokens.long("fast_goal").toInt().takeIf { it in 600..1380 } ?: 960
 
     init { refreshConnections(); syncIfStale(); openContext("general") }
 
@@ -404,6 +412,32 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { Repo.refreshWidget(ctx) }
     }
 
+    fun saveWeightGoal(kg: Double?) {
+        if (kg == null || kg !in 20.0..400.0) { tokens.put("weight_goal", 0L); weightGoal.value = null }
+        else { val v = (kg * 10).roundToLong(); tokens.put("weight_goal", v); weightGoal.value = v / 10.0 }
+    }
+
+    // intermittent fasting
+    fun startFast() = viewModelScope.launch {
+        if (dao.activeFastNow() != null) return@launch
+        dao.addFast(Fast(startTs = System.currentTimeMillis(), goalMin = fastGoalMin.value))
+        messages.tryEmit(ctx.getString(R.string.data_fast_started))
+    }
+    fun endFast() = viewModelScope.launch {
+        val active = dao.activeFastNow() ?: return@launch
+        val now = System.currentTimeMillis()
+        dao.endFast(active.id, now)
+        val mins = ((now - active.startTs) / 60000).coerceAtLeast(0)
+        val dur = if (mins >= 60) ctx.getString(R.string.data_fast_duration_h, (mins / 60).toInt(), (mins % 60).toInt())
+        else ctx.getString(R.string.data_fast_duration_m, mins.toInt())
+        messages.tryEmit(ctx.getString(R.string.data_fast_ended, dur))
+    }
+    fun setFastGoal(min: Int) {
+        val v = min.coerceIn(600, 1380)
+        tokens.put("fast_goal", v.toLong()); fastGoalMin.value = v
+    }
+    fun deleteFast(f: Fast) = viewModelScope.launch { dao.deleteFast(f.id) }
+
     // water
     fun addWater(ml: Int) = viewModelScope.launch { Repo.addWater(ctx, ml, selectedDate.value.toString()) }
     fun undoWater() = viewModelScope.launch {
@@ -544,6 +578,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     targets.value = readTargets()
                     profile.value = tokens.str("profile") ?: ""
                     waterGoal.value = waterGoalMl(ctx)
+                    weightGoal.value = readWeightGoal()
+                    fastGoalMin.value = readFastGoal()
                     chatStyles.value = listOf("general", "nutrition", "training", "health").associateWith { tokens.str("style_$it") ?: "short" }
                 }
             } catch (e: Exception) { ctx.getString(R.string.data_restore_failed, e.message?.take(100).orEmpty()) }

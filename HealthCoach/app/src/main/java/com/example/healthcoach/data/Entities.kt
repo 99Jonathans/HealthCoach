@@ -85,3 +85,13 @@ data class CustomFood(
 data class MealTemplate(
     @PrimaryKey(autoGenerate = true) val id: Long = 0, val name: String, val meal: String, val items: String
 )
+
+/** One intermittent fasting session. [endTs] is null while the fast is running. */
+@Entity(tableName = "fast")
+data class Fast(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val startTs: Long,
+    val endTs: Long? = null,
+    /** fasting goal in minutes, e.g. 960 = 16:8 */
+    val goalMin: Int = 960
+)

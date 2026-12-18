@@ -40,6 +40,10 @@
     <string name="data_weight_saved">Gewicht gespeichert</string>
     <string name="data_monthly_report_ready">Monatsbericht fertig</string>
     <string name="data_weekly_report_ready">Wochenbericht fertig</string>
+    <string name="data_fast_started">Fasten gestartet</string>
+    <string name="data_fast_ended">Fasten beendet · %1$s</string>
+    <string name="data_fast_duration_h">%1$d h %2$d min</string>
+    <string name="data_fast_duration_m">%1$d min</string>
 
     <!-- Backup -->
     <string name="data_could_not_open_file">Datei konnte nicht geöffnet werden</string>

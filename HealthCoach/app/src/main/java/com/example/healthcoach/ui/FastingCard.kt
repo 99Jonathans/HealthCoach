@@ -1,0 +1,112 @@
+package com.example.healthcoach.ui
+
+import android.text.format.DateFormat
+import androidx.compose.foundation.layout.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.healthcoach.R
+import com.example.healthcoach.data.Fast
+import kotlinx.coroutines.delay
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+private val FAST_PRESETS = listOf(840 to "14:10", 960 to "16:8", 1080 to "18:6")
+
+private fun hms(ms: Long): String {
+    val s = (ms / 1000).coerceAtLeast(0)
+    return "%02d:%02d:%02d".format(s / 3600, (s % 3600) / 60, s % 60)
+}
+
+@Composable
+private fun durText(min: Long): String =
+    if (min >= 60) stringResource(R.string.data_fast_duration_h, (min / 60).toInt(), (min % 60).toInt())
+    else stringResource(R.string.data_fast_duration_m, min.toInt())
+
+@Composable
+private fun timeLabel(ts: Long): String =
+    DateFormat.getTimeFormat(LocalContext.current).format(Date(ts))
+
+private fun dateLabel(ts: Long): String =
+    SimpleDateFormat(DateFormat.getBestDateTimePattern(Locale.getDefault(), "EEEdMMM"), Locale.getDefault()).format(Date(ts))
+
+/** Intermittent fasting timer: start/stop a fast with a goal (14:10, 16:8, 18:6) and recent history. */
+@Composable
+fun FastingCard(
+    active: Fast?, history: List<Fast>, goalMin: Int,
+    onStart: () -> Unit, onEnd: () -> Unit, onGoal: (Int) -> Unit, onDelete: (Fast) -> Unit
+) {
+    var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(active?.id) {
+        while (active != null) {
+            now = System.currentTimeMillis()
+            delay(1000)
+        }
+    }
+    AppCard(stringResource(R.string.nut_fast_title), Purple) {
+        if (active == null) {
+            Text(stringResource(R.string.nut_fast_sub), color = Muted, fontSize = 13.sp)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FAST_PRESETS.forEach { (min, label) ->
+                    FilterChip(selected = goalMin == min, onClick = { onGoal(min) }, label = { Text(label) })
+                }
+            }
+            FilledTonalButton(onClick = onStart, Modifier.fillMaxWidth()) { Text(stringResource(R.string.nut_fast_start)) }
+            if (history.isEmpty()) {
+                Text(stringResource(R.string.nut_fast_none), color = Muted, fontSize = 12.sp)
+            } else {
+                SectionTitle(stringResource(R.string.nut_fast_recent))
+                history.take(3).forEach { f ->
+                    val mins = f.endTs?.let { ((it - f.startTs) / 60000).coerceAtLeast(0) } ?: 0
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            stringResource(R.string.nut_fast_history_item, durText(mins), dateLabel(f.startTs)),
+                            Modifier.weight(1f), fontSize = 13.sp
+                        )
+                        IconButton(onClick = { onDelete(f) }, modifier = Modifier.size(28.dp)) {
+                            Icon(Icons.Filled.Close, stringResource(R.string.nut_fast_delete), tint = Muted, modifier = Modifier.size(16.dp))
+                        }
+                    }
+                }
+            }
+        } else {
+            val elapsedMs = (now - active.startTs).coerceAtLeast(0)
+            val elapsedMin = elapsedMs / 60000
+            val reached = elapsedMin >= active.goalMin
+            val remainingMs = (active.goalMin * 60000L - elapsedMs).coerceAtLeast(0)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+                Ring(
+                    if (active.goalMin > 0) elapsedMs.toFloat() / (active.goalMin * 60000f) else 0f,
+                    if (reached) Green else Purple, Modifier.size(112.dp), 12.dp
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(hms(elapsedMs), fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                        Text(stringResource(R.string.nut_fast_goal_value, active.goalMin / 60), color = Muted, fontSize = 11.sp)
+                    }
+                }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        if (reached) stringResource(R.string.nut_fast_goal_reached)
+                        else stringResource(R.string.nut_fast_remaining, hms(remainingMs)),
+                        fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
+                        color = if (reached) Green else MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        stringResource(R.string.nut_fast_started_at, timeLabel(active.startTs)),
+                        color = Muted, fontSize = 12.sp
+                    )
+                }
+            }
+            OutlinedButton(onClick = onEnd, Modifier.fillMaxWidth()) { Text(stringResource(R.string.nut_fast_end)) }
+        }
+    }
+}

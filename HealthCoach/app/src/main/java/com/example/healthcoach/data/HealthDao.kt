@@ -97,6 +97,16 @@ interface HealthDao {
     @Query("SELECT * FROM routine") suspend fun allRoutines(): List<Routine>
     @Query("DELETE FROM routine WHERE id = :id") suspend fun deleteRoutine(id: Long)
 
+    // ---- intermittent fasting ----
+    @Insert suspend fun addFast(f: Fast): Long
+    @Query("SELECT * FROM fast WHERE endTs IS NULL ORDER BY startTs DESC LIMIT 1") fun activeFast(): Flow<Fast?>
+    @Query("SELECT * FROM fast WHERE endTs IS NULL ORDER BY startTs DESC LIMIT 1") suspend fun activeFastNow(): Fast?
+    @Query("SELECT * FROM fast WHERE endTs IS NOT NULL ORDER BY startTs DESC LIMIT 10") fun fastHistory(): Flow<List<Fast>>
+    @Query("UPDATE fast SET endTs = :endTs WHERE id = :id") suspend fun endFast(id: Long, endTs: Long)
+    @Query("DELETE FROM fast WHERE id = :id") suspend fun deleteFast(id: Long)
+    @Query("SELECT * FROM fast ORDER BY startTs") suspend fun allFasts(): List<Fast>
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun restoreFasts(l: List<Fast>)
+
     // ---- backup / restore ----
     @Query("SELECT * FROM daily") suspend fun allDaily(): List<Daily>
     @Query("SELECT * FROM body") suspend fun allBody(): List<Body>

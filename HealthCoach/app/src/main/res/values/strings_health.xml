@@ -52,4 +52,12 @@
     <string name="health_weight_change">%1$s kg over the last %2$d days</string>
     <string name="health_fat_change">%1$s %% body fat over the last %2$d days</string>
     <string name="health_week_of_pattern">\'Week of\'</string>
+    <string name="health_goal_dialog_title">Goal weight</string>
+    <string name="health_goal_label">Goal weight (kg)</string>
+    <string name="health_set_goal">Set goal weight</string>
+    <string name="health_edit_goal">Edit goal</string>
+    <string name="health_goal_remove">Remove goal</string>
+    <string name="health_goal_summary">Start %1$s kg → goal %2$s kg</string>
+    <string name="health_goal_progress">%1$s kg to go</string>
+    <string name="health_goal_reached">🎉 Goal reached</string>
 </resources>

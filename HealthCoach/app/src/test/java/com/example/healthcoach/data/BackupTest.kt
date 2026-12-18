@@ -50,10 +50,12 @@ class BackupTest {
         dao.addChat(Chat(role = "user", content = "I ate oats", ts = 1700000004000L, context = "nutrition", threadId = threadId))
         dao.addChat(Chat(role = "assistant", content = "Logged.", ts = 1700000005000L, context = "nutrition", threadId = threadId))
         dao.addRoutine(Routine(name = "Push day", createdTs = 1700000006000L, items = "Bench Press: 80x8, 80x8\nIncline DB Press: 30x10"))
+        dao.addFast(Fast(startTs = 1700000007000L, endTs = 1700006000000L, goalMin = 960))
+        dao.addFast(Fast(startTs = 1700007000000L, endTs = null, goalMin = 1080))
         val t = Tokens(ctx)
         t.put("profile", "31M, 182 cm, lean bulk")
         t.put("t_kcal", 2600L); t.put("t_protein", 160L); t.put("t_carbs", 280L); t.put("t_fat", 80L)
-        t.put("water_goal", 2500L)
+        t.put("water_goal", 2500L); t.put("weight_goal", 785L); t.put("fast_goal", 960L)
         t.put("rem_meals", 1L); t.put("rem_water", 1L); t.put("rem_wi", 2L)
         t.put("style_general", "detailed")
     }
@@ -93,12 +95,18 @@ class BackupTest {
         val routine = dao.allRoutines().single()
         assertEquals("Push day", routine.name)
         assertEquals("Bench Press: 80x8, 80x8\nIncline DB Press: 30x10", routine.items)
+        val fasts = dao.allFasts()
+        assertEquals(2, fasts.size)
+        val done = fasts.first { it.endTs != null }
+        assertEquals(1700000007000L, done.startTs); assertEquals(1700006000000L, done.endTs); assertEquals(960, done.goalMin)
+        val running = fasts.first { it.endTs == null }
+        assertEquals(1700007000000L, running.startTs); assertEquals(1080, running.goalMin)
 
         val t = Tokens(ctx)
         assertEquals("31M, 182 cm, lean bulk", t.str("profile"))
         assertEquals(2600L, t.long("t_kcal")); assertEquals(160L, t.long("t_protein"))
         assertEquals(280L, t.long("t_carbs")); assertEquals(80L, t.long("t_fat"))
-        assertEquals(2500L, t.long("water_goal"))
+        assertEquals(2500L, t.long("water_goal")); assertEquals(785L, t.long("weight_goal")); assertEquals(960L, t.long("fast_goal"))
         assertEquals(1L, t.long("rem_meals")); assertEquals(1L, t.long("rem_water")); assertEquals(2L, t.long("rem_wi"))
         assertEquals("detailed", t.str("style_general"))
     }
