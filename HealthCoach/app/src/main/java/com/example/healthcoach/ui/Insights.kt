@@ -12,22 +12,24 @@ import kotlin.math.sqrt
 
 class SleepPart(val label: String, val points: Int, val max: Int)
 
-/** The three components of the sleep score (duration 55, restorative share 30, efficiency 15). */
-internal fun sleepPoints(d: Daily): Int {
+/** The three components of the sleep score (duration 55, restorative share 30, efficiency 15). [sleepGoalMin] = 100 % duration. */
+internal fun sleepPoints(d: Daily, sleepGoalMin: Long = 480): Int {
     if (d.sleepMin <= 0) return 0
-    val duration = minOf(d.sleepMin / 480f, 1f) * 55f
+    val goal = sleepGoalMin.coerceAtLeast(1L).toFloat()
+    val duration = minOf(d.sleepMin / goal, 1f) * 55f
     val restorative = if (d.deepMin + d.remMin > 0) minOf((d.deepMin + d.remMin) / d.sleepMin.toFloat() / 0.40f, 1f) * 30f else 15f
     val total = (d.sleepMin + d.awakeMin).toFloat().coerceAtLeast(1f)
     val efficiency = minOf(d.sleepMin / total / 0.90f, 1f) * 15f
     return (duration.roundToInt() + restorative.roundToInt() + efficiency.roundToInt()).coerceIn(0, 100)
 }
 
-fun sleepParts(ctx: Context, d: Daily): List<SleepPart> {
+fun sleepParts(ctx: Context, d: Daily, sleepGoalMin: Long = 480): List<SleepPart> {
     val durationLabel = ctx.getString(R.string.insight_duration)
     val restorativeLabel = ctx.getString(R.string.insight_restorative)
     val efficiencyLabel = ctx.getString(R.string.insight_efficiency)
     if (d.sleepMin <= 0) return listOf(SleepPart(durationLabel, 0, 55), SleepPart(restorativeLabel, 0, 30), SleepPart(efficiencyLabel, 0, 15))
-    val duration = minOf(d.sleepMin / 480f, 1f) * 55f
+    val goal = sleepGoalMin.coerceAtLeast(1L).toFloat()
+    val duration = minOf(d.sleepMin / goal, 1f) * 55f
     val restorative = if (d.deepMin + d.remMin > 0) minOf((d.deepMin + d.remMin) / d.sleepMin.toFloat() / 0.40f, 1f) * 30f else 15f
     val total = (d.sleepMin + d.awakeMin).toFloat().coerceAtLeast(1f)
     val efficiency = minOf(d.sleepMin / total / 0.90f, 1f) * 15f
@@ -38,7 +40,7 @@ fun sleepParts(ctx: Context, d: Daily): List<SleepPart> {
     )
 }
 
-/** Shortfall versus 8 h over the last [nights] logged nights ([days] newest first), in minutes. */
+/** Shortfall versus [need] over the last [nights] logged nights ([days] newest first), in minutes. */
 fun sleepDebtMin(days: List<Daily>, nights: Int = 7, need: Long = 480): Long =
     days.filter { it.sleepMin > 0 }.take(nights).sumOf { maxOf(0L, need - it.sleepMin) }
 
@@ -76,12 +78,13 @@ class Readiness(val score: Int, val parts: List<ReadinessPart>)
  * App-computed readiness (NOT a medical value): last night's sleep 40%, sleep debt 20%,
  * lowest heart rate vs. your own 14-day baseline 25%, training load of the last 2 days 15%.
  */
-fun readiness(ctx: Context, days: List<Daily>, workouts: List<Workout>): Readiness? {
+fun readiness(ctx: Context, days: List<Daily>, workouts: List<Workout>, sleepGoalMin: Long = 480): Readiness? {
+    val goal = sleepGoalMin.coerceAtLeast(1L)
     val last = days.firstOrNull { it.sleepMin > 0 } ?: return null
-    val sleep = sleepScore(last)
+    val sleep = sleepScore(last, goal)
     val logged = days.filter { it.sleepMin > 0 }.take(7)
-    val debt = sleepDebtMin(days)
-    val debtScore = (100 - (debt / (logged.size * 480.0)) / 0.25 * 100).roundToInt().coerceIn(0, 100)
+    val debt = sleepDebtMin(days, need = goal)
+    val debtScore = (100 - (debt / (logged.size * goal.toDouble())) / 0.25 * 100).roundToInt().coerceIn(0, 100)
     val base = days.filter { it.date != last.date && it.minHr > 0 }.take(14).map { it.minHr.toDouble() }
     val hrScore: Int
     val hrDetail: String

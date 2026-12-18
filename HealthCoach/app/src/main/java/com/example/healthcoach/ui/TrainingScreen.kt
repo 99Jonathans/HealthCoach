@@ -7,6 +7,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -31,6 +32,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -44,7 +46,11 @@ import com.example.healthcoach.data.ExerciseStats
 import com.example.healthcoach.data.ParsedWorkout
 import com.example.healthcoach.data.Routine
 import com.example.healthcoach.data.Workout
+import com.example.healthcoach.data.WorkoutSort
 import com.example.healthcoach.data.parseWorkout
+import com.example.healthcoach.data.sortWorkouts
+import com.example.healthcoach.data.workoutMatchesSource
+import com.example.healthcoach.data.workoutSummary
 import com.example.healthcoach.notify.RestTimer
 import kotlinx.coroutines.launch
 import java.time.DayOfWeek
@@ -76,6 +82,7 @@ fun TrainingScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: (
     val ctx = LocalContext.current
     val workouts by vm.allWorkouts.collectAsStateWithLifecycle()
     val routines by vm.routines.collectAsStateWithLifecycle()
+    val workoutGoal by vm.workoutGoal.collectAsStateWithLifecycle()
     val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     var showLog by remember { mutableStateOf(false) }
@@ -83,6 +90,8 @@ fun TrainingScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: (
     var routinePrefill by remember { mutableStateOf<Routine?>(null) }
     var showNewRoutine by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
+    var sort by remember { mutableStateOf(WorkoutSort.NEWEST) }
+    var sourceFilter by remember { mutableStateOf<String?>(null) }
 
     // ---- rest timer (state lives in a singleton; shows a countdown notification with Skip) ----
     val rest by RestTimer.state.collectAsStateWithLifecycle()
@@ -107,14 +116,21 @@ fun TrainingScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: (
     val parsed = remember(workouts) { workouts.associate { it.id to parseWorkout(it.description) } }
     val progress = remember(workouts) { ExerciseStats.build(workouts) }
     var openEx by remember { mutableStateOf<ExerciseHistory?>(null) }
-    val thisWeek = weekStart(LocalDate.now().toString())
+    val today = LocalDate.now()
+    val thisWeek = weekStart(today.toString())
+    val summary = remember(workouts, workoutGoal, today) { workoutSummary(workouts, today, workoutGoal) }
+    val sources = remember(workouts) { workouts.map { it.source }.distinct().sorted() }
     val byWeek = remember(workouts) {
         workouts.groupBy { weekStart(it.date) }.toSortedMap(compareByDescending<LocalDate> { it })
     }
-    val shownByWeek = remember(workouts, query) {
+    val shownByWeek = remember(workouts, query, sort, sourceFilter) {
         val q = query.trim().lowercase()
-        workouts.filter { q.isEmpty() || it.name.lowercase().contains(q) || it.description.lowercase().contains(q) || it.date.contains(q) }
-            .groupBy { weekStart(it.date) }.toSortedMap(compareByDescending<LocalDate> { it })
+        val filtered = workouts.filter {
+            (q.isEmpty() || it.name.lowercase().contains(q) || it.description.lowercase().contains(q) || it.date.contains(q)) &&
+                workoutMatchesSource(it, sourceFilter)
+        }
+        val weekOrder = if (sort == WorkoutSort.OLDEST) compareBy<LocalDate> { it } else compareByDescending<LocalDate> { it }
+        sortWorkouts(filtered, sort).groupBy { weekStart(it.date) }.toSortedMap(weekOrder)
     }
 
     fun volumeOf(list: List<Workout>?) = list?.sumOf { parsed[it.id]?.volume ?: 0 } ?: 0
@@ -153,6 +169,27 @@ fun TrainingScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: (
                     label = { Text(stringResource(R.string.train_search_hint)) },
                     leadingIcon = { Icon(Icons.Filled.Search, null) }
                 )
+            }
+            if (workouts.isNotEmpty()) item {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FilterChip(selected = sourceFilter == null, onClick = { sourceFilter = null }, label = { Text(stringResource(R.string.train_filter_all)) })
+                        sources.forEach { s ->
+                            FilterChip(selected = sourceFilter == s, onClick = { sourceFilter = s }, label = { Text(sourceLabel(s)) })
+                        }
+                    }
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(
+                            WorkoutSort.NEWEST to R.string.train_sort_newest,
+                            WorkoutSort.OLDEST to R.string.train_sort_oldest,
+                            WorkoutSort.LONGEST to R.string.train_sort_longest,
+                            WorkoutSort.CALORIES to R.string.train_sort_calories,
+                            WorkoutSort.NAME to R.string.train_sort_name
+                        ).forEach { (s, label) ->
+                            FilterChip(selected = sort == s, onClick = { sort = s }, label = { Text(stringResource(label)) })
+                        }
+                    }
+                }
             }
             if (workouts.isEmpty() && routines.isEmpty()) item {
                 EmptyState(
@@ -229,6 +266,12 @@ fun TrainingScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: (
                             Stat(stringResource(R.string.train_stat_time), stringResource(R.string.train_min, minutesOf(cur)))
                             Stat(stringResource(R.string.train_stat_volume), if (volumeOf(cur) > 0) "%,d $unit".format(volumeOf(cur)) else "\u2014")
                         }
+                        Text(stringResource(R.string.train_week_goal, summary.weekSessions, workoutGoal), color = Muted, fontSize = 12.sp)
+                        LinearProgressIndicator(
+                            progress = { if (workoutGoal > 0) (summary.weekSessions.toFloat() / workoutGoal).coerceIn(0f, 1f) else 0f },
+                            modifier = Modifier.fillMaxWidth().height(6.dp), color = Orange,
+                            trackColor = Orange.copy(alpha = 0.16f), strokeCap = androidx.compose.ui.graphics.StrokeCap.Round
+                        )
                         HorizontalDivider()
                         SectionTitle(stringResource(if (useVolume) R.string.train_weekly_volume else R.string.train_weekly_minutes))
                         BarChart(
@@ -236,6 +279,25 @@ fun TrainingScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: (
                             weeks.map { it.format(DateTimeFormatter.ofPattern("d/M")) }, Orange,
                             { if (useVolume) "%,d $unit".format(it.roundToInt()) else ctx.getString(R.string.train_min, it.roundToInt()) }
                         )
+                    }
+                }
+                item {
+                    AppCard(stringResource(R.string.train_alltime_title), Purple) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                            Stat(stringResource(R.string.train_stat_sessions), "${summary.totalSessions}")
+                            Stat(stringResource(R.string.train_stat_time), stringResource(R.string.train_min, summary.totalMinutes))
+                            Stat(stringResource(R.string.train_stat_energy), if (summary.totalKcal > 0) "%,d kcal".format(summary.totalKcal) else "\u2014")
+                        }
+                        Text(
+                            stringResource(R.string.train_month_value, summary.thisMonthSessions, ctx.getString(R.string.train_min, summary.thisMonthMinutes)),
+                            color = Muted, fontSize = 12.sp
+                        )
+                        if (summary.totalDistanceKm > 0) Text(stringResource(R.string.train_stat_distance, "%.1f km".format(summary.totalDistanceKm)), color = Muted, fontSize = 12.sp)
+                        if (summary.weekStreak > 1) Text(
+                            pluralStringResource(R.plurals.train_streak_weeks, summary.weekStreak, summary.weekStreak),
+                            color = Orange, fontSize = 12.sp, fontWeight = FontWeight.SemiBold
+                        )
+                        summary.topName?.let { Text(stringResource(R.string.train_top_workout, it), color = Muted, fontSize = 12.sp) }
                     }
                 }
                 item { ExerciseCard(progress, unit) { openEx = it } }

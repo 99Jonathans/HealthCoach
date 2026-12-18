@@ -61,6 +61,7 @@ fun DashboardScreen(vm: MainViewModel, onNavigate: (Int) -> Unit, onOpenSettings
     val weekFood by vm.weekFood.collectAsStateWithLifecycle()
     val weekWater by vm.weekWater.collectAsStateWithLifecycle()
     val waterGoal by vm.waterGoal.collectAsStateWithLifecycle()
+    val sleepGoal by vm.sleepGoal.collectAsStateWithLifecycle()
     var showReports by remember { mutableStateOf(false) }
 
     val ctx = LocalContext.current
@@ -272,7 +273,7 @@ fun DashboardScreen(vm: MainViewModel, onNavigate: (Int) -> Unit, onOpenSettings
                 AppCard(stringResource(R.string.dash_last_sleep), Purple, onClick = { onNavigate(3) }, enterIndex = 4) {
                     if (lastSleep == null) Text(stringResource(R.string.dash_no_sleep), color = Muted, fontSize = 13.sp)
                     else {
-                        val score = sleepScore(lastSleep)
+                        val score = sleepScore(lastSleep, sleepGoal.toLong())
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
                             Ring(score / 100f, scoreColor(score), Modifier.size(92.dp), 11.dp) {
                                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -295,7 +296,7 @@ fun DashboardScreen(vm: MainViewModel, onNavigate: (Int) -> Unit, onOpenSettings
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     MiniStat(stringResource(R.string.dash_steps), "%,d".format(td?.steps ?: 0L), Green, Modifier.weight(1f)) { onNavigate(3) }
                     MiniStat(stringResource(R.string.dash_weight), weight?.let { "%.1f kg".format(it) } ?: "\u2014", Blue, Modifier.weight(1f)) { onNavigate(3) }
-                    MiniStat(stringResource(R.string.dash_readiness), readiness(ctx, daily, workouts)?.let { "${it.score}/100" } ?: "\u2014", Pink, Modifier.weight(1f)) { onNavigate(3) }
+                    MiniStat(stringResource(R.string.dash_readiness), readiness(ctx, daily, workouts, sleepGoal.toLong())?.let { "${it.score}/100" } ?: "\u2014", Pink, Modifier.weight(1f)) { onNavigate(3) }
                 }
             }
         }

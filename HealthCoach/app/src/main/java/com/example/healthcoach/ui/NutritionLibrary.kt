@@ -6,6 +6,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -23,11 +25,21 @@ import com.example.healthcoach.data.decodeItems
 import com.example.healthcoach.data.mealLabel
 
 @Composable
-private fun LibraryRow(title: String, sub: String, onAdd: () -> Unit, onDelete: () -> Unit) {
+private fun LibraryRow(
+    title: String, sub: String, onAdd: () -> Unit, onDelete: () -> Unit,
+    favorite: Boolean? = null, onToggleFavorite: (() -> Unit)? = null
+) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(title, fontWeight = FontWeight.SemiBold, maxLines = 1)
             Text(sub, color = Muted, fontSize = 12.sp, maxLines = 1)
+        }
+        if (onToggleFavorite != null) IconButton(onClick = onToggleFavorite) {
+            Icon(
+                if (favorite == true) Icons.Filled.Star else Icons.Filled.StarBorder,
+                stringResource(if (favorite == true) R.string.nut_favorite_remove else R.string.nut_favorite_add),
+                tint = if (favorite == true) Orange else Muted
+            )
         }
         IconButton(onClick = onAdd) { Icon(Icons.Filled.Add, stringResource(R.string.nut_cd_add_today), tint = Green) }
         IconButton(onClick = onDelete) { Icon(Icons.Filled.Delete, stringResource(R.string.common_delete), tint = Muted) }
@@ -38,6 +50,7 @@ private fun LibraryRow(title: String, sub: String, onAdd: () -> Unit, onDelete: 
 @Composable
 fun MyFoodsDialog(
     custom: List<CustomFood>, templates: List<MealTemplate>,
+    onToggleFavorite: (CustomFood) -> Unit,
     onLogCustom: (CustomFood) -> Unit, onDeleteCustom: (CustomFood) -> Unit,
     onApplyTemplate: (MealTemplate) -> Unit, onDeleteTemplate: (MealTemplate) -> Unit,
     onNewRecipe: () -> Unit, onDismiss: () -> Unit
@@ -71,7 +84,10 @@ fun MyFoodsDialog(
                 custom.forEach { c ->
                     val macro = stringResource(R.string.nut_macros_full, c.kcal.toString(), c.protein, c.carbs, c.fat) +
                         if (c.fiber > 0) stringResource(R.string.nut_fiber_suffix, c.fiber) else ""
-                    LibraryRow(c.name, macro, { onLogCustom(c) }, { onDeleteCustom(c) })
+                    LibraryRow(
+                        c.name, macro, { onLogCustom(c) }, { onDeleteCustom(c) },
+                        favorite = c.favorite, onToggleFavorite = { onToggleFavorite(c) }
+                    )
                 }
             }
         }

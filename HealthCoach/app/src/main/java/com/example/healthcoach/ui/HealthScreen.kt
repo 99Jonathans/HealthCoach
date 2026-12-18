@@ -24,6 +24,10 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.healthcoach.MainViewModel
 import com.example.healthcoach.R
+import com.example.healthcoach.data.BmiCategory
+import com.example.healthcoach.data.bmi
+import com.example.healthcoach.data.bmiCategory
+import com.example.healthcoach.data.healthyWeightRange
 import com.example.healthcoach.data.weightTrend
 import java.time.Instant
 import java.time.LocalDate
@@ -75,9 +79,13 @@ fun HealthScreen(vm: MainViewModel, onAskCoach: () -> Unit, onOpenSettings: () -
     val body by vm.body.collectAsStateWithLifecycle()
     val workouts by vm.allWorkouts.collectAsStateWithLifecycle()
     val weightGoal by vm.weightGoal.collectAsStateWithLifecycle()
+    val stepGoal by vm.stepGoal.collectAsStateWithLifecycle()
+    val sleepGoal by vm.sleepGoal.collectAsStateWithLifecycle()
+    val heightCm by vm.heightCm.collectAsStateWithLifecycle()
     var range by rememberSaveable { mutableStateOf(7) }
     var showWeight by remember { mutableStateOf(false) }
     var showGoal by remember { mutableStateOf(false) }
+    var showHeight by remember { mutableStateOf(false) }
     val ctx = LocalContext.current
 
     val today = LocalDate.now()
@@ -98,8 +106,8 @@ fun HealthScreen(vm: MainViewModel, onAskCoach: () -> Unit, onOpenSettings: () -
     val lowHr = rows.map { r -> r?.minHr?.takeIf { it > 0 }?.toFloat() }
     val lastSleep = daily.firstOrNull { it.sleepMin > 0 }
     val td = byDate[today.toString()]
-    val ready = remember(daily, workouts, ctx) { readiness(ctx, daily, workouts) }
-    val debt = remember(daily) { sleepDebtMin(daily) }
+    val ready = remember(daily, workouts, ctx, sleepGoal) { readiness(ctx, daily, workouts, sleepGoal.toLong()) }
+    val debt = remember(daily, sleepGoal) { sleepDebtMin(daily, need = sleepGoal.toLong()) }
     val consistency = remember(daily) { sleepConsistency(daily) }
     val insight = remember(daily, workouts, ctx) { sleepTrainingInsight(ctx, daily, workouts) }
     val trend = remember(body, weightGoal) { weightTrend(body, weightGoal, System.currentTimeMillis()) }
@@ -170,7 +178,7 @@ fun HealthScreen(vm: MainViewModel, onAskCoach: () -> Unit, onOpenSettings: () -
                     else {
                         val slices = stageSlices(ctx, lastSleep)
                         val total = slices.sumOf { it.minutes }.coerceAtLeast(1L)
-                        val score = sleepScore(lastSleep)
+                        val score = sleepScore(lastSleep, sleepGoal.toLong())
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                             Donut(slices, Modifier.size(130.dp)) {
                                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -199,7 +207,7 @@ fun HealthScreen(vm: MainViewModel, onAskCoach: () -> Unit, onOpenSettings: () -
                                 color = Muted, fontSize = 11.sp
                             )
                         }
-                        sleepParts(ctx, lastSleep).forEach { ScoreBar(it.label, it.points, it.max, Purple) }
+                        sleepParts(ctx, lastSleep, sleepGoal.toLong()).forEach { ScoreBar(it.label, it.points, it.max, Purple) }
                         HorizontalDivider()
                         Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
                             Stat(stringResource(R.string.health_sleep_debt), if (debt == 0L) stringResource(R.string.health_none) else hm(debt))
@@ -211,7 +219,7 @@ fun HealthScreen(vm: MainViewModel, onAskCoach: () -> Unit, onOpenSettings: () -
                         }
                         Text(
                             if (debt == 0L) stringResource(R.string.health_no_debt)
-                            else stringResource(R.string.health_debt_short, hm(debt), daily.filter { it.sleepMin > 0 }.take(7).size),
+                            else stringResource(R.string.health_debt_short, hm(debt), daily.filter { it.sleepMin > 0 }.take(7).size, hm(sleepGoal.toLong())),
                             color = Muted, fontSize = 12.sp
                         )
                         if (consistency != null) Text(
@@ -225,8 +233,8 @@ fun HealthScreen(vm: MainViewModel, onAskCoach: () -> Unit, onOpenSettings: () -
                     }
                     HorizontalDivider()
                     val sleepChart = if (range >= 30) weeklyBuckets(ctx, days, sleepHours) else Triple(sleepHours, readout, axis)
-                    SectionTitle(stringResource(R.string.health_sleep_duration) + if (range >= 30) stringResource(R.string.health_weekly_avg) else "")
-                    LineChart(sleepChart.first, sleepChart.second, sleepChart.third, Purple, format = { hm((it * 60).roundToInt().toLong()) }, goal = 8f)
+                    SectionTitle(stringResource(R.string.health_sleep_duration, hm(sleepGoal.toLong())) + if (range >= 30) stringResource(R.string.health_weekly_avg) else "")
+                    LineChart(sleepChart.first, sleepChart.second, sleepChart.third, Purple, format = { hm((it * 60).roundToInt().toLong()) }, goal = sleepGoal / 60f)
                     val logged = sleepChart.first.filterNotNull()
                     if (logged.isNotEmpty()) {
                         val avg = hm((logged.average() * 60).roundToInt().toLong())
@@ -245,7 +253,7 @@ fun HealthScreen(vm: MainViewModel, onAskCoach: () -> Unit, onOpenSettings: () -
             item {
                 AppCard(stringResource(R.string.health_activity), Green) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                        Ring((td?.steps ?: 0L) / 10_000f, Green, Modifier.size(104.dp), 12.dp) {
+                        Ring((td?.steps ?: 0L) / stepGoal.toFloat(), Green, Modifier.size(104.dp), 12.dp) {
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                 Text("%,d".format(td?.steps ?: 0L), fontSize = 18.sp, fontWeight = FontWeight.Bold)
                                 Text(stringResource(R.string.health_steps_today), color = Muted, fontSize = 10.sp)
@@ -261,8 +269,8 @@ fun HealthScreen(vm: MainViewModel, onAskCoach: () -> Unit, onOpenSettings: () -
                     }
                     HorizontalDivider()
                     val stepChart = if (range >= 30) weeklyBuckets(ctx, days, steps) else Triple(steps, readout, axis)
-                    SectionTitle(stringResource(R.string.health_steps_goal) + if (range >= 30) stringResource(R.string.health_weekly_avg) else "")
-                    LineChart(stepChart.first, stepChart.second, stepChart.third, Green, format = { ctx.getString(R.string.health_steps_unit, "%,d".format(it.roundToInt())) }, goal = 10_000f)
+                    SectionTitle(stringResource(R.string.health_steps_goal, "%,d".format(stepGoal)) + if (range >= 30) stringResource(R.string.health_weekly_avg) else "")
+                    LineChart(stepChart.first, stepChart.second, stepChart.third, Green, format = { ctx.getString(R.string.health_steps_unit, "%,d".format(it.roundToInt())) }, goal = stepGoal.toFloat())
                     val logged = stepChart.first.filterNotNull()
                     if (logged.isNotEmpty()) {
                         Text(
@@ -310,6 +318,26 @@ fun HealthScreen(vm: MainViewModel, onAskCoach: () -> Unit, onOpenSettings: () -
                         Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
                             Stat(stringResource(R.string.health_weight), "%.1f kg".format(latest.weightKg))
                             if (fat != null) Stat(stringResource(R.string.health_body_fat), "%.1f %%".format(fat.fatPct))
+                        }
+                        val height = heightCm
+                        val bmiValue = bmi(latest.weightKg, height)
+                        if (bmiValue != null && height != null) {
+                            val cat = when (bmiCategory(bmiValue)) {
+                                BmiCategory.UNDERWEIGHT -> stringResource(R.string.health_bmi_underweight)
+                                BmiCategory.NORMAL -> stringResource(R.string.health_bmi_normal)
+                                BmiCategory.OVERWEIGHT -> stringResource(R.string.health_bmi_overweight)
+                                BmiCategory.OBESE -> stringResource(R.string.health_bmi_obese)
+                            }
+                            Text(
+                                stringResource(R.string.health_bmi_value, stringResource(R.string.health_bmi) + " " + "%.1f".format(bmiValue), cat),
+                                color = Blue, fontSize = 13.sp, fontWeight = FontWeight.SemiBold
+                            )
+                            healthyWeightRange(height)?.let { r ->
+                                Text(
+                                    stringResource(R.string.health_bmi_range, height, "%.1f".format(r.start), "%.1f".format(r.endInclusive)),
+                                    color = Muted, fontSize = 12.sp
+                                )
+                            }
                         }
                         LineChart(
                             weights, spanDays.map { it.format(DateTimeFormatter.ofPattern("EEE d MMM", loc)) },
@@ -378,6 +406,13 @@ fun HealthScreen(vm: MainViewModel, onAskCoach: () -> Unit, onOpenSettings: () -
                             Text(stringResource(if (weightGoal == null) R.string.health_set_goal else R.string.health_edit_goal))
                         }
                     }
+                    TextButton(onClick = { showHeight = true }, contentPadding = PaddingValues(0.dp)) {
+                        Text(
+                            stringResource(if (heightCm == null) R.string.health_height_button_set else R.string.health_height_button_edit) +
+                                if (heightCm != null) " ($heightCm cm)" else "",
+                            fontSize = 13.sp
+                        )
+                    }
                 }
             }
         }
@@ -385,4 +420,14 @@ fun HealthScreen(vm: MainViewModel, onAskCoach: () -> Unit, onOpenSettings: () -
 
     if (showWeight) WeightDialog(onDismiss = { showWeight = false }) { kg, fat -> vm.addWeight(kg, fat) }
     if (showGoal) WeightGoalDialog(weightGoal, onDismiss = { showGoal = false }) { kg -> vm.saveWeightGoal(kg) }
+    if (showHeight) {
+        var v by remember { mutableStateOf(heightCm?.toString() ?: "") }
+        AppSheet(
+            title = stringResource(R.string.health_height_title), onDismiss = { showHeight = false },
+            onConfirm = { vm.saveHeight(v.toIntOrNull()) }
+        ) {
+            NumField(stringResource(R.string.health_height_label), v, Modifier.fillMaxWidth()) { v = it }
+            Text(stringResource(R.string.health_height_hint), color = Muted, fontSize = 12.sp)
+        }
+    }
 }

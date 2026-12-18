@@ -28,6 +28,7 @@
     <string name="train_stat_duration">Duration</string>
     <string name="train_stat_exercises">Exercises</string>
     <string name="train_stat_energy">Energy</string>
+    <string name="train_stat_distance">Distance %1$s</string>
     <string name="train_min">%1$d min</string>
     <string name="train_kcal">%1$d kcal</string>
     <string name="train_weekly_volume">Weekly volume · last 8 weeks</string>
@@ -63,6 +64,23 @@
     <string name="train_source_manual">Manual</string>
     <string name="train_source_strava">Strava</string>
     <string name="train_source_liftoff">LiftOff</string>
+
+    <!-- Stats, filter, sort -->
+    <string name="train_filter_all">All</string>
+    <string name="train_sort_newest">Newest</string>
+    <string name="train_sort_oldest">Oldest</string>
+    <string name="train_sort_longest">Longest</string>
+    <string name="train_sort_calories">Calories</string>
+    <string name="train_sort_name">Name</string>
+    <string name="train_alltime_title">ALL TIME</string>
+    <string name="train_this_month">This month</string>
+    <string name="train_month_value">%1$d sessions · %2$s</string>
+    <string name="train_top_workout">Most often: %1$s</string>
+    <string name="train_week_goal">%1$d / %2$d sessions this week</string>
+    <plurals name="train_streak_weeks">
+        <item quantity="one">🔥 %1$d week in a row</item>
+        <item quantity="other">🔥 %1$d weeks in a row</item>
+    </plurals>
 
     <!-- ExerciseUi -->
     <string name="ex_title">EXERCISES · LAST TIME</string>

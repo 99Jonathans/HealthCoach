@@ -54,6 +54,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** food and water of the last 7 days (weekly recap on Today) */
     val weekFood = todayKey.flatMapLatest { dao.foodSinceFlow(LocalDate.parse(it).minusDays(6).toString()) }.state(emptyList())
     val weekWater = todayKey.flatMapLatest { dao.waterSinceFlow(LocalDate.parse(it).minusDays(6).toString()) }.state(emptyList())
+    /** food and water of the last 30 days (nutrition statistics) */
+    val statsFood = todayKey.flatMapLatest { dao.foodSinceFlow(LocalDate.parse(it).minusDays(29).toString()) }.state(emptyList())
+    val statsWater = todayKey.flatMapLatest { dao.waterSinceFlow(LocalDate.parse(it).minusDays(29).toString()) }.state(emptyList())
     /** day selected in the Nutrition tab (food + water) */
     val selectedDate = MutableStateFlow(LocalDate.now())
     val dayFood = selectedDate.flatMapLatest { dao.foodOn(it.toString()) }.state(emptyList())
@@ -65,6 +68,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val templates = dao.templates().state(emptyList())
     val routines = dao.routines().state(emptyList())
     val waterGoal = MutableStateFlow(waterGoalMl(ctx))
+    /** adjustable goals: steps per day, sleep per night, height (for BMI), workouts per week */
+    val stepGoal = MutableStateFlow(stepGoalSteps(ctx))
+    val sleepGoal = MutableStateFlow(sleepGoalMinutes(ctx))
+    val heightCm = MutableStateFlow(heightCentimeters(ctx))
+    val workoutGoal = MutableStateFlow(workoutGoalSessions(ctx))
     /** goal weight in kg (null = no goal set) */
     val weightGoal = MutableStateFlow(readWeightGoal())
     val activeFast = dao.activeFast().state(null)
@@ -139,6 +147,22 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val v = ml.coerceIn(500, 10000)
         tokens.put("water_goal", v.toLong()); waterGoal.value = v
         viewModelScope.launch { Repo.refreshWidget(ctx) }
+    }
+    fun saveStepGoal(steps: Int) {
+        val v = steps.coerceIn(1000, 50000)
+        tokens.put("step_goal", v.toLong()); stepGoal.value = v
+    }
+    fun saveSleepGoal(min: Int) {
+        val v = min.coerceIn(300, 720)
+        tokens.put("sleep_goal", v.toLong()); sleepGoal.value = v
+    }
+    fun saveHeight(cm: Int?) {
+        if (cm == null || cm !in 100..250) { tokens.put("height_cm", 0L); heightCm.value = null }
+        else { tokens.put("height_cm", cm.toLong()); heightCm.value = cm }
+    }
+    fun saveWorkoutGoal(perWeek: Int) {
+        val v = perWeek.coerceIn(1, 14)
+        tokens.put("workout_goal", v.toLong()); workoutGoal.value = v
     }
 
     /** Called from MainActivity.onResume (new day while the app stayed alive). */
@@ -534,6 +558,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
     fun deleteCustom(c: CustomFood) = viewModelScope.launch { dao.deleteCustom(c.id) }
     fun restoreCustom(c: CustomFood) = viewModelScope.launch { dao.restoreCustom(listOf(c)) }
+    fun setCustomFavorite(c: CustomFood, fav: Boolean) = viewModelScope.launch { dao.setCustomFavorite(c.id, fav) }
     fun logCustom(c: CustomFood, meal: String = suggestedMeal()) = addFood(c.name, c.kcal, c.protein, c.carbs, c.fat, meal, fiber = c.fiber)
 
     fun saveTemplate(name: String, meal: String, entries: List<Food>) = viewModelScope.launch {
@@ -589,6 +614,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             targets.value = readTargets()
             profile.value = tokens.str("profile") ?: ""
             waterGoal.value = waterGoalMl(ctx)
+            stepGoal.value = stepGoalSteps(ctx)
+            sleepGoal.value = sleepGoalMinutes(ctx)
+            heightCm.value = heightCentimeters(ctx)
+            workoutGoal.value = workoutGoalSessions(ctx)
             weightGoal.value = readWeightGoal()
             fastGoalMin.value = readFastGoal()
             chatStyles.value = listOf("general", "nutrition", "training", "health").associateWith { tokens.str("style_$it") ?: "short" }

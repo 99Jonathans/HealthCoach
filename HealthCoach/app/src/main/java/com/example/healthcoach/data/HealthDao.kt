@@ -85,6 +85,7 @@ interface HealthDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun restoreCustom(l: List<CustomFood>)
     @Query("SELECT * FROM custom_food ORDER BY favorite DESC, name COLLATE NOCASE") fun customFoods(): Flow<List<CustomFood>>
     @Query("DELETE FROM custom_food WHERE id = :id") suspend fun deleteCustom(id: Long)
+    @Query("UPDATE custom_food SET favorite = :fav WHERE id = :id") suspend fun setCustomFavorite(id: Long, fav: Boolean)
     @Insert suspend fun addTemplate(t: MealTemplate): Long
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun restoreTemplates(l: List<MealTemplate>)
     @Query("SELECT * FROM meal_template ORDER BY name COLLATE NOCASE") fun templates(): Flow<List<MealTemplate>>

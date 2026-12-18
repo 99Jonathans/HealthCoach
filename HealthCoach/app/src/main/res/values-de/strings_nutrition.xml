@@ -136,6 +136,36 @@
     <string name="nut_fast_stats_avg">Ø %1$s · längster %2$s</string>
     <string name="nut_fast_stats_goals">%1$d von %2$d Zielen erreicht</string>
 
+    <!-- Nutrition statistics -->
+    <string name="nut_stats_title">Ernährungsstatistik</string>
+    <string name="nut_stats_button">Statistik</string>
+    <string name="nut_stats_days">%1$d Tage</string>
+    <string name="nut_stats_empty">Trage Essen und Wasser ein, um hier deine Statistik zu sehen.</string>
+    <string name="nut_stats_kcal_chart">Kalorien pro Tag</string>
+    <string name="nut_stats_logged">Eingetragene Tage</string>
+    <string name="nut_stats_avg_kcal">Ø kcal</string>
+    <string name="nut_stats_avg_protein">Ø Protein</string>
+    <string name="nut_stats_avg_water">Ø Wasser</string>
+    <string name="nut_stats_protein_goal">Proteinziel</string>
+    <string name="nut_stats_high">Höchster Tag</string>
+    <string name="nut_stats_low">Niedrigster Tag</string>
+    <string name="nut_stats_top_meal">Top-Mahlzeit</string>
+    <string name="nut_stats_streak">Beste Serie</string>
+    <string name="nut_stats_streak_value">%1$d Tage in Folge</string>
+    <string name="nut_stats_high_value">%1$s kcal</string>
+    <string name="nut_stats_meal_value">%1$s · %2$d kcal</string>
+    <string name="nut_stats_meal_total">%1$d kcal gesamt</string>
+
+    <!-- Favorites -->
+    <string name="nut_favorite_add">Als Favorit speichern</string>
+    <string name="nut_favorite_remove">Favorit entfernen</string>
+    <string name="nut_favorite_saved">In „Meine Lebensmittel“ gespeichert</string>
+    <string name="nut_favorite_exists">Schon in „Meine Lebensmittel“</string>
+
+    <!-- Fasting history -->
+    <string name="nut_fast_show_all">Alle anzeigen (%1$d)</string>
+    <string name="nut_fast_show_less">Weniger anzeigen</string>
+
     <!-- Weight dialog -->
     <string name="weight_add_title">Gewicht hinzufügen</string>
     <string name="weight_kg">Gewicht (kg)</string>

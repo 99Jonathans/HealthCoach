@@ -140,4 +140,11 @@
     <string name="report_weekly_title">Weekly report · week of %1$s</string>
     <string name="report_created">Created %1$s</string>
     <string name="report_delete">Delete report</string>
+    <string name="report_filter_all">All</string>
+    <string name="report_filter_daily">Daily</string>
+    <string name="report_filter_weekly">Weekly</string>
+    <string name="report_filter_monthly">Monthly</string>
+    <string name="report_sort_newest">Newest first</string>
+    <string name="report_sort_oldest">Oldest first</string>
+    <string name="report_no_filter_match">No reports for this filter</string>
 </resources>

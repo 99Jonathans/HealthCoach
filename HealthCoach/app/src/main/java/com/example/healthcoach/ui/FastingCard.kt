@@ -47,6 +47,7 @@ fun FastingCard(
     onStart: () -> Unit, onEnd: () -> Unit, onGoal: (Int) -> Unit, onDelete: (Fast) -> Unit
 ) {
     var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    var showAllHistory by remember { mutableStateOf(false) }
     LaunchedEffect(active?.id) {
         while (active != null) {
             now = System.currentTimeMillis()
@@ -68,7 +69,7 @@ fun FastingCard(
                 Text(stringResource(R.string.nut_fast_none), color = Muted, fontSize = 12.sp)
             } else {
                 SectionTitle(stringResource(R.string.nut_fast_recent))
-                history.take(3).forEach { f ->
+                history.take(if (showAllHistory) 100 else 3).forEach { f ->
                     val mins = f.endTs?.let { ((it - f.startTs) / 60000).coerceAtLeast(0) } ?: 0
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
@@ -78,6 +79,15 @@ fun FastingCard(
                         IconButton(onClick = { onDelete(f) }, modifier = Modifier.size(28.dp)) {
                             Icon(Icons.Filled.Close, stringResource(R.string.nut_fast_delete), tint = Muted, modifier = Modifier.size(16.dp))
                         }
+                    }
+                }
+                if (history.size > 3) {
+                    TextButton(onClick = { showAllHistory = !showAllHistory }, contentPadding = PaddingValues(0.dp)) {
+                        Text(
+                            if (showAllHistory) stringResource(R.string.nut_fast_show_less)
+                            else stringResource(R.string.nut_fast_show_all, history.size),
+                            fontSize = 13.sp
+                        )
                     }
                 }
                 val stats = remember(history) { fastStats(history, System.currentTimeMillis()) }

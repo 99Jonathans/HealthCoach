@@ -93,9 +93,24 @@ object HcExport {
 }
 
 const val DEFAULT_WATER_GOAL = 3000
+const val DEFAULT_STEP_GOAL = 10_000
+const val DEFAULT_SLEEP_GOAL_MIN = 480
+const val DEFAULT_WORKOUT_GOAL = 3
 
 /** Daily water goal in ml (user setting, default 3000). */
 fun waterGoalMl(ctx: Context): Int = Tokens(ctx).long("water_goal").toInt().takeIf { it in 500..10000 } ?: DEFAULT_WATER_GOAL
+
+/** Daily step goal (user setting, default 10,000). */
+fun stepGoalSteps(ctx: Context): Int = Tokens(ctx).long("step_goal").toInt().takeIf { it in 1000..50000 } ?: DEFAULT_STEP_GOAL
+
+/** Sleep goal per night in minutes (user setting, default 480 = 8 h). */
+fun sleepGoalMinutes(ctx: Context): Int = Tokens(ctx).long("sleep_goal").toInt().takeIf { it in 300..720 } ?: DEFAULT_SLEEP_GOAL_MIN
+
+/** Height in cm (user setting, null = not set; used for BMI). */
+fun heightCentimeters(ctx: Context): Int? = Tokens(ctx).long("height_cm").toInt().takeIf { it in 100..250 }
+
+/** Workout sessions per week goal (user setting, default 3). */
+fun workoutGoalSessions(ctx: Context): Int = Tokens(ctx).long("workout_goal").toInt().takeIf { it in 1..14 } ?: DEFAULT_WORKOUT_GOAL
 
 /** Single place for food/water writes: DB + Health Connect export + widget refresh. Used by UI, Coach, tile and widget. */
 object Repo {

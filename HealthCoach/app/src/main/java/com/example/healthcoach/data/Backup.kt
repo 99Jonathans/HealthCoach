@@ -11,6 +11,7 @@ import kotlinx.serialization.json.*
 object Backup {
     private val LONG_SETTINGS = listOf(
         "t_kcal", "t_protein", "t_carbs", "t_fat", "water_goal", "weight_goal", "fast_goal",
+        "step_goal", "sleep_goal", "height_cm", "workout_goal",
         "rem_meals", "rem_water", "rem_m1", "rem_m2", "rem_ws", "rem_we", "rem_wi"
     )
     private val STRING_SETTINGS = listOf("profile", "style_general", "style_nutrition", "style_training", "style_health")

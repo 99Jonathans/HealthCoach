@@ -39,9 +39,9 @@ fun hm(min: Long) = "${min / 60}h ${min % 60}m"
 
 /**
  * App-computed sleep score (0-100), NOT a medical value:
- * 55 pts duration (8 h = full), 30 pts restorative share (deep + REM >= 40% = full), 15 pts efficiency (>= 90% = full).
+ * 55 pts duration ([sleepGoalMin] = full, default 8 h), 30 pts restorative share (deep + REM >= 40% = full), 15 pts efficiency (>= 90% = full).
  */
-fun sleepScore(d: Daily): Int = sleepPoints(d)
+fun sleepScore(d: Daily, sleepGoalMin: Long = 480): Int = sleepPoints(d, sleepGoalMin)
 
 fun scoreLabel(ctx: Context, s: Int): String = ctx.getString(
     when {

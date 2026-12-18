@@ -5,6 +5,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -21,10 +23,13 @@ import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
 @Composable
-private fun ResultRow(title: String, sub: String, onClick: () -> Unit) {
-    Column(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 6.dp)) {
-        Text(title, fontWeight = FontWeight.SemiBold, maxLines = 1, fontSize = 14.sp)
-        Text(sub, color = Muted, fontSize = 12.sp, maxLines = 1)
+private fun ResultRow(title: String, sub: String, onClick: () -> Unit, trailing: (@Composable () -> Unit)? = null) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+        Column(Modifier.weight(1f).clickable(onClick = onClick).padding(vertical = 6.dp)) {
+            Text(title, fontWeight = FontWeight.SemiBold, maxLines = 1, fontSize = 14.sp)
+            Text(sub, color = Muted, fontSize = 12.sp, maxLines = 1)
+        }
+        trailing?.invoke()
     }
 }
 
@@ -33,8 +38,8 @@ private fun ResultRow(title: String, sub: String, onClick: () -> Unit) {
 fun FoodSearchDialog(
     recent: List<Food>, custom: List<CustomFood>, online: Boolean,
     search: suspend (String) -> List<Product>,
-    onLogRecent: (Food) -> Unit, onLogCustom: (CustomFood) -> Unit, onPickProduct: (Product) -> Unit,
-    onDismiss: () -> Unit
+    onLogRecent: (Food) -> Unit, onLogCustom: (CustomFood) -> Unit, onFavoriteRecent: (Food) -> Unit,
+    onPickProduct: (Product) -> Unit, onDismiss: () -> Unit
 ) {
     var q by remember { mutableStateOf("") }
     var results by remember { mutableStateOf<List<Product>>(emptyList()) }
@@ -64,13 +69,25 @@ fun FoodSearchDialog(
                 if (own.isNotEmpty()) {
                     SectionTitle(stringResource(R.string.nut_my_foods))
                     own.forEach { c ->
-                        ResultRow(c.name, stringResource(R.string.nut_macros_full, c.kcal.toString(), c.protein, c.carbs, c.fat)) { onLogCustom(c) }
+                        ResultRow(c.name, stringResource(R.string.nut_macros_full, c.kcal.toString(), c.protein, c.carbs, c.fat), onClick = { onLogCustom(c) })
                     }
                 }
                 if (rec.isNotEmpty()) {
                     SectionTitle(stringResource(R.string.nut_recent))
                     rec.forEach { f ->
-                        ResultRow(f.text, stringResource(R.string.nut_macros_full, f.kcal.toString(), f.protein, f.carbs, f.fat)) { onLogRecent(f) }
+                        val isFav = custom.any { it.name.equals(f.text, ignoreCase = true) }
+                        ResultRow(
+                            f.text, stringResource(R.string.nut_macros_full, f.kcal.toString(), f.protein, f.carbs, f.fat),
+                            onClick = { onLogRecent(f) }
+                        ) {
+                            IconButton(onClick = { onFavoriteRecent(f) }) {
+                                Icon(
+                                    if (isFav) Icons.Filled.Star else Icons.Filled.StarBorder,
+                                    stringResource(if (isFav) R.string.nut_favorite_remove else R.string.nut_favorite_add),
+                                    tint = if (isFav) com.example.healthcoach.ui.Orange else Muted
+                                )
+                            }
+                        }
                     }
                 }
                 SectionTitle(stringResource(R.string.nut_off_title))
@@ -85,8 +102,9 @@ fun FoodSearchDialog(
                             stringResource(
                                 R.string.nut_macros_full,
                                 p.kcal100.roundToInt().toString(), p.protein100.roundToInt(), p.carbs100.roundToInt(), p.fat100.roundToInt()
-                            )
-                        ) { onPickProduct(p) }
+                            ),
+                            onClick = { onPickProduct(p) }
+                        )
                     }
                 }
             }

@@ -76,4 +76,19 @@
     <string name="set_diag_folder_set">Überwachter Ordner: festgelegt</string>
     <string name="set_diag_folder_not_set">Überwachter Ordner: nicht festgelegt</string>
     <string name="set_diag_folder_last">Letzter Ordner-Import: %1$s</string>
+    <string name="set_goals_title">PERSÖNLICHE ZIELE</string>
+    <string name="set_goal_steps">Tägliches Schrittziel</string>
+    <string name="set_goal_steps_label">Schritte pro Tag (1.000–50.000)</string>
+    <string name="set_goal_steps_hint">Gilt für den Aktivitätsring und das Diagramm im Gesundheits-Tab.</string>
+    <string name="set_goal_sleep">Schlafziel pro Nacht</string>
+    <string name="set_goal_sleep_label">Schlaf pro Nacht (Minuten)</string>
+    <string name="set_goal_sleep_hint">480 Minuten = 8 Stunden. Bereich 300–720.</string>
+    <string name="set_goal_height">Größe</string>
+    <string name="set_goal_height_label">Größe (cm)</string>
+    <string name="set_goal_height_hint">Wird für den BMI im Gesundheits-Tab genutzt. Leer lassen, um den BMI auszublenden.</string>
+    <string name="set_goal_workouts">Workouts pro Woche</string>
+    <string name="set_goal_workouts_label">Workout-Einheiten pro Woche (1–14)</string>
+    <string name="set_goal_workouts_hint">Wird als Fortschritt im Training-Tab angezeigt.</string>
+    <string name="set_goal_workouts_value">%1$d / Woche</string>
+    <string name="set_not_set">Nicht festgelegt</string>
 </resources>

@@ -128,6 +128,7 @@ fun SettingsScreen(vm: MainViewModel) {
             }
         }
         item { ExportCard() }
+        item { GoalsCard(vm) }
         item { ReminderCard() }
         item { BackupCard(vm) }
         item {

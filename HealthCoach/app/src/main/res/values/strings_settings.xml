@@ -76,4 +76,19 @@
     <string name="set_diag_folder_set">Watched folder: set</string>
     <string name="set_diag_folder_not_set">Watched folder: not set</string>
     <string name="set_diag_folder_last">Last folder import: %1$s</string>
+    <string name="set_goals_title">PERSONAL GOALS</string>
+    <string name="set_goal_steps">Daily step goal</string>
+    <string name="set_goal_steps_label">Steps per day (1,000–50,000)</string>
+    <string name="set_goal_steps_hint">Used by the activity ring and chart in the Health tab.</string>
+    <string name="set_goal_sleep">Sleep goal per night</string>
+    <string name="set_goal_sleep_label">Sleep per night (minutes)</string>
+    <string name="set_goal_sleep_hint">480 minutes = 8 hours. Range 300–720.</string>
+    <string name="set_goal_height">Height</string>
+    <string name="set_goal_height_label">Height (cm)</string>
+    <string name="set_goal_height_hint">Used for BMI in the Health tab. Leave empty to turn BMI off.</string>
+    <string name="set_goal_workouts">Workouts per week</string>
+    <string name="set_goal_workouts_label">Workout sessions per week (1–14)</string>
+    <string name="set_goal_workouts_hint">Shown as progress in the Training tab.</string>
+    <string name="set_goal_workouts_value">%1$d / week</string>
+    <string name="set_not_set">Not set</string>
 </resources>

@@ -84,6 +84,8 @@ fun NutritionScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: 
     val custom by vm.customFoods.collectAsStateWithLifecycle()
     val templates by vm.templates.collectAsStateWithLifecycle()
     val waterGoal by vm.waterGoal.collectAsStateWithLifecycle()
+    val statsFood by vm.statsFood.collectAsStateWithLifecycle()
+    val statsWater by vm.statsWater.collectAsStateWithLifecycle()
     val activeFast by vm.activeFast.collectAsStateWithLifecycle()
     val fastHistory by vm.fastHistory.collectAsStateWithLifecycle()
     val fastGoalMin by vm.fastGoalMin.collectAsStateWithLifecycle()
@@ -94,6 +96,7 @@ fun NutritionScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: 
 
     var editor by remember { mutableStateOf<Editor?>(null) }
     var showTargets by remember { mutableStateOf(false) }
+    var showStats by remember { mutableStateOf(false) }
     var fabOpen by remember { mutableStateOf(false) }
     var scanning by remember { mutableStateOf(false) }
     var showLibrary by remember { mutableStateOf(false) }
@@ -192,7 +195,7 @@ fun NutritionScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: 
                     }
                 }
             }
-            item { RingsCard(kcal, prot, carbs, fat, fiber, sugar, sodium, targets) { showTargets = true } }
+            item { RingsCard(kcal, prot, carbs, fat, fiber, sugar, sodium, targets, onSetTargets = { showTargets = true }, onShowStats = { showStats = true }) }
             item {
                 WaterCard(
                     water, waterGoal, { vm.addWater(it) }, { vm.undoWater() },
@@ -357,6 +360,7 @@ fun NutritionScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: 
         )
     }
     if (showTargets) TargetsDialog(targets, { showTargets = false }) { k, p, c, f -> vm.saveTargets(k, p, c, f) }
+    if (showStats) NutritionStatsDialog(statsFood, statsWater, targets.protein, onDismiss = { showStats = false })
     scanned?.let { p ->
         PortionDialog(p, onDismiss = { vm.dismissScan() }) { n, k, pr, c, f, fib, sug, sod, m ->
             vm.addFood(n, k, pr, c, f, m, fiber = fib, sugar = sug, sodium = sod); lastMeal = m; savedHint()
@@ -369,6 +373,13 @@ fun NutritionScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: 
             vm.addFood(f.text, f.kcal, f.protein, f.carbs, f.fat, lastMeal, fiber = f.fiber, sugar = f.sugar, sodium = f.sodium); savedHint()
         },
         onLogCustom = { c -> showSearch = false; vm.logCustom(c, lastMeal); savedHint() },
+        onFavoriteRecent = { f ->
+            if (custom.any { it.name.equals(f.text, ignoreCase = true) }) vm.say(ctx.getString(R.string.nut_favorite_exists))
+            else {
+                vm.saveFavorite(f.text, f.kcal, f.protein, f.carbs, f.fat, f.fiber)
+                vm.say(ctx.getString(R.string.nut_favorite_saved))
+            }
+        },
         onPickProduct = { p -> showSearch = false; vm.scanned.value = p },
         onDismiss = { showSearch = false }
     )
@@ -378,6 +389,7 @@ fun NutritionScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: 
     }
     if (showLibrary) MyFoodsDialog(
         custom, templates, onNewRecipe = { showLibrary = false; showRecipe = true },
+        onToggleFavorite = { c -> vm.setCustomFavorite(c, !c.favorite) },
         onLogCustom = { vm.logCustom(it, lastMeal); savedHint() },
         onDeleteCustom = { c ->
             vm.deleteCustom(c)
@@ -459,7 +471,7 @@ private fun DateBar(date: LocalDate, today: LocalDate, onPrev: () -> Unit, onNex
 }
 
 @Composable
-private fun RingsCard(kcal: Int, p: Int, c: Int, f: Int, fiber: Int, sugar: Int, sodium: Int, t: Targets, onSetTargets: () -> Unit) {
+private fun RingsCard(kcal: Int, p: Int, c: Int, f: Int, fiber: Int, sugar: Int, sodium: Int, t: Targets, onSetTargets: () -> Unit, onShowStats: () -> Unit) {
     fun frac(v: Int, target: Int) = if (target > 0) v.toFloat() / target else 0f
     val over = t.kcal > 0 && kcal > t.kcal
     AppCard {
@@ -496,8 +508,14 @@ private fun RingsCard(kcal: Int, p: Int, c: Int, f: Int, fiber: Int, sugar: Int,
                 if (sodium > 0) Text(stringResource(R.string.nut_sodium_mg, sodium), color = Muted, fontSize = 12.sp)
             }
         }
-        TextButton(onClick = onSetTargets, contentPadding = PaddingValues(0.dp)) {
-            Text(stringResource(if (t.kcal == 0) R.string.nut_set_targets else R.string.nut_edit_targets), fontSize = 13.sp)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = onSetTargets, contentPadding = PaddingValues(0.dp)) {
+                Text(stringResource(if (t.kcal == 0) R.string.nut_set_targets else R.string.nut_edit_targets), fontSize = 13.sp)
+            }
+            Spacer(Modifier.width(16.dp))
+            TextButton(onClick = onShowStats, contentPadding = PaddingValues(0.dp)) {
+                Text(stringResource(R.string.nut_stats_button), fontSize = 13.sp)
+            }
         }
     }
 }
