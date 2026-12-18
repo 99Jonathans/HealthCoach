@@ -58,6 +58,8 @@ interface HealthDao {
     @Query("SELECT * FROM food WHERE date = :d ORDER BY id") fun foodOn(d: String): Flow<List<Food>>
     @Query("SELECT * FROM food WHERE date = :d ORDER BY id") suspend fun foodOnList(d: String): List<Food>
     @Query("SELECT * FROM food WHERE date >= :from ORDER BY id") suspend fun foodSince(from: String): List<Food>
+    @Query("SELECT * FROM food WHERE date >= :from ORDER BY id") fun foodSinceFlow(from: String): Flow<List<Food>>
+    @Query("SELECT * FROM water WHERE date >= :from ORDER BY ts") fun waterSinceFlow(from: String): Flow<List<WaterEntry>>
 
     @Query("SELECT * FROM chat WHERE threadId = :thread ORDER BY id") fun chatFlow(thread: Long): Flow<List<Chat>>
     @Query("SELECT * FROM chat WHERE threadId = :thread ORDER BY id DESC LIMIT :n") suspend fun recentChat(thread: Long, n: Int): List<Chat>
@@ -101,7 +103,7 @@ interface HealthDao {
     @Insert suspend fun addFast(f: Fast): Long
     @Query("SELECT * FROM fast WHERE endTs IS NULL ORDER BY startTs DESC LIMIT 1") fun activeFast(): Flow<Fast?>
     @Query("SELECT * FROM fast WHERE endTs IS NULL ORDER BY startTs DESC LIMIT 1") suspend fun activeFastNow(): Fast?
-    @Query("SELECT * FROM fast WHERE endTs IS NOT NULL ORDER BY startTs DESC LIMIT 10") fun fastHistory(): Flow<List<Fast>>
+    @Query("SELECT * FROM fast WHERE endTs IS NOT NULL ORDER BY startTs DESC LIMIT 100") fun fastHistory(): Flow<List<Fast>>
     @Query("UPDATE fast SET endTs = :endTs WHERE id = :id") suspend fun endFast(id: Long, endTs: Long)
     @Query("DELETE FROM fast WHERE id = :id") suspend fun deleteFast(id: Long)
     @Query("SELECT * FROM fast ORDER BY startTs") suspend fun allFasts(): List<Fast>

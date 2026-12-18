@@ -16,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -23,6 +24,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.healthcoach.MainViewModel
 import com.example.healthcoach.R
+import com.example.healthcoach.data.weightTrend
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -100,6 +102,7 @@ fun HealthScreen(vm: MainViewModel, onAskCoach: () -> Unit, onOpenSettings: () -
     val debt = remember(daily) { sleepDebtMin(daily) }
     val consistency = remember(daily) { sleepConsistency(daily) }
     val insight = remember(daily, workouts, ctx) { sleepTrainingInsight(ctx, daily, workouts) }
+    val trend = remember(body, weightGoal) { weightTrend(body, weightGoal, System.currentTimeMillis()) }
 
     LazyColumn(
         Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
@@ -319,6 +322,10 @@ fun HealthScreen(vm: MainViewModel, onAskCoach: () -> Unit, onOpenSettings: () -
                             stringResource(R.string.health_weight_change, "%+.1f".format(last - first), span),
                             color = Muted, fontSize = 12.sp
                         )
+                        if (trend != null) Text(
+                            stringResource(R.string.health_weight_trend, String.format(Locale.getDefault(), "%+.1f", trend.perWeekKg)),
+                            color = Muted, fontSize = 12.sp
+                        )
                         val ff = fats.firstOrNull { it != null }
                         val lf = fats.lastOrNull { it != null }
                         if (ff != null && lf != null && fats.count { it != null } >= 2)
@@ -352,6 +359,17 @@ fun HealthScreen(vm: MainViewModel, onAskCoach: () -> Unit, onOpenSettings: () -
                                 else stringResource(R.string.health_goal_progress, "%.1f".format(toGo)),
                                 color = if (reached) Green else Muted, fontSize = 12.sp
                             )
+                            val eta = trend?.daysToGoal
+                            if (!reached && eta != null && eta > 0) {
+                                Text(
+                                    if (eta < 14) pluralStringResource(R.plurals.health_goal_eta_days, eta, eta)
+                                    else {
+                                        val weeks = ((eta + 6) / 7).coerceAtLeast(1)
+                                        pluralStringResource(R.plurals.health_goal_eta_weeks, weeks, weeks)
+                                    },
+                                    color = Green, fontSize = 12.sp
+                                )
+                            }
                         }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {

@@ -15,12 +15,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.healthcoach.R
 import com.example.healthcoach.data.Fast
+import com.example.healthcoach.data.fastStats
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private val FAST_PRESETS = listOf(840 to "14:10", 960 to "16:8", 1080 to "18:6")
+private val FAST_PRESETS = listOf(720 to "12:12", 840 to "14:10", 960 to "16:8", 1080 to "18:6", 1200 to "20:4")
 
 private fun hms(ms: Long): String {
     val s = (ms / 1000).coerceAtLeast(0)
@@ -55,9 +56,11 @@ fun FastingCard(
     AppCard(stringResource(R.string.nut_fast_title), Purple) {
         if (active == null) {
             Text(stringResource(R.string.nut_fast_sub), color = Muted, fontSize = 13.sp)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FAST_PRESETS.forEach { (min, label) ->
-                    FilterChip(selected = goalMin == min, onClick = { onGoal(min) }, label = { Text(label) })
+            FAST_PRESETS.chunked(3).forEach { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    row.forEach { (min, label) ->
+                        FilterChip(selected = goalMin == min, onClick = { onGoal(min) }, label = { Text(label) })
+                    }
                 }
             }
             FilledTonalButton(onClick = onStart, Modifier.fillMaxWidth()) { Text(stringResource(R.string.nut_fast_start)) }
@@ -76,6 +79,18 @@ fun FastingCard(
                             Icon(Icons.Filled.Close, stringResource(R.string.nut_fast_delete), tint = Muted, modifier = Modifier.size(16.dp))
                         }
                     }
+                }
+                val stats = remember(history) { fastStats(history, System.currentTimeMillis()) }
+                if (stats.completed > 0) {
+                    SectionTitle(stringResource(R.string.nut_fast_stats_title))
+                    Text(
+                        stringResource(R.string.nut_fast_stats_avg, durText(stats.avgMin.toLong()), durText(stats.longestMin.toLong())),
+                        fontSize = 13.sp
+                    )
+                    Text(
+                        stringResource(R.string.nut_fast_stats_goals, stats.goalHits, stats.completed),
+                        color = Muted, fontSize = 12.sp
+                    )
                 }
             }
         } else {

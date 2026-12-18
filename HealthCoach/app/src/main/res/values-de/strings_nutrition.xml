@@ -132,6 +132,9 @@
     <string name="nut_fast_none">Noch kein Fasten. Starte, wenn du das Frühstück auslässt oder abends aufhörst zu essen.</string>
     <string name="nut_fast_history_item">%1$s · %2$s</string>
     <string name="nut_fast_delete">Fasten löschen</string>
+    <string name="nut_fast_stats_title">30-TAGE-STATISTIK</string>
+    <string name="nut_fast_stats_avg">Ø %1$s · längster %2$s</string>
+    <string name="nut_fast_stats_goals">%1$d von %2$d Zielen erreicht</string>
 
     <!-- Weight dialog -->
     <string name="weight_add_title">Gewicht hinzufügen</string>

@@ -60,4 +60,13 @@
     <string name="health_goal_summary">Start %1$s kg → Ziel %2$s kg</string>
     <string name="health_goal_progress">noch %1$s kg</string>
     <string name="health_goal_reached">🎉 Ziel erreicht</string>
+    <string name="health_weight_trend">Trend %1$s kg/Woche</string>
+    <plurals name="health_goal_eta_days">
+        <item quantity="one">Bei diesem Tempo: Ziel in ca. %1$d Tag</item>
+        <item quantity="other">Bei diesem Tempo: Ziel in ca. %1$d Tagen</item>
+    </plurals>
+    <plurals name="health_goal_eta_weeks">
+        <item quantity="one">Bei diesem Tempo: Ziel in ca. %1$d Woche</item>
+        <item quantity="other">Bei diesem Tempo: Ziel in ca. %1$d Wochen</item>
+    </plurals>
 </resources>

@@ -51,6 +51,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val allWorkouts = dao.workoutsFlow(LocalDate.now().minusDays(400).toString()).state(emptyList())
     /** food of the real "today" (Today tab, streak) */
     val food = todayKey.flatMapLatest { dao.foodOn(it) }.state(emptyList())
+    /** food and water of the last 7 days (weekly recap on Today) */
+    val weekFood = todayKey.flatMapLatest { dao.foodSinceFlow(LocalDate.parse(it).minusDays(6).toString()) }.state(emptyList())
+    val weekWater = todayKey.flatMapLatest { dao.waterSinceFlow(LocalDate.parse(it).minusDays(6).toString()) }.state(emptyList())
     /** day selected in the Nutrition tab (food + water) */
     val selectedDate = MutableStateFlow(LocalDate.now())
     val dayFood = selectedDate.flatMapLatest { dao.foodOn(it.toString()) }.state(emptyList())

@@ -93,6 +93,14 @@
     <string name="dash_steps">Schritte</string>
     <string name="dash_weight">Gewicht</string>
     <string name="dash_readiness">Bereitschaft</string>
+    <string name="dash_recap_title">DIESE WOCHE</string>
+    <string name="dash_recap_empty">Trage Essen, Wasser oder ein Training ein, um deine Woche auf einen Blick zu sehen.</string>
+    <string name="dash_recap_logged">Eingetragen</string>
+    <string name="dash_recap_kcal">Ø kcal</string>
+    <string name="dash_recap_sleep">Ø Schlaf</string>
+    <string name="dash_recap_training">Training</string>
+    <string name="dash_recap_protein">Proteinziel</string>
+    <string name="dash_recap_water">Wasserziel</string>
 
     <!-- Components -->
     <string name="comp_score_excellent">Ausgezeichnet</string>

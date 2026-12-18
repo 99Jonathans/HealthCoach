@@ -93,6 +93,14 @@
     <string name="dash_steps">Steps</string>
     <string name="dash_weight">Weight</string>
     <string name="dash_readiness">Readiness</string>
+    <string name="dash_recap_title">THIS WEEK</string>
+    <string name="dash_recap_empty">Log food, water or a workout to see your week at a glance.</string>
+    <string name="dash_recap_logged">Logged</string>
+    <string name="dash_recap_kcal">Avg kcal</string>
+    <string name="dash_recap_sleep">Avg sleep</string>
+    <string name="dash_recap_training">Training</string>
+    <string name="dash_recap_protein">Protein goal</string>
+    <string name="dash_recap_water">Water goal</string>
 
     <!-- Components -->
     <string name="comp_score_excellent">Excellent</string>

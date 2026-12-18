@@ -29,6 +29,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.healthcoach.MainViewModel
 import com.example.healthcoach.R
 import com.example.healthcoach.data.parseWorkout
+import com.example.healthcoach.data.weeklyRecap
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
@@ -57,6 +58,9 @@ fun DashboardScreen(vm: MainViewModel, onNavigate: (Int) -> Unit, onOpenSettings
     val syncStep by vm.syncStep.collectAsStateWithLifecycle()
     val reports by vm.reports.collectAsStateWithLifecycle()
     val reportLoading by vm.reportLoading.collectAsStateWithLifecycle()
+    val weekFood by vm.weekFood.collectAsStateWithLifecycle()
+    val weekWater by vm.weekWater.collectAsStateWithLifecycle()
+    val waterGoal by vm.waterGoal.collectAsStateWithLifecycle()
     var showReports by remember { mutableStateOf(false) }
 
     val ctx = LocalContext.current
@@ -91,6 +95,9 @@ fun DashboardScreen(vm: MainViewModel, onNavigate: (Int) -> Unit, onOpenSettings
     val carbs = food.sumOf { it.carbs }
     val fat = food.sumOf { it.fat }
     val fiber = food.sumOf { it.fiber }
+    val recap = remember(weekFood, weekWater, workouts, daily, targets, waterGoal, todayStr) {
+        weeklyRecap(today, weekFood, weekWater, workouts, daily, targets.protein, waterGoal)
+    }
 
     PullToRefreshBox(isRefreshing = syncing, onRefresh = { vm.sync() }, modifier = Modifier.fillMaxSize()) {
         LazyColumn(
@@ -176,6 +183,34 @@ fun DashboardScreen(vm: MainViewModel, onNavigate: (Int) -> Unit, onOpenSettings
                         FilledTonalButton(onClick = { vm.generateReport() }, enabled = !reportLoading) { Text(stringResource(R.string.dash_weekly)) }
                         FilledTonalButton(onClick = { vm.generateReport(monthly = true) }, enabled = !reportLoading) { Text(stringResource(R.string.dash_monthly)) }
                         if (reports.isNotEmpty()) TextButton(onClick = { showReports = true }) { Text(stringResource(R.string.dash_all_reports, reports.size)) }
+                    }
+                }
+            }
+
+            // Week at a glance (offline, no AI)
+            item {
+                AppCard(stringResource(R.string.dash_recap_title), Blue, enterIndex = 2) {
+                    if (!recap.hasAnyData) {
+                        Text(stringResource(R.string.dash_recap_empty), color = Muted, fontSize = 13.sp)
+                    } else {
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            RecapCell(stringResource(R.string.dash_recap_logged), "${recap.loggedDays} / ${recap.days}", Green, Modifier.weight(1f))
+                            RecapCell(stringResource(R.string.dash_recap_kcal), recap.avgKcal?.let { "%,d".format(it) } ?: "\u2014", Pink, Modifier.weight(1f))
+                            RecapCell(stringResource(R.string.dash_recap_sleep), recap.avgSleepMin?.let { hm(it) } ?: "\u2014", Purple, Modifier.weight(1f))
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            RecapCell(
+                                stringResource(R.string.dash_recap_training),
+                                if (recap.workoutCount == 0) "\u2014" else "${recap.workoutCount} \u00B7 ${recap.workoutMinutes} min",
+                                Orange, Modifier.weight(1f)
+                            )
+                            RecapCell(
+                                stringResource(R.string.dash_recap_protein),
+                                if (recap.proteinTargetSet) "${recap.proteinHitDays} / ${recap.days}" else "\u2014",
+                                Blue, Modifier.weight(1f)
+                            )
+                            RecapCell(stringResource(R.string.dash_recap_water), "${recap.waterGoalDays} / ${recap.days}", Green, Modifier.weight(1f))
+                        }
                     }
                 }
             }
@@ -296,5 +331,14 @@ private fun MiniStat(label: String, value: String, accent: Color, modifier: Modi
             Spacer(Modifier.height(4.dp))
             Text(value, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
         }
+    }
+}
+
+@Composable
+private fun RecapCell(label: String, value: String, accent: Color, modifier: Modifier) {
+    Column(modifier) {
+        Text(label.uppercase(), color = accent, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Spacer(Modifier.height(2.dp))
+        Text(value, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
     }
 }

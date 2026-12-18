@@ -132,6 +132,9 @@
     <string name="nut_fast_none">No fast yet. Start one when you skip breakfast or stop eating in the evening.</string>
     <string name="nut_fast_history_item">%1$s · %2$s</string>
     <string name="nut_fast_delete">Delete fast</string>
+    <string name="nut_fast_stats_title">30-DAY STATS</string>
+    <string name="nut_fast_stats_avg">Ø %1$s · longest %2$s</string>
+    <string name="nut_fast_stats_goals">%1$d of %2$d goals reached</string>
 
     <!-- Weight dialog -->
     <string name="weight_add_title">Add weight</string>
