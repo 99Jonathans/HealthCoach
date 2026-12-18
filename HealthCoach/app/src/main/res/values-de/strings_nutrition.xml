@@ -1,0 +1,120 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Nutrition screen -->
+    <string name="nut_camera_permission">Für Fotos wird die Kamera-Berechtigung benötigt</string>
+    <string name="nut_voice_prompt">Was hast du gegessen?</string>
+    <string name="nut_voice_unavailable">Spracheingabe ist auf diesem Gerät nicht verfügbar</string>
+    <string name="nut_removed_food">%1$s entfernt</string>
+    <string name="nut_saved_water_hint">Gespeichert · +250 ml Wasser?</string>
+    <string name="nut_add_250">+250 ml</string>
+    <string name="nut_search_food">Essen suchen…</string>
+    <string name="nut_nothing_logged_title">NOCH NICHTS EINGETRAGEN</string>
+    <string name="nut_nothing_logged_text">Wähle den schnellsten Weg für dein erstes Essen.</string>
+    <string name="nut_action_search">Suchen</string>
+    <string name="nut_action_scan">Scannen</string>
+    <string name="nut_action_photo">Foto</string>
+    <string name="nut_action_manual">Manuell</string>
+    <string name="nut_copy_prev_day">Essen des Vortags übernehmen</string>
+    <string name="nut_quick_add_to">Schnell hinzufügen · zu %1$s</string>
+    <string name="nut_swipe_hint">Nach links wischen zum Löschen · nach rechts wischen oder tippen zum Bearbeiten</string>
+    <string name="nut_fab_ask_dietitian">Ernährungsberater fragen</string>
+    <string name="nut_fab_photo">Essen fotografieren</string>
+    <string name="nut_fab_scan">Barcode scannen</string>
+    <string name="nut_fab_voice">Spracheingabe</string>
+    <string name="nut_fab_library">Meine Lebensmittel &amp; Vorlagen</string>
+    <string name="nut_fab_manual">Essen manuell eintragen</string>
+    <string name="nut_cd_add">Hinzufügen</string>
+    <string name="nut_quick_custom">★ %1$s · %2$s</string>
+    <string name="nut_recipe_saved">Rezept in „Meine Lebensmittel“ gespeichert</string>
+    <string name="nut_save_template_title">Als Vorlage speichern</string>
+    <string name="nut_template_default_name">Mein übliches %1$s</string>
+    <string name="nut_photo_sheet_title">Essensfoto</string>
+    <string name="nut_photo_sheet_text">Das Foto wird von der KI analysiert und der gewählten Mahlzeit zugeordnet.</string>
+    <string name="nut_take_photo">Foto aufnehmen</string>
+    <string name="nut_choose_gallery">Aus Galerie wählen</string>
+    <string name="nut_copy_title">%1$s kopieren</string>
+    <string name="nut_copy_count">%1$d Einträge kopieren nach:</string>
+    <string name="nut_today">Heute</string>
+    <string name="nut_yesterday">Gestern</string>
+    <string name="nut_prev_day">Vorheriger Tag</string>
+    <string name="nut_next_day">Nächster Tag</string>
+    <string name="nut_tab_title">Ernährung</string>
+    <string name="nut_kcal_over">kcal zu viel</string>
+    <string name="nut_kcal_left">kcal übrig</string>
+    <string name="nut_kcal">kcal</string>
+    <string name="nut_calories">Kalorien</string>
+    <string name="nut_protein">Protein</string>
+    <string name="nut_carbs">Kohlenhydrate</string>
+    <string name="nut_fat">Fett</string>
+    <string name="nut_fiber_g">Ballaststoffe %1$d g</string>
+    <string name="nut_set_targets">Tagesziele festlegen</string>
+    <string name="nut_edit_targets">Tagesziele bearbeiten</string>
+    <string name="nut_cd_copy_meal">In andere Mahlzeit kopieren</string>
+    <string name="nut_cd_save_template">Als Vorlage speichern</string>
+    <string name="nut_cd_add_to">Zu %1$s hinzufügen</string>
+    <string name="nut_meal_empty">Nichts eingetragen — tippe auf + zum Hinzufügen</string>
+    <string name="nut_macros_short">P %1$d · K %2$d · F %3$d</string>
+    <string name="nut_fiber_suffix"> · Ballaststoffe %1$d</string>
+    <string name="nut_macros_full">%1$s kcal · P %2$d · K %3$d · F %4$d</string>
+    <string name="nut_add_food_title">Essen hinzufügen</string>
+    <string name="nut_edit_food_title">Essen bearbeiten</string>
+    <string name="nut_calories_kcal">Kalorien (kcal)</string>
+    <string name="nut_protein_g">Protein g</string>
+    <string name="nut_carbs_g">Kohlenhydrate g</string>
+    <string name="nut_fat_g">Fett g</string>
+    <string name="nut_fiber_g_optional">Ballaststoffe g (optional)</string>
+    <string name="nut_save_to_my_foods">In „Meine Lebensmittel“ speichern</string>
+    <string name="nut_delete_food">Dieses Essen löschen</string>
+    <string name="nut_daily_targets">Tagesziele</string>
+    <string name="nut_targets_hint">Lass ein Feld leer, um dieses Ziel zu entfernen.</string>
+
+    <!-- Water card and portion dialog -->
+    <string name="nut_water_title">WASSER</string>
+    <string name="nut_goal">Ziel</string>
+    <string name="nut_of_goal_ml"> / %1$s ml</string>
+    <string name="nut_goal_reached">🎉 Ziel erreicht</string>
+    <string name="nut_water_goal_title">Tägliches Wasserziel</string>
+    <string name="nut_water_goal_label">Wasserziel pro Tag (ml)</string>
+    <string name="nut_water_goal_hint">Zwischen 500 und 10.000 ml. Das Ziel gilt für Wasser-Karte, Erinnerungen, Widget und Coach.</string>
+    <string name="nut_per_100g">Pro 100 g: %1$s kcal · P %2$s · K %3$s · F %4$s</string>
+    <string name="nut_portion_g">Portion (g)</string>
+    <string name="nut_grams">%1$s g</string>
+    <string name="nut_totals">%1$s kcal · P %2$s · K %3$s · F %4$s</string>
+
+    <!-- Library, recipes -->
+    <string name="nut_cd_add_today">Zu heute hinzufügen</string>
+    <string name="nut_library_title">Meine Lebensmittel &amp; Vorlagen</string>
+    <string name="nut_new_recipe">+ Neues Rezept…</string>
+    <string name="nut_meal_templates">Mahlzeiten-Vorlagen</string>
+    <string name="nut_templates_empty">Tippe auf das Lesezeichen-Symbol einer Mahlzeit, um sie als Vorlage zu speichern, z. B. dein übliches Frühstück.</string>
+    <string name="nut_template_sub">%1$s · %2$d Einträge · %3$s kcal</string>
+    <string name="nut_favorite_foods">Lieblingslebensmittel</string>
+    <string name="nut_favorites_empty">Aktiviere „In Meine Lebensmittel speichern“ beim Hinzufügen, um Essen hier für einen Tipp verfügbar zu halten.</string>
+    <string name="nut_new_recipe_title">Neues Rezept</string>
+    <string name="nut_recipe_name">Rezeptname</string>
+    <string name="nut_servings">Portionen</string>
+    <string name="nut_ingredients_label">Zutaten, eine pro Zeile</string>
+    <string name="nut_ingredients_placeholder">Haferflocken 80 g, 300, 10, 54, 6, 8</string>
+    <string name="nut_ingredients_format">Name, kcal, Protein, Kohlenhydrate, Fett[, Ballaststoffe]</string>
+    <string name="nut_per_serving">Pro Portion: %1$s kcal · P %2$s · K %3$s · F %4$s · Ballaststoffe %5$s  (%6$d Zutaten)</string>
+
+    <!-- Search -->
+    <string name="nut_search_title">Essen suchen</string>
+    <string name="nut_search_label">Name, z. B. Skyr, Haferflocken, Pizza</string>
+    <string name="nut_my_foods">Meine Lebensmittel</string>
+    <string name="nut_recent">Zuletzt verwendet</string>
+    <string name="nut_off_title">Open Food Facts · pro 100 g</string>
+    <string name="nut_search_offline">Du bist offline — die Onlinesuche braucht Internet.</string>
+    <string name="nut_search_min_chars">Gib mindestens 3 Buchstaben ein, um online zu suchen.</string>
+    <string name="nut_search_no_results">Keine Ergebnisse.</string>
+
+    <!-- Barcode scanner -->
+    <string name="scan_point">Kamera auf einen Barcode richten</string>
+    <string name="scan_permission_needed">Für das Scannen von Barcodes wird die Kamera-Berechtigung benötigt</string>
+    <string name="scan_close">Scanner schließen</string>
+
+    <!-- Weight dialog -->
+    <string name="weight_add_title">Gewicht hinzufügen</string>
+    <string name="weight_kg">Gewicht (kg)</string>
+    <string name="weight_fat_optional">Körperfettanteil (optional)</string>
+</resources>

@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- TrainingScreen -->
+    <string name="train_tab_title">Training</string>
+    <string name="train_header_sub">%1$d Workouts erfasst</string>
+    <string name="train_import_csv">CSV importieren</string>
+    <string name="train_ask_trainer">Trainer fragen</string>
+    <string name="train_search_hint">Workouts oder Übungen suchen</string>
+    <string name="train_empty_title">Noch keine Workouts</string>
+    <string name="train_empty_text">Teile einen LiftOff-Export mit Health Coach, importiere eine CSV, lass deine Uhr eine Einheit synchronisieren oder erfasse eine manuell. Du kannst auch eine Routine anlegen und sie mit einem Tipp starten.</string>
+    <string name="train_routines_title">ROUTINEN</string>
+    <string name="train_new">+ Neu</string>
+    <string name="train_routines_empty">Speichere deine gewohnten Einheiten als Routine und starte sie mit einem Tipp.</string>
+    <string name="train_exercises_count">%1$d Übungen</string>
+    <string name="train_start">Start</string>
+    <string name="train_deleted_routine">Routine %1$s gelöscht</string>
+    <string name="train_deleted_workout">%1$s gelöscht</string>
+    <string name="train_delete_routine">Routine löschen</string>
+    <string name="train_rest_title">PAUSENTIMER</string>
+    <string name="train_reset">Zurücksetzen</string>
+    <string name="train_pause">Pause</string>
+    <string name="train_resume">Weiter</string>
+    <string name="train_rest_done">Pause vorbei — nächster Satz</string>
+    <string name="train_this_week">DIESE WOCHE</string>
+    <string name="train_stat_sessions">Einheiten</string>
+    <string name="train_stat_time">Zeit</string>
+    <string name="train_stat_volume">Volumen</string>
+    <string name="train_stat_duration">Dauer</string>
+    <string name="train_stat_exercises">Übungen</string>
+    <string name="train_stat_energy">Energie</string>
+    <string name="train_min">%1$d Min.</string>
+    <string name="train_kcal">%1$d kcal</string>
+    <string name="train_weekly_volume">Wochenvolumen · letzte 8 Wochen</string>
+    <string name="train_weekly_minutes">Wochenminuten · letzte 8 Wochen</string>
+    <string name="train_week_of">Woche ab %1$s</string>
+    <string name="train_no_match">Keine Workouts passen zu deiner Suche.</string>
+    <string name="train_this_week_label">Diese Woche</string>
+    <string name="train_last_week_label">Letzte Woche</string>
+    <string name="train_week_range">%1$s – %2$s</string>
+    <string name="train_session_count">%1$d Einheit</string>
+    <string name="train_session_count_plural">%1$d Einheiten</string>
+    <string name="train_pr">🏆 PR: %1$s</string>
+    <string name="train_no_details">Keine Übungsdetails für dieses Workout</string>
+    <string name="train_log_workout">Workout erfassen</string>
+    <string name="train_edit_workout">Workout bearbeiten</string>
+    <string name="train_today">Heute</string>
+    <string name="train_yesterday">Gestern</string>
+    <string name="train_days_ago_2">Vor 2 Tagen</string>
+    <string name="train_date_source">Datum: %1$s · %2$s</string>
+    <string name="train_name_hint">Name (z. B. Push-Tag)</string>
+    <string name="train_minutes">Minuten</string>
+    <string name="train_calories">Kalorien</string>
+    <string name="train_rpe_opt">RPE (opt.)</string>
+    <string name="train_exercises_hint">Übungen, eine pro Zeile (optional)</string>
+    <string name="train_exercises_placeholder">Bankdrücken: 80x8, 80x8, 82,5x6</string>
+    <string name="train_new_routine">Neue Routine</string>
+    <string name="train_routine_name">Name der Routine (z. B. Push-Tag)</string>
+    <string name="train_routine_items">Übungen, eine pro Zeile</string>
+    <string name="train_routine_placeholder">Bankdrücken: 80x8, 80x8, 80x8\nSchrägbank KH: 30x10, 30x10</string>
+    <string name="train_routine_hint">Beim Starten einer Routine öffnet sich das Workout-Formular mit diesen Übungen.</string>
+    <string name="train_source_watch">Uhr</string>
+    <string name="train_source_csv">CSV-Import</string>
+    <string name="train_source_manual">Manuell</string>
+    <string name="train_source_strava">Strava</string>
+    <string name="train_source_liftoff">LiftOff</string>
+
+    <!-- ExerciseUi -->
+    <string name="ex_title">ÜBUNGEN · LETZTES MAL</string>
+    <string name="ex_empty">Importiere eine LiftOff-CSV mit Übungsdetails oder erfasse Workouts mit Zeilen wie \"Bankdrücken: 80x8, 80x8\", um dein letztes Mal, PRs und die nächste Steigerung zu sehen.</string>
+    <string name="ex_pr_badge">🏆 PR</string>
+    <string name="ex_last">Zuletzt: %1$s · %2$s</string>
+    <string name="ex_show_less">Weniger anzeigen</string>
+    <string name="ex_show_all">Alle %1$d anzeigen</string>
+    <string name="ex_best_e1rm">Bestes gesch. 1RM</string>
+    <string name="ex_heaviest">Schwerstes</string>
+    <string name="ex_sessions">Einheiten</string>
+    <string name="ex_best_volume">Bestes Einheiten-Volumen: %1$,d %2$s</string>
+    <string name="ex_trend">Geschätzter 1RM-Verlauf</string>
+    <string name="ex_recent">Letzte Einheiten</string>
+
+    <!-- ExerciseStats -->
+    <string name="ex_reps">%1$d Wdh.</string>
+    <string name="ex_suggest_reps_only">Bestes Set letztes Mal: %1$d Wdh. — füge 1–2 Wdh. pro Satz bei RPE 8 hinzu.</string>
+    <string name="ex_suggest_deload">Geschätzter 1RM ist 3 Einheiten in Folge gefallen — reduziere auf %1$s %2$s x 8 (RPE 6–7) und prüfe deinen Schlaf.</string>
+    <string name="ex_suggest_gap">%1$d Tage seit dem letzten Mal — starte ca. 10 %% leichter: %2$s %3$s x 8 (RPE 7).</string>
+    <string name="ex_suggest_increase">Alle Sätze erreichten %1$d Wdh. — steigere auf %2$s %3$s und ziele auf 3x8 bei RPE 8.</string>
+    <string name="ex_suggest_keep">Behalte %1$s %2$s und füge eine Wdh. pro Satz hinzu (Ziel %3$d+), RPE 8 — höre 1–2 Wdh. vor dem Versagen auf.</string>
+</resources>

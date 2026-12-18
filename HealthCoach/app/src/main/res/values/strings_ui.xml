@@ -1,0 +1,134 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Navigation / shell -->
+    <string name="ui_back">Back</string>
+    <string name="ui_sources_settings">Sources &amp; settings</string>
+    <string name="ui_tab_today">Today</string>
+    <string name="ui_tab_nutrition">Nutrition</string>
+    <string name="ui_tab_training">Training</string>
+    <string name="ui_tab_health">Health</string>
+    <string name="ui_tab_coach">Coach</string>
+
+    <!-- Onboarding -->
+    <string name="onb_welcome">Welcome to Health Coach</string>
+    <string name="onb_subtitle">One calm place for food, training, sleep and a coach that knows your numbers. Everything stays on your phone.</string>
+    <string name="onb_what_you_get">WHAT YOU GET</string>
+    <string name="onb_nutrition_title">Nutrition &amp; water</string>
+    <string name="onb_nutrition_sub">Fast logging, barcode scan, photo and voice.</string>
+    <string name="onb_training_title">Training</string>
+    <string name="onb_training_sub">LiftOff import, last time, PRs, routines and rest timer.</string>
+    <string name="onb_coach_title">AI Coach</string>
+    <string name="onb_coach_sub">Chat threads, photos and safe app actions.</string>
+    <string name="onb_hc_title">HEALTH CONNECT</string>
+    <string name="onb_hc_unavailable">Health Connect is not available on this phone. You can still use everything manually.</string>
+    <string name="onb_hc_connected_note">Connected. Sleep, steps, heart rate, workouts and body data are synced.</string>
+    <string name="onb_hc_prompt">Connect Health Connect to read sleep, steps, heart rate and weight from your watch and scale.</string>
+    <string name="onb_hc_connected">✓ Connected</string>
+    <string name="onb_hc_connect">Connect Health Connect</string>
+    <string name="onb_hc_optional_note">You can grant optional workout and body permissions later in Sources &amp; settings.</string>
+    <string name="onb_ai_title">AI COACH KEY</string>
+    <string name="onb_ai_found">AI key found</string>
+    <string name="onb_ai_missing">AI key missing</string>
+    <string name="onb_ai_ready">Coach, briefing, reports, photo and voice logging are ready.</string>
+    <string name="onb_ai_hint">Add AI_API_KEY (and optionally AI_BASE_URL, AI_MODEL) to local.properties, then rebuild. You can use the app without it.</string>
+    <string name="onb_profile_title">ABOUT YOU &amp; GOALS</string>
+    <string name="onb_profile_label">Short profile (optional)</string>
+    <string name="onb_profile_placeholder">e.g. 31M, 182 cm, goal: lean bulk, lifts 4x/week, vegetarian</string>
+    <string name="onb_calories">Calories</string>
+    <string name="onb_protein">Protein g</string>
+    <string name="onb_water_goal">Water goal (ml)</string>
+    <string name="onb_empty_hint">Leave fields empty to set them later in the app.</string>
+    <string name="onb_start">Start using Health Coach</string>
+    <string name="onb_skip">Skip for now — I\'ll set this up in Settings</string>
+
+    <!-- Today / Dashboard -->
+    <string name="dash_greeting_morning">Good morning</string>
+    <string name="dash_greeting_afternoon">Good afternoon</string>
+    <string name="dash_greeting_evening">Good evening</string>
+    <string name="dash_syncing">Syncing…</string>
+    <string name="dash_syncing_step">Syncing · %1$s</string>
+    <string name="dash_synced_at">Synced %1$s</string>
+    <string name="dash_not_synced">Not synced yet</string>
+    <string name="dash_sync">Sync</string>
+    <string name="dash_bg_warning">⚠ Background sync may be killed by HyperOS</string>
+    <string name="dash_fix">Fix</string>
+    <string name="dash_briefing_title">COACH BRIEFING</string>
+    <string name="dash_refresh_briefing">Refresh briefing</string>
+    <string name="dash_briefing_loading">Reading your sleep, training and food…</string>
+    <string name="dash_briefing_error">⚠ %1$s</string>
+    <string name="dash_briefing_empty">A 20-second summary of your recovery, today\'s training and nutrition focus.</string>
+    <string name="dash_get_briefing">Get my briefing</string>
+    <string name="dash_reports_title">REPORTS</string>
+    <string name="dash_report_monthly">Monthly report</string>
+    <string name="dash_report_weekly">Weekly report</string>
+    <string name="dash_reports_empty">A full review of your last 7 days: sleep, training, nutrition &amp; water, plus 3 goals for next week. Monthly reports show the bigger trend.</string>
+    <string name="dash_analysing">Analysing your data…</string>
+    <string name="dash_weekly">Weekly</string>
+    <string name="dash_monthly">Monthly</string>
+    <string name="dash_all_reports">All (%1$d)</string>
+    <string name="dash_calories_title">CALORIES</string>
+    <string name="dash_of_kcal">of %1$d</string>
+    <string name="dash_kcal">kcal</string>
+    <string name="dash_protein">Protein</string>
+    <string name="dash_carbs">Carbs</string>
+    <string name="dash_fat">Fat</string>
+    <string name="dash_fiber">Fiber</string>
+    <string name="dash_set_targets_hint">Set your daily targets in the Nutrition tab</string>
+    <string name="dash_kcal_over">%1$d kcal over today\'s target</string>
+    <string name="dash_kcal_left">%1$d kcal left today</string>
+    <string name="dash_todays_workout">TODAY\'S WORKOUT</string>
+    <string name="dash_rest_day">Rest day so far</string>
+    <string name="dash_no_sessions_week">No sessions this week yet — tap to log or import one</string>
+    <plurals name="dash_sessions_week">
+        <item quantity="one">%1$d session this week</item>
+        <item quantity="other">%1$d sessions this week</item>
+    </plurals>
+    <string name="dash_stat_duration">Duration</string>
+    <string name="dash_stat_volume">Volume</string>
+    <string name="dash_stat_sessions">Sessions</string>
+    <string name="dash_last_sleep">LAST NIGHT\'S SLEEP</string>
+    <string name="dash_no_sleep">No sleep recorded yet — wear your watch tonight</string>
+    <string name="dash_score">score</string>
+    <string name="dash_steps">Steps</string>
+    <string name="dash_weight">Weight</string>
+    <string name="dash_readiness">Readiness</string>
+
+    <!-- Components -->
+    <string name="comp_score_excellent">Excellent</string>
+    <string name="comp_score_good">Good</string>
+    <string name="comp_score_fair">Fair</string>
+    <string name="comp_score_poor">Poor</string>
+
+    <!-- Insights -->
+    <string name="insight_duration">Duration</string>
+    <string name="insight_restorative">Restorative (deep + REM)</string>
+    <string name="insight_efficiency">Efficiency</string>
+    <string name="insight_same_training">Your training time is about the same after short and long sleep nights.</string>
+    <string name="insight_more_training">After 7 h+ sleep you train about %1$d min more per day than after short sleep.</string>
+    <string name="insight_less_training">After short sleep you train about %1$d min more per day — watch recovery.</string>
+    <string name="insight_part_sleep">Sleep</string>
+    <string name="insight_part_sleep_debt">Sleep debt</string>
+    <string name="insight_part_hr">Heart rate</string>
+    <string name="insight_part_load">Training load</string>
+    <string name="insight_debt_detail">%1$s short over %2$d nights</string>
+    <string name="insight_hr_vs_baseline">%1$s bpm vs your baseline</string>
+    <string name="insight_hr_no_history">not enough heart-rate history yet</string>
+    <string name="insight_load_detail">%1$d min in the last 2 days</string>
+
+    <!-- Charts -->
+    <string name="chart_no_data">No data for this period</string>
+    <string name="chart_stage_deep">Deep</string>
+    <string name="chart_stage_rem">REM</string>
+    <string name="chart_stage_light">Light</string>
+    <string name="chart_stage_awake">Awake</string>
+    <string name="chart_tap_details">Tap the chart for details</string>
+
+    <!-- Reports dialog -->
+    <string name="report_title">Reports &amp; briefings</string>
+    <string name="report_empty">No reports yet</string>
+    <string name="report_daily_title">Daily briefing · %1$s</string>
+    <string name="report_monthly_title">Monthly report · %1$s</string>
+    <string name="report_weekly_title">Weekly report · week of %1$s</string>
+    <string name="report_created">Created %1$s</string>
+    <string name="report_delete">Delete report</string>
+</resources>

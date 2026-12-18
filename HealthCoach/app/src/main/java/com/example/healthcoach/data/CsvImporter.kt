@@ -1,7 +1,9 @@
 package com.example.healthcoach.data
 
 import android.content.ContentResolver
+import android.content.Context
 import android.net.Uri
+import com.example.healthcoach.R
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
@@ -116,20 +118,20 @@ object CsvImporter {
         var kcal = 0.0
     }
 
-    fun parse(cr: ContentResolver, uri: Uri): CsvResult {
+    fun parse(cr: ContentResolver, uri: Uri, ctx: Context): CsvResult {
         val raw = runCatching {
             cr.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
-        }.getOrNull() ?: return CsvResult(emptyList(), "CSV import: couldn't open the file")
-        return parseText(raw)
+        }.getOrNull() ?: return CsvResult(emptyList(), ctx.getString(R.string.data_csv_could_not_open))
+        return parseText(raw, ctx)
     }
 
-    fun parseText(raw: String): CsvResult {
+    fun parseText(raw: String, ctx: Context): CsvResult {
         val text = raw.removePrefix("\uFEFF")
         val firstLine = text.lineSequence().firstOrNull().orEmpty()
         val delim = listOf(',', ';', '\t').maxByOrNull { d -> firstLine.count { it == d } }
             ?.takeIf { firstLine.contains(it) } ?: ','
         val rows = parseCsv(text, delim)
-        if (rows.isEmpty()) return CsvResult(emptyList(), "CSV import: the file is empty")
+        if (rows.isEmpty()) return CsvResult(emptyList(), ctx.getString(R.string.data_csv_empty))
 
         // ---- header (or the default Date, Name, Duration, Description order) ----
         val first = rows[0]
@@ -138,7 +140,7 @@ object CsvImporter {
         val header = if (hasHeader) first.map { it.lowercase().replace(Regex("[^a-z0-9 ]"), " ").replace(Regex("\\s+"), " ").trim() }
         else listOf("date", "name", "duration", "description")
         val data = if (hasHeader) rows.drop(1) else rows
-        if (data.isEmpty()) return CsvResult(emptyList(), "CSV import: no data rows found")
+        if (data.isEmpty()) return CsvResult(emptyList(), ctx.getString(R.string.data_csv_no_data_rows))
 
         // ---- column mapping: exact header, then partial header, then content ----
         val taken = mutableSetOf<Int>()
@@ -153,11 +155,11 @@ object CsvImporter {
                 val v = data.mapNotNull { it.getOrNull(c)?.takeIf { s -> s.isNotBlank() } }
                 v.isNotEmpty() && DATE_FORMATS.any { f -> v.count { parseDt(f, it) != null } >= v.size * 0.9 }
             }?.also { taken += it }
-            ?: return CsvResult(emptyList(), "CSV import: no date column found")
+            ?: return CsvResult(emptyList(), ctx.getString(R.string.data_csv_no_date_column))
 
         val dateValues = data.mapNotNull { it.getOrNull(dateCol)?.takeIf { s -> s.isNotBlank() } }
         val fmt = DATE_FORMATS.firstOrNull { f -> dateValues.count { parseDt(f, it) != null } >= max(1.0, dateValues.size * 0.9) }
-            ?: return CsvResult(emptyList(), "CSV import: couldn't recognise the date format")
+            ?: return CsvResult(emptyList(), ctx.getString(R.string.data_csv_bad_date_format))
 
         val durCol = find("duration", "dauer", "elapsed", "total time", "length", "minutes", "mins", "time spent")
         val descCol0 = find("description", "notes", "note", "comments", "comment", "details", "summary", "beschreibung")
@@ -215,9 +217,10 @@ object CsvImporter {
         }
 
         fun label(c: Int?) = c?.let { "\"${if (hasHeader) first[it].trim() else header[it]}\"" } ?: "\u2014"
-        val note = "CSV import: ${out.size} workouts" + (if (perSet) " (per-set rows grouped)" else "") +
-            (if (skipped > 0) ", $skipped unreadable rows skipped" else "") +
-            " \u00B7 date=${label(dateCol)} name=${label(nameCol)} duration=${label(durCol)} description=${label(descCol)}"
-        return CsvResult(out.distinctBy { it.id }, if (out.isEmpty()) "CSV import: no valid rows found" else note, skipped)
+        val note = ctx.getString(R.string.data_csv_result_base, out.size) +
+            (if (perSet) ctx.getString(R.string.data_csv_result_perset_suffix) else "") +
+            (if (skipped > 0) ctx.getString(R.string.data_csv_result_skipped_suffix, skipped) else "") +
+            ctx.getString(R.string.data_csv_result_columns, label(dateCol), label(nameCol), label(durCol), label(descCol))
+        return CsvResult(out.distinctBy { it.id }, if (out.isEmpty()) ctx.getString(R.string.data_csv_no_valid_rows) else note, skipped)
     }
 }

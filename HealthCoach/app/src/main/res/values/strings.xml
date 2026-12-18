@@ -5,4 +5,26 @@
     <string name="shortcut_log_food_long">Log food in Health Coach</string>
     <string name="shortcut_ask_coach">Ask Coach</string>
     <string name="shortcut_ask_coach_long">Ask your AI Coach</string>
+    <string name="tile_label">Log Water</string>
+    <string name="widget_label">Health Coach</string>
+    <string name="widget_description">Calories, protein and water at a glance</string>
+
+    <!-- shared -->
+    <string name="common_save">Save</string>
+    <string name="common_cancel">Cancel</string>
+    <string name="common_close">Close</string>
+    <string name="common_undo">Undo</string>
+    <string name="common_delete">Delete</string>
+    <string name="common_edit">Edit</string>
+    <string name="common_retry">Retry</string>
+    <string name="common_ok">OK</string>
+    <string name="common_back">Back</string>
+    <string name="common_name">Name</string>
+    <string name="common_save_short">Saved</string>
+
+    <!-- meals -->
+    <string name="meal_breakfast">Breakfast</string>
+    <string name="meal_lunch">Lunch</string>
+    <string name="meal_dinner">Dinner</string>
+    <string name="meal_snacks">Snacks</string>
 </resources>

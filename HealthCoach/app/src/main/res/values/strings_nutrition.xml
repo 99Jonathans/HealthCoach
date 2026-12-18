@@ -1,0 +1,120 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Nutrition screen -->
+    <string name="nut_camera_permission">Camera permission is needed for photos</string>
+    <string name="nut_voice_prompt">What did you eat?</string>
+    <string name="nut_voice_unavailable">Voice input is not available on this device</string>
+    <string name="nut_removed_food">Removed %1$s</string>
+    <string name="nut_saved_water_hint">Saved · +250 ml water?</string>
+    <string name="nut_add_250">+250 ml</string>
+    <string name="nut_search_food">Search food…</string>
+    <string name="nut_nothing_logged_title">NOTHING LOGGED YET</string>
+    <string name="nut_nothing_logged_text">Pick the fastest way to add your first food.</string>
+    <string name="nut_action_search">Search</string>
+    <string name="nut_action_scan">Scan</string>
+    <string name="nut_action_photo">Photo</string>
+    <string name="nut_action_manual">Manual</string>
+    <string name="nut_copy_prev_day">Copy the previous day\'s food</string>
+    <string name="nut_quick_add_to">Quick add · adds to %1$s</string>
+    <string name="nut_swipe_hint">Swipe left to delete · swipe right or tap to edit</string>
+    <string name="nut_fab_ask_dietitian">Ask Dietitian</string>
+    <string name="nut_fab_photo">Photo of meal</string>
+    <string name="nut_fab_scan">Scan barcode</string>
+    <string name="nut_fab_voice">Voice log</string>
+    <string name="nut_fab_library">My foods &amp; templates</string>
+    <string name="nut_fab_manual">Add food manually</string>
+    <string name="nut_cd_add">Add</string>
+    <string name="nut_quick_custom">★ %1$s · %2$s</string>
+    <string name="nut_recipe_saved">Recipe saved to My foods</string>
+    <string name="nut_save_template_title">Save as template</string>
+    <string name="nut_template_default_name">Usual %1$s</string>
+    <string name="nut_photo_sheet_title">Meal photo</string>
+    <string name="nut_photo_sheet_text">The photo is analysed by the AI and logged to the meal you choose.</string>
+    <string name="nut_take_photo">Take photo</string>
+    <string name="nut_choose_gallery">Choose from gallery</string>
+    <string name="nut_copy_title">Copy %1$s</string>
+    <string name="nut_copy_count">Copy %1$d items to:</string>
+    <string name="nut_today">Today</string>
+    <string name="nut_yesterday">Yesterday</string>
+    <string name="nut_prev_day">Previous day</string>
+    <string name="nut_next_day">Next day</string>
+    <string name="nut_tab_title">Nutrition</string>
+    <string name="nut_kcal_over">kcal over</string>
+    <string name="nut_kcal_left">kcal left</string>
+    <string name="nut_kcal">kcal</string>
+    <string name="nut_calories">Calories</string>
+    <string name="nut_protein">Protein</string>
+    <string name="nut_carbs">Carbs</string>
+    <string name="nut_fat">Fat</string>
+    <string name="nut_fiber_g">Fiber %1$d g</string>
+    <string name="nut_set_targets">Set daily targets</string>
+    <string name="nut_edit_targets">Edit daily targets</string>
+    <string name="nut_cd_copy_meal">Copy to another meal</string>
+    <string name="nut_cd_save_template">Save as template</string>
+    <string name="nut_cd_add_to">Add to %1$s</string>
+    <string name="nut_meal_empty">Nothing logged — tap + to add</string>
+    <string name="nut_macros_short">P %1$d · C %2$d · F %3$d</string>
+    <string name="nut_fiber_suffix"> · fiber %1$d</string>
+    <string name="nut_macros_full">%1$s kcal · P %2$d · C %3$d · F %4$d</string>
+    <string name="nut_add_food_title">Add food</string>
+    <string name="nut_edit_food_title">Edit food</string>
+    <string name="nut_calories_kcal">Calories (kcal)</string>
+    <string name="nut_protein_g">Protein g</string>
+    <string name="nut_carbs_g">Carbs g</string>
+    <string name="nut_fat_g">Fat g</string>
+    <string name="nut_fiber_g_optional">Fiber g (optional)</string>
+    <string name="nut_save_to_my_foods">Save to My foods</string>
+    <string name="nut_delete_food">Delete this food</string>
+    <string name="nut_daily_targets">Daily targets</string>
+    <string name="nut_targets_hint">Leave a field empty to clear that target.</string>
+
+    <!-- Water card and portion dialog -->
+    <string name="nut_water_title">WATER</string>
+    <string name="nut_goal">Goal</string>
+    <string name="nut_of_goal_ml"> / %1$s ml</string>
+    <string name="nut_goal_reached">🎉 Goal reached</string>
+    <string name="nut_water_goal_title">Daily water goal</string>
+    <string name="nut_water_goal_label">Water goal per day (ml)</string>
+    <string name="nut_water_goal_hint">Between 500 and 10,000 ml. The goal is used by the water card, reminders, widget and Coach.</string>
+    <string name="nut_per_100g">Per 100 g: %1$s kcal · P %2$s · C %3$s · F %4$s</string>
+    <string name="nut_portion_g">Portion (g)</string>
+    <string name="nut_grams">%1$s g</string>
+    <string name="nut_totals">%1$s kcal · P %2$s · C %3$s · F %4$s</string>
+
+    <!-- Library, recipes -->
+    <string name="nut_cd_add_today">Add to today</string>
+    <string name="nut_library_title">My foods &amp; templates</string>
+    <string name="nut_new_recipe">+ New recipe…</string>
+    <string name="nut_meal_templates">Meal templates</string>
+    <string name="nut_templates_empty">Tap the bookmark icon on a meal to save it as a template, e.g. your usual breakfast.</string>
+    <string name="nut_template_sub">%1$s · %2$d items · %3$s kcal</string>
+    <string name="nut_favorite_foods">Favorite foods</string>
+    <string name="nut_favorites_empty">Tick \"Save to My foods\" when adding a food to keep it here for one-tap logging.</string>
+    <string name="nut_new_recipe_title">New recipe</string>
+    <string name="nut_recipe_name">Recipe name</string>
+    <string name="nut_servings">Servings</string>
+    <string name="nut_ingredients_label">Ingredients, one per line</string>
+    <string name="nut_ingredients_placeholder">Oats 80g, 300, 10, 54, 6, 8</string>
+    <string name="nut_ingredients_format">name, kcal, protein, carbs, fat[, fiber]</string>
+    <string name="nut_per_serving">Per serving: %1$s kcal · P %2$s · C %3$s · F %4$s · fiber %5$s  (%6$d ingredients)</string>
+
+    <!-- Search -->
+    <string name="nut_search_title">Search food</string>
+    <string name="nut_search_label">Name, e.g. skyr, oats, pizza</string>
+    <string name="nut_my_foods">My foods</string>
+    <string name="nut_recent">Recent</string>
+    <string name="nut_off_title">Open Food Facts · per 100 g</string>
+    <string name="nut_search_offline">You\'re offline — online search needs internet.</string>
+    <string name="nut_search_min_chars">Type at least 3 letters to search online.</string>
+    <string name="nut_search_no_results">No results.</string>
+
+    <!-- Barcode scanner -->
+    <string name="scan_point">Point the camera at a barcode</string>
+    <string name="scan_permission_needed">Camera permission is needed to scan barcodes</string>
+    <string name="scan_close">Close scanner</string>
+
+    <!-- Weight dialog -->
+    <string name="weight_add_title">Add weight</string>
+    <string name="weight_kg">Weight (kg)</string>
+    <string name="weight_fat_optional">Body fat percentage (optional)</string>
+</resources>

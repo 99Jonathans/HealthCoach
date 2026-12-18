@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="chat_subtitle">Kontextbezogen · jede Rolle hat eigene Chats</string>
+
+    <string name="chat_persona_general_chip">Allgemein</string>
+    <string name="chat_persona_general_title">Dein Coach</string>
+    <string name="chat_persona_general_intro">Frag alles zu Erholung, Training oder Ernährung. Ich sehe alle deine Daten.</string>
+    <string name="chat_suggest_general_1">Wie ist meine Erholung heute?</string>
+    <string name="chat_suggest_general_2">Gib mir meinen Wochenrückblick</string>
+    <string name="chat_suggest_general_3">Plane meine nächsten 7 Tage</string>
+
+    <string name="chat_persona_nutrition_chip">Ernährungsberatung</string>
+    <string name="chat_persona_nutrition_title">Deine Ernährungsberatung</string>
+    <string name="chat_persona_nutrition_intro">Sag mir, was du gegessen hast (Text, Sprache oder Foto), und ich trage es mit Makros ein. Wähle unten eine Mahlzeit oder lass mich entscheiden.</string>
+    <string name="chat_suggest_nutrition_1">Ich hatte 3 Eier und 2 Scheiben Toast</string>
+    <string name="chat_suggest_nutrition_2">Was soll ich zum Abendessen essen, um meine Makros zu erreichen?</string>
+    <string name="chat_suggest_nutrition_3">Setze meine Kalorien auf 2600 und Protein auf 160 g</string>
+
+    <string name="chat_persona_training_chip">Trainer</string>
+    <string name="chat_persona_training_title">Dein Personal Trainer</string>
+    <string name="chat_persona_training_intro">Frag zu Sätzen, Progression, Volumen oder ob du heute hart trainieren oder ruhen sollst.</string>
+    <string name="chat_suggest_training_1">Soll ich heute hart trainieren?</string>
+    <string name="chat_suggest_training_2">Plane meine nächste Push-Einheit</string>
+    <string name="chat_suggest_training_3">Prüfe mein Trainingsvolumen diese Woche</string>
+
+    <string name="chat_persona_health_chip">Schlaf-Coach</string>
+    <string name="chat_persona_health_title">Dein Schlaf- &amp; Erholungscoach</string>
+    <string name="chat_persona_health_intro">Frag zu Schlafqualität, Phasen, Schritten und Erholungstrends.</string>
+    <string name="chat_suggest_health_1">Warum war mein Schlaf schlecht?</string>
+    <string name="chat_suggest_health_2">Wie bekomme ich mehr Tiefschlaf?</string>
+    <string name="chat_suggest_health_3">Reicht meine tägliche Schrittzahl?</string>
+
+    <string name="chat_voice_prompt">Sprich deine Nachricht</string>
+    <string name="chat_voice_unavailable">Spracheingabe ist auf diesem Gerät nicht verfügbar</string>
+    <string name="chat_voice_input">Spracheingabe</string>
+    <string name="chat_send">Senden</string>
+    <string name="chat_camera_permission">Für Fotos ist die Kameraberechtigung nötig</string>
+    <string name="chat_new_title">Neuer Chat</string>
+    <string name="chat_new_chat">Neuer Chat</string>
+    <string name="chat_search_chats">Chats durchsuchen</string>
+    <string name="chat_options">Chat-Optionen</string>
+    <string name="chat_rename">Chat umbenennen</string>
+    <string name="chat_delete">Chat löschen</string>
+    <string name="chat_answers">Antworten</string>
+    <string name="chat_short">Kurz</string>
+    <string name="chat_detailed">Ausführlich</string>
+    <string name="chat_copied">Kopiert</string>
+    <string name="chat_log_to">Eintragen in</string>
+    <string name="chat_auto">Auto</string>
+    <string name="chat_remove_photo">Foto entfernen</string>
+    <string name="chat_attach_photo">Foto anhängen</string>
+    <string name="chat_take_photo">Foto aufnehmen</string>
+    <string name="chat_choose_gallery">Aus Galerie wählen</string>
+    <string name="chat_placeholder_food">Was hast du gegessen?</string>
+    <string name="chat_placeholder_general">Nachricht an deinen Coach…</string>
+    <string name="chat_placeholder_training">Nachricht an deinen Trainer…</string>
+    <string name="chat_placeholder_health">Nachricht an deinen Schlaf-Coach…</string>
+    <string name="chat_stop">Stopp</string>
+    <string name="chat_edit_message">Nachricht bearbeiten</string>
+    <string name="chat_save_regenerate">Speichern &amp; neu erzeugen</string>
+    <string name="chat_delete_title">Diesen Chat löschen?</string>
+    <string name="chat_delete_text">„%1$s“ und alle zugehörigen Nachrichten und Fotos werden entfernt.</string>
+    <string name="chat_attached_photo">Angehängtes Foto</string>
+    <string name="chat_photo">Foto</string>
+    <string name="chat_thinking">Denkt nach…</string>
+    <string name="chat_regenerate">Neu erzeugen</string>
+    <string name="chat_copy">Kopieren</string>
+</resources>

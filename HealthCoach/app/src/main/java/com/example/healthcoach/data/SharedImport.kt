@@ -11,6 +11,7 @@ import androidx.work.NetworkType
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import com.example.healthcoach.R
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -131,10 +132,15 @@ object SharedImport {
         )
     }
 
+    /** Result of one shared-file import, with counts so callers do not depend on the message text. */
+    data class ImportSummary(val added: Int, val updated: Int, val message: String)
+
     /** Imports shared text/JSON/CSV into the workout table. Returns a user-facing summary. */
-    suspend fun importInto(ctx: Context, text: String): String {
+    suspend fun importInto(ctx: Context, text: String): String = importSummary(ctx, text).message
+
+    suspend fun importSummary(ctx: Context, text: String): ImportSummary {
         val raw = text.trim()
-        if (raw.isEmpty()) return "Nothing to import"
+        if (raw.isEmpty()) return ImportSummary(0, 0, ctx.getString(R.string.data_nothing_to_import))
         val dao = AppDb.get(ctx).dao()
         val workouts: List<Workout> = when {
             raw.startsWith("{") || raw.startsWith("[") -> fromJson(raw)
@@ -145,16 +151,17 @@ object SharedImport {
                     (lines.first().lowercase().contains("date") || lines.first().lowercase().contains("datum") ||
                         lines.first().lowercase().contains("exercise") || lines.first().lowercase().contains("workout") ||
                         Regex("\\d{1,4}[-./]\\d{1,2}[-./]\\d{1,4}").containsMatchIn(lines[1]))
-                val csv = if (looksCsv) CsvImporter.parseText(raw) else null
+                val csv = if (looksCsv) CsvImporter.parseText(raw, ctx) else null
                 if (csv != null && csv.workouts.isNotEmpty()) csv.workouts
                 else listOf(plainText(raw))
             }
         }
-        if (workouts.isEmpty()) return "Share import: no workouts found"
+        if (workouts.isEmpty()) return ImportSummary(0, 0, ctx.getString(R.string.data_share_no_workouts))
         val existing = dao.allWorkoutsList().map { it.id }.toSet()
         val added = workouts.count { it.id !in existing }
         dao.upsertWorkouts(workouts)
-        return "LiftOff import: $added added, ${workouts.size - added} updated"
+        val updated = workouts.size - added
+        return ImportSummary(added, updated, ctx.getString(R.string.data_liftoff_import, added, updated))
     }
 }
 
@@ -250,8 +257,8 @@ object WatchFolder {
             if (key in seen) continue
             val text = runCatching { cr.openInputStream(docUri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } }.getOrNull()
             if (text.isNullOrBlank()) continue
-            val msg = runCatching { SharedImport.importInto(ctx, text) }.getOrNull() ?: continue
-            if (msg.contains("added") || msg.contains("updated")) imported++
+            val res = runCatching { SharedImport.importSummary(ctx, text) }.getOrNull() ?: continue
+            if (res.added > 0 || res.updated > 0) imported++
             files++
             seen += key
         }
@@ -262,7 +269,8 @@ object WatchFolder {
         t.put("wf_seen", seen.joinToString("\n"))
         return when {
             files == 0 -> ""
-            else -> "Watched folder: $imported new file${if (imported == 1) "" else "s"} imported"
+            imported == 1 -> ctx.getString(R.string.data_watched_folder_one)
+            else -> ctx.getString(R.string.data_watched_folder_many, imported)
         }
     }
 }

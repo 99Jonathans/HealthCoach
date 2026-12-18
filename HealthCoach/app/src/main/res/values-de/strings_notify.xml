@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="notify_channel_reminders">Erinnerungen</string>
+    <string name="notify_meal_title">Zeit, deine Mahlzeit einzutragen</string>
+    <string name="notify_meal_text">Tippe, um einzutragen was du gegessen hast, oder frag den Coach.</string>
+    <string name="notify_water_title">Trink etwas Wasser 💧</string>
+    <string name="notify_water_text">%1$d / %2$d ml heute bisher</string>
+    <string name="tile_toast">+250 ml · %1$s ml heute</string>
+    <string name="tile_subtitle">%1$s ml heute</string>
+    <string name="widget_kcal">%1$d kcal</string>
+    <string name="widget_no_target">kein Ziel gesetzt</string>
+    <string name="widget_of_over">von %1$d · %2$d drüber</string>
+    <string name="widget_of_left">von %1$d · %2$d übrig</string>
+    <string name="widget_protein">Protein %1$d g</string>
+    <string name="widget_protein_target">Protein %1$d / %2$d g</string>
+</resources>

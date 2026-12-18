@@ -9,9 +9,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.healthcoach.MainViewModel
+import com.example.healthcoach.R
 import java.time.LocalDate
 
 /** Settings card: JSON backup, restore (merge) and CSV export of the food log. */
@@ -37,34 +39,33 @@ fun BackupCard(vm: MainViewModel) {
     val recipeIn = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) vm.importRecipes(uri)
     }
-    AppCard("BACKUP & RESTORE", Green) {
+    AppCard(stringResource(R.string.set_backup_title), Green) {
         Text(
-            "Save all your data (food, water, workouts, body, health history, reports, chats, routines, favorites, targets and settings) " +
-                "to a file you control, or move it to a new phone.",
+            stringResource(R.string.set_backup_note),
             color = Muted, fontSize = 12.sp
         )
-        Button(onClick = { export.launch("healthcoach-backup-$stamp.json") }, Modifier.fillMaxWidth()) { Text("Backup now (JSON)") }
-        OutlinedButton(onClick = { csv.launch("healthcoach-food-$stamp.csv") }, Modifier.fillMaxWidth()) { Text("Export food log (CSV)") }
-        OutlinedButton(onClick = { wcsv.launch("healthcoach-workouts-$stamp.csv") }, Modifier.fillMaxWidth()) { Text("Export workouts (CSV)") }
+        Button(onClick = { export.launch("healthcoach-backup-$stamp.json") }, Modifier.fillMaxWidth()) { Text(stringResource(R.string.set_backup_now)) }
+        OutlinedButton(onClick = { csv.launch("healthcoach-food-$stamp.csv") }, Modifier.fillMaxWidth()) { Text(stringResource(R.string.set_export_food)) }
+        OutlinedButton(onClick = { wcsv.launch("healthcoach-workouts-$stamp.csv") }, Modifier.fillMaxWidth()) { Text(stringResource(R.string.set_export_workouts)) }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = { recipeOut.launch("healthcoach-recipes-$stamp.json") }, Modifier.weight(1f)) { Text("Export recipes", fontSize = 12.sp) }
+            OutlinedButton(onClick = { recipeOut.launch("healthcoach-recipes-$stamp.json") }, Modifier.weight(1f)) { Text(stringResource(R.string.set_export_recipes), fontSize = 12.sp) }
             OutlinedButton(
                 onClick = { recipeIn.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) },
                 Modifier.weight(1f)
-            ) { Text("Import recipes", fontSize = 12.sp) }
+            ) { Text(stringResource(R.string.set_import_recipes), fontSize = 12.sp) }
         }
         OutlinedButton(
             onClick = { restore.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) },
             Modifier.fillMaxWidth()
-        ) { Text("Restore from backup\u2026") }
+        ) { Text(stringResource(R.string.set_restore_from)) }
     }
     confirm?.let { uri ->
         AlertDialog(
             onDismissRequest = { confirm = null },
-            title = { Text("Restore backup?") },
-            text = { Text("Entries from the file are merged into your data; entries with the same id are overwritten, nothing else is deleted.") },
-            confirmButton = { TextButton(onClick = { vm.restoreBackup(uri); confirm = null }) { Text("Restore") } },
-            dismissButton = { TextButton(onClick = { confirm = null }) { Text("Cancel") } }
+            title = { Text(stringResource(R.string.set_restore_title)) },
+            text = { Text(stringResource(R.string.set_restore_note)) },
+            confirmButton = { TextButton(onClick = { vm.restoreBackup(uri); confirm = null }) { Text(stringResource(R.string.set_restore)) } },
+            dismissButton = { TextButton(onClick = { confirm = null }) { Text(stringResource(R.string.common_cancel)) } }
         )
     }
 }

@@ -2,6 +2,7 @@ package com.example.healthcoach.sync
 
 import android.content.Context
 import androidx.work.*
+import com.example.healthcoach.R
 import com.example.healthcoach.data.AppDb
 import com.example.healthcoach.data.Tokens
 import kotlinx.coroutines.CancellationException
@@ -30,11 +31,11 @@ object SyncManager {
                 if (firstRun) tokens.put("hc_backfill", 1L)
                 if (bodyFirst) tokens.put("hc_body_backfill", 1L)
                 tokens.put("err_hc", "")
-                "Health Connect \u2713 $n"
+                ctx.getString(R.string.data_sync_hc_ok, n)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                val m = "Health Connect \u2717 ${e.message?.take(90)}"
+                val m = ctx.getString(R.string.data_sync_hc_error, e.message?.take(90).orEmpty())
                 tokens.put("err_hc", m)
                 m
             }
@@ -43,7 +44,7 @@ object SyncManager {
         val now = System.currentTimeMillis()
         tokens.put("last_sync_ms", now)
         val msg = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(now)) + " \u2014 " +
-            (if (parts.isEmpty()) "Health Connect not connected yet" else parts.joinToString(" | "))
+            (if (parts.isEmpty()) ctx.getString(R.string.data_sync_not_connected) else parts.joinToString(" | "))
         tokens.put("last_sync", msg)
         return msg
     }

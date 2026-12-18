@@ -1,0 +1,105 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- MainViewModel -->
+    <string name="data_not_synced_yet">Not synced yet</string>
+    <string name="data_sync_complete">Sync complete: %1$s</string>
+    <string name="data_sync_finished_errors">Sync finished with errors: %1$s</string>
+    <string name="data_csv_import_failed">CSV import failed: %1$s</string>
+    <string name="data_csv_import_result">CSV import: %1$d added, %2$d updated, %3$d skipped</string>
+    <string name="data_share_import_failed">Share import failed: %1$s</string>
+    <string name="data_could_not_open_shared_file">couldn\'t open the shared file</string>
+    <string name="data_photo_title">Photo</string>
+    <string name="data_photo_body">Photo</string>
+    <string name="data_stopped_suffix">… (stopped)</string>
+    <string name="data_photo_of_meal">Photo of my meal</string>
+    <string name="data_meal_photo_title">Meal photo</string>
+    <string name="data_analysing_meal">Analysing your meal…</string>
+    <string name="data_could_not_read_photo">Couldn\'t read the photo</string>
+    <string name="data_photo_analysed_see_chat">Analysed — see the Dietitian chat for details</string>
+    <string name="data_photo_analysis_failed">Photo analysis failed — open the Dietitian chat and tap Retry</string>
+    <string name="data_looking_up">Looking up %1$s…</string>
+    <string name="data_offline_barcode">You\'re offline — barcode lookup needs internet</string>
+    <string name="data_product_not_found">Product not found in Open Food Facts</string>
+    <string name="data_lookup_failed">Lookup failed: %1$s</string>
+    <string name="data_workout_logged">Workout logged</string>
+    <string name="data_workout_updated">Workout updated</string>
+    <string name="data_routine_saved">Routine “%1$s” saved</string>
+    <string name="data_template_saved">Template “%1$s” saved</string>
+    <string name="data_template_applied">Added %1$d items from “%2$s”</string>
+    <string name="data_voice_logging">Logging “%1$s”…</string>
+    <string name="data_voice_heard">Heard “%1$s” — see the Dietitian chat</string>
+    <string name="data_voice_ai_unreachable">Couldn\'t reach the AI — open the Dietitian chat and tap Retry</string>
+    <string name="data_copied_items_to">Copied %1$d items to %2$s</string>
+    <string name="data_nothing_previous_day">Nothing logged the day before</string>
+    <string name="data_copied_entries">Copied %1$d entries</string>
+    <string name="data_nothing_to_undo">Nothing to undo</string>
+    <string name="data_backup_failed">Backup failed: %1$s</string>
+    <string name="data_export_failed">Export failed: %1$s</string>
+    <string name="data_recipe_import_failed">Recipe import failed: %1$s</string>
+    <string name="data_restore_failed">Restore failed: %1$s</string>
+    <string name="data_weight_saved">Weight saved</string>
+    <string name="data_monthly_report_ready">Monthly report ready</string>
+    <string name="data_weekly_report_ready">Weekly report ready</string>
+
+    <!-- Backup -->
+    <string name="data_could_not_open_file">Couldn\'t open the file</string>
+    <string name="data_backup_saved">Backup saved: %1$d days, %2$d food, %3$d workouts, %4$d water entries, %5$d chats</string>
+    <string name="data_not_hc_backup">This is not a Health Coach backup</string>
+    <string name="data_backup_restored">Restored %1$d days, %2$d food, %3$d workouts, %4$d water entries, %5$d chats</string>
+    <string name="data_food_csv_exported">Food log exported (%1$d entries)</string>
+    <string name="data_recipes_exported">Recipes exported (%1$d foods, %2$d templates)</string>
+    <string name="data_not_hc_recipe_file">This is not a Health Coach recipe file</string>
+    <string name="data_recipes_imported">Recipes imported: %1$d foods, %2$d templates, %3$d skipped</string>
+    <string name="data_workouts_csv_exported">Workouts exported (%1$d entries)</string>
+
+    <!-- SharedImport / WatchFolder -->
+    <string name="data_nothing_to_import">Nothing to import</string>
+    <string name="data_share_no_workouts">Share import: no workouts found</string>
+    <string name="data_liftoff_import">LiftOff import: %1$d added, %2$d updated</string>
+    <string name="data_watched_folder_one">Watched folder: 1 new file imported</string>
+    <string name="data_watched_folder_many">Watched folder: %1$d new files imported</string>
+
+    <!-- CsvImporter -->
+    <string name="data_csv_could_not_open">CSV import: couldn\'t open the file</string>
+    <string name="data_csv_empty">CSV import: the file is empty</string>
+    <string name="data_csv_no_data_rows">CSV import: no data rows found</string>
+    <string name="data_csv_no_date_column">CSV import: no date column found</string>
+    <string name="data_csv_bad_date_format">CSV import: couldn\'t recognise the date format</string>
+    <string name="data_csv_result_base">CSV import: %1$d workouts</string>
+    <string name="data_csv_result_perset_suffix"> (per-set rows grouped)</string>
+    <string name="data_csv_result_skipped_suffix">, %1$d unreadable rows skipped</string>
+    <string name="data_csv_result_columns"> · date=%1$s name=%2$s duration=%3$s description=%4$s</string>
+    <string name="data_csv_no_valid_rows">CSV import: no valid rows found</string>
+
+    <!-- Coach -->
+    <string name="data_coach_logged_food">✅ Logged to %1$s: %2$s (%3$d kcal)</string>
+    <string name="data_coach_updated_food">✏️ Updated: %1$s → %2$d kcal (%3$s)</string>
+    <string name="data_coach_food_not_found_edit">⚠️ Couldn\'t find that food entry to edit</string>
+    <string name="data_coach_removed_food">🗑️ Removed: %1$s</string>
+    <string name="data_coach_food_not_found_delete">⚠️ Couldn\'t find that food entry to delete</string>
+    <string name="data_coach_targets_updated">🎯 Targets updated: %1$d kcal, P %2$d / C %3$d / F %4$d g</string>
+    <string name="data_coach_water_logged">💧 Water logged: +%1$d ml</string>
+    <string name="data_coach_workout_logged">🏋 Workout logged: %1$s</string>
+    <string name="data_coach_workout_minutes"> (%1$d min)</string>
+    <string name="data_ai_no_key">No AI key configured. Add AI_API_KEY to local.properties and rebuild the app.</string>
+    <string name="data_ai_rate_limit">The AI is getting too many requests right now. Wait a few seconds and tap Retry.</string>
+    <string name="data_ai_bad_key">The AI rejected your API key. Check AI_API_KEY in local.properties.</string>
+    <string name="data_ai_service_trouble">The AI service is having trouble. Tap Retry in a moment.</string>
+    <string name="data_ai_no_connection">No connection to the AI. Check your internet and tap Retry.</string>
+    <string name="data_ai_timeout">The AI took too long to answer. Tap Retry.</string>
+    <string name="data_ai_empty_answer">The AI returned an empty answer. Tap Retry.</string>
+    <string name="data_ai_rejected">The AI rejected the request: %1$s</string>
+    <string name="data_ai_timed_out">The AI timed out. Tap Retry in a moment.</string>
+    <string name="data_ai_generic">Something went wrong: %1$s</string>
+    <string name="data_ai_no_key_short">No AI_API_KEY set in local.properties. Add it and rebuild.</string>
+
+    <!-- SyncManager / HealthConnectSource -->
+    <string name="data_sync_hc_ok">Health Connect ✓ %1$d</string>
+    <string name="data_sync_hc_error">Health Connect ✗ %1$s</string>
+    <string name="data_sync_not_connected">Health Connect not connected yet</string>
+    <string name="data_progress_reading">reading sleep, steps &amp; heart rate</string>
+    <string name="data_progress_saving">saving</string>
+    <string name="data_progress_workouts_weight">workouts &amp; weight</string>
+    <string name="data_hc_unavailable">Health Connect not available on this device</string>
+    <string name="data_hc_permissions_not_granted">Health Connect permissions not granted</string>
+</resources>

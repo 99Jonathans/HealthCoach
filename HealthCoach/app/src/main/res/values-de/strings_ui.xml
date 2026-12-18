@@ -1,0 +1,134 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Navigation / shell -->
+    <string name="ui_back">Zurück</string>
+    <string name="ui_sources_settings">Quellen &amp; Einstellungen</string>
+    <string name="ui_tab_today">Heute</string>
+    <string name="ui_tab_nutrition">Ernährung</string>
+    <string name="ui_tab_training">Training</string>
+    <string name="ui_tab_health">Gesundheit</string>
+    <string name="ui_tab_coach">Coach</string>
+
+    <!-- Onboarding -->
+    <string name="onb_welcome">Willkommen bei Health Coach</string>
+    <string name="onb_subtitle">Ein ruhiger Ort für Essen, Training, Schlaf und einen Coach, der deine Zahlen kennt. Alles bleibt auf deinem Handy.</string>
+    <string name="onb_what_you_get">DAS BEKOMMST DU</string>
+    <string name="onb_nutrition_title">Ernährung &amp; Wasser</string>
+    <string name="onb_nutrition_sub">Schnell eintragen, Barcode scannen, Foto und Sprache.</string>
+    <string name="onb_training_title">Training</string>
+    <string name="onb_training_sub">LiftOff-Import, letztes Mal, Rekorde, Routinen und Pausen-Timer.</string>
+    <string name="onb_coach_title">KI-Coach</string>
+    <string name="onb_coach_sub">Chats, Fotos und sichere App-Aktionen.</string>
+    <string name="onb_hc_title">HEALTH CONNECT</string>
+    <string name="onb_hc_unavailable">Health Connect ist auf diesem Handy nicht verfügbar. Du kannst alles trotzdem manuell nutzen.</string>
+    <string name="onb_hc_connected_note">Verbunden. Schlaf, Schritte, Herzfrequenz, Workouts und Körperdaten werden synchronisiert.</string>
+    <string name="onb_hc_prompt">Verbinde Health Connect, um Schlaf, Schritte, Herzfrequenz und Gewicht von Uhr und Waage zu lesen.</string>
+    <string name="onb_hc_connected">✓ Verbunden</string>
+    <string name="onb_hc_connect">Health Connect verbinden</string>
+    <string name="onb_hc_optional_note">Optionale Trainings- und Körper-Berechtigungen kannst du später in Quellen &amp; Einstellungen erteilen.</string>
+    <string name="onb_ai_title">KI-COACH-SCHLÜSSEL</string>
+    <string name="onb_ai_found">KI-Schlüssel gefunden</string>
+    <string name="onb_ai_missing">KI-Schlüssel fehlt</string>
+    <string name="onb_ai_ready">Coach, Briefing, Berichte, Foto- und Spracheingabe sind bereit.</string>
+    <string name="onb_ai_hint">Füge AI_API_KEY (und optional AI_BASE_URL, AI_MODEL) in local.properties ein und baue neu. Du kannst die App auch ohne nutzen.</string>
+    <string name="onb_profile_title">ÜBER DICH &amp; ZIELE</string>
+    <string name="onb_profile_label">Kurzprofil (optional)</string>
+    <string name="onb_profile_placeholder">z. B. 31M, 182 cm, Ziel: leaner Aufbau, 4x/Woche Krafttraining, vegetarisch</string>
+    <string name="onb_calories">Kalorien</string>
+    <string name="onb_protein">Protein g</string>
+    <string name="onb_water_goal">Wasserziel (ml)</string>
+    <string name="onb_empty_hint">Lass Felder leer, um sie später in der App zu setzen.</string>
+    <string name="onb_start">Health Coach starten</string>
+    <string name="onb_skip">Vorerst überspringen — ich stelle das in den Einstellungen ein</string>
+
+    <!-- Today / Dashboard -->
+    <string name="dash_greeting_morning">Guten Morgen</string>
+    <string name="dash_greeting_afternoon">Guten Tag</string>
+    <string name="dash_greeting_evening">Guten Abend</string>
+    <string name="dash_syncing">Synchronisiere…</string>
+    <string name="dash_syncing_step">Synchronisiere · %1$s</string>
+    <string name="dash_synced_at">Synchronisiert %1$s</string>
+    <string name="dash_not_synced">Noch nicht synchronisiert</string>
+    <string name="dash_sync">Synchronisieren</string>
+    <string name="dash_bg_warning">⚠ Hintergrund-Sync kann von HyperOS beendet werden</string>
+    <string name="dash_fix">Beheben</string>
+    <string name="dash_briefing_title">COACH-BRIEFING</string>
+    <string name="dash_refresh_briefing">Briefing aktualisieren</string>
+    <string name="dash_briefing_loading">Lese deinen Schlaf, dein Training und dein Essen…</string>
+    <string name="dash_briefing_error">⚠ %1$s</string>
+    <string name="dash_briefing_empty">Eine 20-Sekunden-Zusammenfassung deiner Erholung, deines Trainings heute und deines Ernährungsfokus.</string>
+    <string name="dash_get_briefing">Mein Briefing holen</string>
+    <string name="dash_reports_title">BERICHTE</string>
+    <string name="dash_report_monthly">Monatsbericht</string>
+    <string name="dash_report_weekly">Wochenbericht</string>
+    <string name="dash_reports_empty">Ein voller Rückblick auf deine letzten 7 Tage: Schlaf, Training, Ernährung &amp; Wasser, plus 3 Ziele für nächste Woche. Monatsberichte zeigen den größeren Trend.</string>
+    <string name="dash_analysing">Analysiere deine Daten…</string>
+    <string name="dash_weekly">Woche</string>
+    <string name="dash_monthly">Monat</string>
+    <string name="dash_all_reports">Alle (%1$d)</string>
+    <string name="dash_calories_title">KALORIEN</string>
+    <string name="dash_of_kcal">von %1$d</string>
+    <string name="dash_kcal">kcal</string>
+    <string name="dash_protein">Protein</string>
+    <string name="dash_carbs">Kohlenhydrate</string>
+    <string name="dash_fat">Fett</string>
+    <string name="dash_fiber">Ballaststoffe</string>
+    <string name="dash_set_targets_hint">Setze deine Tagesziele im Tab Ernährung</string>
+    <string name="dash_kcal_over">%1$d kcal über dem heutigen Ziel</string>
+    <string name="dash_kcal_left">noch %1$d kcal heute übrig</string>
+    <string name="dash_todays_workout">HEUTIGES TRAINING</string>
+    <string name="dash_rest_day">Bisher Ruhetag</string>
+    <string name="dash_no_sessions_week">Diese Woche noch keine Einheit — tippe, um eine einzutragen oder zu importieren</string>
+    <plurals name="dash_sessions_week">
+        <item quantity="one">%1$d Einheit diese Woche</item>
+        <item quantity="other">%1$d Einheiten diese Woche</item>
+    </plurals>
+    <string name="dash_stat_duration">Dauer</string>
+    <string name="dash_stat_volume">Volumen</string>
+    <string name="dash_stat_sessions">Einheiten</string>
+    <string name="dash_last_sleep">LETZTE NACHT</string>
+    <string name="dash_no_sleep">Noch kein Schlaf aufgezeichnet — trag deine Uhr heute Nacht</string>
+    <string name="dash_score">Wert</string>
+    <string name="dash_steps">Schritte</string>
+    <string name="dash_weight">Gewicht</string>
+    <string name="dash_readiness">Bereitschaft</string>
+
+    <!-- Components -->
+    <string name="comp_score_excellent">Ausgezeichnet</string>
+    <string name="comp_score_good">Gut</string>
+    <string name="comp_score_fair">Mittel</string>
+    <string name="comp_score_poor">Schlecht</string>
+
+    <!-- Insights -->
+    <string name="insight_duration">Dauer</string>
+    <string name="insight_restorative">Erholsam (Tiefschlaf + REM)</string>
+    <string name="insight_efficiency">Effizienz</string>
+    <string name="insight_same_training">Deine Trainingszeit ist nach kurzen und langen Schlafnächten etwa gleich.</string>
+    <string name="insight_more_training">Nach 7 h+ Schlaf trainierst du etwa %1$d min mehr pro Tag als nach kurzem Schlaf.</string>
+    <string name="insight_less_training">Nach kurzem Schlaf trainierst du etwa %1$d min mehr pro Tag — achte auf deine Erholung.</string>
+    <string name="insight_part_sleep">Schlaf</string>
+    <string name="insight_part_sleep_debt">Schlafschuld</string>
+    <string name="insight_part_hr">Herzfrequenz</string>
+    <string name="insight_part_load">Trainingslast</string>
+    <string name="insight_debt_detail">%1$s zu wenig über %2$d Nächte</string>
+    <string name="insight_hr_vs_baseline">%1$s bpm gegenüber deinem Basiswert</string>
+    <string name="insight_hr_no_history">noch nicht genug Herzfrequenz-Daten</string>
+    <string name="insight_load_detail">%1$d min in den letzten 2 Tagen</string>
+
+    <!-- Charts -->
+    <string name="chart_no_data">Keine Daten für diesen Zeitraum</string>
+    <string name="chart_stage_deep">Tiefschlaf</string>
+    <string name="chart_stage_rem">REM</string>
+    <string name="chart_stage_light">Leichtschlaf</string>
+    <string name="chart_stage_awake">Wach</string>
+    <string name="chart_tap_details">Tippe auf den Chart für Details</string>
+
+    <!-- Reports dialog -->
+    <string name="report_title">Berichte &amp; Briefings</string>
+    <string name="report_empty">Noch keine Berichte</string>
+    <string name="report_daily_title">Tages-Briefing · %1$s</string>
+    <string name="report_monthly_title">Monatsbericht · %1$s</string>
+    <string name="report_weekly_title">Wochenbericht · Woche vom %1$s</string>
+    <string name="report_created">Erstellt am %1$s</string>
+    <string name="report_delete">Bericht löschen</string>
+</resources>

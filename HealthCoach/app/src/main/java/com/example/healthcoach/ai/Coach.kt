@@ -2,6 +2,7 @@ package com.example.healthcoach.ai
 
 import android.content.Context
 import com.example.healthcoach.BuildConfig
+import com.example.healthcoach.R
 import com.example.healthcoach.data.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -92,7 +93,7 @@ class Coach(private val ctx: Context) {
         val todayLine = "TODAY SO FAR: $eaten kcal, P $eatenP C $eatenC F $eatenF fiber ${eatenFib}g, water $waterToday/$waterGoal ml" +
             if (tk > 0) "; REMAINING: ${tk - eaten} kcal, P ${tp - eatenP} C ${tc - eatenC} F ${tf - eatenF}" else ""
         val mealRule = if (meal != null)
-            "MEAL OVERRIDE: the user selected \"${mealLabel(meal)}\" in the app. Log every food from this message to meal \"$meal\"."
+            "MEAL OVERRIDE: the user selected \"${mealLabel(ctx, meal)}\" in the app. Log every food from this message to meal \"$meal\"."
         else
             "MEAL: use the meal the user names; otherwise infer it from the time of day (breakfast until 10:30, lunch until 15:00, dinner until 21:00, otherwise snack)."
 
@@ -199,7 +200,7 @@ DAILY METRICS (Pixel Watch via Health Connect; sleep is for the night ending tha
                     kcal = j.i("kcal") ?: 0, protein = j.i("protein") ?: 0, carbs = j.i("carbs") ?: 0, fat = j.i("fat") ?: 0, fiber = j.i("fiber") ?: 0,
                     meal = mealOverride ?: normalizeMeal(j["meal"].str()) ?: suggestedMeal()
                 )
-                Repo.addFood(ctx, f); notes += "\u2705 Logged to ${mealLabel(f.meal)}: ${f.text} (${f.kcal} kcal)"
+                Repo.addFood(ctx, f); notes += ctx.getString(R.string.data_coach_logged_food, mealLabel(ctx, f.meal), f.text, f.kcal)
             }
             reply = reply.replace(m.value, "")
         }
@@ -213,15 +214,15 @@ DAILY METRICS (Pixel Watch via Health Connect; sleep is for the night ending tha
                     fiber = j.i("fiber") ?: old.fiber,
                     meal = normalizeMeal(j["meal"].str()) ?: old.meal
                 )
-                Repo.updateFood(ctx, n); notes += "\u270F\uFE0F Updated: ${n.text} \u2192 ${n.kcal} kcal (${mealLabel(n.meal)})"
-            } else notes += "\u26A0\uFE0F Couldn't find that food entry to edit"
+                Repo.updateFood(ctx, n); notes += ctx.getString(R.string.data_coach_updated_food, n.text, n.kcal, mealLabel(ctx, n.meal))
+            } else notes += ctx.getString(R.string.data_coach_food_not_found_edit)
             reply = reply.replace(m.value, "")
         }
         for (m in delTag.findAll(raw)) {
             val id = obj(m.groupValues[1])?.get("id").lng()
             val old = if (id != 0L) dao.foodById(id) else null
-            if (old != null) { Repo.deleteFood(ctx, old); notes += "\uD83D\uDDD1\uFE0F Removed: ${old.text}" }
-            else notes += "\u26A0\uFE0F Couldn't find that food entry to delete"
+            if (old != null) { Repo.deleteFood(ctx, old); notes += ctx.getString(R.string.data_coach_removed_food, old.text) }
+            else notes += ctx.getString(R.string.data_coach_food_not_found_delete)
             reply = reply.replace(m.value, "")
         }
         for (m in targetTag.findAll(raw)) {
@@ -230,8 +231,10 @@ DAILY METRICS (Pixel Watch via Health Connect; sleep is for the night ending tha
                 j.i("protein")?.let { tokens.put("t_protein", it.toLong()) }
                 j.i("carbs")?.let { tokens.put("t_carbs", it.toLong()) }
                 j.i("fat")?.let { tokens.put("t_fat", it.toLong()) }
-                notes += "\uD83C\uDFAF Targets updated: ${tokens.long("t_kcal")} kcal, " +
-                    "P ${tokens.long("t_protein")} / C ${tokens.long("t_carbs")} / F ${tokens.long("t_fat")} g"
+                notes += ctx.getString(
+                    R.string.data_coach_targets_updated,
+                    tokens.long("t_kcal"), tokens.long("t_protein"), tokens.long("t_carbs"), tokens.long("t_fat")
+                )
                 Repo.refreshWidget(ctx)
             }
             reply = reply.replace(m.value, "")
@@ -240,7 +243,7 @@ DAILY METRICS (Pixel Watch via Health Connect; sleep is for the night ending tha
             val ml = obj(m.groupValues[1])?.get("ml")?.dbl()?.roundToInt()?.coerceIn(1, 2000) ?: 0
             if (ml > 0) {
                 Repo.addWater(ctx, ml)
-                notes += "\uD83D\uDCA7 Water logged: +$ml ml"
+                notes += ctx.getString(R.string.data_coach_water_logged, ml)
             }
             reply = reply.replace(m.value, "")
         }
@@ -259,7 +262,8 @@ DAILY METRICS (Pixel Watch via Health Connect; sleep is for the night ending tha
                     description = (j["description"].str() ?: j["notes"].str() ?: "").take(2000), source = "manual"
                 )
                 dao.upsertWorkouts(listOf(w))
-                notes += "\uD83C\uDFCB Workout logged: ${w.name}" + (if (w.durationMin > 0) " (${w.durationMin} min)" else "")
+                notes += ctx.getString(R.string.data_coach_workout_logged, w.name) +
+                    (if (w.durationMin > 0) ctx.getString(R.string.data_coach_workout_minutes, w.durationMin) else "")
             }
             reply = reply.replace(m.value, "")
         }
@@ -271,19 +275,19 @@ DAILY METRICS (Pixel Watch via Health Connect; sleep is for the night ending tha
     fun friendly(e: Exception): String {
         val m = e.message.orEmpty()
         return when {
-            m.contains("AI_API_KEY") -> "No AI key configured. Add AI_API_KEY to local.properties and rebuild the app."
-            m.startsWith("HTTP 429") -> "The AI is getting too many requests right now. Wait a few seconds and tap Retry."
-            m.startsWith("HTTP 401") || m.startsWith("HTTP 403") -> "The AI rejected your API key. Check AI_API_KEY in local.properties."
-            m.startsWith("HTTP 5") -> "The AI service is having trouble. Tap Retry in a moment."
+            m.contains("AI_API_KEY") -> ctx.getString(R.string.data_ai_no_key)
+            m.startsWith("HTTP 429") -> ctx.getString(R.string.data_ai_rate_limit)
+            m.startsWith("HTTP 401") || m.startsWith("HTTP 403") -> ctx.getString(R.string.data_ai_bad_key)
+            m.startsWith("HTTP 5") -> ctx.getString(R.string.data_ai_service_trouble)
             e is UnknownHostException || e is SocketTimeoutException || e is ConnectException ->
-                "No connection to the AI. Check your internet and tap Retry."
+                ctx.getString(R.string.data_ai_no_connection)
             e is java.io.InterruptedIOException || m.contains("timeout", true) || m.contains("timed out", true) ->
-                "The AI took too long to answer. Tap Retry."
+                ctx.getString(R.string.data_ai_timeout)
             m.contains("empty answer", true) || m.contains("no answer", true) ->
-                "The AI returned an empty answer. Tap Retry."
-            m.startsWith("HTTP 400") -> "The AI rejected the request: ${m.take(140)}"
-            m.startsWith("HTTP 408") -> "The AI timed out. Tap Retry in a moment."
-            else -> "Something went wrong: ${m.take(160)}"
+                ctx.getString(R.string.data_ai_empty_answer)
+            m.startsWith("HTTP 400") -> ctx.getString(R.string.data_ai_rejected, m.take(140))
+            m.startsWith("HTTP 408") -> ctx.getString(R.string.data_ai_timed_out)
+            else -> ctx.getString(R.string.data_ai_generic, m.take(160))
         }
     }
 
@@ -356,7 +360,7 @@ DAILY METRICS (Pixel Watch via Health Connect; sleep is for the night ending tha
      */
     suspend fun reply(threadId: Long, context: String, meal: String?, style: String, onDelta: ((String) -> Unit)? = null): String? {
         if (BuildConfig.AI_API_KEY.isBlank()) {
-            storeError(threadId, context, "No AI_API_KEY set in local.properties. Add it and rebuild.")
+            storeError(threadId, context, ctx.getString(R.string.data_ai_no_key_short))
             return null
         }
         return try {

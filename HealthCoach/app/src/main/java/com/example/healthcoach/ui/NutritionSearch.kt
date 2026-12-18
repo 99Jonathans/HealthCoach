@@ -9,9 +9,11 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.healthcoach.R
 import com.example.healthcoach.data.CustomFood
 import com.example.healthcoach.data.Food
 import com.example.healthcoach.data.Product
@@ -51,30 +53,40 @@ fun FoodSearchDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
-        title = { Text("Search food") },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_close)) } },
+        title = { Text(stringResource(R.string.nut_search_title)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 OutlinedTextField(
                     q, { q = it.take(60) }, Modifier.fillMaxWidth(), singleLine = true,
-                    label = { Text("Name, e.g. skyr, oats, pizza") }, leadingIcon = { Icon(Icons.Filled.Search, null) }
+                    label = { Text(stringResource(R.string.nut_search_label)) }, leadingIcon = { Icon(Icons.Filled.Search, null) }
                 )
                 if (own.isNotEmpty()) {
-                    SectionTitle("My foods")
-                    own.forEach { c -> ResultRow(c.name, "${c.kcal} kcal \u00B7 P ${c.protein} \u00B7 C ${c.carbs} \u00B7 F ${c.fat}") { onLogCustom(c) } }
+                    SectionTitle(stringResource(R.string.nut_my_foods))
+                    own.forEach { c ->
+                        ResultRow(c.name, stringResource(R.string.nut_macros_full, c.kcal.toString(), c.protein, c.carbs, c.fat)) { onLogCustom(c) }
+                    }
                 }
                 if (rec.isNotEmpty()) {
-                    SectionTitle("Recent")
-                    rec.forEach { f -> ResultRow(f.text, "${f.kcal} kcal \u00B7 P ${f.protein} \u00B7 C ${f.carbs} \u00B7 F ${f.fat}") { onLogRecent(f) } }
+                    SectionTitle(stringResource(R.string.nut_recent))
+                    rec.forEach { f ->
+                        ResultRow(f.text, stringResource(R.string.nut_macros_full, f.kcal.toString(), f.protein, f.carbs, f.fat)) { onLogRecent(f) }
+                    }
                 }
-                SectionTitle("Open Food Facts \u00B7 per 100 g")
+                SectionTitle(stringResource(R.string.nut_off_title))
                 when {
-                    !online -> Text("You're offline \u2014 online search needs internet.", color = Muted, fontSize = 13.sp)
-                    q.trim().length < 3 -> Text("Type at least 3 letters to search online.", color = Muted, fontSize = 13.sp)
+                    !online -> Text(stringResource(R.string.nut_search_offline), color = Muted, fontSize = 13.sp)
+                    q.trim().length < 3 -> Text(stringResource(R.string.nut_search_min_chars), color = Muted, fontSize = 13.sp)
                     loading -> LinearProgressIndicator(Modifier.fillMaxWidth())
-                    results.isEmpty() -> Text("No results.", color = Muted, fontSize = 13.sp)
+                    results.isEmpty() -> Text(stringResource(R.string.nut_search_no_results), color = Muted, fontSize = 13.sp)
                     else -> results.forEach { p ->
-                        ResultRow(p.name, "${p.kcal100.roundToInt()} kcal \u00B7 P ${p.protein100.roundToInt()} \u00B7 C ${p.carbs100.roundToInt()} \u00B7 F ${p.fat100.roundToInt()}") { onPickProduct(p) }
+                        ResultRow(
+                            p.name,
+                            stringResource(
+                                R.string.nut_macros_full,
+                                p.kcal100.roundToInt().toString(), p.protein100.roundToInt(), p.carbs100.roundToInt(), p.fat100.roundToInt()
+                            )
+                        ) { onPickProduct(p) }
                     }
                 }
             }

@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="chat_subtitle">Context-aware · every persona keeps its own chats</string>
+
+    <string name="chat_persona_general_chip">General</string>
+    <string name="chat_persona_general_title">Your coach</string>
+    <string name="chat_persona_general_intro">Ask anything about your recovery, training or nutrition. I can see all your data.</string>
+    <string name="chat_suggest_general_1">How is my recovery today?</string>
+    <string name="chat_suggest_general_2">Give me my weekly review</string>
+    <string name="chat_suggest_general_3">Plan my next 7 days</string>
+
+    <string name="chat_persona_nutrition_chip">Dietitian</string>
+    <string name="chat_persona_nutrition_title">Your dietitian</string>
+    <string name="chat_persona_nutrition_intro">Tell me what you ate (text, voice or photo) and I\'ll log it with macros. Pick a meal below or let me decide.</string>
+    <string name="chat_suggest_nutrition_1">I had 3 eggs and 2 slices of toast</string>
+    <string name="chat_suggest_nutrition_2">What should I eat for dinner to hit my macros?</string>
+    <string name="chat_suggest_nutrition_3">Set my calories to 2600 and protein to 160 g</string>
+
+    <string name="chat_persona_training_chip">Trainer</string>
+    <string name="chat_persona_training_title">Your personal trainer</string>
+    <string name="chat_persona_training_intro">Ask about sets, progression, volume or whether to push or rest today.</string>
+    <string name="chat_suggest_training_1">Should I train hard today?</string>
+    <string name="chat_suggest_training_2">Plan my next push session</string>
+    <string name="chat_suggest_training_3">Review my training volume this week</string>
+
+    <string name="chat_persona_health_chip">Sleep Coach</string>
+    <string name="chat_persona_health_title">Your sleep &amp; recovery coach</string>
+    <string name="chat_persona_health_intro">Ask about sleep quality, stages, steps and recovery trends.</string>
+    <string name="chat_suggest_health_1">Why was my sleep poor?</string>
+    <string name="chat_suggest_health_2">How can I get more deep sleep?</string>
+    <string name="chat_suggest_health_3">Is my daily step count enough?</string>
+
+    <string name="chat_voice_prompt">Speak your message</string>
+    <string name="chat_voice_unavailable">Voice input is not available on this device</string>
+    <string name="chat_voice_input">Voice input</string>
+    <string name="chat_send">Send</string>
+    <string name="chat_camera_permission">Camera permission is needed for photos</string>
+    <string name="chat_new_title">New chat</string>
+    <string name="chat_new_chat">New chat</string>
+    <string name="chat_search_chats">Search chats</string>
+    <string name="chat_options">Chat options</string>
+    <string name="chat_rename">Rename chat</string>
+    <string name="chat_delete">Delete chat</string>
+    <string name="chat_answers">Answers</string>
+    <string name="chat_short">Short</string>
+    <string name="chat_detailed">Detailed</string>
+    <string name="chat_copied">Copied</string>
+    <string name="chat_log_to">Log to</string>
+    <string name="chat_auto">Auto</string>
+    <string name="chat_remove_photo">Remove photo</string>
+    <string name="chat_attach_photo">Attach photo</string>
+    <string name="chat_take_photo">Take photo</string>
+    <string name="chat_choose_gallery">Choose from gallery</string>
+    <string name="chat_placeholder_food">What did you eat?</string>
+    <string name="chat_placeholder_general">Message your coach…</string>
+    <string name="chat_placeholder_training">Message your trainer…</string>
+    <string name="chat_placeholder_health">Message your sleep coach…</string>
+    <string name="chat_stop">Stop</string>
+    <string name="chat_edit_message">Edit message</string>
+    <string name="chat_save_regenerate">Save &amp; regenerate</string>
+    <string name="chat_delete_title">Delete this chat?</string>
+    <string name="chat_delete_text">“%1$s” and all of its messages and photos will be removed.</string>
+    <string name="chat_attached_photo">Attached photo</string>
+    <string name="chat_photo">Photo</string>
+    <string name="chat_thinking">Thinking…</string>
+    <string name="chat_regenerate">Regenerate</string>
+    <string name="chat_copy">Copy</string>
+</resources>

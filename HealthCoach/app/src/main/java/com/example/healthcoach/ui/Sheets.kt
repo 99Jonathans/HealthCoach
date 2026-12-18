@@ -7,13 +7,15 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.example.healthcoach.R
 
 /** Bottom-sheet form used instead of AlertDialog for entry forms (portion, food, targets, weight). */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AppSheet(
-    title: String, onDismiss: () -> Unit, confirmLabel: String = "Save", confirmEnabled: Boolean = true,
+    title: String, onDismiss: () -> Unit, confirmLabel: String = "", confirmEnabled: Boolean = true,
     onConfirm: () -> Unit, content: @Composable ColumnScope.() -> Unit
 ) {
     ModalBottomSheet(
@@ -28,8 +30,10 @@ fun AppSheet(
             Text(title, style = MaterialTheme.typography.titleLarge, maxLines = 2)
             content()
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.s)) {
-                OutlinedButton(onClick = onDismiss, Modifier.weight(1f)) { Text("Cancel") }
-                Button(onClick = { onConfirm(); onDismiss() }, Modifier.weight(1f), enabled = confirmEnabled) { Text(confirmLabel) }
+                OutlinedButton(onClick = onDismiss, Modifier.weight(1f)) { Text(stringResource(R.string.common_cancel)) }
+                Button(onClick = { onConfirm(); onDismiss() }, Modifier.weight(1f), enabled = confirmEnabled) {
+                    Text(confirmLabel.ifBlank { stringResource(R.string.common_save) })
+                }
             }
         }
     }

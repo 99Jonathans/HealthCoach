@@ -1,15 +1,19 @@
 package com.example.healthcoach.data
 
+import android.content.Context
+import com.example.healthcoach.R
 import java.time.LocalTime
 
 val MEALS = listOf("breakfast", "lunch", "dinner", "snack")
 
-fun mealLabel(m: String) = when (m) {
-    "breakfast" -> "Breakfast"
-    "lunch" -> "Lunch"
-    "dinner" -> "Dinner"
-    else -> "Snacks"
-}
+fun mealLabel(ctx: Context, m: String): String = ctx.getString(
+    when (m) {
+        "breakfast" -> R.string.meal_breakfast
+        "lunch" -> R.string.meal_lunch
+        "dinner" -> R.string.meal_dinner
+        else -> R.string.meal_snacks
+    }
+)
 
 fun mealEmoji(m: String) = when (m) {
     "breakfast" -> "\uD83C\uDF73"

@@ -91,7 +91,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- sync / settings ----
     val syncing = MutableStateFlow(false)
-    val status = MutableStateFlow(tokens.str("last_sync") ?: "Not synced yet")
+    val status = MutableStateFlow(tokens.str("last_sync") ?: ctx.getString(R.string.data_not_synced_yet))
     val lastSyncMs = MutableStateFlow(tokens.long("last_sync_ms"))
     val connections = MutableStateFlow(Connections())
     val profile = MutableStateFlow(tokens.str("profile") ?: "")
@@ -153,7 +153,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             status.value = SyncManager.syncAll(ctx) { syncStep.value = it }
             lastSyncMs.value = tokens.long("last_sync_ms")
             val detail = status.value.substringAfter("\u2014").trim()
-            messages.tryEmit(if (detail.contains("\u2717")) "Sync finished with errors: $detail" else "Sync complete: $detail")
+            messages.tryEmit(
+                if (detail.contains("\u2717")) ctx.getString(R.string.data_sync_finished_errors, detail)
+                else ctx.getString(R.string.data_sync_complete, detail)
+            )
         } finally {
             syncing.value = false
             syncStep.value = ""
@@ -164,16 +167,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Imports a workout CSV; ids derive from date + name, so importing the same file twice only updates. */
     fun importWorkoutsCsv(uri: Uri) = viewModelScope.launch {
         val res = try {
-            withContext(Dispatchers.IO) { CsvImporter.parse(ctx.contentResolver, uri) }
+            withContext(Dispatchers.IO) { CsvImporter.parse(ctx.contentResolver, uri, ctx) }
         } catch (e: Exception) {
-            messages.tryEmit("CSV import failed: ${e.message?.take(100)}")
+            messages.tryEmit(ctx.getString(R.string.data_csv_import_failed, e.message?.take(100).orEmpty()))
             return@launch
         }
         if (res.workouts.isEmpty()) { messages.tryEmit(res.note); return@launch }
         val existing = dao.csvWorkoutIds().toSet()
         val added = res.workouts.count { it.id !in existing }
         dao.upsertWorkouts(res.workouts)
-        messages.tryEmit("CSV import: $added added, ${res.workouts.size - added} updated, ${res.skipped} skipped")
+        messages.tryEmit(ctx.getString(R.string.data_csv_import_result, added, res.workouts.size - added, res.skipped))
     }
 
     /** Imports workouts shared from LiftOff (or any app) as text / JSON / CSV. */
@@ -181,7 +184,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val msg = try {
             withContext(Dispatchers.IO) { SharedImport.importInto(ctx, text) }
         } catch (e: Exception) {
-            "Share import failed: ${e.message?.take(100)}"
+            ctx.getString(R.string.data_share_import_failed, e.message?.take(100).orEmpty())
         }
         messages.tryEmit(msg)
     }
@@ -191,11 +194,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val msg = try {
             withContext(Dispatchers.IO) {
                 val text = ctx.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
-                    ?: error("couldn't open the shared file")
+                    ?: error(ctx.getString(R.string.data_could_not_open_shared_file))
                 SharedImport.importInto(ctx, text)
             }
         } catch (e: Exception) {
-            "Share import failed: ${e.message?.take(100)}"
+            ctx.getString(R.string.data_share_import_failed, e.message?.take(100).orEmpty())
         }
         messages.tryEmit(msg)
     }
@@ -205,6 +208,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val saved = tokens.long("thread_$ctxId")
         dao.threadById(saved)?.takeIf { it.context == ctxId }?.let { return it.id }
         dao.threadsNow(ctxId).firstOrNull()?.let { return it.id }
+        // "New chat" is a DB sentinel that autoTitle compares against; the UI shows a localized title instead.
         return dao.addThread(ChatThread(title = "New chat", createdTs = System.currentTimeMillis(), context = ctxId))
     }
 
@@ -243,7 +247,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private suspend fun autoTitle(threadId: Long, text: String) {
         val t = dao.threadById(threadId) ?: return
-        if (t.title == "New chat") dao.renameThread(threadId, text.replace("\n", " ").trim().take(32).ifBlank { "Photo" })
+        if (t.title == "New chat") dao.renameThread(threadId, text.replace("\n", " ").trim().take(32).ifBlank { ctx.getString(R.string.data_photo_title) })
     }
 
     /** Runs one (streamed) assistant turn for the last user message of the thread; [stopReply] cancels it. */
@@ -264,7 +268,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             } catch (e: CancellationException) {
                 val partial = streaming.value
                 if (threadId != 0L && !partial.isNullOrBlank()) withContext(NonCancellable) {
-                    dao.addChat(Chat(role = "assistant", content = partial.trimEnd() + " \u2026 (stopped)", ts = System.currentTimeMillis(), context = ctxId, threadId = threadId))
+                    dao.addChat(Chat(role = "assistant", content = partial.trimEnd() + " " + ctx.getString(R.string.data_stopped_suffix), ts = System.currentTimeMillis(), context = ctxId, threadId = threadId))
                 }
                 throw e
             } finally {
@@ -286,7 +290,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             id
         }) { thread ->
             val path = image?.let { withContext(Dispatchers.IO) { ImageUtil.saveJpeg(ctx, it) } }
-            val body = text.trim().ifBlank { "\uD83D\uDCF7 Photo" }
+            val body = text.trim().ifBlank { "\uD83D\uDCF7 " + ctx.getString(R.string.data_photo_body) }
             autoTitle(thread, body)
             dao.addChat(Chat(role = "user", content = body, ts = System.currentTimeMillis(), context = ctxId, threadId = thread, imagePath = path))
         }
@@ -348,7 +352,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val text = if (monthly) coach.monthlyReport() else coach.weeklyReport()
             val start = if (monthly) LocalDate.now().withDayOfMonth(1).toString() else LocalDate.now().minusDays(6).toString()
             dao.addReport(Report(weekStart = start, createdTs = System.currentTimeMillis(), text = text, kind = if (monthly) "monthly" else "weekly"))
-            messages.tryEmit(if (monthly) "Monthly report ready" else "Weekly report ready")
+            messages.tryEmit(ctx.getString(if (monthly) R.string.data_monthly_report_ready else R.string.data_weekly_report_ready))
         } catch (e: Exception) {
             messages.tryEmit(coach.friendly(e))
         } finally {
@@ -381,15 +385,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (entries.isEmpty()) return@launch
         val date = selectedDate.value.toString()
         entries.forEach { Repo.addFood(ctx, it.copy(id = 0, date = date, meal = toMeal, hcId = null)) }
-        messages.tryEmit("Copied ${entries.size} items to ${mealLabel(toMeal)}")
+        messages.tryEmit(ctx.getString(R.string.data_copied_items_to, entries.size, mealLabel(ctx, toMeal)))
     }
 
     fun copyYesterday() = viewModelScope.launch {
         val target = selectedDate.value
         val src = dao.foodOnList(target.minusDays(1).toString())
-        if (src.isEmpty()) { messages.tryEmit("Nothing logged the day before"); return@launch }
+        if (src.isEmpty()) { messages.tryEmit(ctx.getString(R.string.data_nothing_previous_day)); return@launch }
         src.forEach { Repo.addFood(ctx, it.copy(id = 0, date = target.toString(), hcId = null)) }
-        messages.tryEmit("Copied ${src.size} entries")
+        messages.tryEmit(ctx.getString(R.string.data_copied_entries, src.size))
     }
 
     fun saveTargets(kcal: Int, protein: Int, carbs: Int, fat: Int) {
@@ -402,24 +406,24 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     // water
     fun addWater(ml: Int) = viewModelScope.launch { Repo.addWater(ctx, ml, selectedDate.value.toString()) }
     fun undoWater() = viewModelScope.launch {
-        if (!Repo.undoWater(ctx, selectedDate.value.toString())) messages.tryEmit("Nothing to undo")
+        if (!Repo.undoWater(ctx, selectedDate.value.toString())) messages.tryEmit(ctx.getString(R.string.data_nothing_to_undo))
     }
 
     // AI photo logging: the <food> tags in the reply do the actual logging (answer lives in the Dietitian thread)
     fun logPhoto(uri: Uri, meal: String? = null) = viewModelScope.launch {
-        busy.value = "Analysing your meal\u2026"
+        busy.value = ctx.getString(R.string.data_analysing_meal)
         try {
             val path = withContext(Dispatchers.IO) { ImageUtil.saveJpeg(ctx, uri) }
-            if (path == null) { messages.tryEmit("Couldn't read the photo"); return@launch }
+            if (path == null) { messages.tryEmit(ctx.getString(R.string.data_could_not_read_photo)); return@launch }
             val thread = ensureThread("nutrition")
-            autoTitle(thread, "Meal photo")
-            val reply = coach.ask("\uD83D\uDCF7 Photo of my meal", "nutrition", thread, meal, imagePath = path, style = styleOf("nutrition"))
+            autoTitle(thread, ctx.getString(R.string.data_meal_photo_title))
+            val reply = coach.ask("\uD83D\uDCF7 " + ctx.getString(R.string.data_photo_of_meal), "nutrition", thread, meal, imagePath = path, style = styleOf("nutrition"))
             val logged = reply?.lines()?.filter { it.startsWith("\u2705") }.orEmpty()
             messages.tryEmit(
                 when {
                     logged.isNotEmpty() -> logged.joinToString(" \u00B7 ")
-                    reply != null -> "Analysed \u2014 see the Dietitian chat for details"
-                    else -> "Photo analysis failed \u2014 open the Dietitian chat and tap Retry"
+                    reply != null -> ctx.getString(R.string.data_photo_analysed_see_chat)
+                    else -> ctx.getString(R.string.data_photo_analysis_failed)
                 }
             )
         } finally {
@@ -429,13 +433,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     // barcode -> Open Food Facts
     fun lookupBarcode(code: String) = viewModelScope.launch {
-        busy.value = "Looking up $code\u2026"
+        busy.value = ctx.getString(R.string.data_looking_up, code)
         try {
-            if (!Net.isOnline(ctx)) { messages.tryEmit("You're offline \u2014 barcode lookup needs internet"); return@launch }
+            if (!Net.isOnline(ctx)) { messages.tryEmit(ctx.getString(R.string.data_offline_barcode)); return@launch }
             val p = OpenFoodFacts.fetch(code)
-            if (p == null) messages.tryEmit("Product not found in Open Food Facts") else scanned.value = p
+            if (p == null) messages.tryEmit(ctx.getString(R.string.data_product_not_found)) else scanned.value = p
         } catch (e: Exception) {
-            messages.tryEmit("Lookup failed: ${e.message?.take(80)}")
+            messages.tryEmit(ctx.getString(R.string.data_lookup_failed, e.message?.take(80).orEmpty()))
         } finally {
             busy.value = null
         }
@@ -461,9 +465,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 )
             )
         )
-        messages.tryEmit("Workout logged")
+        messages.tryEmit(ctx.getString(R.string.data_workout_logged))
     }
-    fun updateWorkout(w: Workout) = viewModelScope.launch { dao.upsertWorkouts(listOf(w)); messages.tryEmit("Workout updated") }
+    fun updateWorkout(w: Workout) = viewModelScope.launch { dao.upsertWorkouts(listOf(w)); messages.tryEmit(ctx.getString(R.string.data_workout_updated)) }
     fun deleteWorkout(w: Workout) = viewModelScope.launch { dao.deleteWorkout(w.id) }
     fun restoreWorkout(w: Workout) = viewModelScope.launch { dao.upsertWorkouts(listOf(w)) }
 
@@ -472,7 +476,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val clean = items.lines().map { it.trim() }.filter { it.isNotEmpty() }.joinToString("\n")
         if (name.isBlank() || clean.isBlank()) return@launch
         dao.addRoutine(Routine(name = name.trim().take(60), createdTs = System.currentTimeMillis(), items = clean))
-        messages.tryEmit("Routine \u201C${name.trim().take(40)}\u201D saved")
+        messages.tryEmit(ctx.getString(R.string.data_routine_saved, name.trim().take(40)))
     }
     fun deleteRoutine(r: Routine) = viewModelScope.launch { dao.deleteRoutine(r.id) }
     fun restoreRoutine(r: Routine) = viewModelScope.launch { dao.restoreRoutines(listOf(r)) }
@@ -487,19 +491,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun saveTemplate(name: String, meal: String, entries: List<Food>) = viewModelScope.launch {
         dao.addTemplate(MealTemplate(name = name, meal = meal, items = encodeItems(entries)))
-        messages.tryEmit("Template \u201C$name\u201D saved")
+        messages.tryEmit(ctx.getString(R.string.data_template_saved, name))
     }
     fun applyTemplate(t: MealTemplate) = viewModelScope.launch {
         val date = selectedDate.value.toString()
         val items = decodeItems(t.items)
         items.forEach { Repo.addFood(ctx, it.copy(date = date, meal = t.meal)) }
-        messages.tryEmit("Added ${items.size} items from \u201C${t.name}\u201D")
+        messages.tryEmit(ctx.getString(R.string.data_template_applied, items.size, t.name))
     }
     fun deleteTemplate(t: MealTemplate) = viewModelScope.launch { dao.deleteTemplate(t.id) }
     fun restoreTemplate(t: MealTemplate) = viewModelScope.launch { dao.restoreTemplates(listOf(t)) }
 
     fun voiceLog(text: String) = viewModelScope.launch {
-        busy.value = "Logging \u201C${text.take(40)}\u201D\u2026"
+        busy.value = ctx.getString(R.string.data_voice_logging, text.take(40))
         try {
             val thread = ensureThread("nutrition")
             autoTitle(thread, text)
@@ -508,8 +512,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             messages.tryEmit(
                 when {
                     logged.isNotEmpty() -> logged.joinToString(" \u00B7 ")
-                    reply != null -> "Heard \u201C${text.take(40)}\u201D \u2014 see the Dietitian chat"
-                    else -> "Couldn't reach the AI \u2014 open the Dietitian chat and tap Retry"
+                    reply != null -> ctx.getString(R.string.data_voice_heard, text.take(40))
+                    else -> ctx.getString(R.string.data_voice_ai_unreachable)
                 }
             )
         } finally {
@@ -518,19 +522,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun exportBackup(uri: Uri) = viewModelScope.launch {
-        messages.tryEmit(try { Backup.exportJson(ctx, uri) } catch (e: Exception) { "Backup failed: ${e.message?.take(100)}" })
+        messages.tryEmit(try { Backup.exportJson(ctx, uri) } catch (e: Exception) { ctx.getString(R.string.data_backup_failed, e.message?.take(100).orEmpty()) })
     }
     fun exportFoodCsv(uri: Uri) = viewModelScope.launch {
-        messages.tryEmit(try { Backup.exportFoodCsv(ctx, uri) } catch (e: Exception) { "Export failed: ${e.message?.take(100)}" })
+        messages.tryEmit(try { Backup.exportFoodCsv(ctx, uri) } catch (e: Exception) { ctx.getString(R.string.data_export_failed, e.message?.take(100).orEmpty()) })
     }
     fun exportWorkoutsCsv(uri: Uri) = viewModelScope.launch {
-        messages.tryEmit(try { Backup.exportWorkoutsCsv(ctx, uri) } catch (e: Exception) { "Export failed: ${e.message?.take(100)}" })
+        messages.tryEmit(try { Backup.exportWorkoutsCsv(ctx, uri) } catch (e: Exception) { ctx.getString(R.string.data_export_failed, e.message?.take(100).orEmpty()) })
     }
     fun exportRecipes(uri: Uri) = viewModelScope.launch {
-        messages.tryEmit(try { Backup.exportRecipesJson(ctx, uri) } catch (e: Exception) { "Export failed: ${e.message?.take(100)}" })
+        messages.tryEmit(try { Backup.exportRecipesJson(ctx, uri) } catch (e: Exception) { ctx.getString(R.string.data_export_failed, e.message?.take(100).orEmpty()) })
     }
     fun importRecipes(uri: Uri) = viewModelScope.launch {
-        messages.tryEmit(try { Backup.importRecipesJson(ctx, uri) } catch (e: Exception) { "Recipe import failed: ${e.message?.take(100)}" })
+        messages.tryEmit(try { Backup.importRecipesJson(ctx, uri) } catch (e: Exception) { ctx.getString(R.string.data_recipe_import_failed, e.message?.take(100).orEmpty()) })
     }
     fun restoreBackup(uri: Uri) = viewModelScope.launch {
         messages.tryEmit(
@@ -541,14 +545,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     waterGoal.value = waterGoalMl(ctx)
                     chatStyles.value = listOf("general", "nutrition", "training", "health").associateWith { tokens.str("style_$it") ?: "short" }
                 }
-            } catch (e: Exception) { "Restore failed: ${e.message?.take(100)}" }
+            } catch (e: Exception) { ctx.getString(R.string.data_restore_failed, e.message?.take(100).orEmpty()) }
         )
     }
 
     // ---- body ----
     fun addWeight(kg: Double, fatPct: Double?) = viewModelScope.launch {
         dao.upsertBody(listOf(Body(System.currentTimeMillis(), kg, fatPct, null)))
-        messages.tryEmit("Weight saved")
+        messages.tryEmit(ctx.getString(R.string.data_weight_saved))
     }
 
     fun saveProfile(s: String) { profile.value = s; tokens.put("profile", s) }

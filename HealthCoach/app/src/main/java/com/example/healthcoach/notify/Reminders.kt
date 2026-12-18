@@ -74,7 +74,7 @@ object Reminders {
             ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) return
         val nm = ctx.getSystemService(NotificationManager::class.java)
-        nm.createNotificationChannel(NotificationChannel(CH, "Reminders", NotificationManager.IMPORTANCE_DEFAULT))
+        nm.createNotificationChannel(NotificationChannel(CH, ctx.getString(R.string.notify_channel_reminders), NotificationManager.IMPORTANCE_DEFAULT))
         val open = PendingIntent.getActivity(
             ctx, 0, Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
@@ -94,7 +94,7 @@ class ReminderWorker(ctx: Context, p: WorkerParameters) : CoroutineWorker(ctx, p
         val slot = inputData.getString("slot") ?: return Result.success()
         when (inputData.getString("kind")) {
             "meal" -> if (t.long("rem_meals") == 1L) {
-                Reminders.show(c, slot.hashCode(), "Time to log your meal", "Tap to add what you ate, or tell the Coach.")
+                Reminders.show(c, slot.hashCode(), c.getString(R.string.notify_meal_title), c.getString(R.string.notify_meal_text))
                 Reminders.schedule(c, slot, "meal", Reminders.delayTo(t.intOr(slot, if (slot == "rem_m1") 720 else 1080)))
             }
             "water" -> if (t.long("rem_water") == 1L) {
@@ -104,7 +104,7 @@ class ReminderWorker(ctx: Context, p: WorkerParameters) : CoroutineWorker(ctx, p
                 val ml = AppDb.get(c).dao().waterTotalNow(LocalDate.now().toString())
                 val goal = waterGoalMl(c)
                 if (inWindow && ml < goal)
-                    Reminders.show(c, 77, "Drink some water \uD83D\uDCA7", "$ml / $goal ml so far today")
+                    Reminders.show(c, 77, c.getString(R.string.notify_water_title), c.getString(R.string.notify_water_text, ml, goal))
                 Reminders.schedule(c, "rem_water", "water", Reminders.nextWaterDelay(t))
             }
         }

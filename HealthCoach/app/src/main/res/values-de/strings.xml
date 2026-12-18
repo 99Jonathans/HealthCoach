@@ -5,4 +5,26 @@
     <string name="shortcut_log_food_long">Essen in Health Coach eintragen</string>
     <string name="shortcut_ask_coach">Coach fragen</string>
     <string name="shortcut_ask_coach_long">Deinen KI-Coach fragen</string>
+    <string name="tile_label">Wasser eintragen</string>
+    <string name="widget_label">Health Coach</string>
+    <string name="widget_description">Kalorien, Protein und Wasser auf einen Blick</string>
+
+    <!-- shared -->
+    <string name="common_save">Speichern</string>
+    <string name="common_cancel">Abbrechen</string>
+    <string name="common_close">Schließen</string>
+    <string name="common_undo">Rückgängig</string>
+    <string name="common_delete">Löschen</string>
+    <string name="common_edit">Bearbeiten</string>
+    <string name="common_retry">Erneut versuchen</string>
+    <string name="common_ok">OK</string>
+    <string name="common_back">Zurück</string>
+    <string name="common_name">Name</string>
+    <string name="common_save_short">Gespeichert</string>
+
+    <!-- meals -->
+    <string name="meal_breakfast">Frühstück</string>
+    <string name="meal_lunch">Mittagessen</string>
+    <string name="meal_dinner">Abendessen</string>
+    <string name="meal_snacks">Snacks</string>
 </resources>

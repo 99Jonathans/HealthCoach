@@ -7,6 +7,7 @@ import androidx.health.connect.client.records.*
 import androidx.health.connect.client.request.AggregateRequest
 import androidx.health.connect.client.request.ReadRecordsRequest
 import androidx.health.connect.client.time.TimeRangeFilter
+import com.example.healthcoach.R
 import com.example.healthcoach.data.Body
 import com.example.healthcoach.data.Daily
 import com.example.healthcoach.data.HealthDao
@@ -193,15 +194,15 @@ class HealthConnectSource(private val ctx: Context, private val dao: HealthDao) 
      * after the daily data has been saved.
      */
     suspend fun sync(days: Int = 14, bodyDays: Int = 14, onProgress: (String) -> Unit = {}): Int {
-        check(available()) { "Health Connect not available on this device" }
+        check(available()) { ctx.getString(R.string.data_hc_unavailable) }
         val g = granted()
-        check(g.containsAll(REQUIRED)) { "Health Connect permissions not granted" }
+        check(g.containsAll(REQUIRED)) { ctx.getString(R.string.data_hc_permissions_not_granted) }
         val zone = ZoneId.systemDefault()
         val today = LocalDate.now(zone)
         val first = today.minusDays(days - 1L)
 
         return coroutineScope {
-            onProgress("reading sleep, steps & heart rate")
+            onProgress(ctx.getString(R.string.data_progress_reading))
             val gate = Semaphore(6)
             // Each independent source is isolated: one failing source never blocks the others.
             val sleepD = async { runCatching { sleepByDay(first, zone) }.getOrDefault(emptyMap()) }
@@ -219,7 +220,7 @@ class HealthConnectSource(private val ctx: Context, private val dao: HealthDao) 
 
             val sleep = sleepD.await()
             val steps = stepsD.await()
-            onProgress("saving")
+            onProgress(ctx.getString(R.string.data_progress_saving))
             for ((d, deferred) in aggD) {
                 val a = deferred.await()
                 val sl = sleep[d] ?: Sl()
@@ -231,7 +232,7 @@ class HealthConnectSource(private val ctx: Context, private val dao: HealthDao) 
                     )
                 )
             }
-            onProgress("workouts & weight")
+            onProgress(ctx.getString(R.string.data_progress_workouts_weight))
             exD?.await()?.let { throw it }
             bodyD?.await()?.let { throw it }
             days

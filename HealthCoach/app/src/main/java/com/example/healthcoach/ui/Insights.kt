@@ -1,8 +1,11 @@
 package com.example.healthcoach.ui
 
+import android.content.Context
+import com.example.healthcoach.R
 import com.example.healthcoach.data.Daily
 import com.example.healthcoach.data.Workout
 import java.time.LocalDate
+import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
@@ -10,16 +13,28 @@ import kotlin.math.sqrt
 class SleepPart(val label: String, val points: Int, val max: Int)
 
 /** The three components of the sleep score (duration 55, restorative share 30, efficiency 15). */
-fun sleepParts(d: Daily): List<SleepPart> {
-    if (d.sleepMin <= 0) return listOf(SleepPart("Duration", 0, 55), SleepPart("Restorative (deep + REM)", 0, 30), SleepPart("Efficiency", 0, 15))
+internal fun sleepPoints(d: Daily): Int {
+    if (d.sleepMin <= 0) return 0
+    val duration = minOf(d.sleepMin / 480f, 1f) * 55f
+    val restorative = if (d.deepMin + d.remMin > 0) minOf((d.deepMin + d.remMin) / d.sleepMin.toFloat() / 0.40f, 1f) * 30f else 15f
+    val total = (d.sleepMin + d.awakeMin).toFloat().coerceAtLeast(1f)
+    val efficiency = minOf(d.sleepMin / total / 0.90f, 1f) * 15f
+    return (duration.roundToInt() + restorative.roundToInt() + efficiency.roundToInt()).coerceIn(0, 100)
+}
+
+fun sleepParts(ctx: Context, d: Daily): List<SleepPart> {
+    val durationLabel = ctx.getString(R.string.insight_duration)
+    val restorativeLabel = ctx.getString(R.string.insight_restorative)
+    val efficiencyLabel = ctx.getString(R.string.insight_efficiency)
+    if (d.sleepMin <= 0) return listOf(SleepPart(durationLabel, 0, 55), SleepPart(restorativeLabel, 0, 30), SleepPart(efficiencyLabel, 0, 15))
     val duration = minOf(d.sleepMin / 480f, 1f) * 55f
     val restorative = if (d.deepMin + d.remMin > 0) minOf((d.deepMin + d.remMin) / d.sleepMin.toFloat() / 0.40f, 1f) * 30f else 15f
     val total = (d.sleepMin + d.awakeMin).toFloat().coerceAtLeast(1f)
     val efficiency = minOf(d.sleepMin / total / 0.90f, 1f) * 15f
     return listOf(
-        SleepPart("Duration", duration.roundToInt(), 55),
-        SleepPart("Restorative (deep + REM)", restorative.roundToInt(), 30),
-        SleepPart("Efficiency", efficiency.roundToInt(), 15)
+        SleepPart(durationLabel, duration.roundToInt(), 55),
+        SleepPart(restorativeLabel, restorative.roundToInt(), 30),
+        SleepPart(efficiencyLabel, efficiency.roundToInt(), 15)
     )
 }
 
@@ -37,7 +52,7 @@ fun sleepConsistency(days: List<Daily>, nights: Int = 14): Int? {
 }
 
 /** Simple correlation: training minutes per day after 7h+ sleep vs after under 7h (last 30 days). Null when data is thin. */
-fun sleepTrainingInsight(days: List<Daily>, workouts: List<Workout>, windowDays: Int = 30): String? {
+fun sleepTrainingInsight(ctx: Context, days: List<Daily>, workouts: List<Workout>, windowDays: Int = 30): String? {
     val from = LocalDate.now().minusDays(windowDays.toLong()).toString()
     val training = workouts.filter { it.date >= from }
     if (training.isEmpty()) return null
@@ -48,9 +63,9 @@ fun sleepTrainingInsight(days: List<Daily>, workouts: List<Workout>, windowDays:
     if (good.size < 5 || poor.size < 3) return null
     val diff = good.average() - poor.average()
     return when {
-        abs(diff) < 5 -> "Your training time is about the same after short and long sleep nights."
-        diff > 0 -> "After 7 h+ sleep you train about ${diff.roundToInt()} min more per day than after short sleep."
-        else -> "After short sleep you train about ${(-diff).roundToInt()} min more per day \u2014 watch recovery."
+        abs(diff) < 5 -> ctx.getString(R.string.insight_same_training)
+        diff > 0 -> ctx.getString(R.string.insight_more_training, diff.roundToInt())
+        else -> ctx.getString(R.string.insight_less_training, (-diff).roundToInt())
     }
 }
 
@@ -61,7 +76,7 @@ class Readiness(val score: Int, val parts: List<ReadinessPart>)
  * App-computed readiness (NOT a medical value): last night's sleep 40%, sleep debt 20%,
  * lowest heart rate vs. your own 14-day baseline 25%, training load of the last 2 days 15%.
  */
-fun readiness(days: List<Daily>, workouts: List<Workout>): Readiness? {
+fun readiness(ctx: Context, days: List<Daily>, workouts: List<Workout>): Readiness? {
     val last = days.firstOrNull { it.sleepMin > 0 } ?: return null
     val sleep = sleepScore(last)
     val logged = days.filter { it.sleepMin > 0 }.take(7)
@@ -73,19 +88,19 @@ fun readiness(days: List<Daily>, workouts: List<Workout>): Readiness? {
     if (last.minHr > 0 && base.size >= 3) {
         val diff = last.minHr - base.average()
         hrScore = (80 - diff * 6).roundToInt().coerceIn(20, 100)
-        hrDetail = "%+.0f bpm vs your baseline".format(diff)
+        hrDetail = ctx.getString(R.string.insight_hr_vs_baseline, String.format(Locale.getDefault(), "%+.0f", diff))
     } else {
         hrScore = 70
-        hrDetail = "not enough heart-rate history yet"
+        hrDetail = ctx.getString(R.string.insight_hr_no_history)
     }
     val since = LocalDate.now().minusDays(1).toString()
     val load = workouts.filter { it.date >= since }.sumOf { it.durationMin }
     val loadScore = (100 - load * 0.4).roundToInt().coerceIn(30, 100)
     val parts = listOf(
-        ReadinessPart("Sleep", sleep, 40, scoreLabel(sleep)),
-        ReadinessPart("Sleep debt", debtScore, 20, "${hm(debt)} short over ${logged.size} nights"),
-        ReadinessPart("Heart rate", hrScore, 25, hrDetail),
-        ReadinessPart("Training load", loadScore, 15, "$load min in the last 2 days")
+        ReadinessPart(ctx.getString(R.string.insight_part_sleep), sleep, 40, scoreLabel(ctx, sleep)),
+        ReadinessPart(ctx.getString(R.string.insight_part_sleep_debt), debtScore, 20, ctx.getString(R.string.insight_debt_detail, hm(debt), logged.size)),
+        ReadinessPart(ctx.getString(R.string.insight_part_hr), hrScore, 25, hrDetail),
+        ReadinessPart(ctx.getString(R.string.insight_part_load), loadScore, 15, ctx.getString(R.string.insight_load_detail, load))
     )
     return Readiness(parts.sumOf { it.score * it.weight } / 100, parts)
 }

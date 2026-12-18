@@ -16,6 +16,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -24,6 +25,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.healthcoach.MainViewModel
+import com.example.healthcoach.R
 import com.example.healthcoach.sync.HealthConnectSource
 
 internal val Warn = Color(0xFFF87171)
@@ -65,7 +67,7 @@ fun SettingsScreen(vm: MainViewModel) {
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { batteryOk = batteryOptimizationIgnored(ctx) }
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item { Text("Data sources", fontSize = 24.sp, fontWeight = FontWeight.Bold) }
+        item { Text(stringResource(R.string.set_header), fontSize = 24.sp, fontWeight = FontWeight.Bold) }
         item {
             if (!batteryOk) {
                 Card(
@@ -73,42 +75,46 @@ fun SettingsScreen(vm: MainViewModel) {
                     colors = CardDefaults.cardColors(containerColor = Warn.copy(alpha = 0.14f))
                 ) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("\u26A0 Background sync is at risk", color = Warn, fontWeight = FontWeight.SemiBold)
+                        Text(stringResource(R.string.set_bg_title), color = Warn, fontWeight = FontWeight.SemiBold)
                         Text(
-                            "HyperOS (Xiaomi / Poco) aggressively kills background apps. Without an exemption the hourly sync will silently stop.",
+                            stringResource(R.string.set_bg_text),
                             fontSize = 13.sp
                         )
                         Button(
                             onClick = { requestIgnoreBatteryOptimization(ctx) }, Modifier.fillMaxWidth(),
                             colors = ButtonDefaults.buttonColors(containerColor = Warn, contentColor = Color.Black)
-                        ) { Text("Disable Battery Optimization for Background Sync") }
+                        ) { Text(stringResource(R.string.set_bg_button)) }
                         TextButton(onClick = { openAppSettings(ctx) }, contentPadding = PaddingValues(0.dp)) {
-                            Text("Also enable Autostart: open app settings", fontSize = 12.sp)
+                            Text(stringResource(R.string.set_autostart_link), fontSize = 12.sp)
                         }
                     }
                 }
             } else {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("\u2713 Battery optimization disabled", color = Green, fontSize = 12.sp, modifier = Modifier.weight(1f))
-                    TextButton(onClick = { openAppSettings(ctx) }) { Text("Autostart settings", fontSize = 12.sp) }
+                    Text(stringResource(R.string.set_bg_ok), color = Green, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                    TextButton(onClick = { openAppSettings(ctx) }) { Text(stringResource(R.string.set_autostart_settings), fontSize = 12.sp) }
                 }
             }
         }
         item {
+            val hcNote = if (!c.hcAvailable) stringResource(R.string.set_hc_unavailable)
+            else stringResource(R.string.set_hc_note) +
+                (if (c.hc && (!c.hcExercise || !c.hcBody)) stringResource(R.string.set_hc_missing_perm) else "") +
+                (if (c.hc && !c.hcBg) stringResource(R.string.set_hc_no_bg) else "")
             SourceRow(
-                label = "Health Connect (Pixel Watch 2 + scale)",
+                label = stringResource(R.string.set_hc_label),
                 ok = c.hc,
-                note = if (!c.hcAvailable) "Health Connect unavailable \u2014 install/update it from Play Store" else
-                    "Sleep, steps, calories, heart rate, workouts, weight, body fat" +
-                        (if (c.hc && (!c.hcExercise || !c.hcBody)) " \u00B7 some permissions missing (tap Re-check)" else "") +
-                        (if (c.hc && !c.hcBg) " \u00B7 background access not granted" else ""),
+                note = hcNote,
                 error = c.error,
-                action = if (c.hc) "Re-check" else "Grant",
+                action = stringResource(if (c.hc) R.string.set_recheck else R.string.set_grant),
                 enabled = c.hcAvailable
             ) { permLauncher.launch(HealthConnectSource.CORE) }
         }
         if (c.hc && !c.hcBg) item {
-            SourceRow("Background sync for Health Connect", false, "Lets hourly sync read data while app is closed", null, "Allow") {
+            SourceRow(
+                stringResource(R.string.set_hc_bg_label), false, stringResource(R.string.set_hc_bg_note),
+                null, stringResource(R.string.set_allow)
+            ) {
                 permLauncher.launch(HealthConnectSource.BACKGROUND)
             }
         }
@@ -118,9 +124,9 @@ fun SettingsScreen(vm: MainViewModel) {
         item {
             Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = Surf)) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Workouts (LiftOff CSV)", fontWeight = FontWeight.SemiBold)
+                    Text(stringResource(R.string.set_csv_title), fontWeight = FontWeight.SemiBold)
                     Text(
-                        "Export your workouts from LiftOff as CSV, then import the file here. Columns (date, name, duration, description) are detected automatically; per-set exports are summed up. Re-importing is safe and shows added / updated / skipped counts.",
+                        stringResource(R.string.set_csv_note),
                         color = Muted, fontSize = 12.sp
                     )
                     Button(
@@ -133,26 +139,26 @@ fun SettingsScreen(vm: MainViewModel) {
                             )
                         },
                         Modifier.fillMaxWidth()
-                    ) { Text("Import Workouts (CSV)") }
+                    ) { Text(stringResource(R.string.set_csv_button)) }
                 }
             }
         }
         item { LiftOffCard() }
         item {
-            Button(onClick = { vm.sync() }, Modifier.fillMaxWidth()) { Text("Sync now") }
+            Button(onClick = { vm.sync() }, Modifier.fillMaxWidth()) { Text(stringResource(R.string.set_sync_now)) }
             Spacer(Modifier.height(4.dp))
-            Text(status, color = if (status.contains("\u2717") || status.contains("expired")) Warn else Muted, fontSize = 12.sp)
+            Text(status, color = if (status.contains("\u2717")) Warn else Muted, fontSize = 12.sp)
         }
         item {
-            Text("About you (sent to the Coach with every message)", fontWeight = FontWeight.SemiBold)
+            Text(stringResource(R.string.set_profile_title), fontWeight = FontWeight.SemiBold)
             OutlinedTextField(
                 draft, { draft = it }, Modifier.fillMaxWidth(), minLines = 3,
-                placeholder = { Text("e.g. 31M, 182 cm, goal: lean bulk, lifts 4x/week (PPL), vegetarian, target 150 g protein") }
+                placeholder = { Text(stringResource(R.string.set_profile_placeholder)) }
             )
             Spacer(Modifier.height(6.dp))
-            Button(onClick = { vm.saveProfile(draft) }) { Text("Save profile") }
+            Button(onClick = { vm.saveProfile(draft) }) { Text(stringResource(R.string.set_save_profile)) }
         }
-        item { OutlinedButton(onClick = { vm.clearChat() }) { Text("Clear chat history") } }
+        item { OutlinedButton(onClick = { vm.clearChat() }) { Text(stringResource(R.string.set_clear_chat)) } }
     }
 }
 
@@ -167,9 +173,9 @@ private fun SourceRow(
             Column(Modifier.weight(1f)) {
                 Text(label, fontWeight = FontWeight.SemiBold)
                 when {
-                    hasError -> Text("\u26A0 $error", color = Warn, fontSize = 12.sp)
-                    ok -> Text("\u2713 Connected \u00B7 $note", color = Green, fontSize = 12.sp)
-                    else -> Text("\u26A0 Not connected \u00B7 $note", color = Warn, fontSize = 12.sp)
+                    hasError -> Text(stringResource(R.string.set_error, error.orEmpty()), color = Warn, fontSize = 12.sp)
+                    ok -> Text(stringResource(R.string.set_connected, note), color = Green, fontSize = 12.sp)
+                    else -> Text(stringResource(R.string.set_not_connected, note), color = Warn, fontSize = 12.sp)
                 }
             }
             Button(onClick = onClick, enabled = enabled) { Text(action) }

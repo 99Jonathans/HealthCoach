@@ -1,0 +1,105 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- MainViewModel -->
+    <string name="data_not_synced_yet">Noch nicht synchronisiert</string>
+    <string name="data_sync_complete">Synchronisierung abgeschlossen: %1$s</string>
+    <string name="data_sync_finished_errors">Synchronisierung mit Fehlern beendet: %1$s</string>
+    <string name="data_csv_import_failed">CSV-Import fehlgeschlagen: %1$s</string>
+    <string name="data_csv_import_result">CSV-Import: %1$d neu, %2$d aktualisiert, %3$d übersprungen</string>
+    <string name="data_share_import_failed">Import über Teilen fehlgeschlagen: %1$s</string>
+    <string name="data_could_not_open_shared_file">Geteilte Datei konnte nicht geöffnet werden</string>
+    <string name="data_photo_title">Foto</string>
+    <string name="data_photo_body">Foto</string>
+    <string name="data_stopped_suffix">… (gestoppt)</string>
+    <string name="data_photo_of_meal">Foto meines Essens</string>
+    <string name="data_meal_photo_title">Essensfoto</string>
+    <string name="data_analysing_meal">Mahlzeit wird analysiert…</string>
+    <string name="data_could_not_read_photo">Foto konnte nicht gelesen werden</string>
+    <string name="data_photo_analysed_see_chat">Analysiert — Details im Chat mit der Ernährungsberatung</string>
+    <string name="data_photo_analysis_failed">Fotoanalyse fehlgeschlagen — öffne den Chat mit der Ernährungsberatung und tippe auf Erneut versuchen</string>
+    <string name="data_looking_up">Suche %1$s…</string>
+    <string name="data_offline_barcode">Du bist offline — Barcode-Suche braucht Internet</string>
+    <string name="data_product_not_found">Produkt nicht in Open Food Facts gefunden</string>
+    <string name="data_lookup_failed">Suche fehlgeschlagen: %1$s</string>
+    <string name="data_workout_logged">Training eingetragen</string>
+    <string name="data_workout_updated">Training aktualisiert</string>
+    <string name="data_routine_saved">Routine „%1$s“ gespeichert</string>
+    <string name="data_template_saved">Vorlage „%1$s“ gespeichert</string>
+    <string name="data_template_applied">%1$d Einträge aus „%2$s“ hinzugefügt</string>
+    <string name="data_voice_logging">„%1$s“ wird eingetragen…</string>
+    <string name="data_voice_heard">„%1$s“ gehört — siehe Chat mit der Ernährungsberatung</string>
+    <string name="data_voice_ai_unreachable">KI nicht erreichbar — öffne den Chat mit der Ernährungsberatung und tippe auf Erneut versuchen</string>
+    <string name="data_copied_items_to">%1$d Einträge kopiert nach %2$s</string>
+    <string name="data_nothing_previous_day">Am Vortag nichts eingetragen</string>
+    <string name="data_copied_entries">%1$d Einträge kopiert</string>
+    <string name="data_nothing_to_undo">Nichts rückgängig zu machen</string>
+    <string name="data_backup_failed">Backup fehlgeschlagen: %1$s</string>
+    <string name="data_export_failed">Export fehlgeschlagen: %1$s</string>
+    <string name="data_recipe_import_failed">Rezeptimport fehlgeschlagen: %1$s</string>
+    <string name="data_restore_failed">Wiederherstellung fehlgeschlagen: %1$s</string>
+    <string name="data_weight_saved">Gewicht gespeichert</string>
+    <string name="data_monthly_report_ready">Monatsbericht fertig</string>
+    <string name="data_weekly_report_ready">Wochenbericht fertig</string>
+
+    <!-- Backup -->
+    <string name="data_could_not_open_file">Datei konnte nicht geöffnet werden</string>
+    <string name="data_backup_saved">Backup gespeichert: %1$d Tage, %2$d Essen, %3$d Trainings, %4$d Wassereinträge, %5$d Chats</string>
+    <string name="data_not_hc_backup">Das ist kein Health-Coach-Backup</string>
+    <string name="data_backup_restored">Wiederhergestellt: %1$d Tage, %2$d Essen, %3$d Trainings, %4$d Wassereinträge, %5$d Chats</string>
+    <string name="data_food_csv_exported">Essensprotokoll exportiert (%1$d Einträge)</string>
+    <string name="data_recipes_exported">Rezepte exportiert (%1$d Speisen, %2$d Vorlagen)</string>
+    <string name="data_not_hc_recipe_file">Das ist keine Health-Coach-Rezeptdatei</string>
+    <string name="data_recipes_imported">Rezepte importiert: %1$d Speisen, %2$d Vorlagen, %3$d übersprungen</string>
+    <string name="data_workouts_csv_exported">Trainings exportiert (%1$d Einträge)</string>
+
+    <!-- SharedImport / WatchFolder -->
+    <string name="data_nothing_to_import">Nichts zu importieren</string>
+    <string name="data_share_no_workouts">Import über Teilen: keine Trainings gefunden</string>
+    <string name="data_liftoff_import">LiftOff-Import: %1$d neu, %2$d aktualisiert</string>
+    <string name="data_watched_folder_one">Beobachteter Ordner: 1 neue Datei importiert</string>
+    <string name="data_watched_folder_many">Beobachteter Ordner: %1$d neue Dateien importiert</string>
+
+    <!-- CsvImporter -->
+    <string name="data_csv_could_not_open">CSV-Import: Datei konnte nicht geöffnet werden</string>
+    <string name="data_csv_empty">CSV-Import: Die Datei ist leer</string>
+    <string name="data_csv_no_data_rows">CSV-Import: keine Datenzeilen gefunden</string>
+    <string name="data_csv_no_date_column">CSV-Import: keine Datumsspalte gefunden</string>
+    <string name="data_csv_bad_date_format">CSV-Import: Datumsformat nicht erkannt</string>
+    <string name="data_csv_result_base">CSV-Import: %1$d Trainings</string>
+    <string name="data_csv_result_perset_suffix"> (Sätze je Zeile gruppiert)</string>
+    <string name="data_csv_result_skipped_suffix">, %1$d unlesbare Zeilen übersprungen</string>
+    <string name="data_csv_result_columns"> · Datum=%1$s Name=%2$s Dauer=%3$s Beschreibung=%4$s</string>
+    <string name="data_csv_no_valid_rows">CSV-Import: keine gültigen Zeilen gefunden</string>
+
+    <!-- Coach -->
+    <string name="data_coach_logged_food">✅ Zu %1$s hinzugefügt: %2$s (%3$d kcal)</string>
+    <string name="data_coach_updated_food">✏️ Geändert: %1$s → %2$d kcal (%3$s)</string>
+    <string name="data_coach_food_not_found_edit">⚠️ Dieser Essenseintrag zum Bearbeiten wurde nicht gefunden</string>
+    <string name="data_coach_removed_food">🗑️ Entfernt: %1$s</string>
+    <string name="data_coach_food_not_found_delete">⚠️ Dieser Essenseintrag zum Löschen wurde nicht gefunden</string>
+    <string name="data_coach_targets_updated">🎯 Ziele aktualisiert: %1$d kcal, P %2$d / C %3$d / F %4$d g</string>
+    <string name="data_coach_water_logged">💧 Wasser eingetragen: +%1$d ml</string>
+    <string name="data_coach_workout_logged">🏋 Training eingetragen: %1$s</string>
+    <string name="data_coach_workout_minutes"> (%1$d min)</string>
+    <string name="data_ai_no_key">Kein KI-Schlüssel konfiguriert. Füge AI_API_KEY in local.properties hinzu und baue die App neu.</string>
+    <string name="data_ai_rate_limit">Die KI bekommt gerade zu viele Anfragen. Warte ein paar Sekunden und tippe auf Erneut versuchen.</string>
+    <string name="data_ai_bad_key">Die KI hat deinen API-Schlüssel abgelehnt. Prüfe AI_API_KEY in local.properties.</string>
+    <string name="data_ai_service_trouble">Der KI-Dienst hat gerade Probleme. Tippe gleich auf Erneut versuchen.</string>
+    <string name="data_ai_no_connection">Keine Verbindung zur KI. Prüfe dein Internet und tippe auf Erneut versuchen.</string>
+    <string name="data_ai_timeout">Die KI braucht zu lange für die Antwort. Tippe auf Erneut versuchen.</string>
+    <string name="data_ai_empty_answer">Die KI hat eine leere Antwort geliefert. Tippe auf Erneut versuchen.</string>
+    <string name="data_ai_rejected">Die KI hat die Anfrage abgelehnt: %1$s</string>
+    <string name="data_ai_timed_out">Zeitüberschreitung bei der KI. Tippe gleich auf Erneut versuchen.</string>
+    <string name="data_ai_generic">Etwas ist schiefgelaufen: %1$s</string>
+    <string name="data_ai_no_key_short">Kein AI_API_KEY in local.properties gesetzt. Füge ihn hinzu und baue die App neu.</string>
+
+    <!-- SyncManager / HealthConnectSource -->
+    <string name="data_sync_hc_ok">Health Connect ✓ %1$d</string>
+    <string name="data_sync_hc_error">Health Connect ✗ %1$s</string>
+    <string name="data_sync_not_connected">Health Connect noch nicht verbunden</string>
+    <string name="data_progress_reading">Schlaf, Schritte &amp; Herzfrequenz werden gelesen</string>
+    <string name="data_progress_saving">Speichern</string>
+    <string name="data_progress_workouts_weight">Trainings &amp; Gewicht</string>
+    <string name="data_hc_unavailable">Health Connect ist auf diesem Gerät nicht verfügbar</string>
+    <string name="data_hc_permissions_not_granted">Health-Connect-Berechtigungen nicht erteilt</string>
+</resources>

@@ -2,6 +2,7 @@ package com.example.healthcoach.ui
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.annotation.StringRes
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -31,9 +32,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.healthcoach.MainViewModel
+import com.example.healthcoach.R
 import kotlinx.coroutines.flow.collectLatest
 
 class MainActivity : ComponentActivity() {
@@ -85,14 +88,14 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private class TabDef(val label: String, val icon: ImageVector)
+private class TabDef(@StringRes val labelRes: Int, val icon: ImageVector)
 
 private val TABS = listOf(
-    TabDef("Today", Icons.Filled.Home),
-    TabDef("Nutrition", Icons.Filled.Restaurant),
-    TabDef("Training", Icons.Filled.FitnessCenter),
-    TabDef("Health", Icons.Filled.Favorite),
-    TabDef("Coach", Icons.Filled.AutoAwesome)
+    TabDef(R.string.ui_tab_today, Icons.Filled.Home),
+    TabDef(R.string.ui_tab_nutrition, Icons.Filled.Restaurant),
+    TabDef(R.string.ui_tab_training, Icons.Filled.FitnessCenter),
+    TabDef(R.string.ui_tab_health, Icons.Filled.Favorite),
+    TabDef(R.string.ui_tab_coach, Icons.Filled.AutoAwesome)
 )
 
 private const val TAB_COACH = 4
@@ -138,8 +141,8 @@ fun Root(vm: MainViewModel) {
                             if (showSettings || tab != i) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             tab = i; showSettings = false
                         },
-                        icon = { Icon(if (i == TAB_COACH && tab == TAB_COACH && !showSettings) personaIcon else t.icon, t.label) },
-                        label = { Text(t.label, fontSize = 11.sp, maxLines = 1) },
+                        icon = { Icon(if (i == TAB_COACH && tab == TAB_COACH && !showSettings) personaIcon else t.icon, stringResource(t.labelRes)) },
+                        label = { Text(stringResource(t.labelRes), fontSize = 11.sp, maxLines = 1) },
                         colors = NavigationBarItemDefaults.colors(
                             selectedIconColor = Green, selectedTextColor = Green, indicatorColor = Green.copy(alpha = 0.16f),
                             unselectedIconColor = Muted, unselectedTextColor = Muted
@@ -162,8 +165,8 @@ fun Root(vm: MainViewModel) {
                 when (page) {
                     -1 -> Column(Modifier.fillMaxSize()) {
                         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                            IconButton(onClick = { showSettings = false }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
-                            Text("Sources & settings", style = MaterialTheme.typography.titleMedium)
+                            IconButton(onClick = { showSettings = false }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.ui_back)) }
+                            Text(stringResource(R.string.ui_sources_settings), style = MaterialTheme.typography.titleMedium)
                         }
                         Box(Modifier.weight(1f)) { SettingsScreen(vm) }
                     }

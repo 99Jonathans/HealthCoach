@@ -2,6 +2,7 @@ package com.example.healthcoach.data
 
 import android.content.Context
 import android.net.Uri
+import com.example.healthcoach.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.*
@@ -109,16 +110,16 @@ object Backup {
             })
         }
         ctx.contentResolver.openOutputStream(uri, "wt")?.use { it.write(root.toString().toByteArray()) }
-            ?: error("Couldn't open the file")
-        "Backup saved: ${daily.size} days, ${food.size} food, ${workouts.size} workouts, ${water.size} water entries, ${threads.size} chats"
+            ?: error(ctx.getString(R.string.data_could_not_open_file))
+        ctx.getString(R.string.data_backup_saved, daily.size, food.size, workouts.size, water.size, threads.size)
     }
 
     /** Merge-restore: rows with the same id are overwritten, everything else is kept. */
     suspend fun restoreJson(ctx: Context, uri: Uri): String = withContext(Dispatchers.IO) {
         val text = ctx.contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) }
-            ?: error("Couldn't open the file")
+            ?: error(ctx.getString(R.string.data_could_not_open_file))
         val root = Json.parseToJsonElement(text).jsonObject
-        require(root["app"].str() == "HealthCoach") { "This is not a Health Coach backup" }
+        require(root["app"].str() == "HealthCoach") { ctx.getString(R.string.data_not_hc_backup) }
         val dao = AppDb.get(ctx).dao()
         val t = Tokens(ctx)
         fun arr(k: String): List<JsonObject> = root[k]?.jsonArray?.map { it.jsonObject } ?: emptyList()
@@ -161,7 +162,7 @@ object Backup {
             STRING_SETTINGS.forEach { k -> o[k].str()?.let { v -> t.put(k, v) } }
             LONG_SETTINGS.forEach { k -> o[k]?.lng()?.takeIf { it != 0L }?.let { v -> t.put(k, v) } }
         }
-        "Restored ${daily.size} days, ${food.size} food, ${workouts.size} workouts, ${water.size} water entries, ${threads.size} chats"
+        ctx.getString(R.string.data_backup_restored, daily.size, food.size, workouts.size, water.size, threads.size)
     }
 
     suspend fun exportFoodCsv(ctx: Context, uri: Uri): String = withContext(Dispatchers.IO) {
@@ -170,8 +171,8 @@ object Backup {
         val sb = StringBuilder("date,meal,name,kcal,protein_g,carbs_g,fat_g,fiber_g\n")
         food.forEach { sb.append("${it.date},${it.meal},${q(it.text)},${it.kcal},${it.protein},${it.carbs},${it.fat},${it.fiber}\n") }
         ctx.contentResolver.openOutputStream(uri, "wt")?.use { it.write(sb.toString().toByteArray()) }
-            ?: error("Couldn't open the file")
-        "Food log exported (${food.size} entries)"
+            ?: error(ctx.getString(R.string.data_could_not_open_file))
+        ctx.getString(R.string.data_food_csv_exported, food.size)
     }
 
     /** Share/export recipes (= custom foods + meal templates) as a small JSON file. */
@@ -195,16 +196,16 @@ object Backup {
             })
         }
         ctx.contentResolver.openOutputStream(uri, "wt")?.use { it.write(root.toString().toByteArray()) }
-            ?: error("Couldn't open the file")
-        "Recipes exported (${custom.size} foods, ${templates.size} templates)"
+            ?: error(ctx.getString(R.string.data_could_not_open_file))
+        ctx.getString(R.string.data_recipes_exported, custom.size, templates.size)
     }
 
     /** Imports recipes JSON; entries with an existing name are skipped (no duplicates). */
     suspend fun importRecipesJson(ctx: Context, uri: Uri): String = withContext(Dispatchers.IO) {
         val text = ctx.contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) }
-            ?: error("Couldn't open the file")
+            ?: error(ctx.getString(R.string.data_could_not_open_file))
         val root = Json.parseToJsonElement(text).jsonObject
-        require(root["app"].str() == "HealthCoachRecipes" || root["app"].str() == "HealthCoach") { "This is not a Health Coach recipe file" }
+        require(root["app"].str() == "HealthCoachRecipes" || root["app"].str() == "HealthCoach") { ctx.getString(R.string.data_not_hc_recipe_file) }
         val dao = AppDb.get(ctx).dao()
         val existingFoods = dao.allCustom().map { it.name.lowercase() }.toSet()
         val existingTemplates = dao.allTemplates().map { it.name.lowercase() }.toSet()
@@ -224,7 +225,7 @@ object Backup {
             dao.addTemplate(MealTemplate(name = name, meal = o.s("meal").ifBlank { "snack" }, items = o.s("items")))
             addedTemplates++
         }
-        "Recipes imported: $addedFoods foods, $addedTemplates templates, $skipped skipped"
+        ctx.getString(R.string.data_recipes_imported, addedFoods, addedTemplates, skipped)
     }
 
     private fun arr(root: JsonObject, k: String): List<JsonObject> =
@@ -238,7 +239,7 @@ object Backup {
             sb.append("${it.date},${q(it.name)},${q(it.type)},${it.durationMin},${it.kcal.toInt()},${it.avgHr.toInt()},${q(it.description)},${it.source}\n")
         }
         ctx.contentResolver.openOutputStream(uri, "wt")?.use { it.write(sb.toString().toByteArray()) }
-            ?: error("Couldn't open the file")
-        "Workouts exported (${workouts.size} entries)"
+            ?: error(ctx.getString(R.string.data_could_not_open_file))
+        ctx.getString(R.string.data_workouts_csv_exported, workouts.size)
     }
 }

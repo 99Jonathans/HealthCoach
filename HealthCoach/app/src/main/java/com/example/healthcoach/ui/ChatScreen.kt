@@ -56,6 +56,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
@@ -65,6 +66,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.healthcoach.MainViewModel
+import com.example.healthcoach.R
 import com.example.healthcoach.data.Chat
 import com.example.healthcoach.data.ImageUtil
 import com.example.healthcoach.data.MEALS
@@ -75,26 +77,56 @@ import java.io.File
 
 private class Persona(val id: String, val chip: String, val title: String, val intro: String, val suggestions: List<String>)
 
-private val PERSONAS = listOf(
+@Composable
+private fun personas(): List<Persona> = listOf(
     Persona(
-        "general", "General", "Your coach", "Ask anything about your recovery, training or nutrition. I can see all your data.",
-        listOf("How is my recovery today?", "Give me my weekly review", "Plan my next 7 days")
+        "general",
+        stringResource(R.string.chat_persona_general_chip),
+        stringResource(R.string.chat_persona_general_title),
+        stringResource(R.string.chat_persona_general_intro),
+        listOf(
+            stringResource(R.string.chat_suggest_general_1),
+            stringResource(R.string.chat_suggest_general_2),
+            stringResource(R.string.chat_suggest_general_3)
+        )
     ),
     Persona(
-        "nutrition", "Dietitian", "Your dietitian", "Tell me what you ate (text, voice or photo) and I'll log it with macros. Pick a meal below or let me decide.",
-        listOf("I had 3 eggs and 2 slices of toast", "What should I eat for dinner to hit my macros?", "Set my calories to 2600 and protein to 160 g")
+        "nutrition",
+        stringResource(R.string.chat_persona_nutrition_chip),
+        stringResource(R.string.chat_persona_nutrition_title),
+        stringResource(R.string.chat_persona_nutrition_intro),
+        listOf(
+            stringResource(R.string.chat_suggest_nutrition_1),
+            stringResource(R.string.chat_suggest_nutrition_2),
+            stringResource(R.string.chat_suggest_nutrition_3)
+        )
     ),
     Persona(
-        "training", "Trainer", "Your personal trainer", "Ask about sets, progression, volume or whether to push or rest today.",
-        listOf("Should I train hard today?", "Plan my next push session", "Review my training volume this week")
+        "training",
+        stringResource(R.string.chat_persona_training_chip),
+        stringResource(R.string.chat_persona_training_title),
+        stringResource(R.string.chat_persona_training_intro),
+        listOf(
+            stringResource(R.string.chat_suggest_training_1),
+            stringResource(R.string.chat_suggest_training_2),
+            stringResource(R.string.chat_suggest_training_3)
+        )
     ),
     Persona(
-        "health", "Sleep Coach", "Your sleep & recovery coach", "Ask about sleep quality, stages, steps and recovery trends.",
-        listOf("Why was my sleep poor?", "How can I get more deep sleep?", "Is my daily step count enough?")
+        "health",
+        stringResource(R.string.chat_persona_health_chip),
+        stringResource(R.string.chat_persona_health_title),
+        stringResource(R.string.chat_persona_health_intro),
+        listOf(
+            stringResource(R.string.chat_suggest_health_1),
+            stringResource(R.string.chat_suggest_health_2),
+            stringResource(R.string.chat_suggest_health_3)
+        )
     )
 )
 
 private const val WARN_PREFIX = "\u26A0\uFE0F"
+private const val NEW_CHAT_SENTINEL = "New chat"
 
 @Composable
 fun ChatScreen(vm: MainViewModel) {
@@ -105,7 +137,8 @@ fun ChatScreen(vm: MainViewModel) {
     val threads by vm.threads.collectAsStateWithLifecycle()
     val active by vm.activeThread.collectAsStateWithLifecycle()
     val styles by vm.chatStyles.collectAsStateWithLifecycle()
-    val persona = PERSONAS.first { it.id == ctxId }
+    val allPersonas = personas()
+    val persona = allPersonas.first { it.id == ctxId }
     val style = styles[ctxId] ?: "short"
     val ctx = LocalContext.current
     val haptic = LocalHapticFeedback.current
@@ -123,7 +156,8 @@ fun ChatScreen(vm: MainViewModel) {
     var threadQuery by remember { mutableStateOf("") }
     val state = rememberLazyListState()
     val lastId = msgs.lastOrNull()?.id
-    val activeTitle = threads.firstOrNull { it.id == active }?.title ?: "New chat"
+    val rawTitle = threads.firstOrNull { it.id == active }?.title ?: NEW_CHAT_SENTINEL
+    val activeTitle = if (rawTitle == NEW_CHAT_SENTINEL) stringResource(R.string.chat_new_title) else rawTitle
 
     // ---- voice input: Android speech recognition fills the text field ----
     val voice = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
@@ -137,10 +171,10 @@ fun ChatScreen(vm: MainViewModel) {
             voice.launch(
                 Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
                     .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                    .putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak your message")
+                    .putExtra(RecognizerIntent.EXTRA_PROMPT, ctx.getString(R.string.chat_voice_prompt))
             )
         } catch (e: ActivityNotFoundException) {
-            vm.say("Voice input is not available on this device")
+            vm.say(ctx.getString(R.string.chat_voice_unavailable))
         }
     }
 
@@ -155,7 +189,7 @@ fun ChatScreen(vm: MainViewModel) {
         takePicture.launch(uri)
     }
     val camPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) startCamera() else vm.say("Camera permission is needed for photos")
+        if (granted) startCamera() else vm.say(ctx.getString(R.string.chat_camera_permission))
     }
     fun camera() {
         if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) startCamera()
@@ -173,9 +207,9 @@ fun ChatScreen(vm: MainViewModel) {
 
     Column(Modifier.fillMaxSize().imePadding()) {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-            ScreenHeader(persona.title, "Context-aware \u00B7 every persona keeps its own chats")
+            ScreenHeader(persona.title, stringResource(R.string.chat_subtitle))
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                PERSONAS.forEach { p ->
+                allPersonas.forEach { p ->
                     FilterChip(
                         selected = ctxId == p.id,
                         onClick = { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); vm.setCoachContext(p.id) },
@@ -194,33 +228,38 @@ fun ChatScreen(vm: MainViewModel) {
                         if (threads.size > 4) {
                             OutlinedTextField(
                                 threadQuery, { threadQuery = it.take(40) }, Modifier.padding(horizontal = 12.dp).width(220.dp),
-                                singleLine = true, label = { Text("Search chats") }
+                                singleLine = true, label = { Text(stringResource(R.string.chat_search_chats)) }
                             )
                         }
                         val q = threadQuery.trim().lowercase()
                         threads.filter { q.isEmpty() || it.title.lowercase().contains(q) }.forEach { t ->
                             DropdownMenuItem(
-                                text = { Text(t.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                text = {
+                                    Text(
+                                        if (t.title == NEW_CHAT_SENTINEL) stringResource(R.string.chat_new_title) else t.title,
+                                        maxLines = 1, overflow = TextOverflow.Ellipsis
+                                    )
+                                },
                                 onClick = { threadMenu = false; vm.selectThread(t.id) },
                                 leadingIcon = if (t.id == active) ({ Icon(Icons.Filled.Check, null) }) else null
                             )
                         }
                     }
                 }
-                IconButton(onClick = { vm.newChat() }, enabled = !thinking) { Icon(Icons.Filled.Add, "New chat") }
+                IconButton(onClick = { vm.newChat() }, enabled = !thinking) { Icon(Icons.Filled.Add, stringResource(R.string.chat_new_chat)) }
                 Box {
-                    IconButton(onClick = { moreMenu = true }) { Icon(Icons.Filled.MoreVert, "Chat options") }
+                    IconButton(onClick = { moreMenu = true }) { Icon(Icons.Filled.MoreVert, stringResource(R.string.chat_options)) }
                     DropdownMenu(moreMenu, { moreMenu = false }) {
-                        DropdownMenuItem(text = { Text("Rename chat") }, onClick = { moreMenu = false; renaming = true })
-                        DropdownMenuItem(text = { Text("Delete chat") }, onClick = { moreMenu = false; deleting = true })
+                        DropdownMenuItem(text = { Text(stringResource(R.string.chat_rename)) }, onClick = { moreMenu = false; renaming = true })
+                        DropdownMenuItem(text = { Text(stringResource(R.string.chat_delete)) }, onClick = { moreMenu = false; deleting = true })
                     }
                 }
             }
             // answer style per persona
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Answers", color = Muted, fontSize = 12.sp)
-                FilterChip(selected = style == "short", onClick = { vm.setStyle(ctxId, "short") }, label = { Text("Short") })
-                FilterChip(selected = style == "detailed", onClick = { vm.setStyle(ctxId, "detailed") }, label = { Text("Detailed") })
+                Text(stringResource(R.string.chat_answers), color = Muted, fontSize = 12.sp)
+                FilterChip(selected = style == "short", onClick = { vm.setStyle(ctxId, "short") }, label = { Text(stringResource(R.string.chat_short)) })
+                FilterChip(selected = style == "detailed", onClick = { vm.setStyle(ctxId, "detailed") }, label = { Text(stringResource(R.string.chat_detailed)) })
             }
         }
 
@@ -243,7 +282,7 @@ fun ChatScreen(vm: MainViewModel) {
                     onRetry = if (canRetry) ({ vm.retry(meal) }) else null,
                     onEdit = { editing = m },
                     onDelete = { vm.deleteMessage(m) },
-                    onCopy = { clipboard.setText(AnnotatedString(m.content)); vm.say("Copied") },
+                    onCopy = { clipboard.setText(AnnotatedString(m.content)); vm.say(ctx.getString(R.string.chat_copied)) },
                     onRegenerate = { vm.regenerate(m) }
                 )
             }
@@ -258,9 +297,9 @@ fun ChatScreen(vm: MainViewModel) {
                 Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("Log to", color = Muted, fontSize = 12.sp)
-                FilterChip(selected = meal == null, onClick = { meal = null }, label = { Text("Auto") })
-                MEALS.forEach { m -> FilterChip(selected = meal == m, onClick = { meal = m }, label = { Text(mealLabel(m)) }) }
+                Text(stringResource(R.string.chat_log_to), color = Muted, fontSize = 12.sp)
+                FilterChip(selected = meal == null, onClick = { meal = null }, label = { Text(stringResource(R.string.chat_auto)) })
+                MEALS.forEach { m -> FilterChip(selected = meal == m, onClick = { meal = m }, label = { Text(mealLabel(ctx, m)) }) }
             }
         }
         image?.let { uri ->
@@ -269,17 +308,17 @@ fun ChatScreen(vm: MainViewModel) {
                 TextButton(onClick = { image = null }) {
                     Icon(Icons.Filled.Close, null, Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text("Remove photo")
+                    Text(stringResource(R.string.chat_remove_photo))
                 }
             }
         }
         Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.Bottom) {
             Box {
-                IconButton(onClick = { attachMenu = true }, enabled = !thinking) { Icon(Icons.Filled.AttachFile, "Attach photo", tint = Muted) }
+                IconButton(onClick = { attachMenu = true }, enabled = !thinking) { Icon(Icons.Filled.AttachFile, stringResource(R.string.chat_attach_photo), tint = Muted) }
                 DropdownMenu(attachMenu, { attachMenu = false }) {
-                    DropdownMenuItem(text = { Text("Take photo") }, onClick = { attachMenu = false; camera() })
+                    DropdownMenuItem(text = { Text(stringResource(R.string.chat_take_photo)) }, onClick = { attachMenu = false; camera() })
                     DropdownMenuItem(
-                        text = { Text("Choose from gallery") },
+                        text = { Text(stringResource(R.string.chat_choose_gallery)) },
                         onClick = {
                             attachMenu = false
                             gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
@@ -287,10 +326,19 @@ fun ChatScreen(vm: MainViewModel) {
                     )
                 }
             }
-            IconButton(onClick = { startVoice() }, enabled = !thinking) { Icon(Icons.Filled.Mic, "Voice input", tint = Muted) }
+            IconButton(onClick = { startVoice() }, enabled = !thinking) { Icon(Icons.Filled.Mic, stringResource(R.string.chat_voice_input), tint = Muted) }
             OutlinedTextField(
                 value = input, onValueChange = { input = it }, modifier = Modifier.weight(1f),
-                placeholder = { Text(if (ctxId == "nutrition") "What did you eat?" else "Message your ${persona.chip.lowercase()}\u2026") },
+                placeholder = {
+                    Text(
+                        when (ctxId) {
+                            "nutrition" -> stringResource(R.string.chat_placeholder_food)
+                            "training" -> stringResource(R.string.chat_placeholder_training)
+                            "health" -> stringResource(R.string.chat_placeholder_health)
+                            else -> stringResource(R.string.chat_placeholder_general)
+                        }
+                    )
+                },
                 maxLines = 6, shape = RoundedCornerShape(24.dp),
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences) // Enter = new line
             )
@@ -301,7 +349,7 @@ fun ChatScreen(vm: MainViewModel) {
                 ) {
                     Icon(Icons.Filled.Stop, null, Modifier.size(18.dp), tint = Warn)
                     Spacer(Modifier.width(4.dp))
-                    Text("Stop", color = Warn, fontSize = 13.sp)
+                    Text(stringResource(R.string.chat_stop), color = Warn, fontSize = 13.sp)
                 }
             } else {
                 IconButton(
@@ -311,7 +359,7 @@ fun ChatScreen(vm: MainViewModel) {
                         input = ""; image = null
                     },
                     enabled = input.isNotBlank() || image != null
-                ) { Icon(Icons.AutoMirrored.Filled.Send, "Send", tint = Green) }
+                ) { Icon(Icons.AutoMirrored.Filled.Send, stringResource(R.string.chat_send), tint = Green) }
             }
         }
     }
@@ -320,21 +368,21 @@ fun ChatScreen(vm: MainViewModel) {
         var text by remember(m.id) { mutableStateOf(m.content) }
         AlertDialog(
             onDismissRequest = { editing = null },
-            title = { Text("Edit message") },
+            title = { Text(stringResource(R.string.chat_edit_message)) },
             text = { OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), maxLines = 6) },
             confirmButton = {
-                TextButton(enabled = text.isNotBlank(), onClick = { vm.editMessage(m, text); editing = null }) { Text("Save & regenerate") }
+                TextButton(enabled = text.isNotBlank(), onClick = { vm.editMessage(m, text); editing = null }) { Text(stringResource(R.string.chat_save_regenerate)) }
             },
-            dismissButton = { TextButton(onClick = { editing = null }) { Text("Cancel") } }
+            dismissButton = { TextButton(onClick = { editing = null }) { Text(stringResource(R.string.common_cancel)) } }
         )
     }
-    if (renaming) NameDialog("Rename chat", activeTitle, onDismiss = { renaming = false }) { vm.renameThread(active, it) }
+    if (renaming) NameDialog(stringResource(R.string.chat_rename), activeTitle, onDismiss = { renaming = false }) { vm.renameThread(active, it) }
     if (deleting) AlertDialog(
         onDismissRequest = { deleting = false },
-        title = { Text("Delete this chat?") },
-        text = { Text("\u201C$activeTitle\u201D and all of its messages and photos will be removed.") },
-        confirmButton = { TextButton(onClick = { vm.deleteThread(active); deleting = false }) { Text("Delete", color = Warn) } },
-        dismissButton = { TextButton(onClick = { deleting = false }) { Text("Cancel") } }
+        title = { Text(stringResource(R.string.chat_delete_title)) },
+        text = { Text(stringResource(R.string.chat_delete_text, activeTitle)) },
+        confirmButton = { TextButton(onClick = { vm.deleteThread(active); deleting = false }) { Text(stringResource(R.string.common_delete), color = Warn) } },
+        dismissButton = { TextButton(onClick = { deleting = false }) { Text(stringResource(R.string.common_cancel)) } }
     )
 }
 
@@ -350,7 +398,7 @@ private fun UriThumb(uri: Uri) {
             }.getOrNull()
         }
     }
-    bmp?.let { Image(it.asImageBitmap(), "Attached photo", Modifier.size(56.dp).clip(RoundedCornerShape(10.dp)), contentScale = ContentScale.Crop) }
+    bmp?.let { Image(it.asImageBitmap(), stringResource(R.string.chat_attached_photo), Modifier.size(56.dp).clip(RoundedCornerShape(10.dp)), contentScale = ContentScale.Crop) }
 }
 
 @Composable
@@ -370,7 +418,7 @@ private fun Thinking() {
     val a by t.animateFloat(0.35f, 1f, infiniteRepeatable(tween(800), RepeatMode.Reverse), label = "thinkAlpha")
     Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         TypingDots()
-        Text("Thinking\u2026", color = Muted, fontSize = 13.sp, modifier = Modifier.alpha(a))
+        Text(stringResource(R.string.chat_thinking), color = Muted, fontSize = 13.sp, modifier = Modifier.alpha(a))
     }
 }
 
@@ -412,23 +460,23 @@ fun Bubble(
                         val bmp by produceState<Bitmap?>(null, p) {
                             value = withContext(Dispatchers.IO) { ImageUtil.thumbnail(p) }
                         }
-                        bmp?.let { Image(it.asImageBitmap(), "Photo", Modifier.size(160.dp).clip(RoundedCornerShape(12.dp)), contentScale = ContentScale.Crop) }
+                        bmp?.let { Image(it.asImageBitmap(), stringResource(R.string.chat_photo), Modifier.size(160.dp).clip(RoundedCornerShape(12.dp)), contentScale = ContentScale.Crop) }
                     }
                     if (!(mine && m.imagePath != null && m.content.startsWith("\uD83D\uDCF7"))) Text(m.content, fontSize = 15.sp)
                     if (onRetry != null) {
                         FilledTonalButton(onClick = onRetry, contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp)) {
                             Icon(Icons.Filled.Refresh, null, Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("Retry", fontSize = 13.sp)
+                            Text(stringResource(R.string.common_retry), fontSize = 13.sp)
                         }
                     }
                 }
             }
             DropdownMenu(menu, { menu = false }) {
-                if (mine) DropdownMenuItem(text = { Text("Edit") }, enabled = !busy, onClick = { menu = false; onEdit() })
-                if (!mine) DropdownMenuItem(text = { Text("Regenerate") }, enabled = !busy, onClick = { menu = false; onRegenerate() })
-                DropdownMenuItem(text = { Text("Copy") }, onClick = { menu = false; onCopy() })
-                DropdownMenuItem(text = { Text("Delete", color = Warn) }, enabled = !busy, onClick = { menu = false; onDelete() })
+                if (mine) DropdownMenuItem(text = { Text(stringResource(R.string.common_edit)) }, enabled = !busy, onClick = { menu = false; onEdit() })
+                if (!mine) DropdownMenuItem(text = { Text(stringResource(R.string.chat_regenerate)) }, enabled = !busy, onClick = { menu = false; onRegenerate() })
+                DropdownMenuItem(text = { Text(stringResource(R.string.chat_copy)) }, onClick = { menu = false; onCopy() })
+                DropdownMenuItem(text = { Text(stringResource(R.string.common_delete), color = Warn) }, enabled = !busy, onClick = { menu = false; onDelete() })
             }
         }
     }

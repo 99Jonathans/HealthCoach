@@ -15,6 +15,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -22,6 +23,7 @@ import androidx.health.connect.client.PermissionController
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.healthcoach.BuildConfig
 import com.example.healthcoach.MainViewModel
+import com.example.healthcoach.R
 import com.example.healthcoach.sync.HealthConnectSource
 
 /** First-run flow: what the app does, Health Connect, AI key status, profile, targets and water goal. */
@@ -46,59 +48,58 @@ fun OnboardingScreen(vm: MainViewModel) {
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         Spacer(Modifier.height(8.dp))
-        Text("Welcome to Health Coach", style = MaterialTheme.typography.headlineMedium)
+        Text(stringResource(R.string.onb_welcome), style = MaterialTheme.typography.headlineMedium)
         Text(
-            "One calm place for food, training, sleep and a coach that knows your numbers. Everything stays on your phone.",
+            stringResource(R.string.onb_subtitle),
             color = Muted, fontSize = 14.sp
         )
-        AppCard("WHAT YOU GET", Green) {
-            OnboardRow(Icons.Filled.Favorite, "Nutrition & water", "Fast logging, barcode scan, photo and voice.")
-            OnboardRow(Icons.Filled.FitnessCenter, "Training", "LiftOff import, last time, PRs, routines and rest timer.")
-            OnboardRow(Icons.Filled.AutoAwesome, "AI Coach", "Chat threads, photos and safe app actions.")
+        AppCard(stringResource(R.string.onb_what_you_get), Green) {
+            OnboardRow(Icons.Filled.Favorite, stringResource(R.string.onb_nutrition_title), stringResource(R.string.onb_nutrition_sub))
+            OnboardRow(Icons.Filled.FitnessCenter, stringResource(R.string.onb_training_title), stringResource(R.string.onb_training_sub))
+            OnboardRow(Icons.Filled.AutoAwesome, stringResource(R.string.onb_coach_title), stringResource(R.string.onb_coach_sub))
         }
-        AppCard("HEALTH CONNECT", Blue) {
+        AppCard(stringResource(R.string.onb_hc_title), Blue) {
             Text(
-                if (!c.hcAvailable) "Health Connect is not available on this phone. You can still use everything manually."
-                else if (c.hc) "Connected. Sleep, steps, heart rate, workouts and body data are synced."
-                else "Connect Health Connect to read sleep, steps, heart rate and weight from your watch and scale.",
+                if (!c.hcAvailable) stringResource(R.string.onb_hc_unavailable)
+                else if (c.hc) stringResource(R.string.onb_hc_connected_note)
+                else stringResource(R.string.onb_hc_prompt),
                 color = if (c.hc) Green else Muted, fontSize = 13.sp
             )
             if (c.hcAvailable) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (c.hc) Text("\u2713 Connected", color = Green, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                    else Button(onClick = { permLauncher.launch(HealthConnectSource.CORE) }) { Text("Connect Health Connect") }
+                    if (c.hc) Text(stringResource(R.string.onb_hc_connected), color = Green, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    else Button(onClick = { permLauncher.launch(HealthConnectSource.CORE) }) { Text(stringResource(R.string.onb_hc_connect)) }
                 }
                 Text(
-                    "You can grant optional workout and body permissions later in Sources & settings.",
+                    stringResource(R.string.onb_hc_optional_note),
                     color = Muted, fontSize = 11.sp
                 )
             }
         }
-        AppCard("AI COACH KEY", if (aiReady) Green else Orange) {
+        AppCard(stringResource(R.string.onb_ai_title), if (aiReady) Green else Orange) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Icon(Icons.Filled.Key, null, tint = if (aiReady) Green else Orange)
                 Column {
-                    Text(if (aiReady) "AI key found" else "AI key missing", fontWeight = FontWeight.SemiBold)
+                    Text(stringResource(if (aiReady) R.string.onb_ai_found else R.string.onb_ai_missing), fontWeight = FontWeight.SemiBold)
                     Text(
-                        if (aiReady) "Coach, briefing, reports, photo and voice logging are ready."
-                        else "Add AI_API_KEY (and optionally AI_BASE_URL, AI_MODEL) to local.properties, then rebuild. You can use the app without it.",
+                        stringResource(if (aiReady) R.string.onb_ai_ready else R.string.onb_ai_hint),
                         color = Muted, fontSize = 12.sp
                     )
                 }
             }
         }
-        AppCard("ABOUT YOU & GOALS", Purple) {
+        AppCard(stringResource(R.string.onb_profile_title), Purple) {
             OutlinedTextField(
                 name, { name = it.take(300) }, Modifier.fillMaxWidth(), minLines = 2,
-                label = { Text("Short profile (optional)") },
-                placeholder = { Text("e.g. 31M, 182 cm, goal: lean bulk, lifts 4x/week, vegetarian") }
+                label = { Text(stringResource(R.string.onb_profile_label)) },
+                placeholder = { Text(stringResource(R.string.onb_profile_placeholder)) }
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                NumField("Calories", kcal, Modifier.weight(1f)) { kcal = it }
-                NumField("Protein g", protein, Modifier.weight(1f)) { protein = it }
+                NumField(stringResource(R.string.onb_calories), kcal, Modifier.weight(1f)) { kcal = it }
+                NumField(stringResource(R.string.onb_protein), protein, Modifier.weight(1f)) { protein = it }
             }
-            NumField("Water goal (ml)", water, Modifier.fillMaxWidth()) { water = it }
-            Text("Leave fields empty to set them later in the app.", color = Muted, fontSize = 11.sp)
+            NumField(stringResource(R.string.onb_water_goal), water, Modifier.fillMaxWidth()) { water = it }
+            Text(stringResource(R.string.onb_empty_hint), color = Muted, fontSize = 11.sp)
         }
         Button(
             onClick = {
@@ -111,9 +112,9 @@ fun OnboardingScreen(vm: MainViewModel) {
                 vm.completeOnboarding()
             },
             Modifier.fillMaxWidth()
-        ) { Text("Start using Health Coach") }
+        ) { Text(stringResource(R.string.onb_start)) }
         TextButton(onClick = { vm.completeOnboarding() }, Modifier.fillMaxWidth()) {
-            Text("Skip for now — I'll set this up in Settings")
+            Text(stringResource(R.string.onb_skip))
         }
         Spacer(Modifier.height(16.dp))
     }

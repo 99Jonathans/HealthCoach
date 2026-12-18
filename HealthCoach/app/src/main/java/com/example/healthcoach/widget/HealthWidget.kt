@@ -31,6 +31,7 @@ import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 import androidx.work.*
+import com.example.healthcoach.R
 import com.example.healthcoach.data.AppDb
 import com.example.healthcoach.data.Repo
 import com.example.healthcoach.data.Tokens
@@ -55,7 +56,15 @@ class HealthWidget : GlanceAppWidget() {
         )
         val over = s.kcalT > 0 && s.kcal > s.kcalT
         val ring = ringBitmap(if (s.kcalT > 0) s.kcal.toFloat() / s.kcalT else 0f, if (over) 0xFFF87171.toInt() else 0xFFF472B6.toInt())
-        provideContent { WidgetContent(s, ring) }
+        val kcalLine = context.getString(R.string.widget_kcal, s.kcal)
+        val targetLine = if (s.kcalT > 0)
+            context.getString(if (over) R.string.widget_of_over else R.string.widget_of_left, s.kcalT, abs(s.kcalT - s.kcal))
+        else context.getString(R.string.widget_no_target)
+        val proteinLine = if (s.proteinT > 0)
+            context.getString(R.string.widget_protein_target, s.protein, s.proteinT)
+        else context.getString(R.string.widget_protein, s.protein)
+        val logFoodLabel = context.getString(R.string.shortcut_log_food)
+        provideContent { WidgetContent(s, ring, kcalLine, targetLine, proteinLine, logFoodLabel) }
     }
 
     companion object {
@@ -84,7 +93,7 @@ private fun ringBitmap(progress: Float, color: Int, size: Int = 240): Bitmap {
 }
 
 @Composable
-private fun WidgetContent(s: Snap, ring: Bitmap) {
+private fun WidgetContent(s: Snap, ring: Bitmap, kcalLine: String, targetLine: String, proteinLine: String, logFoodLabel: String) {
     val text = ColorProvider(Color(0xFFE6EDF3))
     val muted = ColorProvider(Color(0xFF8B98A9))
     Column(GlanceModifier.fillMaxSize().background(ColorProvider(Color(0xFF151B23))).padding(14.dp).cornerRadius(22.dp)) {
@@ -92,14 +101,14 @@ private fun WidgetContent(s: Snap, ring: Bitmap) {
             Image(ImageProvider(ring), null, GlanceModifier.size(72.dp))
             Spacer(GlanceModifier.width(12.dp))
             Column(GlanceModifier.defaultWeight()) {
-                Text("${s.kcal} kcal", style = TextStyle(color = text, fontSize = 20.sp, fontWeight = FontWeight.Bold))
+                Text(kcalLine, style = TextStyle(color = text, fontSize = 20.sp, fontWeight = FontWeight.Bold))
                 Text(
-                    if (s.kcalT > 0) "of ${s.kcalT} \u00B7 ${abs(s.kcalT - s.kcal)} ${if (s.kcal > s.kcalT) "over" else "left"}" else "no target set",
+                    targetLine,
                     style = TextStyle(color = muted, fontSize = 11.sp)
                 )
                 Spacer(GlanceModifier.height(6.dp))
                 Text(
-                    "Protein ${s.protein}${if (s.proteinT > 0) " / ${s.proteinT}" else ""} g",
+                    proteinLine,
                     style = TextStyle(color = text, fontSize = 12.sp)
                 )
                 LinearProgressIndicator(
@@ -119,7 +128,7 @@ private fun WidgetContent(s: Snap, ring: Bitmap) {
                 GlanceModifier.background(ColorProvider(Color(0xFF60A5FA))).cornerRadius(14.dp)
                     .padding(horizontal = 10.dp, vertical = 7.dp).clickable(actionStartActivity(openPhotoIntent()))
             ) {
-                Text("Log food", style = TextStyle(color = ColorProvider(Color.White), fontSize = 12.sp, fontWeight = FontWeight.Bold))
+                Text(logFoodLabel, style = TextStyle(color = ColorProvider(Color.White), fontSize = 12.sp, fontWeight = FontWeight.Bold))
             }
             Spacer(GlanceModifier.width(6.dp))
             Box(

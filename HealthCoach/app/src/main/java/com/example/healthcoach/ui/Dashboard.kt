@@ -17,6 +17,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -25,6 +27,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.healthcoach.MainViewModel
+import com.example.healthcoach.R
 import com.example.healthcoach.data.parseWorkout
 import java.time.DayOfWeek
 import java.time.Instant
@@ -70,10 +73,17 @@ fun DashboardScreen(vm: MainViewModel, onNavigate: (Int) -> Unit, onOpenSettings
     val weight = body.firstOrNull { it.weightKg != null }?.weightKg
 
     val hour = LocalTime.now().hour
-    val greeting = when { hour < 12 -> "Good morning"; hour < 18 -> "Good afternoon"; else -> "Good evening" }
-    val syncText = if (syncing) (if (syncStep.isBlank()) "Syncing\u2026" else "Syncing \u00B7 $syncStep") else if (lastSync > 0)
-        "Synced " + Instant.ofEpochMilli(lastSync).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("HH:mm"))
-    else "Not synced yet"
+    val greeting = stringResource(
+        when { hour < 12 -> R.string.dash_greeting_morning; hour < 18 -> R.string.dash_greeting_afternoon; else -> R.string.dash_greeting_evening }
+    )
+    val syncText = if (syncing) {
+        if (syncStep.isBlank()) stringResource(R.string.dash_syncing) else stringResource(R.string.dash_syncing_step, syncStep)
+    } else if (lastSync > 0) {
+        stringResource(
+            R.string.dash_synced_at,
+            Instant.ofEpochMilli(lastSync).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("HH:mm"))
+        )
+    } else stringResource(R.string.dash_not_synced)
     val hasProblem = status.contains("\u2717") || status.contains("expired")
 
     val eaten = food.sumOf { it.kcal }
@@ -98,8 +108,8 @@ fun DashboardScreen(vm: MainViewModel, onNavigate: (Int) -> Unit, onOpenSettings
                     ) {
                         if (streak >= 2) AssistChip(onClick = {}, label = { Text("\uD83D\uDD25 $streak", fontSize = 12.sp) })
                         if (syncing) CircularProgressIndicator(Modifier.padding(horizontal = 12.dp).size(22.dp), strokeWidth = 2.dp)
-                        else IconButton(onClick = { vm.sync() }) { Icon(Icons.Filled.Refresh, "Sync") }
-                        IconButton(onClick = onOpenSettings) { Icon(Icons.Filled.Settings, "Sources & settings") }
+                        else IconButton(onClick = { vm.sync() }) { Icon(Icons.Filled.Refresh, stringResource(R.string.dash_sync)) }
+                        IconButton(onClick = onOpenSettings) { Icon(Icons.Filled.Settings, stringResource(R.string.ui_sources_settings)) }
                     }
                     if (hasProblem && !syncing)
                         Text(status.substringAfter("\u2014").trim(), color = Warn, fontSize = 11.sp, maxLines = 2)
@@ -111,8 +121,8 @@ fun DashboardScreen(vm: MainViewModel, onNavigate: (Int) -> Unit, onOpenSettings
                     colors = CardDefaults.cardColors(containerColor = Warn.copy(alpha = 0.14f))
                 ) {
                     Row(Modifier.padding(start = 14.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text("\u26A0 Background sync may be killed by HyperOS", Modifier.weight(1f), fontSize = 13.sp, color = Warn)
-                        TextButton(onClick = onOpenSettings) { Text("Fix") }
+                        Text(stringResource(R.string.dash_bg_warning), Modifier.weight(1f), fontSize = 13.sp, color = Warn)
+                        TextButton(onClick = onOpenSettings) { Text(stringResource(R.string.dash_fix)) }
                     }
                 }
             }
@@ -120,27 +130,27 @@ fun DashboardScreen(vm: MainViewModel, onNavigate: (Int) -> Unit, onOpenSettings
             // AI briefing
             item {
                 AppCard(
-                    "COACH BRIEFING", Green, enterIndex = 0,
+                    stringResource(R.string.dash_briefing_title), Green, enterIndex = 0,
                     trailing = {
                         if (briefing != null && !briefingLoading)
                             IconButton(onClick = { vm.loadBriefing() }, modifier = Modifier.size(28.dp)) {
-                                Icon(Icons.Filled.Refresh, "Refresh briefing", tint = Muted, modifier = Modifier.size(18.dp))
+                                Icon(Icons.Filled.Refresh, stringResource(R.string.dash_refresh_briefing), tint = Muted, modifier = Modifier.size(18.dp))
                             }
                     }
                 ) {
                     when {
                         briefingLoading -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                            Text("Reading your sleep, training and food\u2026", color = Muted, fontSize = 13.sp)
+                            Text(stringResource(R.string.dash_briefing_loading), color = Muted, fontSize = 13.sp)
                         }
                         briefingError != null -> {
-                            Text("\u26A0 $briefingError", color = Warn, fontSize = 13.sp)
-                            FilledTonalButton(onClick = { vm.loadBriefing() }) { Text("Retry") }
+                            Text(stringResource(R.string.dash_briefing_error, briefingError.orEmpty()), color = Warn, fontSize = 13.sp)
+                            FilledTonalButton(onClick = { vm.loadBriefing() }) { Text(stringResource(R.string.common_retry)) }
                         }
                         briefing != null -> Text(briefing.orEmpty(), style = MaterialTheme.typography.bodyMedium)
                         else -> {
-                            Text("A 20-second summary of your recovery, today's training and nutrition focus.", color = Muted, fontSize = 13.sp)
-                            FilledTonalButton(onClick = { vm.loadBriefing() }) { Text("Get my briefing") }
+                            Text(stringResource(R.string.dash_briefing_empty), color = Muted, fontSize = 13.sp)
+                            FilledTonalButton(onClick = { vm.loadBriefing() }) { Text(stringResource(R.string.dash_get_briefing)) }
                         }
                     }
                 }
@@ -148,24 +158,24 @@ fun DashboardScreen(vm: MainViewModel, onNavigate: (Int) -> Unit, onOpenSettings
 
             // Weekly AI report
             item {
-                AppCard("REPORTS", Purple, enterIndex = 1) {
+                AppCard(stringResource(R.string.dash_reports_title), Purple, enterIndex = 1) {
                     val latest = reports.firstOrNull { it.kind != "daily" }
                     if (latest != null) {
                         Text(
-                            (if (latest.kind == "monthly") "Monthly report\n" else "Weekly report\n") + latest.text,
+                            stringResource(if (latest.kind == "monthly") R.string.dash_report_monthly else R.string.dash_report_weekly) + "\n" + latest.text,
                             maxLines = 6, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium
                         )
                     } else {
-                        Text("A full review of your last 7 days: sleep, training, nutrition & water, plus 3 goals for next week. Monthly reports show the bigger trend.", color = Muted, fontSize = 13.sp)
+                        Text(stringResource(R.string.dash_reports_empty), color = Muted, fontSize = 13.sp)
                     }
                     if (reportLoading) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-                        Text("Analysing your data\u2026", color = Muted, fontSize = 13.sp)
+                        Text(stringResource(R.string.dash_analysing), color = Muted, fontSize = 13.sp)
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        FilledTonalButton(onClick = { vm.generateReport() }, enabled = !reportLoading) { Text("Weekly") }
-                        FilledTonalButton(onClick = { vm.generateReport(monthly = true) }, enabled = !reportLoading) { Text("Monthly") }
-                        if (reports.isNotEmpty()) TextButton(onClick = { showReports = true }) { Text("All (${reports.size})") }
+                        FilledTonalButton(onClick = { vm.generateReport() }, enabled = !reportLoading) { Text(stringResource(R.string.dash_weekly)) }
+                        FilledTonalButton(onClick = { vm.generateReport(monthly = true) }, enabled = !reportLoading) { Text(stringResource(R.string.dash_monthly)) }
+                        if (reports.isNotEmpty()) TextButton(onClick = { showReports = true }) { Text(stringResource(R.string.dash_all_reports, reports.size)) }
                     }
                 }
             }
@@ -173,26 +183,26 @@ fun DashboardScreen(vm: MainViewModel, onNavigate: (Int) -> Unit, onOpenSettings
             // Calories ring
             item {
                 val over = targets.kcal > 0 && eaten > targets.kcal
-                AppCard("CALORIES", Pink, onClick = { onNavigate(1) }, enterIndex = 2) {
+                AppCard(stringResource(R.string.dash_calories_title), Pink, onClick = { onNavigate(1) }, enterIndex = 2) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
                         Ring(if (targets.kcal > 0) eaten.toFloat() / targets.kcal else 0f, if (over) Warn else Pink, Modifier.size(116.dp), 13.dp) {
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                 AnimatedNumber(eaten, 24.sp)
-                                Text(if (targets.kcal > 0) "of ${targets.kcal}" else "kcal", color = Muted, fontSize = 11.sp)
+                                Text(if (targets.kcal > 0) stringResource(R.string.dash_of_kcal, targets.kcal) else stringResource(R.string.dash_kcal), color = Muted, fontSize = 11.sp)
                             }
                         }
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                            MacroBar("Protein", prot, targets.protein, Blue)
-                            MacroBar("Carbs", carbs, targets.carbs, Orange)
-                            MacroBar("Fat", fat, targets.fat, Purple)
-                            MacroBar("Fiber", fiber, 30, Green)
+                            MacroBar(stringResource(R.string.dash_protein), prot, targets.protein, Blue)
+                            MacroBar(stringResource(R.string.dash_carbs), carbs, targets.carbs, Orange)
+                            MacroBar(stringResource(R.string.dash_fat), fat, targets.fat, Purple)
+                            MacroBar(stringResource(R.string.dash_fiber), fiber, 30, Green)
                         }
                     }
                     Text(
                         when {
-                            targets.kcal == 0 -> "Set your daily targets in the Nutrition tab"
-                            over -> "${abs(targets.kcal - eaten)} kcal over today's target"
-                            else -> "${targets.kcal - eaten} kcal left today"
+                            targets.kcal == 0 -> stringResource(R.string.dash_set_targets_hint)
+                            over -> stringResource(R.string.dash_kcal_over, abs(targets.kcal - eaten))
+                            else -> stringResource(R.string.dash_kcal_left, targets.kcal - eaten)
                         },
                         color = Muted, fontSize = 12.sp
                     )
@@ -201,12 +211,12 @@ fun DashboardScreen(vm: MainViewModel, onNavigate: (Int) -> Unit, onOpenSettings
 
             // Today's workout
             item {
-                AppCard("TODAY'S WORKOUT", Orange, onClick = { onNavigate(2) }, enterIndex = 3) {
+                AppCard(stringResource(R.string.dash_todays_workout), Orange, onClick = { onNavigate(2) }, enterIndex = 3) {
                     if (todays.isEmpty()) {
-                        Text("Rest day so far", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                        Text(stringResource(R.string.dash_rest_day), fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
                         Text(
-                            if (weekSessions == 0) "No sessions this week yet \u2014 tap to log or import one"
-                            else "$weekSessions session${if (weekSessions == 1) "" else "s"} this week",
+                            if (weekSessions == 0) stringResource(R.string.dash_no_sessions_week)
+                            else pluralStringResource(R.plurals.dash_sessions_week, weekSessions, weekSessions),
                             color = Muted, fontSize = 13.sp
                         )
                     } else {
@@ -214,9 +224,9 @@ fun DashboardScreen(vm: MainViewModel, onNavigate: (Int) -> Unit, onOpenSettings
                         val p = parseWorkout(w.description)
                         Text(w.name, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
                         Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-                            Stat("Duration", if (w.durationMin > 0) "${w.durationMin} min" else "\u2014")
-                            if (p.volume > 0) Stat("Volume", "%,d ${p.unit}".format(p.volume))
-                            if (todays.size > 1) Stat("Sessions", "${todays.size}")
+                            Stat(stringResource(R.string.dash_stat_duration), if (w.durationMin > 0) "${w.durationMin} min" else "\u2014")
+                            if (p.volume > 0) Stat(stringResource(R.string.dash_stat_volume), "%,d ${p.unit}".format(p.volume))
+                            if (todays.size > 1) Stat(stringResource(R.string.dash_stat_sessions), "${todays.size}")
                         }
                     }
                 }
@@ -224,21 +234,21 @@ fun DashboardScreen(vm: MainViewModel, onNavigate: (Int) -> Unit, onOpenSettings
 
             // Last night's sleep
             item {
-                AppCard("LAST NIGHT'S SLEEP", Purple, onClick = { onNavigate(3) }, enterIndex = 4) {
-                    if (lastSleep == null) Text("No sleep recorded yet \u2014 wear your watch tonight", color = Muted, fontSize = 13.sp)
+                AppCard(stringResource(R.string.dash_last_sleep), Purple, onClick = { onNavigate(3) }, enterIndex = 4) {
+                    if (lastSleep == null) Text(stringResource(R.string.dash_no_sleep), color = Muted, fontSize = 13.sp)
                     else {
                         val score = sleepScore(lastSleep)
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
                             Ring(score / 100f, scoreColor(score), Modifier.size(92.dp), 11.dp) {
                                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                     AnimatedNumber(score, 24.sp)
-                                    Text("score", color = Muted, fontSize = 10.sp)
+                                    Text(stringResource(R.string.dash_score), color = Muted, fontSize = 10.sp)
                                 }
                             }
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Text(hm(lastSleep.sleepMin), fontSize = 26.sp, fontWeight = FontWeight.Bold)
-                                Text(scoreLabel(score), color = scoreColor(score), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                                StackedBar(stageSlices(lastSleep))
+                                Text(scoreLabel(ctx, score), color = scoreColor(score), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                StackedBar(stageSlices(ctx, lastSleep))
                             }
                         }
                     }
@@ -248,9 +258,9 @@ fun DashboardScreen(vm: MainViewModel, onNavigate: (Int) -> Unit, onOpenSettings
             // Quick stats
             item {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    MiniStat("Steps", "%,d".format(td?.steps ?: 0L), Green, Modifier.weight(1f)) { onNavigate(3) }
-                    MiniStat("Weight", weight?.let { "%.1f kg".format(it) } ?: "\u2014", Blue, Modifier.weight(1f)) { onNavigate(3) }
-                    MiniStat("Readiness", readiness(daily, workouts)?.let { "${it.score}/100" } ?: "\u2014", Pink, Modifier.weight(1f)) { onNavigate(3) }
+                    MiniStat(stringResource(R.string.dash_steps), "%,d".format(td?.steps ?: 0L), Green, Modifier.weight(1f)) { onNavigate(3) }
+                    MiniStat(stringResource(R.string.dash_weight), weight?.let { "%.1f kg".format(it) } ?: "\u2014", Blue, Modifier.weight(1f)) { onNavigate(3) }
+                    MiniStat(stringResource(R.string.dash_readiness), readiness(ctx, daily, workouts)?.let { "${it.score}/100" } ?: "\u2014", Pink, Modifier.weight(1f)) { onNavigate(3) }
                 }
             }
         }

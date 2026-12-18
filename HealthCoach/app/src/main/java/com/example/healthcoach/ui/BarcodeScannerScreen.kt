@@ -23,7 +23,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.example.healthcoach.R
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -79,14 +81,14 @@ fun BarcodeScannerScreen(onCode: (String) -> Unit, onClose: () -> Unit) {
             })
             Box(Modifier.align(Alignment.Center).size(width = 290.dp, height = 170.dp).border(2.dp, Green, RoundedCornerShape(18.dp)))
             Text(
-                "Point the camera at a barcode", color = Color.White,
+                stringResource(R.string.scan_point), color = Color.White,
                 modifier = Modifier.align(Alignment.Center).offset(y = 120.dp)
             )
         } else {
-            Text("Camera permission is needed to scan barcodes", color = Color.White, modifier = Modifier.align(Alignment.Center).padding(24.dp))
+            Text(stringResource(R.string.scan_permission_needed), color = Color.White, modifier = Modifier.align(Alignment.Center).padding(24.dp))
         }
         IconButton(onClick = onClose, Modifier.align(Alignment.TopEnd).padding(12.dp)) {
-            Icon(Icons.Filled.Close, "Close scanner", tint = Color.White)
+            Icon(Icons.Filled.Close, stringResource(R.string.scan_close), tint = Color.White)
         }
     }
 }

@@ -1,5 +1,6 @@
 package com.example.healthcoach.ui
 
+import android.content.Context
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
@@ -31,11 +32,13 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.healthcoach.R
 import com.example.healthcoach.data.Daily
 import kotlin.math.max
 
@@ -47,15 +50,15 @@ val AwakeColor = Orange
 class Slice(val label: String, val minutes: Long, val color: Color)
 class RingSpec(val progress: Float, val color: Color)
 
-fun stageSlices(d: Daily) = listOf(
-    Slice("Deep", d.deepMin, DeepColor), Slice("REM", d.remMin, RemColor),
-    Slice("Light", d.lightMin, LightColor), Slice("Awake", d.awakeMin, AwakeColor)
+fun stageSlices(ctx: Context, d: Daily) = listOf(
+    Slice(ctx.getString(R.string.chart_stage_deep), d.deepMin, DeepColor), Slice(ctx.getString(R.string.chart_stage_rem), d.remMin, RemColor),
+    Slice(ctx.getString(R.string.chart_stage_light), d.lightMin, LightColor), Slice(ctx.getString(R.string.chart_stage_awake), d.awakeMin, AwakeColor)
 )
 
 @Composable
 private fun EmptyChart(height: Dp) {
     Box(Modifier.fillMaxWidth().height(height), contentAlignment = Alignment.Center) {
-        Text("No data for this period", color = Muted, fontSize = 13.sp)
+        Text(stringResource(R.string.chart_no_data), color = Muted, fontSize = 13.sp)
     }
 }
 
@@ -160,7 +163,7 @@ fun LineChart(
         val s = sel
         Surface(shape = RoundedCornerShape(10.dp), color = Surf2) {
             Text(
-                if (s != null && values.getOrNull(s) != null) "${labels.getOrElse(s) { "" }} \u00B7 ${format(values[s]!!)}" else "Tap the chart for details",
+                if (s != null && values.getOrNull(s) != null) "${labels.getOrElse(s) { "" }} \u00B7 ${format(values[s]!!)}" else stringResource(R.string.chart_tap_details),
                 Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                 color = if (s != null) color else Muted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold
             )

@@ -1,5 +1,6 @@
 package com.example.healthcoach.ui
 
+import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -30,6 +31,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.healthcoach.R
 import com.example.healthcoach.data.Daily
 import kotlin.math.roundToInt
 
@@ -39,14 +41,16 @@ fun hm(min: Long) = "${min / 60}h ${min % 60}m"
  * App-computed sleep score (0-100), NOT a medical value:
  * 55 pts duration (8 h = full), 30 pts restorative share (deep + REM >= 40% = full), 15 pts efficiency (>= 90% = full).
  */
-fun sleepScore(d: Daily): Int = sleepParts(d).sumOf { it.points }.coerceIn(0, 100)
+fun sleepScore(d: Daily): Int = sleepPoints(d)
 
-fun scoreLabel(s: Int) = when {
-    s >= 85 -> "Excellent"
-    s >= 70 -> "Good"
-    s >= 50 -> "Fair"
-    else -> "Poor"
-}
+fun scoreLabel(ctx: Context, s: Int): String = ctx.getString(
+    when {
+        s >= 85 -> R.string.comp_score_excellent
+        s >= 70 -> R.string.comp_score_good
+        s >= 50 -> R.string.comp_score_fair
+        else -> R.string.comp_score_poor
+    }
+)
 
 fun scoreColor(s: Int): Color = when {
     s >= 85 -> Green
