@@ -63,6 +63,12 @@
     <string name="nut_carbs_g">Carbs g</string>
     <string name="nut_fat_g">Fat g</string>
     <string name="nut_fiber_g_optional">Fiber g (optional)</string>
+    <string name="nut_sugar_g">Sugar %1$d g</string>
+    <string name="nut_sodium_mg">Sodium %1$d mg</string>
+    <string name="nut_sugar_g_optional">Sugar g (optional)</string>
+    <string name="nut_sodium_mg_optional">Sodium mg (optional)</string>
+    <string name="nut_sugar_suffix"> · sugar %1$d g</string>
+    <string name="nut_sodium_suffix"> · sodium %1$d mg</string>
     <string name="nut_save_to_my_foods">Save to My foods</string>
     <string name="nut_delete_food">Delete this food</string>
     <string name="nut_daily_targets">Daily targets</string>

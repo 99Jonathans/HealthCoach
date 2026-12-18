@@ -63,6 +63,12 @@
     <string name="nut_carbs_g">Kohlenhydrate g</string>
     <string name="nut_fat_g">Fett g</string>
     <string name="nut_fiber_g_optional">Ballaststoffe g (optional)</string>
+    <string name="nut_sugar_g">Zucker %1$d g</string>
+    <string name="nut_sodium_mg">Natrium %1$d mg</string>
+    <string name="nut_sugar_g_optional">Zucker g (optional)</string>
+    <string name="nut_sodium_mg_optional">Natrium mg (optional)</string>
+    <string name="nut_sugar_suffix"> · Zucker %1$d g</string>
+    <string name="nut_sodium_suffix"> · Natrium %1$d mg</string>
     <string name="nut_save_to_my_foods">In „Meine Lebensmittel“ speichern</string>
     <string name="nut_delete_food">Dieses Essen löschen</string>
     <string name="nut_daily_targets">Tagesziele</string>

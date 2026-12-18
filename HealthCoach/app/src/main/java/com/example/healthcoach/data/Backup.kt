@@ -66,6 +66,7 @@ object Backup {
                     add(buildJsonObject {
                         put("id", x.id); put("date", x.date); put("text", x.text); put("kcal", x.kcal); put("protein", x.protein)
                         put("carbs", x.carbs); put("fat", x.fat); put("fiber", x.fiber); put("meal", x.meal)
+                        put("sugar", x.sugar); put("sodium", x.sodium)
                     })
                 }
             })
@@ -135,7 +136,8 @@ object Backup {
         }
         val food = arr("food").map {
             Food(id = it.l("id"), date = it.s("date"), text = it.s("text"), kcal = it.i("kcal"), protein = it.i("protein"),
-                carbs = it.i("carbs"), fat = it.i("fat"), meal = it.s("meal").ifBlank { "snack" }, fiber = it.i("fiber"))
+                carbs = it.i("carbs"), fat = it.i("fat"), meal = it.s("meal").ifBlank { "snack" }, fiber = it.i("fiber"),
+                sugar = it.i("sugar"), sodium = it.i("sodium"))
         }
         val water = arr("water").map { WaterEntry(it.l("id"), it.s("date"), it.i("amountMl"), it.l("ts")) }
         val reports = arr("reports").map {
@@ -168,8 +170,8 @@ object Backup {
     suspend fun exportFoodCsv(ctx: Context, uri: Uri): String = withContext(Dispatchers.IO) {
         val food = AppDb.get(ctx).dao().allFood()
         fun q(s: String) = "\"" + s.replace("\"", "\"\"") + "\""
-        val sb = StringBuilder("date,meal,name,kcal,protein_g,carbs_g,fat_g,fiber_g\n")
-        food.forEach { sb.append("${it.date},${it.meal},${q(it.text)},${it.kcal},${it.protein},${it.carbs},${it.fat},${it.fiber}\n") }
+        val sb = StringBuilder("date,meal,name,kcal,protein_g,carbs_g,fat_g,fiber_g,sugar_g,sodium_mg\n")
+        food.forEach { sb.append("${it.date},${it.meal},${q(it.text)},${it.kcal},${it.protein},${it.carbs},${it.fat},${it.fiber},${it.sugar},${it.sodium}\n") }
         ctx.contentResolver.openOutputStream(uri, "wt")?.use { it.write(sb.toString().toByteArray()) }
             ?: error(ctx.getString(R.string.data_could_not_open_file))
         ctx.getString(R.string.data_food_csv_exported, food.size)

@@ -30,6 +30,9 @@ data class Food(
     /** breakfast | lunch | dinner | snack */
     val meal: String = "snack",
     val fiber: Int = 0,
+    /** optional secondary nutrients: sugar in g, sodium in mg */
+    val sugar: Int = 0,
+    val sodium: Int = 0,
     /** id of the NutritionRecord written to Health Connect (export), null if not exported */
     val hcId: String? = null
 )

@@ -370,9 +370,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun addFood(
         name: String, kcal: Int, protein: Int, carbs: Int, fat: Int,
-        meal: String = suggestedMeal(), date: LocalDate = selectedDate.value, fiber: Int = 0
+        meal: String = suggestedMeal(), date: LocalDate = selectedDate.value, fiber: Int = 0,
+        sugar: Int = 0, sodium: Int = 0
     ) = viewModelScope.launch {
-        Repo.addFood(ctx, Food(date = date.toString(), text = name, kcal = kcal, protein = protein, carbs = carbs, fat = fat, fiber = fiber, meal = meal))
+        Repo.addFood(ctx, Food(date = date.toString(), text = name, kcal = kcal, protein = protein, carbs = carbs, fat = fat, fiber = fiber, meal = meal, sugar = sugar, sodium = sodium))
     }
 
     fun quickAdd(f: Food) = addFood(f.text, f.kcal, f.protein, f.carbs, f.fat, suggestedMeal(), fiber = f.fiber)
