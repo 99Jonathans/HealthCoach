@@ -57,6 +57,7 @@ class BackupTest {
         t.put("t_kcal", 2600L); t.put("t_protein", 160L); t.put("t_carbs", 280L); t.put("t_fat", 80L)
         t.put("water_goal", 2500L); t.put("weight_goal", 785L); t.put("fast_goal", 960L)
         t.put("rem_meals", 1L); t.put("rem_water", 1L); t.put("rem_wi", 2L)
+        t.put("step_goal", 12000L); t.put("sleep_goal", 450L); t.put("height_cm", 182L); t.put("workout_goal", 5L)
         t.put("style_general", "detailed")
     }
 
@@ -109,6 +110,47 @@ class BackupTest {
         assertEquals(2500L, t.long("water_goal")); assertEquals(785L, t.long("weight_goal")); assertEquals(960L, t.long("fast_goal"))
         assertEquals(1L, t.long("rem_meals")); assertEquals(1L, t.long("rem_water")); assertEquals(2L, t.long("rem_wi"))
         assertEquals("detailed", t.str("style_general"))
+        assertEquals(12000L, t.long("step_goal")); assertEquals(450L, t.long("sleep_goal"))
+        assertEquals(182L, t.long("height_cm")); assertEquals(5L, t.long("workout_goal"))
+        assertEquals(12000, stepGoalSteps(ctx)); assertEquals(450, sleepGoalMinutes(ctx))
+        assertEquals(182, heightCentimeters(ctx)); assertEquals(5, workoutGoalSessions(ctx))
+    }
+
+    @Test
+    fun restoreOverwritesChangedGoalsAndClearsHeight() = runBlocking {
+        val t = Tokens(ctx)
+        t.put("step_goal", 12000L); t.put("sleep_goal", 450L); t.put("height_cm", 182L); t.put("workout_goal", 5L)
+        val file = File(ctx.cacheDir, "backup-goals.json")
+        file.delete()
+        Backup.exportJson(ctx, Uri.fromFile(file))
+
+        // User changes all goals after the backup (and removes the height).
+        t.put("step_goal", 8000L); t.put("sleep_goal", 420L); t.put("height_cm", 0L); t.put("workout_goal", 2L)
+        assertTrue(heightCentimeters(ctx) == null)
+
+        Backup.restoreJson(ctx, Uri.fromFile(file))
+        assertEquals(12000, stepGoalSteps(ctx)); assertEquals(450, sleepGoalMinutes(ctx))
+        assertEquals(182, heightCentimeters(ctx)); assertEquals(5, workoutGoalSessions(ctx))
+
+        // A backup with height "not set" (0) clears the height again.
+        t.put("height_cm", 0L)
+        file.delete()
+        Backup.exportJson(ctx, Uri.fromFile(file))
+        t.put("height_cm", 175L)
+        Backup.restoreJson(ctx, Uri.fromFile(file))
+        assertTrue(heightCentimeters(ctx) == null)
+    }
+
+    @Test
+    fun oldBackupWithoutGoalsKeepsCurrentGoals() = runBlocking {
+        val t = Tokens(ctx)
+        t.put("step_goal", 11000L); t.put("sleep_goal", 420L); t.put("height_cm", 178L); t.put("workout_goal", 4L)
+        val file = File(ctx.cacheDir, "backup-no-goals.json")
+        file.writeText("""{"app":"HealthCoach","schema":8,"exportedAt":1,"profile":"","targets":{"t_kcal":0,"t_protein":0,"t_carbs":0,"t_fat":0},"settings":{"water_goal":2500},"daily":[],"body":[],"workouts":[],"water":[],"reports":[],"customFoods":[],"templates":[],"threads":[],"chats":[],"routines":[],"fasts":[],"food":[]}""".trimIndent())
+        Backup.restoreJson(ctx, Uri.fromFile(file))
+        assertEquals(11000, stepGoalSteps(ctx)); assertEquals(420, sleepGoalMinutes(ctx))
+        assertEquals(178, heightCentimeters(ctx)); assertEquals(4, workoutGoalSessions(ctx))
+        assertEquals(2500, waterGoalMl(ctx))
     }
 
     @Test

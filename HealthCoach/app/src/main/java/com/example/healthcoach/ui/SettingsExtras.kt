@@ -20,6 +20,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.core.content.ContextCompat
 import androidx.health.connect.client.PermissionController
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.healthcoach.MainViewModel
 import com.example.healthcoach.R
 import com.example.healthcoach.data.HcExport
 import com.example.healthcoach.data.Tokens
@@ -125,16 +127,18 @@ private fun TimeDialog(initial: Int, onDismiss: () -> Unit, onPick: (Int) -> Uni
 
 /** Meal + water reminders (WorkManager). Times, interval and active hours are customisable. */
 @Composable
-fun ReminderCard() {
+fun ReminderCard(vm: MainViewModel) {
     val ctx = LocalContext.current
     val t = remember { Tokens(ctx) }
-    var meals by remember { mutableStateOf(t.long("rem_meals") == 1L) }
-    var water by remember { mutableStateOf(t.long("rem_water") == 1L) }
-    var m1 by remember { mutableStateOf(t.intOr("rem_m1", 720)) }
-    var m2 by remember { mutableStateOf(t.intOr("rem_m2", 1080)) }
-    var ws by remember { mutableStateOf(t.intOr("rem_ws", 540)) }
-    var we by remember { mutableStateOf(t.intOr("rem_we", 1260)) }
-    var wi by remember { mutableStateOf(t.intOr("rem_wi", 2)) }
+    // Reload after a backup restore changed the reminder settings.
+    val epoch by vm.dataEpoch.collectAsStateWithLifecycle()
+    var meals by remember(epoch) { mutableStateOf(t.long("rem_meals") == 1L) }
+    var water by remember(epoch) { mutableStateOf(t.long("rem_water") == 1L) }
+    var m1 by remember(epoch) { mutableStateOf(t.intOr("rem_m1", 720)) }
+    var m2 by remember(epoch) { mutableStateOf(t.intOr("rem_m2", 1080)) }
+    var ws by remember(epoch) { mutableStateOf(t.intOr("rem_ws", 540)) }
+    var we by remember(epoch) { mutableStateOf(t.intOr("rem_we", 1260)) }
+    var wi by remember(epoch) { mutableStateOf(t.intOr("rem_wi", 2)) }
     var picking by remember { mutableStateOf<String?>(null) }
     val notifPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     fun askNotifications() {

@@ -73,6 +73,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val sleepGoal = MutableStateFlow(sleepGoalMinutes(ctx))
     val heightCm = MutableStateFlow(heightCentimeters(ctx))
     val workoutGoal = MutableStateFlow(workoutGoalSessions(ctx))
+    /** bumps after a backup restore so screens reading Tokens directly reload their state */
+    val dataEpoch = MutableStateFlow(0)
     /** goal weight in kg (null = no goal set) */
     val weightGoal = MutableStateFlow(readWeightGoal())
     val activeFast = dao.activeFast().state(null)
@@ -625,6 +627,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             Reminders.reschedule(ctx)
             Repo.refreshWidget(ctx)
             dao.activeFastNow()?.let { FastReminder.schedule(ctx, it) }
+            dataEpoch.value += 1
             result
         } catch (e: Exception) { ctx.getString(R.string.data_restore_failed, e.message?.take(100).orEmpty()) }
         messages.tryEmit(msg)

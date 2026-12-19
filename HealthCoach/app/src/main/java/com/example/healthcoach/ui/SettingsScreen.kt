@@ -129,7 +129,7 @@ fun SettingsScreen(vm: MainViewModel) {
         }
         item { ExportCard() }
         item { GoalsCard(vm) }
-        item { ReminderCard() }
+        item { ReminderCard(vm) }
         item { BackupCard(vm) }
         item {
             Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = Surf)) {
