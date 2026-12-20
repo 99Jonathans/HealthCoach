@@ -85,6 +85,9 @@
         <!-- rest timer notification: Skip action -->
         <receiver android:name=".notify.RestTimerReceiver" android:exported="false" />
 
+        <!-- evening check actions: one-tap snack logging and snooze -->
+        <receiver android:name=".notify.ReminderActionReceiver" android:exported="false" />
+
         <!-- home-screen widget -->
         <receiver android:name=".widget.HealthWidgetReceiver" android:exported="true" android:label="@string/widget_label">
             <intent-filter>

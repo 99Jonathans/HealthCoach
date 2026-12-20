@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="report_copy">Copy</string>
+    <string name="report_copied">Copied</string>
+    <string name="report_share">Share</string>
+    <string name="chat_share_thread">Share chat</string>
+    <string name="share_chooser_title">Share with…</string>
+    <string name="share_role_you">You</string>
+    <string name="share_role_coach">Coach</string>
+    <string name="nut_fast_custom">Custom…</string>
+    <string name="nut_fast_custom_title">Custom fasting goal</string>
+    <string name="nut_fast_hours">Hours</string>
+    <string name="nut_fast_minutes">Minutes</string>
+    <string name="nut_fast_custom_hint">Goal between 10:00 and 23:00.</string>
+</resources>

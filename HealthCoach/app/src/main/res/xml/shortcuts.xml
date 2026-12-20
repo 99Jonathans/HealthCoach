@@ -14,6 +14,34 @@
         </intent>
     </shortcut>
     <shortcut
+        android:shortcutId="log_water"
+        android:enabled="true"
+        android:icon="@drawable/ic_tile_water"
+        android:shortcutShortLabel="@string/shortcut_water"
+        android:shortcutLongLabel="@string/shortcut_water_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.example.healthcoach"
+            android:targetClass="com.example.healthcoach.ui.MainActivity">
+            <extra android:name="tab" android:value="1" />
+            <extra android:name="action" android:value="water" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:shortcutId="log_label"
+        android:enabled="true"
+        android:icon="@drawable/ic_tile_water"
+        android:shortcutShortLabel="@string/shortcut_label"
+        android:shortcutLongLabel="@string/shortcut_label_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.example.healthcoach"
+            android:targetClass="com.example.healthcoach.ui.MainActivity">
+            <extra android:name="tab" android:value="1" />
+            <extra android:name="action" android:value="label" />
+        </intent>
+    </shortcut>
+    <shortcut
         android:shortcutId="ask_coach"
         android:enabled="true"
         android:icon="@drawable/ic_tile_water"

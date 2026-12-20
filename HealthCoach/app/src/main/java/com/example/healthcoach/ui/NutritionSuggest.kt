@@ -10,7 +10,10 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -81,16 +84,23 @@ fun NutritionFitCard(
     val remProtein = (targets.protein - eatenProtein - plannedProtein).coerceAtLeast(0)
     val remFiber = (targets.fiber - eatenFiber - plannedFiber).coerceAtLeast(0)
     val suggestions = remember(recent, favorites, history, remKcal, remProtein, remFiber) {
-        suggestFoods(buildFoodOptions(favorites, recent, history), remKcal, remProtein, remFiber, snackMode = false, max = 3)
+        suggestFoods(buildFoodOptions(favorites, recent, history), remKcal, remProtein, remFiber, snackMode = false, max = 5)
     }
+    var index by remember(suggestions) { mutableStateOf(0) }
     if (suggestions.isEmpty()) return
+    val current = suggestions[index % suggestions.size]
     AppCard(title = stringResource(R.string.sug_fit_title), accent = accent) {
         Text(stringResource(R.string.sug_fit_sub, "%,d".format(remKcal), remProtein, remFiber), color = Muted, fontSize = 12.sp)
-        SuggestionList(suggestions, accent, onLog)
-        TextButton(onClick = onAsk, contentPadding = PaddingValues(horizontal = 0.dp)) {
-            Icon(Icons.Filled.AutoAwesome, null, Modifier.size(15.dp))
-            Spacer(Modifier.width(6.dp))
-            Text(stringResource(R.string.sug_ask_ai), fontSize = 12.sp)
+        SuggestionList(listOf(current), accent, onLog)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            if (suggestions.size > 1) TextButton(
+                onClick = { index = (index + 1) % suggestions.size }, contentPadding = PaddingValues(horizontal = 0.dp)
+            ) { Text(stringResource(R.string.plan_next_suggestion), fontSize = 12.sp) }
+            TextButton(onClick = onAsk, contentPadding = PaddingValues(horizontal = 0.dp)) {
+                Icon(Icons.Filled.AutoAwesome, null, Modifier.size(15.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(stringResource(R.string.sug_ask_ai), fontSize = 12.sp)
+            }
         }
     }
 }
@@ -103,16 +113,23 @@ fun EveningSnackCard(
     accent: Color = Purple, onLog: (Suggestion) -> Unit, onAsk: () -> Unit
 ) {
     val suggestions = remember(recent, favorites, history, remKcal, remProtein, remFiber) {
-        suggestFoods(buildFoodOptions(favorites, recent, history), remKcal, remProtein, remFiber, snackMode = true, max = 2)
+        suggestFoods(buildFoodOptions(favorites, recent, history), remKcal, remProtein, remFiber, snackMode = true, max = 5)
     }
+    var index by remember(suggestions) { mutableStateOf(0) }
     if (suggestions.isEmpty()) return
+    val current = suggestions[index % suggestions.size]
     AppCard(title = stringResource(R.string.sug_snack_title), accent = accent) {
         Text(stringResource(R.string.sug_snack_sub, "%,d".format(remKcal), remProtein), color = Muted, fontSize = 12.sp)
-        SuggestionList(suggestions, accent, onLog)
-        TextButton(onClick = onAsk, contentPadding = PaddingValues(horizontal = 0.dp)) {
-            Icon(Icons.Filled.AutoAwesome, null, Modifier.size(15.dp))
-            Spacer(Modifier.width(6.dp))
-            Text(stringResource(R.string.sug_ask_ai), fontSize = 12.sp)
+        SuggestionList(listOf(current), accent, onLog)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            if (suggestions.size > 1) TextButton(
+                onClick = { index = (index + 1) % suggestions.size }, contentPadding = PaddingValues(horizontal = 0.dp)
+            ) { Text(stringResource(R.string.plan_next_suggestion), fontSize = 12.sp) }
+            TextButton(onClick = onAsk, contentPadding = PaddingValues(horizontal = 0.dp)) {
+                Icon(Icons.Filled.AutoAwesome, null, Modifier.size(15.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(stringResource(R.string.sug_ask_ai), fontSize = 12.sp)
+            }
         }
     }
 }

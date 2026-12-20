@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="plan_eaten_action">Eaten</string>
+    <string name="plan_edit_values">Adjust values per 100 g</string>
+    <string name="plan_edit_values_hide">Hide values per 100 g</string>
+    <string name="plan_next_suggestion">Another idea</string>
+    <string name="plan_recipes_title">My recipes</string>
+    <string name="plan_recipes_empty">No recipes yet. Add one by hand or with AI.</string>
+    <string name="plan_recipe_sub">%1$d kcal · P %2$d g · C %3$d g · F %4$d g · %5$d servings</string>
+    <string name="plan_half">½ portion</string>
+    <string name="plan_one">1 portion</string>
+    <string name="plan_two">2 portions</string>
+    <string name="plan_recipe_saved_text">The full recipe text is saved too. You can log ½, 1 or 2 portions.</string>
+    <string name="plan_custom_amount">+ Custom amount</string>
+    <string name="plan_custom_amount_title">Custom water amount</string>
+    <string name="plan_custom_amount_label">Amount (ml)</string>
+</resources>

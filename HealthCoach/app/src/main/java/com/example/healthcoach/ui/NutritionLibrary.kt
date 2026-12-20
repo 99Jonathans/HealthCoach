@@ -1,5 +1,6 @@
 package com.example.healthcoach.ui
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -23,6 +24,7 @@ import com.example.healthcoach.MainViewModel
 import com.example.healthcoach.R
 import com.example.healthcoach.data.CustomFood
 import com.example.healthcoach.data.MealTemplate
+import com.example.healthcoach.data.SavedRecipe
 import com.example.healthcoach.data.decodeItems
 import com.example.healthcoach.data.mealLabel
 
@@ -51,9 +53,10 @@ private fun LibraryRow(
 /** Favorite foods + meal templates; tap + to log, delete shows an Undo in the snackbar. */
 @Composable
 fun MyFoodsDialog(
-    custom: List<CustomFood>, templates: List<MealTemplate>,
+    custom: List<CustomFood>, templates: List<MealTemplate>, recipes: List<SavedRecipe>,
     onToggleFavorite: (CustomFood) -> Unit,
     onLogCustom: (CustomFood) -> Unit, onDeleteCustom: (CustomFood) -> Unit,
+    onLogRecipe: (SavedRecipe, Double) -> Unit, onDeleteRecipe: (SavedRecipe) -> Unit,
     onApplyTemplate: (MealTemplate) -> Unit, onDeleteTemplate: (MealTemplate) -> Unit,
     onNewRecipe: () -> Unit, onNewRecipeAi: () -> Unit, onDismiss: () -> Unit
 ) {
@@ -67,6 +70,39 @@ fun MyFoodsDialog(
                 Column {
                     TextButton(onClick = onNewRecipe, contentPadding = PaddingValues(0.dp)) { Text(stringResource(R.string.nut_new_recipe)) }
                     TextButton(onClick = onNewRecipeAi, contentPadding = PaddingValues(0.dp)) { Text(stringResource(R.string.nut_new_recipe_ai)) }
+                }
+                HorizontalDivider()
+                SectionTitle(stringResource(R.string.plan_recipes_title))
+                if (recipes.isEmpty())
+                    Text(stringResource(R.string.plan_recipes_empty), color = Muted, fontSize = 13.sp)
+                recipes.forEach { r ->
+                    var open by remember(r.name) { mutableStateOf(false) }
+                    Column(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f).clickable { open = !open }) {
+                                Text(r.name, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                Text(
+                                    stringResource(R.string.plan_recipe_sub, r.kcal, r.protein, r.carbs, r.fat, r.servings),
+                                    color = Muted, fontSize = 12.sp
+                                )
+                            }
+                            IconButton(onClick = { onDeleteRecipe(r) }) {
+                                Icon(Icons.Filled.Delete, stringResource(R.string.common_delete), tint = Muted)
+                            }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            listOf(
+                                0.5 to R.string.plan_half, 1.0 to R.string.plan_one, 2.0 to R.string.plan_two
+                            ).forEach { (portions, label) ->
+                                AssistChip(onClick = { onLogRecipe(r, portions) }, label = { Text(stringResource(label), fontSize = 11.sp) })
+                            }
+                        }
+                        if (open && r.text.isNotBlank()) Text(
+                            r.text.take(1500) + if (r.text.length > 1500) "…" else "",
+                            color = Muted, fontSize = 11.sp
+                        )
+                    }
+                    HorizontalDivider(color = Line.copy(alpha = 0.5f))
                 }
                 SectionTitle(stringResource(R.string.nut_meal_templates))
                 if (templates.isEmpty())
@@ -116,7 +152,7 @@ fun NameDialog(title: String, initial: String, onDismiss: () -> Unit, onSave: (S
  * Saved as a favorite food with the per-serving values.
  */
 @Composable
-fun RecipeDialog(onDismiss: () -> Unit, onSave: (String, Int, Int, Int, Int, Int) -> Unit) {
+fun RecipeDialog(onDismiss: () -> Unit, onSave: (String, Int, Int, Int, Int, Int, Int, String) -> Unit) {
     var name by remember { mutableStateOf("") }
     var servings by remember { mutableStateOf("1") }
     var lines by remember { mutableStateOf("") }
@@ -150,7 +186,7 @@ fun RecipeDialog(onDismiss: () -> Unit, onSave: (String, Int, Int, Int, Int, Int
         },
         confirmButton = {
             TextButton(enabled = name.isNotBlank() && rows.isNotEmpty(), onClick = {
-                onSave(name.trim(), per(0), per(1), per(2), per(3), per(4)); onDismiss()
+                onSave(name.trim(), n, per(0), per(1), per(2), per(3), per(4), lines.trim()); onDismiss()
             }) { Text(stringResource(R.string.common_save)) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_cancel)) } }
@@ -189,12 +225,17 @@ fun RecipeAiDialog(vm: MainViewModel, onDismiss: () -> Unit) {
                         stringResource(R.string.nut_recipe_ai_macros, d.kcal.toString(), d.protein, d.carbs, d.fat, d.fiber, d.servings),
                         color = Green, fontSize = 13.sp
                     )
+                    Text(stringResource(R.string.plan_recipe_saved_text), color = Muted, fontSize = 11.sp)
                 }
             }
         },
         confirmButton = {
             val d = draft
-            if (d != null) TextButton(onClick = { vm.saveRecipeDraft(d); onDismiss() }) { Text(stringResource(R.string.common_save)) }
+            if (d != null) TextButton(onClick = {
+                vm.saveRecipeFull(d.name, d.servings, d.kcal, d.protein, d.carbs, d.fat, d.fiber, input = vm.recipeInput.value)
+                vm.clearRecipeDraft()
+                onDismiss()
+            }) { Text(stringResource(R.string.common_save)) }
             else TextButton(enabled = input.trim().length >= 20 && !loading, onClick = { vm.importRecipe(input) }) {
                 Text(stringResource(R.string.nut_recipe_ai_run))
             }

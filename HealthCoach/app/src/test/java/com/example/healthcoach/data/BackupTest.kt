@@ -61,6 +61,11 @@ class BackupTest {
         t.put("rem_meals", 1L); t.put("rem_water", 1L); t.put("rem_wi", 2L)
         t.put("step_goal", 12000L); t.put("sleep_goal", 450L); t.put("height_cm", 182L); t.put("workout_goal", 5L)
         t.put("style_general", "detailed")
+        t.put("rem_planned", 1L); t.put("rem_pt", 1000L); t.put("rem_workout", 1L); t.put("rem_wt", 1020L); t.put("rem_wd", 42L)
+        t.put("auto_backup", 1L); t.put("birth_year", 1995L); t.put("activity_level", 2L)
+        t.put("sex", "m"); t.put("activity", "moderate")
+        t.put("recipes_json", "[{\"name\":\"Oats bowl\",\"servings\":2,\"kcal\":350,\"text\":\"Mix oats\"}]")
+        t.put("ai_key", "sk-must-not-leave"); t.put("ai_base", "https://ai.example.com"); t.put("ai_model", "custom-model")
     }
 
     @Test
@@ -70,6 +75,8 @@ class BackupTest {
         file.delete()
         Backup.exportJson(ctx, Uri.fromFile(file))
         assertTrue(file.exists() && file.length() > 0)
+        val exported = file.readText()
+        assertTrue(!exported.contains("sk-must-not-leave") && !exported.contains("ai_key"))
 
         runBlocking(Dispatchers.IO) { AppDb.get(ctx).clearAllTables() }
         clearPrefs()
@@ -121,6 +128,13 @@ class BackupTest {
         assertEquals(182L, t.long("height_cm")); assertEquals(5L, t.long("workout_goal"))
         assertEquals(12000, stepGoalSteps(ctx)); assertEquals(450, sleepGoalMinutes(ctx))
         assertEquals(182, heightCentimeters(ctx)); assertEquals(5, workoutGoalSessions(ctx))
+        assertEquals(1L, t.long("rem_planned")); assertEquals(1000L, t.long("rem_pt"))
+        assertEquals(1L, t.long("rem_workout")); assertEquals(1020L, t.long("rem_wt")); assertEquals(42L, t.long("rem_wd"))
+        assertEquals(1L, t.long("auto_backup")); assertEquals(1995L, t.long("birth_year")); assertEquals(2L, t.long("activity_level"))
+        assertEquals("m", t.str("sex")); assertEquals("moderate", t.str("activity"))
+        assertTrue(t.str("recipes_json")!!.contains("Oats bowl"))
+        // The AI key from the backup file is never restored, and must not have been exported.
+        assertTrue(t.str("ai_key").isNullOrBlank())
     }
 
     @Test
@@ -199,6 +213,66 @@ class BackupTest {
         assertEquals(0L, t.long("rem_meals"))
         assertEquals(0L, t.long("weight_goal"))
         assertEquals("/data/photo.jpg", dao.allChats().first { it.content == "Lunch" }.imagePath)
+    }
+
+    @Test
+    fun replaceRestoreDeletesExtraDataAndKeepsLocalAiKey() = runBlocking {
+        seed()
+        val file = File(ctx.cacheDir, "backup-replace.json")
+        file.delete()
+        Backup.exportJson(ctx, Uri.fromFile(file))
+
+        // After the backup: extra rows, changed profile and a locally entered AI key.
+        dao.addFood(Food(date = "2026-12-20", text = "Extra meal", kcal = 500, protein = 0, carbs = 0, fat = 0, meal = "dinner"))
+        dao.addWater(WaterEntry(date = "2026-12-20", amountMl = 750, ts = 1L))
+        val t = Tokens(ctx)
+        t.put("profile", "changed")
+        t.put("ai_key", "sk-local-key"); t.put("ai_base", "https://local.example.com"); t.put("ai_model", "local-model")
+        File(ctx.filesDir, "chat_images").mkdirs()
+        File(ctx.filesDir, "chat_images/old.jpg").writeText("x")
+
+        Backup.restoreJson(ctx, Uri.fromFile(file), replace = true)
+
+        val foods = dao.allFood()
+        assertEquals(3, foods.size)
+        assertTrue(foods.none { it.text == "Extra meal" })
+        assertEquals(250, dao.allWater().single().amountMl)
+        assertEquals("31M, 182 cm, lean bulk", t.str("profile"))
+        assertEquals(1, dao.allThreads().size)
+        assertEquals(2, dao.allChats().size)
+        assertTrue(!File(ctx.filesDir, "chat_images/old.jpg").exists())
+        // Local AI settings survive a replace-restore and are not taken from the backup.
+        assertEquals("sk-local-key", t.str("ai_key"))
+        assertEquals("https://local.example.com", t.str("ai_base"))
+        assertEquals("local-model", t.str("ai_model"))
+    }
+
+    @Test
+    fun mergeRestoreKeepsExtraData() = runBlocking {
+        seed()
+        val file = File(ctx.cacheDir, "backup-merge.json")
+        file.delete()
+        Backup.exportJson(ctx, Uri.fromFile(file))
+        dao.addFood(Food(date = "2026-12-20", text = "Extra meal", kcal = 500, protein = 0, carbs = 0, fat = 0, meal = "dinner"))
+        Backup.restoreJson(ctx, Uri.fromFile(file), replace = false)
+        assertEquals(4, dao.allFood().size)
+    }
+
+    @Test
+    fun wipeAllClearsDataSettingsFilesAndAiKey() = runBlocking {
+        seed()
+        val img = File(ctx.filesDir, "chat_images/a.jpg").apply { parentFile?.mkdirs(); writeText("x") }
+        val f = File(ctx.filesDir, "chat_files/a.txt").apply { parentFile?.mkdirs(); writeText("x") }
+        val p = File(ctx.cacheDir, "photos/a.jpg").apply { parentFile?.mkdirs(); writeText("x") }
+        Backup.wipeAll(ctx)
+        assertTrue(dao.allFood().isEmpty()); assertTrue(dao.allWater().isEmpty()); assertTrue(dao.allWorkoutsList().isEmpty())
+        assertTrue(dao.allReports().isEmpty()); assertTrue(dao.allCustom().isEmpty()); assertTrue(dao.allThreads().isEmpty())
+        assertTrue(dao.allChats().isEmpty()); assertTrue(dao.allRoutines().isEmpty()); assertTrue(dao.allFasts().isEmpty())
+        assertTrue(dao.allPortions().isEmpty()); assertTrue(dao.allBody().isEmpty()); assertTrue(dao.allDaily().isEmpty())
+        println("imgExists=" + img.exists())
+        assertTrue(!img.exists() && !f.exists() && !p.exists())
+        val t = Tokens(ctx)
+        assertTrue(t.str("profile") == null && t.str("ai_key") == null && t.long("t_kcal") == 0L)
     }
 
     @Test

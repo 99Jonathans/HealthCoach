@@ -123,10 +123,10 @@ ACTIONS - you can change the app data by appending tags on their own lines at th
 This includes PAST days: if the user talks about yesterday, a weekday or a date, set "date" to that ISO date (YYYY-MM-DD).
 Never explain or show the tag syntax to the user; describe the change in plain words instead.
 1) Add food the user ATE. Log EVERY product separately with its portion weight in grams and its macros for exactly that weight. State assumptions briefly. "date" is optional (default today):
-   <food>{"desc":"product name only","grams":0,"date":"YYYY-MM-DD","meal":"breakfast|lunch|dinner|snack","kcal":0,"protein":0,"carbs":0,"fat":0,"fiber":0,"sugar":0,"sodium":0}</food>
-   RULES for <food>: "desc" is the product name ONLY (no weight inside, e.g. "Chicken breast", "Whole-grain bread"); "grams" is the eaten amount in grams (drinks in ml); ALWAYS include "grams", "protein", "carbs" and "fat" (each in grams for that portion). kcal, protein, carbs and fat must all belong to the same portion. Never log only calories, never merge several products into one entry, and use 0 for a macro only when the food truly contains none.
-2) Edit an existing food entry (use its #id from the FOOD LOG; include only fields that change; "date" moves it to another day; "grams" changes the weight):
-   <edit_food>{"id":12,"date":"YYYY-MM-DD","desc":"...","grams":200,"meal":"lunch","kcal":0,"protein":0,"carbs":0,"fat":0,"fiber":0}</edit_food>
+   <food>{"desc":"product name only","grams":0,"date":"YYYY-MM-DD","meal":"breakfast|lunch|dinner|snack","planned":false,"kcal":0,"protein":0,"carbs":0,"fat":0,"fiber":0,"sugar":0,"sodium":0}</food>
+   RULES for <food>: "desc" is the product name ONLY (no weight inside, e.g. "Chicken breast", "Whole-grain bread"); "grams" is the eaten amount in grams (drinks in ml); ALWAYS include "grams", "protein", "carbs" and "fat" (each in grams for that portion). kcal, protein, carbs and fat must all belong to the same portion. Never log only calories, never merge several products into one entry, and use 0 for a macro only when the food truly contains none. If the user only PLANS a meal or food for later (not eaten yet), set "planned":true; planned food has its own date (e.g. tomorrow) and does not count as eaten today.
+2) Edit an existing food entry (use its #id from the FOOD LOG; include only fields that change; "date" moves it to another day; "grams" changes the weight; "planned":false marks a planned entry as eaten):
+   <edit_food>{"id":12,"date":"YYYY-MM-DD","desc":"...","grams":200,"planned":false,"meal":"lunch","kcal":0,"protein":0,"carbs":0,"fat":0,"fiber":0}</edit_food>
 3) Delete a food entry the user wants removed:
    <delete_food>{"id":12}</delete_food>
 4) Log water the user drank (ml, 1-2000 per tag; "date" optional, past dates allowed):
@@ -216,8 +216,8 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
 
     private suspend fun completion(payload: JsonObject): String {
         if (!Net.isOnline(ctx)) throw UnknownHostException("offline")
-        val req = Request.Builder().url(BuildConfig.AI_BASE_URL.trimEnd('/') + "/chat/completions")
-            .header("Authorization", "Bearer ${BuildConfig.AI_API_KEY}")
+        val req = Request.Builder().url(AiConfig.read(ctx).baseUrl.trimEnd('/') + "/chat/completions")
+            .header("Authorization", "Bearer ${AiConfig.read(ctx).apiKey}")
             .post(payload.toString().toRequestBody("application/json".toMediaType())).build()
         val res = Http.json(req).jsonObject
         val choice = res["choices"]?.jsonArray?.firstOrNull()?.jsonObject ?: error("The AI returned no answer")
@@ -271,7 +271,8 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
                     sugar = j.num("sugar", "sugars", "sugar_g") ?: 0,
                     sodium = j.num("sodium", "sodium_mg", "salt_mg") ?: 0,
                     meal = mealOverride ?: normalizeMeal(j["meal"].str()) ?: suggestedMeal(),
-                    grams = (if (taggedGrams > 0) taggedGrams else fromName?.second ?: 0).coerceIn(0, 5000)
+                    grams = (if (taggedGrams > 0) taggedGrams else fromName?.second ?: 0).coerceIn(0, 5000),
+                    planned = (j["planned"] as? JsonPrimitive)?.booleanOrNull ?: false
                 )
                 Repo.addFood(ctx, f)
                 val shown = noteText(f)
@@ -297,6 +298,7 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
                     sugar = j.num("sugar", "sugars", "sugar_g") ?: old.sugar,
                     sodium = j.num("sodium", "sodium_mg", "salt_mg") ?: old.sodium,
                     grams = newGrams?.coerceIn(0, 5000) ?: old.grams,
+                    planned = (j["planned"] as? JsonPrimitive)?.booleanOrNull ?: old.planned,
                     meal = normalizeMeal(j["meal"].str()) ?: old.meal
                 )
                 Repo.updateFood(ctx, n)
@@ -452,8 +454,8 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
     private suspend fun completionStream(payload: JsonObject, onDelta: (String) -> Unit): String {
         if (!Net.isOnline(ctx)) throw UnknownHostException("offline")
         val body = buildJsonObject { payload.forEach { (k, v) -> put(k, v) }; put("stream", true) }
-        val req = Request.Builder().url(BuildConfig.AI_BASE_URL.trimEnd('/') + "/chat/completions")
-            .header("Authorization", "Bearer ${BuildConfig.AI_API_KEY}")
+        val req = Request.Builder().url(AiConfig.read(ctx).baseUrl.trimEnd('/') + "/chat/completions")
+            .header("Authorization", "Bearer ${AiConfig.read(ctx).apiKey}")
             .header("Accept", "text/event-stream")
             .post(body.toString().toRequestBody("application/json".toMediaType())).build()
         val call = Http.client.newCall(req)
@@ -502,7 +504,7 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
         threadId: Long, context: String, meal: String?, style: String, onDelta: ((String) -> Unit)? = null,
         dateOverride: String? = null
     ): String? {
-        if (BuildConfig.AI_API_KEY.isBlank()) {
+        if (AiConfig.read(ctx).apiKey.isBlank()) {
             storeError(threadId, context, ctx.getString(R.string.data_ai_no_key_short))
             return null
         }
@@ -523,7 +525,7 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
             val docText = if (attachmentPath != null && !FileUtil.isImagePath(attachmentPath)) FileUtil.readText(attachmentPath) else null
             val overrideDate = dateOverride
             val payload = buildJsonObject {
-                put("model", BuildConfig.AI_MODEL)
+                put("model", AiConfig.read(ctx).model)
                 put("temperature", 0.4)
                 put("messages", buildJsonArray {
                     add(buildJsonObject {
@@ -601,9 +603,9 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
 
     /** Short "daily briefing" for the Today tab. Not stored in any chat thread. */
     suspend fun briefing(): String {
-        check(BuildConfig.AI_API_KEY.isNotBlank()) { "No AI_API_KEY set in local.properties" }
+        check(AiConfig.read(ctx).apiKey.isNotBlank()) { "No AI_API_KEY set in local.properties" }
         val payload = buildJsonObject {
-            put("model", BuildConfig.AI_MODEL)
+            put("model", AiConfig.read(ctx).model)
             put("temperature", 0.5)
             put("messages", buildJsonArray {
                 add(buildJsonObject { put("role", "system"); put("content", buildSystemPrompt("general", null, actions = false)) })
@@ -623,9 +625,9 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
 
     /** Structured monthly report over the last 30 days. Not stored in a chat thread; callers save it to reports. */
     suspend fun monthlyReport(): String {
-        check(BuildConfig.AI_API_KEY.isNotBlank()) { "No AI_API_KEY set in local.properties" }
+        check(AiConfig.read(ctx).apiKey.isNotBlank()) { "No AI_API_KEY set in local.properties" }
         val payload = buildJsonObject {
-            put("model", BuildConfig.AI_MODEL)
+            put("model", AiConfig.read(ctx).model)
             put("temperature", 0.4)
             put("messages", buildJsonArray {
                 add(buildJsonObject { put("role", "system"); put("content", buildSystemPrompt("general", null, actions = false)) })
@@ -646,9 +648,9 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
 
     /** Structured report over the last 7 days (sleep, training, nutrition, water). Not stored in a chat thread. */
     suspend fun weeklyReport(): String {
-        check(BuildConfig.AI_API_KEY.isNotBlank()) { "No AI_API_KEY set in local.properties" }
+        check(AiConfig.read(ctx).apiKey.isNotBlank()) { "No AI_API_KEY set in local.properties" }
         val payload = buildJsonObject {
-            put("model", BuildConfig.AI_MODEL)
+            put("model", AiConfig.read(ctx).model)
             put("temperature", 0.4)
             put("messages", buildJsonArray {
                 add(buildJsonObject { put("role", "system"); put("content", buildSystemPrompt("general", null, actions = false)) })
@@ -680,10 +682,10 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
      * Tolerant to field name variants the model may use (carbohydrates, fat_g, serving, ...).
      */
     suspend fun readLabel(imagePath: String): Product {
-        check(BuildConfig.AI_API_KEY.isNotBlank()) { "No AI_API_KEY set in local.properties" }
+        check(AiConfig.read(ctx).apiKey.isNotBlank()) { "No AI_API_KEY set in local.properties" }
         val image = ImageUtil.fileBase64(imagePath) ?: error("Could not read the photo")
         val payload = buildJsonObject {
-            put("model", BuildConfig.AI_MODEL)
+            put("model", AiConfig.read(ctx).model)
             put("temperature", 0.0)
             put("messages", buildJsonArray {
                 add(buildJsonObject {
@@ -739,10 +741,10 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
 
     /** Turns a recipe text or web page into per-serving nutrition values (estimates when missing). */
     suspend fun recipeFromText(input: String): RecipeDraft {
-        check(BuildConfig.AI_API_KEY.isNotBlank()) { "No AI_API_KEY set in local.properties" }
+        check(AiConfig.read(ctx).apiKey.isNotBlank()) { "No AI_API_KEY set in local.properties" }
         val src = input.trim().take(14_000)
         val payload = buildJsonObject {
-            put("model", BuildConfig.AI_MODEL)
+            put("model", AiConfig.read(ctx).model)
             put("temperature", 0.2)
             put("messages", buildJsonArray {
                 add(buildJsonObject {
@@ -773,6 +775,19 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
             fat = i("fat", "fat_g", "fats").coerceIn(0, 300),
             fiber = i("fiber", "fibre", "fiber_g").coerceIn(0, 100)
         )
+    }
+
+    /** Small test request to check the key, endpoint and model from the settings. */
+    suspend fun testConnection(): String {
+        check(AiConfig.read(ctx).apiKey.isNotBlank()) { "AI_API_KEY is not set" }
+        val payload = buildJsonObject {
+            put("model", AiConfig.read(ctx).model)
+            put("temperature", 0.0)
+            put("messages", buildJsonArray {
+                add(buildJsonObject { put("role", "user"); put("content", "Reply with the single word OK.") })
+            })
+        }
+        return completion(payload).trim().take(60)
     }
 
     /** Reports and briefings are read-only: tags in the answer are stripped and never executed. */

@@ -33,6 +33,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.healthcoach.BuildConfig
 import com.example.healthcoach.MainViewModel
 import com.example.healthcoach.R
+import com.example.healthcoach.data.AiConfig
 import com.example.healthcoach.data.Tokens
 import com.example.healthcoach.sync.HealthConnectSource
 import com.example.healthcoach.widget.HealthWidgetReceiver
@@ -129,6 +130,8 @@ fun SettingsScreen(vm: MainViewModel) {
         item { GoalsCard(vm) }
         item { ReminderCard(vm) }
         item { BackupCard(vm) }
+        item { WipeCard(vm) }
+        item { AiSettingsCard(vm) }
         item {
             Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = Surf)) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -168,6 +171,7 @@ fun SettingsScreen(vm: MainViewModel) {
             Button(onClick = { vm.saveProfile(draft) }) { Text(stringResource(R.string.set_save_profile)) }
         }
         item { OutlinedButton(onClick = { vm.clearChat() }) { Text(stringResource(R.string.set_clear_chat)) } }
+        item { HelpAboutCard(vm) }
     }
 }
 
@@ -192,7 +196,7 @@ private fun DiagnosticsCard(vm: MainViewModel) {
     val notificationsOn = Build.VERSION.SDK_INT < 33 || runCatching {
         ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
     }.getOrDefault(false)
-    val aiReady = BuildConfig.AI_API_KEY.isNotBlank()
+    val aiReady = AiConfig.read(ctx).hasKey
     val hcLine = when {
         !c.hcAvailable -> stringResource(R.string.set_diag_hc_unavailable)
         c.hc -> stringResource(R.string.set_diag_hc_connected)

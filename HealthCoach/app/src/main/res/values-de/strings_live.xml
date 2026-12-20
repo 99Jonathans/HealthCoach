@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="live_title">Live-Training</string>
+    <string name="live_start">Live</string>
+    <string name="live_default_name">Training</string>
+    <string name="live_elapsed">Dauer: %1$s</string>
+    <string name="live_exercise">Übung</string>
+    <string name="live_weight_kg">kg</string>
+    <string name="live_reps">Wdh.</string>
+    <string name="live_add_set">Satz hinzufügen</string>
+    <string name="live_add_exercise">Übung hinzufügen</string>
+    <string name="live_add">Hinzufügen</string>
+    <string name="live_suggestions">Aus deinem Verlauf</string>
+    <string name="live_done">Erledigt</string>
+    <string name="live_remove">Übung entfernen</string>
+    <string name="live_rest">Pause nach einem Satz</string>
+    <string name="live_finish">Training speichern</string>
+    <string name="live_discard">Verwerfen</string>
+    <string name="live_discard_title">Training verwerfen?</string>
+    <string name="live_discard_note">Deine Sätze werden nicht gespeichert.</string>
+    <string name="live_discard_yes">Verwerfen</string>
+    <string name="live_kcal">Kalorien (optional)</string>
+    <string name="live_name">Name des Trainings</string>
+    <string name="live_need_exercise">Füge mindestens eine Übung mit Wiederholungen hinzu.</string>
+    <string name="live_stat_sets">Sätze</string>
+    <string name="live_stat_volume">Volumen</string>
+    <string name="live_stat_time">Zeit</string>
+    <string name="live_empty_hint">Füge unten deine Übungen hinzu. Tippe nach einem Satz auf den Kreis, um ihn als erledigt zu markieren. Dann startet die Pause.</string>
+    <string name="live_close">Schließen</string>
+</resources>

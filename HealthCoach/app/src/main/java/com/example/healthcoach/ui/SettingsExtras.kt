@@ -7,6 +7,8 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -141,6 +143,12 @@ fun ReminderCard(vm: MainViewModel) {
     var wi by remember(epoch) { mutableStateOf(t.intOr("rem_wi", 2)) }
     var evening by remember(epoch) { mutableStateOf(t.long("rem_evening") == 1L) }
     var et by remember(epoch) { mutableStateOf(t.intOr("rem_et", 1230)) }
+    var planned by remember(epoch) { mutableStateOf(t.long("rem_planned") == 1L) }
+    var pt by remember(epoch) { mutableStateOf(t.intOr("rem_pt", 1020)) }
+    var workout by remember(epoch) { mutableStateOf(t.long("rem_workout") == 1L) }
+    var wt by remember(epoch) { mutableStateOf(t.intOr("rem_wt", 1020)) }
+    var wd by remember(epoch) { mutableStateOf(if (t.str("rem_wd") == null) 0x1F else t.long("rem_wd").toInt()) }
+    val dayNames = remember { java.text.DateFormatSymbols.getInstance().shortWeekdays }
     var picking by remember { mutableStateOf<String?>(null) }
     val notifPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     fun askNotifications() {
@@ -176,14 +184,48 @@ fun ReminderCard(vm: MainViewModel) {
             evening = it; t.put("rem_evening", if (it) 1L else 0L); if (it) askNotifications(); Reminders.reschedule(ctx)
         }
         if (evening) TimeRow(stringResource(R.string.set_evening_time), et) { picking = "rem_et" }
+        HorizontalDivider()
+        SwitchRow(stringResource(R.string.set_planned_reminders), stringResource(R.string.set_planned_reminders_note), planned) {
+            planned = it; t.put("rem_planned", if (it) 1L else 0L); if (it) askNotifications(); Reminders.reschedule(ctx)
+        }
+        if (planned) TimeRow(stringResource(R.string.set_planned_time), pt) { picking = "rem_pt" }
+        HorizontalDivider()
+        SwitchRow(stringResource(R.string.set_workout_reminders), stringResource(R.string.set_workout_reminders_note), workout) {
+            workout = it; t.put("rem_workout", if (it) 1L else 0L); if (it) askNotifications(); Reminders.reschedule(ctx)
+        }
+        if (workout) {
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                // Monday = bit 0 .. Sunday = bit 6; Calendar short weekdays are Sunday = 1, Monday = 2 ...
+                for (i in 0..6) {
+                    val calDay = if (i == 6) 1 else i + 2
+                    FilterChip(
+                        selected = (wd and (1 shl i)) != 0,
+                        onClick = {
+                            wd = wd xor (1 shl i); t.put("rem_wd", wd.toLong()); Reminders.reschedule(ctx)
+                        },
+                        label = { Text(dayNames[calDay], fontSize = 11.sp) }
+                    )
+                }
+            }
+            TimeRow(stringResource(R.string.set_workout_time), wt) { picking = "rem_wt" }
+        }
     }
     picking?.let { key ->
         TimeDialog(
-            initial = when (key) { "rem_m1" -> m1; "rem_m2" -> m2; "rem_ws" -> ws; "rem_et" -> et; else -> we },
+            initial = when (key) {
+                "rem_m1" -> m1; "rem_m2" -> m2; "rem_ws" -> ws; "rem_et" -> et
+                "rem_pt" -> pt; "rem_wt" -> wt; else -> we
+            },
             onDismiss = { picking = null }
         ) { v ->
             t.put(key, v.toLong())
-            when (key) { "rem_m1" -> m1 = v; "rem_m2" -> m2 = v; "rem_ws" -> ws = v; "rem_et" -> et = v; else -> we = v }
+            when (key) {
+                "rem_m1" -> m1 = v; "rem_m2" -> m2 = v; "rem_ws" -> ws = v; "rem_et" -> et = v
+                "rem_pt" -> pt = v; "rem_wt" -> wt = v; else -> we = v
+            }
             Reminders.reschedule(ctx)
         }
     }

@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- KI-Einstellungen in der App -->
+    <string name="set_ai_title">KI-Verbindung</string>
+    <string name="set_ai_note">Trage hier deinen eigenen Key ein. Er wird verschlüsselt auf dem Handy gespeichert und nie in Backups geschrieben. Leere Felder nutzen die Standardwerte aus dem Build.</string>
+    <string name="set_ai_key">API-Key</string>
+    <string name="set_ai_key_set">Key gespeichert (verborgen)</string>
+    <string name="set_ai_key_missing">Kein Key gesetzt</string>
+    <string name="set_ai_base">Basis-URL</string>
+    <string name="set_ai_model">Modell</string>
+    <string name="set_ai_save">KI-Einstellungen speichern</string>
+    <string name="set_ai_test">Verbindung testen</string>
+    <string name="set_ai_testing">Teste…</string>
+    <string name="set_ai_reset">Auf Build-Standard zurücksetzen</string>
+    <string name="set_ai_saved">KI-Einstellungen gespeichert</string>
+    <string name="ai_test_ok">Verbindung klappt. Die KI antwortet: %1$s</string>
+    <string name="ai_test_failed">Verbindung fehlgeschlagen: %1$s</string>
+    <string name="set_ai_custom">Eigene Einstellungen aktiv</string>
+    <string name="set_ai_build">Build-Standard aktiv</string>
+
+    <!-- Hilfe und Über -->
+    <string name="set_about_title">Hilfe &amp; Über</string>
+    <string name="set_about_version">Health Coach %1$s (Build %2$d)</string>
+    <string name="set_help_food_title">Essen eintragen</string>
+    <string name="set_help_food_text">Tippe, scanne einen Barcode, fotografiere das Etikett oder die Mahlzeit. Geplante Mahlzeiten sind mit „Geplant“ markiert und zählen erst nach dem Tipp auf „Gegessen“.</string>
+    <string name="set_help_ai_title">KI-Coach</string>
+    <string name="set_help_ai_text">Jeder Tab hat einen eigenen Coach. Die KI braucht Internet und einen Key unter KI-Verbindung. Sie kann Essen, Wasser, Gewicht und Training loggen, aber nie aus Berichten.</string>
+    <string name="set_help_backup_title">Backup</string>
+    <string name="set_help_backup_text">Erstelle oft ein JSON-Backup. Das tägliche Auto-Backup liegt in Android/data/com.example.healthcoach/files/backups. Fotos sind nicht im Backup.</string>
+    <string name="set_help_health_title">Health Connect</string>
+    <string name="set_help_health_text">Verbinde Health Connect in den Einstellungen, um Schlaf, Schritte, Puls, Training, Gewicht und Körperfett zu holen. Essen und Wasser können zurückgeschrieben werden.</string>
+    <string name="set_help_privacy_title">Datenschutz</string>
+    <string name="set_help_privacy_text">Alle Gesundheitsdaten bleiben auf diesem Handy. Nur KI-Anfragen senden die nötigen Daten an deinen KI-Anbieter. Es gibt keine Cloud und kein Tracking.</string>
+    <string name="set_about_replay">Einführung erneut anzeigen</string>
+    <string name="set_about_done">Die Einführung erscheint beim nächsten Öffnen der App.</string>
+    <string name="set_about_licenses">Open Source: Kotlin, Jetpack Compose, Room, WorkManager, OkHttp, Glance, CameraX, ML Kit, PDFBox Android.</string>
+
+    <!-- Backup, Auto-Backup und Löschen -->
+    <string name="set_auto_backup">Tägliches Auto-Backup</string>
+    <string name="set_auto_backup_note">Speichert jeden Tag ein JSON-Backup in Android/data/com.example.healthcoach/files/backups und behält die neuesten 7 Dateien.</string>
+    <string name="set_auto_backup_now">Jetzt sichern</string>
+    <string name="set_auto_backup_last">Letztes Auto-Backup: %1$s</string>
+    <string name="set_auto_backup_never">Noch kein Auto-Backup</string>
+    <string name="set_restore_merge">Zusammenführen</string>
+    <string name="set_restore_replace">Alles ersetzen</string>
+    <string name="set_restore_choice_note">Zusammenführen behält Daten, die nicht im Backup sind. Ersetzen löscht zuerst alle aktuellen Daten und Einstellungen. Der KI-Key wird nie aus einem Backup wiederhergestellt.</string>
+    <string name="set_wipe_title">Alle Daten löschen</string>
+    <string name="set_wipe_note">Löscht alle Lebensmittel, Wasser, Trainings, Gesundheitsdaten, Chats, Fotos und Einstellungen von diesem Handy. Das kann nicht rückgängig gemacht werden.</string>
+    <string name="set_wipe_button">Alle Daten löschen…</string>
+    <string name="set_wipe_confirm">Wirklich alles löschen?</string>
+    <string name="set_wipe_confirm_note">Alle lokalen Daten und Einstellungen werden gelöscht und die Einführung erscheint wieder. Erstelle vorher ein Backup, wenn du unsicher bist.</string>
+    <string name="set_wipe_yes">Alles löschen</string>
+    <string name="data_wipe_done">Alle Daten gelöscht.</string>
+    <string name="data_wipe_failed">Löschen fehlgeschlagen: %1$s</string>
+    <string name="data_food_marked_planned">%1$s als geplant markiert.</string>
+    <string name="data_food_marked_eaten">%1$s als gegessen markiert.</string>
+
+    <!-- Erinnerungen: geplante Mahlzeit, Training -->
+    <string name="set_planned_reminders">Erinnerung an geplante Mahlzeit</string>
+    <string name="set_planned_reminders_note">Erinnert dich einmal am Tag, wenn heute noch geplante Mahlzeiten offen sind.</string>
+    <string name="set_planned_time">Erinnerungszeit</string>
+    <string name="set_workout_reminders">Trainings-Erinnerung</string>
+    <string name="set_workout_reminders_note">Erinnert dich an den gewählten Wochentagen.</string>
+    <string name="set_workout_time">Trainingszeit</string>
+    <string name="notify_planned_title">Geplante Mahlzeit ist noch offen</string>
+    <string name="notify_planned_text">Heute noch geplant: %1$s kcal (%2$d Einträge). Tippe für dein Tagebuch.</string>
+    <string name="notify_workout_title">Training heute</string>
+    <string name="notify_workout_text">Zeit für dein Training. Tippe für Training.</string>
+
+    <!-- Abend-Check Aktionen -->
+    <string name="notify_evening_log">%1$s eintragen</string>
+    <string name="notify_evening_log_generic">Snack eintragen</string>
+    <string name="notify_evening_snooze">Später (30 Min.)</string>
+
+    <!-- Widget -->
+    <string name="widget_planned">%1$d kcal geplant</string>
+
+    <!-- Shortcuts -->
+    <string name="shortcut_water">Wasser loggen</string>
+    <string name="shortcut_water_long">250 ml Wasser loggen</string>
+    <string name="shortcut_label">Etikett scannen</string>
+    <string name="shortcut_label_long">Nährwert-Etikett lesen</string>
+</resources>

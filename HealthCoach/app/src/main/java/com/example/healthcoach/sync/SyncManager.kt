@@ -27,7 +27,7 @@ object SyncManager {
                 val firstRun = tokens.long("hc_backfill") == 0L // first sync pulls 90 days for the 30/90-day trends
                 // Body history: pull a full year once (in the background of the same sync), then only 14 days.
                 val bodyFirst = tokens.long("hc_body_backfill") == 0L
-                val n = hc.sync(if (firstRun) 90 else 14, if (bodyFirst) 365 else 14, onProgress)
+                val n = hc.sync(if (firstRun) 90 else 30, if (bodyFirst) 365 else 30, onProgress)
                 if (firstRun) tokens.put("hc_backfill", 1L)
                 if (bodyFirst) tokens.put("hc_body_backfill", 1L)
                 tokens.put("err_hc", "")

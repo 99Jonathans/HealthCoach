@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="live_title">Live workout</string>
+    <string name="live_start">Live</string>
+    <string name="live_default_name">Workout</string>
+    <string name="live_elapsed">Elapsed: %1$s</string>
+    <string name="live_exercise">Exercise</string>
+    <string name="live_weight_kg">kg</string>
+    <string name="live_reps">Reps</string>
+    <string name="live_add_set">Add set</string>
+    <string name="live_add_exercise">Add exercise</string>
+    <string name="live_add">Add</string>
+    <string name="live_suggestions">From your history</string>
+    <string name="live_done">Done</string>
+    <string name="live_remove">Remove exercise</string>
+    <string name="live_rest">Rest after a set</string>
+    <string name="live_finish">Finish workout</string>
+    <string name="live_discard">Discard</string>
+    <string name="live_discard_title">Discard workout?</string>
+    <string name="live_discard_note">Your sets will not be saved.</string>
+    <string name="live_discard_yes">Discard</string>
+    <string name="live_kcal">Calories (optional)</string>
+    <string name="live_name">Workout name</string>
+    <string name="live_need_exercise">Add at least one exercise with reps.</string>
+    <string name="live_stat_sets">Sets</string>
+    <string name="live_stat_volume">Volume</string>
+    <string name="live_stat_time">Time</string>
+    <string name="live_empty_hint">Add your exercises below. Tap the circle after a set to mark it done and start the rest timer.</string>
+    <string name="live_close">Close</string>
+</resources>

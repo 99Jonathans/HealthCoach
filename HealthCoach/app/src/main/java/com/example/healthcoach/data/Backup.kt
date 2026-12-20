@@ -6,15 +6,19 @@ import com.example.healthcoach.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.*
+import java.io.File
 
 /** JSON backup / restore of every table (+ profile, targets and settings) and CSV export of food / workouts. */
 object Backup {
     private val LONG_SETTINGS = listOf(
         "t_kcal", "t_protein", "t_carbs", "t_fat", "t_fiber", "t_sugar", "t_sodium", "water_goal", "weight_goal", "fast_goal",
         "step_goal", "sleep_goal", "height_cm", "workout_goal",
-        "rem_meals", "rem_water", "rem_m1", "rem_m2", "rem_ws", "rem_we", "rem_wi", "rem_evening", "rem_et"
+        "rem_meals", "rem_water", "rem_m1", "rem_m2", "rem_ws", "rem_we", "rem_wi", "rem_evening", "rem_et",
+        "rem_planned", "rem_pt", "rem_workout", "rem_wt", "rem_wd", "auto_backup",
+        "birth_year", "activity_level"
     )
-    private val STRING_SETTINGS = listOf("profile", "style_general", "style_nutrition", "style_training", "style_health")
+    // Note: "ai_key" (API key) is deliberately NOT backed up.
+    private val STRING_SETTINGS = listOf("profile", "style_general", "style_nutrition", "style_training", "style_health", "sex", "activity", "recipes_json")
 
     private fun JsonObject.s(k: String) = this[k].str().orEmpty()
     private fun JsonObject.l(k: String) = this[k].lng()
@@ -129,14 +133,27 @@ object Backup {
         ctx.getString(R.string.data_backup_saved, daily.size, food.size, workouts.size, water.size, threads.size)
     }
 
-    /** Merge-restore: rows with the same id are overwritten, everything else is kept. */
-    suspend fun restoreJson(ctx: Context, uri: Uri): String = withContext(Dispatchers.IO) {
+    /**
+     * Restore: with [replace] = false rows with the same id are overwritten and everything else is kept (merge).
+     * With [replace] = true all current data and settings are deleted first.
+     */
+    suspend fun restoreJson(ctx: Context, uri: Uri, replace: Boolean = false): String = withContext(Dispatchers.IO) {
         val text = ctx.contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) }
             ?: error(ctx.getString(R.string.data_could_not_open_file))
         val root = Json.parseToJsonElement(text).jsonObject
         require(root["app"].str() == "HealthCoach") { ctx.getString(R.string.data_not_hc_backup) }
+        // The AI settings live only on this phone: keep them when replacing data, and never read them from the file.
+        val aiKey = Tokens(ctx).str("ai_key")
+        val aiBase = Tokens(ctx).str("ai_base")
+        val aiModel = Tokens(ctx).str("ai_model")
+        if (replace) wipeAll(ctx)
         val dao = AppDb.get(ctx).dao()
         val t = Tokens(ctx)
+        if (replace) {
+            aiKey?.let { t.put("ai_key", it) }
+            aiBase?.let { t.put("ai_base", it) }
+            aiModel?.let { t.put("ai_model", it) }
+        }
         fun arr(k: String): List<JsonObject> = root[k]?.jsonArray?.map { it.jsonObject } ?: emptyList()
 
         val daily = arr("daily").map {
@@ -191,6 +208,15 @@ object Backup {
             LONG_SETTINGS.forEach { k -> (o[k] as? JsonPrimitive)?.longOrNull?.let { v -> t.put(k, v) } }
         }
         ctx.getString(R.string.data_backup_restored, daily.size, food.size, workouts.size, water.size, threads.size)
+    }
+
+    /** Deletes all tables, settings and local chat/photo files. Used by "delete all data" and replace-restore. */
+    suspend fun wipeAll(ctx: Context) = withContext(Dispatchers.IO) {
+        AppDb.get(ctx).clearAllTables()
+        Tokens(ctx).clear()
+        runCatching { File(ctx.filesDir, "chat_images").deleteRecursively() }
+        runCatching { File(ctx.filesDir, "chat_files").deleteRecursively() }
+        runCatching { File(ctx.cacheDir, "photos").deleteRecursively() }
     }
 
     suspend fun exportFoodCsv(ctx: Context, uri: Uri): String = withContext(Dispatchers.IO) {

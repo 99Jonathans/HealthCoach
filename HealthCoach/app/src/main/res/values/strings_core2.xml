@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- In-app AI settings -->
+    <string name="set_ai_title">AI connection</string>
+    <string name="set_ai_note">Add your own key here. It is stored encrypted on this phone and never written to backups. Empty fields use the build defaults.</string>
+    <string name="set_ai_key">API key</string>
+    <string name="set_ai_key_set">Key saved (hidden)</string>
+    <string name="set_ai_key_missing">No key set</string>
+    <string name="set_ai_base">Base URL</string>
+    <string name="set_ai_model">Model</string>
+    <string name="set_ai_save">Save AI settings</string>
+    <string name="set_ai_test">Test connection</string>
+    <string name="set_ai_testing">Testing…</string>
+    <string name="set_ai_reset">Reset to build defaults</string>
+    <string name="set_ai_saved">AI settings saved</string>
+    <string name="ai_test_ok">Connection works. The AI answered: %1$s</string>
+    <string name="ai_test_failed">Connection failed: %1$s</string>
+    <string name="set_ai_custom">Own settings active</string>
+    <string name="set_ai_build">Build defaults active</string>
+
+    <!-- Help and about -->
+    <string name="set_about_title">Help &amp; about</string>
+    <string name="set_about_version">Health Coach %1$s (build %2$d)</string>
+    <string name="set_help_food_title">Log food</string>
+    <string name="set_help_food_text">Type, scan a barcode, photograph the label or the meal. Planned meals are marked "Planned" and only count after you tap "Eaten".</string>
+    <string name="set_help_ai_title">AI coach</string>
+    <string name="set_help_ai_text">Each tab has its own coach. The AI needs an internet connection and a key in AI connection. It can log food, water, weight and workouts, but never from reports.</string>
+    <string name="set_help_backup_title">Backup</string>
+    <string name="set_help_backup_text">Create a JSON backup often. The daily automatic backup is stored in Android/data/com.example.healthcoach/files/backups. Photos are not part of the backup.</string>
+    <string name="set_help_health_title">Health Connect</string>
+    <string name="set_help_health_text">Connect Health Connect in Settings to sync sleep, steps, heart rate, workouts, weight and body fat. Food and water can be written back if you switch it on.</string>
+    <string name="set_help_privacy_title">Privacy</string>
+    <string name="set_help_privacy_text">All health data stays on this phone. Only AI requests send the needed data to your AI provider. There is no cloud sync and no tracking.</string>
+    <string name="set_about_replay">Show introduction again</string>
+    <string name="set_about_done">Introduction will show the next time you open the app.</string>
+    <string name="set_about_licenses">Open source: Kotlin, Jetpack Compose, Room, WorkManager, OkHttp, Glance, CameraX, ML Kit, PDFBox Android.</string>
+
+    <!-- Backup, auto backup and wipe -->
+    <string name="set_auto_backup">Daily automatic backup</string>
+    <string name="set_auto_backup_note">Saves a JSON backup every day into Android/data/com.example.healthcoach/files/backups and keeps the newest 7 files.</string>
+    <string name="set_auto_backup_now">Backup now</string>
+    <string name="set_auto_backup_last">Last automatic backup: %1$s</string>
+    <string name="set_auto_backup_never">No automatic backup yet</string>
+    <string name="set_restore_merge">Merge</string>
+    <string name="set_restore_replace">Replace everything</string>
+    <string name="set_restore_choice_note">Merge keeps data that is not in the backup. Replace deletes all current data and settings first. The AI key is never restored from a backup.</string>
+    <string name="set_wipe_title">Delete all data</string>
+    <string name="set_wipe_note">Deletes all food, water, workouts, health data, chats, photos and settings from this phone. This cannot be undone.</string>
+    <string name="set_wipe_button">Delete all data…</string>
+    <string name="set_wipe_confirm">Delete everything?</string>
+    <string name="set_wipe_confirm_note">All local data and settings will be deleted and the introduction will show again. Create a backup first if you are not sure.</string>
+    <string name="set_wipe_yes">Delete everything</string>
+    <string name="data_wipe_done">All data deleted.</string>
+    <string name="data_wipe_failed">Could not delete all data: %1$s</string>
+    <string name="data_food_marked_planned">%1$s marked as planned.</string>
+    <string name="data_food_marked_eaten">%1$s marked as eaten.</string>
+
+    <!-- Reminders: planned meal, training -->
+    <string name="set_planned_reminders">Planned meal reminder</string>
+    <string name="set_planned_reminders_note">Reminds you once a day when planned meals are still open for today.</string>
+    <string name="set_planned_time">Reminder time</string>
+    <string name="set_workout_reminders">Training reminder</string>
+    <string name="set_workout_reminders_note">Reminds you on the chosen weekdays.</string>
+    <string name="set_workout_time">Training time</string>
+    <string name="notify_planned_title">Planned meal is still open</string>
+    <string name="notify_planned_text">Still planned today: %1$s kcal (%2$d entries). Tap to open your diary.</string>
+    <string name="notify_workout_title">Training today</string>
+    <string name="notify_workout_text">Time for your workout. Tap to open Training.</string>
+
+    <!-- Evening check actions -->
+    <string name="notify_evening_log">Log %1$s</string>
+    <string name="notify_evening_log_generic">Log snack</string>
+    <string name="notify_evening_snooze">Later (30 min)</string>
+
+    <!-- Widget -->
+    <string name="widget_planned">%1$d kcal planned</string>
+
+    <!-- Shortcuts -->
+    <string name="shortcut_water">Log water</string>
+    <string name="shortcut_water_long">Log 250 ml water</string>
+    <string name="shortcut_label">Scan label</string>
+    <string name="shortcut_label_long">Read nutrition label</string>
+</resources>

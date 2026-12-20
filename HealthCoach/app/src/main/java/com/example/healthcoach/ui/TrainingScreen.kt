@@ -20,6 +20,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FitnessCenter
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.UploadFile
@@ -47,6 +48,7 @@ import com.example.healthcoach.data.ParsedWorkout
 import com.example.healthcoach.data.Routine
 import com.example.healthcoach.data.Workout
 import com.example.healthcoach.data.WorkoutSort
+import com.example.healthcoach.data.exerciseNamesFromHistory
 import com.example.healthcoach.data.parseWorkout
 import com.example.healthcoach.data.sortWorkouts
 import com.example.healthcoach.data.workoutMatchesSource
@@ -89,6 +91,8 @@ fun TrainingScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: (
     var editWorkout by remember { mutableStateOf<Workout?>(null) }
     var routinePrefill by remember { mutableStateOf<Routine?>(null) }
     var showNewRoutine by remember { mutableStateOf(false) }
+    var showLive by remember { mutableStateOf(false) }
+    var liveRoutine by remember { mutableStateOf<Routine?>(null) }
     var query by remember { mutableStateOf("") }
     var sort by remember { mutableStateOf(WorkoutSort.NEWEST) }
     var sourceFilter by remember { mutableStateOf<String?>(null) }
@@ -114,6 +118,7 @@ fun TrainingScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: (
     )
 
     val parsed = remember(workouts) { workouts.associate { it.id to parseWorkout(it.description) } }
+    val knownExercises = remember(workouts) { exerciseNamesFromHistory(workouts) }
     val progress = remember(workouts) { ExerciseStats.build(workouts) }
     var openEx by remember { mutableStateOf<ExerciseHistory?>(null) }
     val today = LocalDate.now()
@@ -159,6 +164,7 @@ fun TrainingScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: (
         ) {
             item {
                 ScreenHeader(stringResource(R.string.train_tab_title), stringResource(R.string.train_header_sub, workouts.size)) {
+                    IconButton(onClick = { liveRoutine = null; showLive = true }) { Icon(Icons.Filled.PlayArrow, stringResource(R.string.live_title)) }
                     IconButton(onClick = { importCsv() }) { Icon(Icons.Filled.UploadFile, stringResource(R.string.train_import_csv)) }
                     IconButton(onClick = onAskCoach) { Icon(Icons.Filled.AutoAwesome, stringResource(R.string.train_ask_trainer)) }
                 }
@@ -212,6 +218,9 @@ fun TrainingScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: (
                                 Column(Modifier.weight(1f)) {
                                     Text(r.name, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1)
                                     Text(stringResource(R.string.train_exercises_count, r.items.lines().count { it.isNotBlank() }), color = Muted, fontSize = 12.sp)
+                                }
+                                TextButton(onClick = { liveRoutine = r; showLive = true }, contentPadding = PaddingValues(horizontal = 6.dp)) {
+                                    Text(stringResource(R.string.live_start), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                 }
                                 TextButton(onClick = { routinePrefill = r }) { Text(stringResource(R.string.train_start)) }
                                 IconButton(onClick = {
@@ -356,7 +365,15 @@ fun TrainingScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: (
             vm.updateWorkout(w.copy(name = n, durationMin = m, kcal = k.toDouble(), description = notes))
         }
     }
-    if (showNewRoutine) RoutineDialog(onDismiss = { showNewRoutine = false }) { name, items -> vm.saveRoutine(name, items) }
+    if (showNewRoutine) RoutineDialog(onDismiss = { showNewRoutine = false }, knownExercises = knownExercises) { name, items -> vm.saveRoutine(name, items) }
+    if (showLive) {
+        val r = liveRoutine
+        LiveWorkoutDialog(
+            vm, onDismiss = { showLive = false },
+            prefillName = r?.name.orEmpty(), prefillItems = r?.items.orEmpty(),
+            knownExercises = knownExercises, onRest = { startRest(it) }
+        )
+    }
     openEx?.let { ExerciseDialog(it, unit) { openEx = null } }
 }
 
@@ -476,7 +493,7 @@ private fun LogWorkoutDialog(
 }
 
 @Composable
-private fun RoutineDialog(onDismiss: () -> Unit, onSave: (String, String) -> Unit) {
+private fun RoutineDialog(onDismiss: () -> Unit, knownExercises: List<String> = emptyList(), onSave: (String, String) -> Unit) {
     var name by remember { mutableStateOf("") }
     var items by remember { mutableStateOf("") }
     AlertDialog(
@@ -490,6 +507,17 @@ private fun RoutineDialog(onDismiss: () -> Unit, onSave: (String, String) -> Uni
                     label = { Text(stringResource(R.string.train_routine_items)) },
                     placeholder = { Text(stringResource(R.string.train_routine_placeholder)) }
                 )
+                if (knownExercises.isNotEmpty()) {
+                    Text(stringResource(R.string.live_suggestions), color = Muted, fontSize = 11.sp)
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        knownExercises.take(10).forEach { n ->
+                            AssistChip(
+                                onClick = { items = (if (items.isBlank()) "" else items.trimEnd() + "\n") + n + ": " },
+                                label = { Text(n, fontSize = 12.sp) }
+                            )
+                        }
+                    }
+                }
                 Text(stringResource(R.string.train_routine_hint), color = Muted, fontSize = 11.sp)
             }
         },

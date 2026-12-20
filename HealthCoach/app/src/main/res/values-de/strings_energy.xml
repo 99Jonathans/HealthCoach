@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Ziel-Rechner -->
+    <string name="en_calc_title">Ziel-Rechner</string>
+    <string name="en_calc_sub">Mifflin-St Jeor: schätzt Kalorien und Makros aus deinen Körperdaten.</string>
+    <string name="en_male">Männlich</string>
+    <string name="en_female">Weiblich</string>
+    <string name="en_age">Alter</string>
+    <string name="en_height">Größe (cm)</string>
+    <string name="en_weight">Gewicht (kg)</string>
+    <string name="en_activity">Aktivität</string>
+    <string name="en_act_sedentary">Sitzend</string>
+    <string name="en_act_light">Leicht</string>
+    <string name="en_act_moderate">Mittel</string>
+    <string name="en_act_active">Aktiv</string>
+    <string name="en_act_very">Sehr aktiv</string>
+    <string name="en_goal">Ziel</string>
+    <string name="en_goal_lose">Abnehmen</string>
+    <string name="en_goal_maintain">Halten</string>
+    <string name="en_goal_gain">Zunehmen</string>
+    <string name="en_profile_note">Geschlecht, Alter und Aktivität werden auf dem Handy gespeichert und sind im Backup.</string>
+    <string name="en_calc_button">Berechnen</string>
+    <string name="en_invalid">Bitte Alter (14–99), Größe (120–230 cm) und Gewicht (30–350 kg) prüfen.</string>
+    <string name="en_bmr">Grundumsatz</string>
+    <string name="en_tdee">Gesamtumsatz</string>
+    <string name="en_result">%1$d kcal · P %2$d g · K %3$d g · F %4$d g · Ballaststoffe %5$d g pro Tag</string>
+    <string name="en_result_note">Aktuelles Kalorienziel: %1$d kcal. Übernehmen ersetzt Kalorien, Protein, Kohlenhydrate und Fett.</string>
+    <string name="en_apply">Als Tagesziele übernehmen</string>
+
+    <!-- Gesundheit -->
+    <string name="en_balance_title">Heute: Gegessen vs. Verbraucht</string>
+    <string name="en_eaten">Gegessen</string>
+    <string name="en_burned">Verbraucht</string>
+    <string name="en_diff">Differenz</string>
+    <string name="en_balance_note">Verbrauchte Kalorien kommen aus Health Connect. Es ist kein Ziel, alle Kalorien zurückzuessen.</string>
+    <string name="en_readiness_disclaimer">Vom App geschätzt aus Schlaf, Puls und Training – keine medizinische Messung.</string>
+    <string name="en_muscle">Muskeln</string>
+</resources>

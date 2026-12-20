@@ -328,6 +328,33 @@ class CoachTagsTest {
     }
 
     @Test
+    fun foodTagPlannedFlagIsStoredAndDefaultsFalse() = runBlocking {
+        val raw = "<food>{\"desc\":\"Lunch tomorrow\",\"planned\":true,\"kcal\":500,\"protein\":30,\"carbs\":50,\"fat\":15}</food>\n" +
+            "<food>{\"desc\":\"Apple\",\"kcal\":80,\"protein\":0,\"carbs\":20,\"fat\":0,\"meal\":\"snack\"}</food>"
+        coach.applyActions(raw, "plan lunch and ate an apple", null)
+        val food = dao.allFood()
+        assertTrue(food.first { it.text == "Lunch tomorrow" }.planned)
+        assertFalse(food.first { it.text == "Apple" }.planned)
+    }
+
+    @Test
+    fun editFoodTagPlannedFalseMarksEntryAsEaten() = runBlocking {
+        val id = dao.addFood(Food(date = today, text = "Quark", kcal = 140, protein = 24, carbs = 8, fat = 1, meal = "snack", planned = true))
+        val raw = "<edit_food>{\"id\":$id,\"planned\":false}</edit_food>"
+        val out = coach.applyActions(raw, "habe den Quark gegessen", null)
+        assertFalse(out.contains("<edit_food>"))
+        assertFalse(dao.foodById(id)!!.planned)
+        assertEquals(140, dao.foodById(id)!!.kcal)
+    }
+
+    @Test
+    fun promptMentionsPlannedFlag() = runBlocking {
+        val p = coach.buildSystemPrompt("nutrition", null, actions = true)
+        assertTrue(p.contains("\"planned\":true"))
+        assertTrue(p.contains("\"planned\":false"))
+    }
+
+    @Test
     fun stripTagsRemovesNewActionTags() {
         assertEquals("Ok", coach.stripTags("Ok <edit_workout>{\"id\":1}</edit_workout>").trim())
         assertEquals("Ok", coach.stripTags("Ok <weight>{\"kg\":80}</weight>").trim())

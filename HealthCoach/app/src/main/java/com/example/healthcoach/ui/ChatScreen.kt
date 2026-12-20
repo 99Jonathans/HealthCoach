@@ -180,6 +180,26 @@ fun ChatScreen(vm: MainViewModel) {
             input = if (input.isBlank()) text else input.trimEnd() + " " + text
         }
     }
+    fun shareThread() {
+        if (msgs.isEmpty()) return
+        val you = ctx.getString(R.string.share_role_you)
+        val coach = ctx.getString(R.string.share_role_coach)
+        val sb = StringBuilder()
+        for (m in msgs) {
+            val text = if (m.role == "assistant") Attachments.caption(m.content)
+            else Attachments.caption(m.content).ifBlank { Attachments.name(m.content) ?: m.content }
+            if (text.isNotBlank()) sb.append(if (m.role == "user") "$you: " else "$coach: ").append(text.trim()).append("\n\n")
+        }
+        val full = sb.toString().trim()
+        if (full.isBlank()) return
+        val body = if (full.length > 20000) full.take(20000) + "\u2026" else full
+        val send = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, activeTitle)
+            putExtra(Intent.EXTRA_TEXT, body)
+        }
+        runCatching { ctx.startActivity(Intent.createChooser(send, ctx.getString(R.string.share_chooser_title))) }
+    }
     fun startVoice() {
         try {
             voice.launch(
@@ -273,6 +293,11 @@ fun ChatScreen(vm: MainViewModel) {
                 Box {
                     IconButton(onClick = { moreMenu = true }) { Icon(Icons.Filled.MoreVert, stringResource(R.string.chat_options)) }
                     DropdownMenu(moreMenu, { moreMenu = false }) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.chat_share_thread)) },
+                            enabled = msgs.isNotEmpty(),
+                            onClick = { moreMenu = false; shareThread() }
+                        )
                         DropdownMenuItem(text = { Text(stringResource(R.string.chat_rename)) }, onClick = { moreMenu = false; renaming = true })
                         DropdownMenuItem(text = { Text(stringResource(R.string.chat_delete)) }, onClick = { moreMenu = false; deleting = true })
                     }

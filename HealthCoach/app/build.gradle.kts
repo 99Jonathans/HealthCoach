@@ -20,8 +20,8 @@ android {
         applicationId = "com.example.healthcoach"
         minSdk = 28
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.1"
         buildConfigField("String", "STRAVA_CLIENT_ID", "\"${p("STRAVA_CLIENT_ID")}\"")
         buildConfigField("String", "STRAVA_CLIENT_SECRET", "\"${p("STRAVA_CLIENT_SECRET")}\"")
         buildConfigField("String", "WITHINGS_CLIENT_ID", "\"${p("WITHINGS_CLIENT_ID")}\"")

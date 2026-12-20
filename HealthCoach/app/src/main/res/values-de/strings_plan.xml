@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="plan_eaten_action">Gegessen</string>
+    <string name="plan_edit_values">Werte pro 100 g anpassen</string>
+    <string name="plan_edit_values_hide">Werte pro 100 g ausblenden</string>
+    <string name="plan_next_suggestion">Anderer Vorschlag</string>
+    <string name="plan_recipes_title">Meine Rezepte</string>
+    <string name="plan_recipes_empty">Noch keine Rezepte. Lege eins von Hand oder mit KI an.</string>
+    <string name="plan_recipe_sub">%1$d kcal · P %2$d g · K %3$d g · F %4$d g · %5$d Portionen</string>
+    <string name="plan_half">½ Portion</string>
+    <string name="plan_one">1 Portion</string>
+    <string name="plan_two">2 Portionen</string>
+    <string name="plan_recipe_saved_text">Der komplette Rezepttext wird mitgespeichert. Du kannst ½, 1 oder 2 Portionen loggen.</string>
+    <string name="plan_custom_amount">+ Eigene Menge</string>
+    <string name="plan_custom_amount_title">Eigene Wassermenge</string>
+    <string name="plan_custom_amount_label">Menge (ml)</string>
+</resources>

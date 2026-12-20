@@ -84,6 +84,7 @@ class MainActivity : ComponentActivity() {
                     vm.requestPhoto()
                     vm.requestTab(1)
                 }
+                intent.getStringExtra("action")?.let { vm.requestAction(it) }
                 if (intent.hasExtra("tab")) vm.requestTab(intent.getIntExtra("tab", 0))
                 intent.getStringExtra("persona")?.let { vm.setCoachContext(it) }
             }

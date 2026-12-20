@@ -74,6 +74,7 @@ import java.time.format.TextStyle
 import java.time.temporal.TemporalAdjusters
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 private class Editor(val food: Food?, val meal: String)
 
@@ -98,6 +99,8 @@ fun NutritionScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: 
     val fastHistory by vm.fastHistory.collectAsStateWithLifecycle()
     val fastGoalMin by vm.fastGoalMin.collectAsStateWithLifecycle()
     val openPhotoReq by vm.openPhoto.collectAsStateWithLifecycle()
+    val pendingAction by vm.pendingAction.collectAsStateWithLifecycle()
+    val recipes by vm.recipes.collectAsStateWithLifecycle()
     val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     val ctx = LocalContext.current
@@ -120,6 +123,13 @@ fun NutritionScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: 
 
     // widget action / shortcut: open the photo chooser
     LaunchedEffect(openPhotoReq) { if (openPhotoReq) { photoMenu = true; vm.consumePhoto() } }
+    // shortcuts: open the label sheet or log 250 ml water
+    LaunchedEffect(pendingAction) {
+        when (pendingAction) {
+            "label" -> { labelMenu = true; vm.consumeAction() }
+            "water" -> { vm.addWaterToday(250); vm.consumeAction() }
+        }
+    }
 
     // ---- photo of a meal -> AI ----
     var photoUri by rememberSaveable { mutableStateOf<Uri?>(null) }
@@ -317,6 +327,7 @@ fun NutritionScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: 
                     onAdd = { lastMeal = meal; editor = Editor(null, meal) },
                     onEdit = { editor = Editor(it, meal) },
                     onDelete = { delete(it) },
+                    onEaten = { vm.setFoodPlanned(it, false) },
                     onCopy = { copying = meal },
                     onSaveTemplate = { templateFor = meal }
                 )
@@ -499,13 +510,15 @@ fun NutritionScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: 
         onPickProduct = { p -> showSearch = false; vm.scanned.value = p },
         onDismiss = { showSearch = false }
     )
-    if (showRecipe) RecipeDialog(onDismiss = { showRecipe = false }) { n, k, p, c, f, fib ->
-        vm.saveFavorite(n, k, p, c, f, fib)
-        vm.say(ctx.getString(R.string.nut_recipe_saved))
+    if (showRecipe) RecipeDialog(onDismiss = { showRecipe = false }) { n, srv, k, p, c, f, fib, text ->
+        vm.saveRecipeFull(n, srv, k, p, c, f, fib, input = text)
     }
     if (showRecipeAi) RecipeAiDialog(vm, onDismiss = { showRecipeAi = false })
     if (showLibrary) MyFoodsDialog(
-        custom, templates, onNewRecipe = { showLibrary = false; showRecipe = true },
+        custom, templates, recipes,
+        onLogRecipe = { r, p -> vm.logRecipe(r, p, lastMeal); savedHint() },
+        onDeleteRecipe = { r -> vm.deleteRecipe(r) },
+        onNewRecipe = { showLibrary = false; showRecipe = true },
         onNewRecipeAi = { showLibrary = false; showRecipeAi = true },
         onToggleFavorite = { c -> vm.setCustomFavorite(c, !c.favorite) },
         onLogCustom = { vm.logCustom(it, lastMeal); savedHint() },
@@ -807,7 +820,7 @@ private fun mealAccent(meal: String): Color = when (meal) {
 @Composable
 private fun MealCard(
     meal: String, entries: List<Food>, onAdd: () -> Unit, onEdit: (Food) -> Unit, onDelete: (Food) -> Unit,
-    onCopy: () -> Unit, onSaveTemplate: () -> Unit
+    onCopy: () -> Unit, onSaveTemplate: () -> Unit, onEaten: (Food) -> Unit = {}
 ) {
     val ctx = LocalContext.current
     val accent = mealAccent(meal)
@@ -853,7 +866,7 @@ private fun MealCard(
         if (entries.isNotEmpty()) {
             entries.forEachIndexed { index, f ->
                 key(f.id) {
-                    FoodEntryRow(f, { onEdit(f) }, { onDelete(f) })
+                    FoodEntryRow(f, { onEdit(f) }, { onDelete(f) }, onEaten = { onEaten(f) })
                     if (index != entries.lastIndex) HorizontalDivider(color = Line.copy(alpha = 0.7f))
                 }
             }
@@ -872,7 +885,7 @@ private fun MealCard(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun FoodEntryRow(f: Food, onEdit: () -> Unit, onDelete: () -> Unit) {
+private fun FoodEntryRow(f: Food, onEdit: () -> Unit, onDelete: () -> Unit, onEaten: (() -> Unit)? = null) {
     val state = rememberSwipeToDismissBoxState(confirmValueChange = { v ->
         when (v) {
             SwipeToDismissBoxValue.EndToStart -> { onDelete(); true }   // swipe left = delete (with Undo)
@@ -913,6 +926,12 @@ private fun FoodEntryRow(f: Food, onEdit: () -> Unit, onDelete: () -> Unit) {
                     }
                 }
                 Text(gramsText + macroText + fiberText + sugarText + sodiumText, color = Muted, fontSize = 11.sp)
+                if (f.planned && onEaten != null) {
+                    TextButton(
+                        onClick = onEaten, contentPadding = PaddingValues(horizontal = 0.dp),
+                        modifier = Modifier.heightIn(min = 26.dp)
+                    ) { Text(stringResource(R.string.plan_eaten_action), fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold) }
+                }
             }
             Surface(shape = RoundedCornerShape(10.dp), color = Surf2.copy(alpha = 0.55f)) {
                 Text(
@@ -946,6 +965,8 @@ private fun FoodEditorDialog(
     var meal by remember { mutableStateOf(normalizeMeal(initial?.meal) ?: defaultMeal) }
     var planned by remember { mutableStateOf(initial?.planned ?: false) }
     var fav by remember { mutableStateOf(false) }
+    // Original values when editing an entry with a known weight: changing grams rescales all macros.
+    val orig = remember { initial?.takeIf { it.grams > 0 } }
 
     val ctx = LocalContext.current
     AppSheet(
@@ -963,7 +984,19 @@ private fun FoodEditorDialog(
             MEALS.forEach { m -> FilterChip(selected = meal == m, onClick = { meal = m }, label = { Text(mealLabel(ctx, m)) }) }
         }
         OutlinedTextField(name, { name = it.take(60) }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.common_name)) }, singleLine = true)
-        NumField(stringResource(R.string.nut_amount_g_optional), grams, Modifier.fillMaxWidth()) { grams = it }
+        NumField(stringResource(R.string.nut_amount_g_optional), grams, Modifier.fillMaxWidth()) { newText ->
+            grams = newText
+            val o = orig
+            val newG = newText.toIntOrNull() ?: 0
+            if (o != null && o.grams > 0 && newG > 0 && newG != o.grams) {
+                val ratio = newG.toDouble() / o.grams
+                fun s(v: Int) = (v * ratio).roundToInt().toString()
+                kcal = s(o.kcal); protein = s(o.protein); carbs = s(o.carbs); fat = s(o.fat)
+                fiber = if (o.fiber > 0) s(o.fiber) else ""
+                sugar = if (o.sugar > 0) s(o.sugar) else ""
+                sodium = if (o.sodium > 0) s(o.sodium) else ""
+            }
+        }
         NumField(stringResource(R.string.nut_calories_kcal), kcal, Modifier.fillMaxWidth()) { kcal = it }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             NumField(stringResource(R.string.nut_protein_g), protein, Modifier.weight(1f)) { protein = it }

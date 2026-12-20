@@ -61,6 +61,7 @@ object HcExport {
                 energy = Energy.kilocalories(f.kcal.toDouble()), protein = Mass.grams(f.protein.toDouble()),
                 totalCarbohydrate = Mass.grams(f.carbs.toDouble()), totalFat = Mass.grams(f.fat.toDouble()),
                 dietaryFiber = Mass.grams(f.fiber.toDouble()),
+                sugar = Mass.grams(f.sugar.toDouble()), sodium = Mass.milligrams(f.sodium.toDouble()),
                 name = f.text, mealType = mealType(f.meal)
             )
             dao.setFoodHcId(id, c.insertRecords(listOf(rec)).recordIdsList.firstOrNull())

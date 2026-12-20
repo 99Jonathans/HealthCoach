@@ -26,4 +26,6 @@ class Tokens(ctx: Context) {
     fun long(k: String): Long = sp.getLong(k, 0L)
     fun put(k: String, v: String) = sp.edit().putString(k, v).apply()
     fun put(k: String, v: Long) = sp.edit().putLong(k, v).apply()
+    /** Removes every stored setting (used by "delete all data"). */
+    fun clear() { sp.edit().clear().apply() }
 }

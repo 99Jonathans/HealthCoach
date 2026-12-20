@@ -82,6 +82,7 @@ fun HealthScreen(vm: MainViewModel, onAskCoach: () -> Unit, onOpenSettings: () -
     val stepGoal by vm.stepGoal.collectAsStateWithLifecycle()
     val sleepGoal by vm.sleepGoal.collectAsStateWithLifecycle()
     val heightCm by vm.heightCm.collectAsStateWithLifecycle()
+    val todayFood by vm.food.collectAsStateWithLifecycle()
     var range by rememberSaveable { mutableStateOf(7) }
     var showWeight by remember { mutableStateOf(false) }
     var showGoal by remember { mutableStateOf(false) }
@@ -106,6 +107,8 @@ fun HealthScreen(vm: MainViewModel, onAskCoach: () -> Unit, onOpenSettings: () -
     val lowHr = rows.map { r -> r?.minHr?.takeIf { it > 0 }?.toFloat() }
     val lastSleep = daily.firstOrNull { it.sleepMin > 0 }
     val td = byDate[today.toString()]
+    val eatenToday = todayFood.filter { !it.planned && it.date == today.toString() }.sumOf { it.kcal }
+    val burnedToday = (td?.kcalBurned ?: 0.0).roundToInt()
     val ready = remember(daily, workouts, ctx, sleepGoal) { readiness(ctx, daily, workouts, sleepGoal.toLong()) }
     val debt = remember(daily, sleepGoal) { sleepDebtMin(daily, need = sleepGoal.toLong()) }
     val consistency = remember(daily) { sleepConsistency(daily) }
@@ -122,6 +125,20 @@ fun HealthScreen(vm: MainViewModel, onAskCoach: () -> Unit, onOpenSettings: () -
             }
         }
         item { InlineCoach(vm, "health", Purple, onOpenFull = onAskCoach) }
+        // ---- Today: eaten vs. burned ----
+        item {
+            AppCard(stringResource(R.string.en_balance_title), Orange) {
+                Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+                    Stat(stringResource(R.string.en_eaten), stringResource(R.string.health_kcal_value, eatenToday))
+                    Stat(stringResource(R.string.en_burned), stringResource(R.string.health_kcal_value, burnedToday))
+                    Stat(
+                        stringResource(R.string.en_diff),
+                        if (burnedToday > 0 || eatenToday > 0) "%+,d kcal".format(eatenToday - burnedToday) else "\u2014"
+                    )
+                }
+                Text(stringResource(R.string.en_balance_note), color = Muted, fontSize = 11.sp)
+            }
+        }
         if (daily.isEmpty() && body.isEmpty()) {
             item {
                 EmptyState(
@@ -161,6 +178,7 @@ fun HealthScreen(vm: MainViewModel, onAskCoach: () -> Unit, onOpenSettings: () -
                     }
                     ready.parts.forEach { Text("${it.label}: ${it.detail}", color = Muted, fontSize = 11.sp) }
                     Text(stringResource(R.string.health_estimate_note), color = Muted, fontSize = 10.sp)
+                    Text(stringResource(R.string.en_readiness_disclaimer), color = Muted, fontSize = 10.sp)
                 }
             }
 
@@ -313,12 +331,14 @@ fun HealthScreen(vm: MainViewModel, onAskCoach: () -> Unit, onOpenSettings: () -
                 val latest = body.firstOrNull { it.weightKg != null }
                 val earliestWeight = body.lastOrNull { it.weightKg != null }?.weightKg
                 val fat = body.firstOrNull { it.fatPct != null }
+                val muscle = body.firstOrNull { it.muscleKg != null }
                 AppCard(stringResource(R.string.health_body), Blue) {
                     if (latest == null) Text(stringResource(R.string.health_no_weight), color = Muted, fontSize = 13.sp)
                     else {
                         Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
                             Stat(stringResource(R.string.health_weight), "%.1f kg".format(latest.weightKg))
                             if (fat != null) Stat(stringResource(R.string.health_body_fat), "%.1f %%".format(fat.fatPct))
+                            if (muscle != null) Stat(stringResource(R.string.en_muscle), "%.1f kg".format(muscle.muscleKg))
                         }
                         val height = heightCm
                         val bmiValue = bmi(latest.weightKg, height)
@@ -417,6 +437,7 @@ fun HealthScreen(vm: MainViewModel, onAskCoach: () -> Unit, onOpenSettings: () -
                 }
             }
         }
+        item { TargetCalculatorCard(vm) }
     }
 
     if (showWeight) WeightDialog(onDismiss = { showWeight = false }) { kg, fat -> vm.addWeight(kg, fat) }

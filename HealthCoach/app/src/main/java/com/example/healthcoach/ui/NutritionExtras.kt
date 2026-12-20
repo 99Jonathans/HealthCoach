@@ -32,6 +32,7 @@ import kotlin.math.roundToInt
 fun WaterCard(ml: Int, goal: Int, onAdd: (Int) -> Unit, onUndo: () -> Unit, onSetGoal: (Int) -> Unit = {}) {
     val haptic = LocalHapticFeedback.current
     var editGoal by remember { mutableStateOf(false) }
+    var customAmount by remember { mutableStateOf(false) }
     val p by animateFloatAsState((ml.toFloat() / goal).coerceIn(0f, 1f), label = "water")
     AppCard(stringResource(R.string.nut_water_title), Blue, trailing = {
         TextButton(onClick = { editGoal = true }, contentPadding = PaddingValues(0.dp)) { Text(stringResource(R.string.nut_goal), fontSize = 12.sp) }
@@ -53,6 +54,9 @@ fun WaterCard(ml: Int, goal: Int, onAdd: (Int) -> Unit, onUndo: () -> Unit, onSe
             Spacer(Modifier.weight(1f))
             TextButton(onClick = onUndo, enabled = ml > 0) { Text(stringResource(R.string.common_undo)) }
         }
+        TextButton(onClick = { customAmount = true }, contentPadding = PaddingValues(0.dp)) {
+            Text(stringResource(R.string.plan_custom_amount), fontSize = 12.sp)
+        }
     }
     if (editGoal) {
         var v by remember { mutableStateOf(goal.toString()) }
@@ -63,6 +67,17 @@ fun WaterCard(ml: Int, goal: Int, onAdd: (Int) -> Unit, onUndo: () -> Unit, onSe
         ) {
             NumField(stringResource(R.string.nut_water_goal_label), v, Modifier.fillMaxWidth()) { v = it }
             Text(stringResource(R.string.nut_water_goal_hint), color = Muted, fontSize = 12.sp)
+        }
+    }
+    if (customAmount) {
+        var v by remember { mutableStateOf("") }
+        val amount = v.toIntOrNull() ?: 0
+        AppSheet(
+            title = stringResource(R.string.plan_custom_amount_title), onDismiss = { customAmount = false },
+            confirmEnabled = amount in 1..2000,
+            onConfirm = { onAdd(amount) }
+        ) {
+            NumField(stringResource(R.string.plan_custom_amount_label), v, Modifier.fillMaxWidth()) { v = it }
         }
     }
 }
@@ -80,33 +95,66 @@ fun PortionDialog(
     var grams by remember(p, initialGrams) { mutableStateOf((initialGrams ?: p.servingG ?: 100).toString()) }
     var meal by remember { mutableStateOf(suggestedMeal()) }
     var portionLabel by remember { mutableStateOf("") }
+    // Editable per-100 g values (correct wrong OpenFoodFacts or label values before saving).
+    var editValues by remember { mutableStateOf(false) }
+    var kcal100 by remember(p) { mutableStateOf(p.kcal100.roundToInt().toString()) }
+    var protein100 by remember(p) { mutableStateOf(p.protein100.roundToInt().toString()) }
+    var carbs100 by remember(p) { mutableStateOf(p.carbs100.roundToInt().toString()) }
+    var fat100 by remember(p) { mutableStateOf(p.fat100.roundToInt().toString()) }
+    var fiber100 by remember(p) { mutableStateOf(p.fiber100.roundToInt().toString()) }
+    var sugar100 by remember(p) { mutableStateOf(p.sugar100.roundToInt().toString()) }
+    var sodium100 by remember(p) { mutableStateOf(p.sodium100.roundToInt().toString()) }
+    fun d(s: String) = s.replace(',', '.').toDoubleOrNull() ?: 0.0
+    val k100 = d(kcal100); val p100 = d(protein100); val c100 = d(carbs100); val f100 = d(fat100)
+    val fib100 = d(fiber100); val sug100 = d(sugar100); val sod100 = d(sodium100)
     val g = grams.toIntOrNull() ?: 0
     fun v(per100: Double) = (per100 * g / 100.0).roundToInt()
     AppSheet(
         title = p.name, onDismiss = onDismiss, confirmEnabled = g > 0,
         onConfirm = {
             onSave(
-                p.name, g, v(p.kcal100), v(p.protein100), v(p.carbs100), v(p.fat100),
-                v(p.fiber100), v(p.sugar100), v(p.sodium100), meal
+                p.name, g, v(k100), v(p100), v(c100), v(f100),
+                v(fib100), v(sug100), v(sod100), meal
             )
         }
     ) {
         Text(
             stringResource(
                 R.string.nut_per_100g,
-                p.kcal100.roundToInt().toString(), p.protein100.roundToInt().toString(),
-                p.carbs100.roundToInt().toString(), p.fat100.roundToInt().toString()
+                k100.roundToInt().toString(), p100.roundToInt().toString(),
+                c100.roundToInt().toString(), f100.roundToInt().toString()
             ),
             color = Muted, fontSize = 12.sp
         )
-        if (p.fiber100 > 0 || p.sugar100 > 0 || p.sodium100 > 0)
+        if (fib100 > 0 || sug100 > 0 || sod100 > 0)
             Text(
                 stringResource(
                     R.string.nut_per_100g_extra,
-                    p.fiber100.roundToInt().toString(), p.sugar100.roundToInt().toString(), p.sodium100.roundToInt().toString()
+                    fib100.roundToInt().toString(), sug100.roundToInt().toString(), sod100.roundToInt().toString()
                 ),
                 color = Muted, fontSize = 11.sp
             )
+        TextButton(onClick = { editValues = !editValues }, contentPadding = PaddingValues(0.dp)) {
+            Text(
+                stringResource(if (editValues) R.string.plan_edit_values_hide else R.string.plan_edit_values),
+                fontSize = 12.sp
+            )
+        }
+        if (editValues) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                NumField(stringResource(R.string.nut_calories_kcal), kcal100, Modifier.weight(1f)) { kcal100 = it }
+                NumField(stringResource(R.string.nut_protein_g), protein100, Modifier.weight(1f)) { protein100 = it }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                NumField(stringResource(R.string.nut_carbs_g), carbs100, Modifier.weight(1f)) { carbs100 = it }
+                NumField(stringResource(R.string.nut_fat_g), fat100, Modifier.weight(1f)) { fat100 = it }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                NumField(stringResource(R.string.nut_fiber_g_optional), fiber100, Modifier.weight(1f)) { fiber100 = it }
+                NumField(stringResource(R.string.nut_sugar_g_optional), sugar100, Modifier.weight(1f)) { sugar100 = it }
+            }
+            NumField(stringResource(R.string.nut_sodium_mg_optional), sodium100, Modifier.fillMaxWidth()) { sodium100 = it }
+        }
         NumField(stringResource(R.string.nut_portion_g), grams, Modifier.fillMaxWidth()) { grams = it }
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             (listOfNotNull(p.servingG) + listOf(50, 100, 150, 200)).distinct().forEach { q ->
@@ -119,7 +167,7 @@ fun PortionDialog(
                 savedPortions.forEach { portion ->
                     InputChip(
                         selected = g == portion.grams,
-                        onClick = { grams = portion.grams.toString() },
+                        onClick = { grams = portion.grams.toString(); portionLabel = portion.label },
                         label = { Text("${portion.label} · ${portion.grams} g") },
                         trailingIcon = {
                             Icon(
@@ -147,12 +195,12 @@ fun PortionDialog(
         Text(
             stringResource(
                 R.string.nut_totals,
-                v(p.kcal100).toString(), v(p.protein100).toString(), v(p.carbs100).toString(), v(p.fat100).toString()
+                v(k100).toString(), v(p100).toString(), v(c100).toString(), v(f100).toString()
             ),
             fontWeight = FontWeight.SemiBold, color = Green
         )
         Text(
-            stringResource(R.string.nut_totals_extra, v(p.fiber100), v(p.sugar100), v(p.sodium100)),
+            stringResource(R.string.nut_totals_extra, v(fib100), v(sug100), v(sod100)),
             color = Muted, fontSize = 11.sp
         )
     }

@@ -91,6 +91,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** one-off navigation requests from shortcuts / widget */
     val pendingTab = MutableStateFlow<Int?>(null)
     val openPhoto = MutableStateFlow(false)
+    /** One-off action requests from shortcuts/notifications: "label" opens the label sheet, "water" logs 250 ml. */
+    val pendingAction = MutableStateFlow<String?>(null)
 
     // ---- coach ----
     val coachContext = MutableStateFlow("general")
@@ -119,6 +121,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val recipeDraft = MutableStateFlow<RecipeDraft?>(null)
     val recipeLoading = MutableStateFlow(false)
     val recipeError = MutableStateFlow<String?>(null)
+    /** Original text of the recipe currently being imported (kept when saving). */
+    val recipeInput = MutableStateFlow<String?>(null)
+    /** Saved recipes with servings, per-serving values and full text. */
+    val recipes = MutableStateFlow(recipesGet(tokens.str("recipes_json")))
 
     // ---- sync / settings ----
     val syncing = MutableStateFlow(false)
@@ -126,6 +132,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val lastSyncMs = MutableStateFlow(tokens.long("last_sync_ms"))
     val connections = MutableStateFlow(Connections())
     val profile = MutableStateFlow(tokens.str("profile") ?: "")
+    /** AI connection settings (in-app, stored encrypted; build values are the defaults). */
+    val aiSettings = MutableStateFlow(AiConfig.read(ctx))
+    val aiTesting = MutableStateFlow(false)
+    val aiTestResult = MutableStateFlow<String?>(null)
+    /** Daily automatic backup into the app's external files folder. */
+    val autoBackup = MutableStateFlow(AutoBackup.enabled(ctx))
     /** One-off messages for the app-wide Snackbar. */
     val messages = MutableSharedFlow<String>(extraBufferCapacity = 8)
 
@@ -157,10 +169,38 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun say(m: String) { messages.tryEmit(m) }
 
     fun completeOnboarding() { tokens.put("onboarded", 1L); onboarded.value = true }
+    /** Shows the first-run onboarding again (Help card in Settings). */
+    fun resetOnboarding() { tokens.put("onboarded", 0L); onboarded.value = false }
     fun requestTab(t: Int) { pendingTab.value = t }
     fun consumeTab() { pendingTab.value = null }
     fun requestPhoto() { openPhoto.value = true }
     fun consumePhoto() { openPhoto.value = false }
+    fun requestAction(a: String) { pendingAction.value = a }
+    fun consumeAction() { pendingAction.value = null }
+
+    // ---- AI settings ----
+    fun saveAiSettings(key: String, baseUrl: String, model: String) {
+        AiConfig.save(ctx, key, baseUrl, model)
+        aiSettings.value = AiConfig.read(ctx)
+        aiTestResult.value = null
+    }
+    fun resetAiSettings() {
+        AiConfig.reset(ctx)
+        aiSettings.value = AiConfig.read(ctx)
+        aiTestResult.value = null
+    }
+    fun testAi() = viewModelScope.launch {
+        if (aiTesting.value) return@launch
+        aiTesting.value = true; aiTestResult.value = null
+        aiTestResult.value = try {
+            ctx.getString(R.string.ai_test_ok, coach.testConnection())
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            ctx.getString(R.string.ai_test_failed, coach.friendly(e))
+        }
+        aiTesting.value = false
+    }
     fun saveWaterGoal(ml: Int) {
         val v = ml.coerceIn(500, 10000)
         tokens.put("water_goal", v.toLong()); waterGoal.value = v
@@ -482,6 +522,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         fiber = f.fiber, sugar = f.sugar, sodium = f.sodium, grams = f.grams
     )
     fun updateFood(f: Food) = viewModelScope.launch { Repo.updateFood(ctx, f) }
+    /** Marks a planned entry as eaten (planned=false) or back to planned. */
+    fun setFoodPlanned(f: Food, planned: Boolean) = viewModelScope.launch {
+        Repo.updateFood(ctx, f.copy(planned = planned))
+        messages.tryEmit(ctx.getString(if (planned) R.string.data_food_marked_planned else R.string.data_food_marked_eaten, f.text))
+    }
     fun deleteFood(f: Food) = viewModelScope.launch { Repo.deleteFood(ctx, f) }
     fun restoreFood(f: Food) = viewModelScope.launch { Repo.addFood(ctx, f.copy(id = 0, hcId = null)) }
 
@@ -625,15 +670,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val clean = label.trim().take(24)
         if (clean.isBlank() || grams <= 0) return@launch
         val key = foodKey(name)
-        if (portions.value.any { it.foodKey == key && it.label.equals(clean, ignoreCase = true) }) return@launch
-        dao.addPortion(Portion(foodKey = key, label = clean, grams = grams.coerceIn(1, 5000)))
+        val g = grams.coerceIn(1, 5000)
+        val existing = dao.allPortions().firstOrNull { it.foodKey == key && it.label.equals(clean, ignoreCase = true) }
+        if (existing != null) dao.restorePortions(listOf(existing.copy(label = clean, grams = g)))
+        else dao.addPortion(Portion(foodKey = key, label = clean, grams = g))
     }
     fun deletePortion(p: Portion) = viewModelScope.launch { dao.deletePortion(p.id) }
 
     // recipe from link or text -> AI
     fun importRecipe(input: String) = viewModelScope.launch {
         if (recipeLoading.value) return@launch
-        recipeError.value = null; recipeDraft.value = null
+        recipeError.value = null; recipeDraft.value = null; recipeInput.value = null
         val src = input.trim()
         if (RecipeWeb.isUrl(src)) {
             if (!Net.isOnline(ctx)) { recipeError.value = ctx.getString(R.string.data_recipe_offline); return@launch }
@@ -644,6 +691,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         try {
             val text = if (RecipeWeb.isUrl(src)) withContext(Dispatchers.IO) { RecipeWeb.fetchText(src) } else src
             recipeDraft.value = coach.recipeFromText(text)
+            recipeInput.value = text
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -652,11 +700,42 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             recipeLoading.value = false
         }
     }
-    fun clearRecipeDraft() { recipeDraft.value = null; recipeError.value = null }
+    fun clearRecipeDraft() { recipeDraft.value = null; recipeError.value = null; recipeInput.value = null }
     fun saveRecipeDraft(d: RecipeDraft) = viewModelScope.launch {
-        dao.addCustom(CustomFood(name = d.name, kcal = d.kcal, protein = d.protein, carbs = d.carbs, fat = d.fat, fiber = d.fiber))
-        messages.tryEmit(ctx.getString(R.string.data_recipe_saved, d.name))
-        recipeDraft.value = null
+        saveRecipeFull(d.name, d.servings, d.kcal, d.protein, d.carbs, d.fat, d.fiber, input = recipeInput.value)
+        recipeDraft.value = null; recipeInput.value = null
+    }
+
+    /** Saves a recipe with servings and per-serving values; full recipe text is kept when [input] is given. */
+    fun saveRecipeFull(
+        name: String, servings: Int, kcal: Int, protein: Int, carbs: Int, fat: Int, fiber: Int, input: String?
+    ) = viewModelScope.launch {
+        dao.addCustom(CustomFood(name = name, kcal = kcal, protein = protein, carbs = carbs, fat = fat, fiber = fiber))
+        val list = recipes.value.filterNot { it.name.equals(name, ignoreCase = true) } + SavedRecipe(
+            name = name, servings = servings.coerceIn(1, 50), kcal = kcal, protein = protein, carbs = carbs,
+            fat = fat, fiber = fiber, text = input?.trim().orEmpty().take(12_000), createdTs = System.currentTimeMillis()
+        )
+        tokens.put("recipes_json", recipesPut(list))
+        recipes.value = list
+        messages.tryEmit(ctx.getString(R.string.data_recipe_saved, name))
+    }
+
+    /** Logs [portions] servings of a saved recipe to the selected day. */
+    fun logRecipe(r: SavedRecipe, portions: Double = 1.0, meal: String = suggestedMeal(), planned: Boolean = false) {
+        val s = r.scaled(portions)
+        val label = when {
+            portions == 1.0 -> r.name
+            portions == 0.5 -> ctx.getString(R.string.data_recipe_half, r.name)
+            portions == 2.0 -> ctx.getString(R.string.data_recipe_two, r.name)
+            else -> "${r.name} (${portions}x)"
+        }
+        addFood(label, s.kcal, s.protein, s.carbs, s.fat, meal, fiber = s.fiber, planned = planned)
+    }
+    fun deleteRecipe(r: SavedRecipe) = viewModelScope.launch {
+        val list = recipes.value.filterNot { it.name.equals(r.name, ignoreCase = true) }
+        tokens.put("recipes_json", recipesPut(list))
+        recipes.value = list
+        dao.customFoodsNow().firstOrNull { it.name.equals(r.name, ignoreCase = true) }?.let { dao.deleteCustom(it.id) }
     }
 
     /** Asks the dietitian for one quick idea that fits what is still open today. */
@@ -755,27 +834,68 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun importRecipes(uri: Uri) = viewModelScope.launch {
         messages.tryEmit(try { Backup.importRecipesJson(ctx, uri) } catch (e: Exception) { ctx.getString(R.string.data_recipe_import_failed, e.message?.take(100).orEmpty()) })
     }
-    fun restoreBackup(uri: Uri) = viewModelScope.launch {
+    fun restoreBackup(uri: Uri, replace: Boolean = false) = viewModelScope.launch {
         val msg = try {
-            val result = Backup.restoreJson(ctx, uri)
-            targets.value = readTargets()
-            profile.value = tokens.str("profile") ?: ""
-            waterGoal.value = waterGoalMl(ctx)
-            stepGoal.value = stepGoalSteps(ctx)
-            sleepGoal.value = sleepGoalMinutes(ctx)
-            heightCm.value = heightCentimeters(ctx)
-            workoutGoal.value = workoutGoalSessions(ctx)
-            weightGoal.value = readWeightGoal()
-            fastGoalMin.value = readFastGoal()
-            chatStyles.value = listOf("general", "nutrition", "training", "health").associateWith { tokens.str("style_$it") ?: "normal" }
+            val result = Backup.restoreJson(ctx, uri, replace)
+            reloadFromTokens()
+            if (replace) {
+                activeThread.value = 0
+                selectThread(ensureThread(coachContext.value))
+            }
             // Keep background jobs, notifications and the widget in sync with the restored settings.
             Reminders.reschedule(ctx)
+            AutoBackup.schedule(ctx)
             Repo.refreshWidget(ctx)
             dao.activeFastNow()?.let { FastReminder.schedule(ctx, it) }
             dataEpoch.value += 1
             result
         } catch (e: Exception) { ctx.getString(R.string.data_restore_failed, e.message?.take(100).orEmpty()) }
         messages.tryEmit(msg)
+    }
+
+    /** Deletes every table, setting and local file and shows the onboarding again. */
+    fun wipeAllData() = viewModelScope.launch {
+        sendJob?.cancel(); sendJob?.join()
+        try {
+            Backup.wipeAll(ctx)
+        } catch (e: Exception) {
+            messages.tryEmit(ctx.getString(R.string.data_wipe_failed, e.message?.take(100).orEmpty()))
+            return@launch
+        }
+        reloadFromTokens()
+        activeThread.value = 0
+        Reminders.reschedule(ctx)
+        AutoBackup.schedule(ctx)
+        FastReminder.cancel(ctx)
+        Repo.refreshWidget(ctx)
+        onboarded.value = false
+        dataEpoch.value += 1
+        messages.tryEmit(ctx.getString(R.string.data_wipe_done))
+    }
+
+    private fun reloadFromTokens() {
+        targets.value = readTargets()
+        profile.value = tokens.str("profile") ?: ""
+        waterGoal.value = waterGoalMl(ctx)
+        stepGoal.value = stepGoalSteps(ctx)
+        sleepGoal.value = sleepGoalMinutes(ctx)
+        heightCm.value = heightCentimeters(ctx)
+        workoutGoal.value = workoutGoalSessions(ctx)
+        weightGoal.value = readWeightGoal()
+        fastGoalMin.value = readFastGoal()
+        aiSettings.value = AiConfig.read(ctx)
+        autoBackup.value = AutoBackup.enabled(ctx)
+        recipes.value = recipesGet(tokens.str("recipes_json"))
+        chatStyles.value = listOf("general", "nutrition", "training", "health").associateWith { tokens.str("style_$it") ?: "normal" }
+    }
+
+    fun saveAutoBackup(on: Boolean) {
+        tokens.put(AutoBackup.KEY, if (on) 1L else 0L)
+        autoBackup.value = on
+        AutoBackup.schedule(ctx)
+    }
+    fun runAutoBackupNow() = viewModelScope.launch {
+        messages.tryEmit(try { AutoBackup.run(ctx) } catch (e: Exception) { ctx.getString(R.string.data_backup_failed, e.message?.take(100).orEmpty()) })
     }
 
     // ---- body ----

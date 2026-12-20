@@ -48,6 +48,8 @@ fun FastingCard(
 ) {
     var now by remember { mutableStateOf(System.currentTimeMillis()) }
     var showAllHistory by remember { mutableStateOf(false) }
+    var showCustom by remember { mutableStateOf(false) }
+    val isCustomGoal = FAST_PRESETS.none { it.first == goalMin }
     LaunchedEffect(active?.id) {
         while (active != null) {
             now = System.currentTimeMillis()
@@ -57,10 +59,18 @@ fun FastingCard(
     AppCard(stringResource(R.string.nut_fast_title), Purple) {
         if (active == null) {
             Text(stringResource(R.string.nut_fast_sub), color = Muted, fontSize = 13.sp)
-            FAST_PRESETS.chunked(3).forEach { row ->
+            val presetRows = FAST_PRESETS.chunked(3)
+            presetRows.forEachIndexed { idx, row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     row.forEach { (min, label) ->
                         FilterChip(selected = goalMin == min, onClick = { onGoal(min) }, label = { Text(label) })
+                    }
+                    if (idx == presetRows.lastIndex) {
+                        FilterChip(
+                            selected = isCustomGoal,
+                            onClick = { showCustom = true },
+                            label = { Text(if (isCustomGoal) "%d:%02d".format(goalMin / 60, goalMin % 60) else stringResource(R.string.nut_fast_custom)) }
+                        )
                     }
                 }
             }
@@ -133,5 +143,29 @@ fun FastingCard(
             }
             OutlinedButton(onClick = onEnd, Modifier.fillMaxWidth()) { Text(stringResource(R.string.nut_fast_end)) }
         }
+    }
+    if (showCustom) {
+        var h by remember(goalMin) { mutableStateOf((goalMin / 60).toString()) }
+        var m by remember(goalMin) { mutableStateOf((goalMin % 60).toString()) }
+        val total = (h.toIntOrNull() ?: 0) * 60 + (m.toIntOrNull() ?: 0)
+        AlertDialog(
+            onDismissRequest = { showCustom = false },
+            title = { Text(stringResource(R.string.nut_fast_custom_title)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        NumField(stringResource(R.string.nut_fast_hours), h, Modifier.weight(1f)) { h = it }
+                        NumField(stringResource(R.string.nut_fast_minutes), m, Modifier.weight(1f)) { m = it }
+                    }
+                    Text(stringResource(R.string.nut_fast_custom_hint), color = Muted, fontSize = 12.sp)
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = total in 600..1380, onClick = { onGoal(total); showCustom = false }) {
+                    Text(stringResource(R.string.common_save))
+                }
+            },
+            dismissButton = { TextButton(onClick = { showCustom = false }) { Text(stringResource(R.string.common_cancel)) } }
+        )
     }
 }

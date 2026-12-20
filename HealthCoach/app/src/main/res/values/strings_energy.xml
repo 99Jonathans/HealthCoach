@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Target calculator -->
+    <string name="en_calc_title">Target calculator</string>
+    <string name="en_calc_sub">Mifflin-St Jeor: estimates calories and macros from your body data.</string>
+    <string name="en_male">Male</string>
+    <string name="en_female">Female</string>
+    <string name="en_age">Age</string>
+    <string name="en_height">Height (cm)</string>
+    <string name="en_weight">Weight (kg)</string>
+    <string name="en_activity">Activity</string>
+    <string name="en_act_sedentary">Sedentary</string>
+    <string name="en_act_light">Light</string>
+    <string name="en_act_moderate">Moderate</string>
+    <string name="en_act_active">Active</string>
+    <string name="en_act_very">Very active</string>
+    <string name="en_goal">Goal</string>
+    <string name="en_goal_lose">Lose weight</string>
+    <string name="en_goal_maintain">Maintain</string>
+    <string name="en_goal_gain">Gain</string>
+    <string name="en_profile_note">Sex, age and activity are saved on this phone and included in backups.</string>
+    <string name="en_calc_button">Calculate</string>
+    <string name="en_invalid">Please check age (14–99), height (120–230 cm) and weight (30–350 kg).</string>
+    <string name="en_bmr">BMR</string>
+    <string name="en_tdee">TDEE</string>
+    <string name="en_result">%1$d kcal · P %2$d g · C %3$d g · F %4$d g · fiber %5$d g per day</string>
+    <string name="en_result_note">Current calorie target: %1$d kcal. Applying overwrites calories, protein, carbs and fat.</string>
+    <string name="en_apply">Apply as daily targets</string>
+
+    <!-- Health additions -->
+    <string name="en_balance_title">Today: eaten vs. burned</string>
+    <string name="en_eaten">Eaten</string>
+    <string name="en_burned">Burned</string>
+    <string name="en_diff">Difference</string>
+    <string name="en_balance_note">Burned calories come from Health Connect. This is not a target to eat back all calories.</string>
+    <string name="en_readiness_disclaimer">App-computed estimate from sleep, heart rate and training — not a medical measurement.</string>
+    <string name="en_muscle">Muscle</string>
+</resources>

@@ -44,7 +44,10 @@ import java.time.LocalDate
 import java.util.concurrent.TimeUnit
 import kotlin.math.abs
 
-private class Snap(val kcal: Int, val kcalT: Int, val protein: Int, val proteinT: Int, val water: Int, val waterGoal: Int)
+private class Snap(
+    val kcal: Int, val kcalT: Int, val protein: Int, val proteinT: Int, val water: Int, val waterGoal: Int,
+    val plannedKcal: Int = 0
+)
 
 class HealthWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
@@ -52,9 +55,10 @@ class HealthWidget : GlanceAppWidget() {
         val t = Tokens(context)
         val today = LocalDate.now().toString()
         val food = dao.foodOnList(today)
+        val eaten = food.filter { !it.planned }
         val s = Snap(
-            food.sumOf { it.kcal }, t.long("t_kcal").toInt(), food.sumOf { it.protein }, t.long("t_protein").toInt(),
-            dao.waterTotalNow(today), waterGoalMl(context)
+            eaten.sumOf { it.kcal }, t.long("t_kcal").toInt(), eaten.sumOf { it.protein }, t.long("t_protein").toInt(),
+            dao.waterTotalNow(today), waterGoalMl(context), food.filter { it.planned }.sumOf { it.kcal }
         )
         val over = s.kcalT > 0 && s.kcal > s.kcalT
         val ring = ringBitmap(if (s.kcalT > 0) s.kcal.toFloat() / s.kcalT else 0f, if (over) 0xFFE67575.toInt() else 0xFFE38FA8.toInt())
@@ -73,7 +77,8 @@ class HealthWidget : GlanceAppWidget() {
             context.getString(R.string.widget_usual_label, it.text + if (it.grams > 0) " (${it.grams} g)" else "")
         }
         val usualBtn = context.getString(R.string.widget_usual_btn)
-        provideContent { WidgetContent(s, ring, kcalLine, targetLine, proteinLine, logFoodLabel, usualLine, usualBtn) }
+        val plannedLine = if (s.plannedKcal > 0) context.getString(R.string.widget_planned, s.plannedKcal) else null
+        provideContent { WidgetContent(s, ring, kcalLine, targetLine, plannedLine, proteinLine, logFoodLabel, usualLine, usualBtn) }
     }
 
     companion object {
@@ -103,7 +108,7 @@ private fun ringBitmap(progress: Float, color: Int, size: Int = 240): Bitmap {
 
 @Composable
 private fun WidgetContent(
-    s: Snap, ring: Bitmap, kcalLine: String, targetLine: String, proteinLine: String, logFoodLabel: String,
+    s: Snap, ring: Bitmap, kcalLine: String, targetLine: String, plannedLine: String?, proteinLine: String, logFoodLabel: String,
     usualLine: String?, usualBtn: String
 ) {
     val text = ColorProvider(Color(0xFFEEF2F6))
@@ -118,6 +123,12 @@ private fun WidgetContent(
                     targetLine,
                     style = TextStyle(color = muted, fontSize = 11.sp)
                 )
+                if (plannedLine != null) {
+                    Text(
+                        plannedLine,
+                        style = TextStyle(color = ColorProvider(Color(0xFFE8C57A)), fontSize = 10.sp)
+                    )
+                }
                 Spacer(GlanceModifier.height(6.dp))
                 Text(
                     proteinLine,
