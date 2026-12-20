@@ -22,6 +22,17 @@ class MealsTest {
     }
 
     @Test
+    fun templateRoundTripKeepsGrams() {
+        val foods = listOf(Food(date = "", text = "Quark", kcal = 140, protein = 24, carbs = 8, fat = 1, grams = 200))
+        val decoded = decodeItems(encodeItems(foods)).single()
+        assertEquals(200, decoded.grams)
+        assertEquals(24, decoded.protein)
+        val legacy = decodeItems("Oats|300|10|54|6|8|12|450").single()
+        assertEquals(0, legacy.grams)
+        assertEquals(450, legacy.sodium)
+    }
+
+    @Test
     fun oldTemplateFormatStillDecodes() {
         val f = decodeItems("Oats|300|10|54|6|8").single()
         assertEquals("Oats", f.text)

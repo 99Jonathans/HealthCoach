@@ -52,6 +52,7 @@ class MigrationTest {
                 MIGRATION_6_7.migrate(db)
                 MIGRATION_7_8.migrate(db)
                 MIGRATION_8_9.migrate(db)
+                MIGRATION_9_10.migrate(db)
                 db.setTransactionSuccessful()
             } finally {
                 db.endTransaction()
@@ -87,6 +88,21 @@ class MigrationTest {
             db.query("SELECT goalMin FROM fast").use { c ->
                 assertEquals(true, c.moveToFirst())
                 assertEquals(960, c.getInt(0))
+            }
+
+            // v10 food defaults: grams 0, planned 0 (not planned)
+            db.query("SELECT text, grams, planned FROM food").use { c ->
+                assertEquals(true, c.moveToFirst())
+                assertEquals("Oats", c.getString(0))
+                assertEquals(0, c.getInt(1))
+                assertEquals(0, c.getInt(2))
+            }
+            // v10 portion table exists and works
+            db.execSQL("INSERT INTO portion (foodKey, label, grams) VALUES ('oats', '1 bowl', 60)")
+            db.query("SELECT label, grams FROM portion WHERE foodKey = 'oats'").use { c ->
+                assertEquals(true, c.moveToFirst())
+                assertEquals("1 bowl", c.getString(0))
+                assertEquals(60, c.getInt(1))
             }
         } finally {
             helper.close()

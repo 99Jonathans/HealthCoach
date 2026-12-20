@@ -147,7 +147,7 @@ fun ChatScreen(vm: MainViewModel) {
     val active by vm.activeThread.collectAsStateWithLifecycle()
     val styles by vm.chatStyles.collectAsStateWithLifecycle()
     val todayFood by vm.food.collectAsStateWithLifecycle()
-    val targets by vm.targets.collectAsStateWithLifecycle()
+    val targets by vm.targetsToday.collectAsStateWithLifecycle()
     val todayWater by vm.todayWater.collectAsStateWithLifecycle()
     val waterGoal by vm.waterGoal.collectAsStateWithLifecycle()
     val allPersonas = personas()
@@ -289,10 +289,11 @@ fun ChatScreen(vm: MainViewModel) {
 
         // The dietitian shows a visual nutrient balance (calories left, macros, fiber, water) instead of only text.
         if (ctxId == "nutrition") {
+            val eatenFood = todayFood.filter { !it.planned }
             NutritionGapCard(
-                kcal = todayFood.sumOf { it.kcal }, protein = todayFood.sumOf { it.protein },
-                carbs = todayFood.sumOf { it.carbs }, fat = todayFood.sumOf { it.fat },
-                fiber = todayFood.sumOf { it.fiber }, sodium = todayFood.sumOf { it.sodium },
+                kcal = eatenFood.sumOf { it.kcal }, protein = eatenFood.sumOf { it.protein },
+                carbs = eatenFood.sumOf { it.carbs }, fat = eatenFood.sumOf { it.fat },
+                fiber = eatenFood.sumOf { it.fiber }, sodium = eatenFood.sumOf { it.sodium },
                 targets = targets, water = todayWater, waterGoal = waterGoal,
                 dateLabel = stringResource(R.string.nut_today),
                 modifier = Modifier.padding(horizontal = 12.dp).padding(bottom = 6.dp)

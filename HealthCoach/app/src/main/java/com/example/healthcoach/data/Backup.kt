@@ -12,7 +12,7 @@ object Backup {
     private val LONG_SETTINGS = listOf(
         "t_kcal", "t_protein", "t_carbs", "t_fat", "t_fiber", "t_sugar", "t_sodium", "water_goal", "weight_goal", "fast_goal",
         "step_goal", "sleep_goal", "height_cm", "workout_goal",
-        "rem_meals", "rem_water", "rem_m1", "rem_m2", "rem_ws", "rem_we", "rem_wi"
+        "rem_meals", "rem_water", "rem_m1", "rem_m2", "rem_ws", "rem_we", "rem_wi", "rem_evening", "rem_et"
     )
     private val STRING_SETTINGS = listOf("profile", "style_general", "style_nutrition", "style_training", "style_health")
 
@@ -30,9 +30,9 @@ object Backup {
         val food = dao.allFood(); val water = dao.allWater(); val reports = dao.allReports()
         val custom = dao.allCustom(); val templates = dao.allTemplates()
         val chats = dao.allChats(); val threads = dao.allThreads(); val routines = dao.allRoutines()
-        val fasts = dao.allFasts()
+        val fasts = dao.allFasts(); val portions = dao.allPortions()
         val root = buildJsonObject {
-            put("app", "HealthCoach"); put("schema", 8); put("exportedAt", System.currentTimeMillis())
+            put("app", "HealthCoach"); put("schema", 9); put("exportedAt", System.currentTimeMillis())
             put("profile", t.str("profile").orEmpty())
             put("targets", buildJsonObject {
                 listOf("t_kcal", "t_protein", "t_carbs", "t_fat", "t_fiber", "t_sugar", "t_sodium").forEach { k -> put(k, t.long(k)) }
@@ -70,7 +70,7 @@ object Backup {
                     add(buildJsonObject {
                         put("id", x.id); put("date", x.date); put("text", x.text); put("kcal", x.kcal); put("protein", x.protein)
                         put("carbs", x.carbs); put("fat", x.fat); put("fiber", x.fiber); put("meal", x.meal)
-                        put("sugar", x.sugar); put("sodium", x.sodium)
+                        put("sugar", x.sugar); put("sodium", x.sodium); put("grams", x.grams); put("planned", x.planned)
                     })
                 }
             })
@@ -118,6 +118,11 @@ object Backup {
                     add(buildJsonObject { put("id", x.id); put("startTs", x.startTs); put("endTs", x.endTs); put("goalMin", x.goalMin) })
                 }
             })
+            put("portions", buildJsonArray {
+                portions.forEach { x ->
+                    add(buildJsonObject { put("id", x.id); put("foodKey", x.foodKey); put("label", x.label); put("grams", x.grams) })
+                }
+            })
         }
         ctx.contentResolver.openOutputStream(uri, "wt")?.use { it.write(root.toString().toByteArray()) }
             ?: error(ctx.getString(R.string.data_could_not_open_file))
@@ -146,7 +151,8 @@ object Backup {
         val food = arr("food").map {
             Food(id = it.l("id"), date = it.s("date"), text = it.s("text"), kcal = it.i("kcal"), protein = it.i("protein"),
                 carbs = it.i("carbs"), fat = it.i("fat"), meal = it.s("meal").ifBlank { "snack" }, fiber = it.i("fiber"),
-                sugar = it.i("sugar"), sodium = it.i("sodium"))
+                sugar = it.i("sugar"), sodium = it.i("sodium"), grams = it.i("grams"),
+                planned = (it["planned"] as? JsonPrimitive)?.booleanOrNull ?: false)
         }
         val water = arr("water").map { WaterEntry(it.l("id"), it.s("date"), it.i("amountMl"), it.l("ts")) }
         val reports = arr("reports").map {
@@ -166,10 +172,14 @@ object Backup {
         val fasts = arr("fasts").map {
             Fast(it.l("id"), it.l("startTs"), it.ln("endTs"), it.i("goalMin").takeIf { g -> g > 0 } ?: 960)
         }
+        val portions = arr("portions").map {
+            Portion(it.l("id"), it.s("foodKey"), it.s("label"), it.i("grams"))
+        }.filter { it.foodKey.isNotBlank() && it.label.isNotBlank() && it.grams > 0 }
 
         dao.restoreDaily(daily); dao.upsertBody(body); dao.upsertWorkouts(workouts); dao.restoreFood(food)
         dao.restoreWater(water); dao.restoreReports(reports); dao.restoreCustom(custom); dao.restoreTemplates(templates)
         dao.restoreThreads(threads); dao.restoreChats(chats); dao.restoreRoutines(routines); dao.restoreFasts(fasts)
+        dao.restorePortions(portions)
         root["profile"].str()?.takeIf { it.isNotBlank() }?.let { t.put("profile", it) }
         root["targets"]?.jsonObject?.let { o ->
             listOf("t_kcal", "t_protein", "t_carbs", "t_fat", "t_fiber", "t_sugar", "t_sodium").forEach { k ->
@@ -186,8 +196,8 @@ object Backup {
     suspend fun exportFoodCsv(ctx: Context, uri: Uri): String = withContext(Dispatchers.IO) {
         val food = AppDb.get(ctx).dao().allFood()
         fun q(s: String) = "\"" + s.replace("\"", "\"\"") + "\""
-        val sb = StringBuilder("date,meal,name,kcal,protein_g,carbs_g,fat_g,fiber_g,sugar_g,sodium_mg\n")
-        food.forEach { sb.append("${it.date},${it.meal},${q(it.text)},${it.kcal},${it.protein},${it.carbs},${it.fat},${it.fiber},${it.sugar},${it.sodium}\n") }
+        val sb = StringBuilder("date,meal,name,kcal,protein_g,carbs_g,fat_g,fiber_g,sugar_g,sodium_mg,grams,planned\n")
+        food.forEach { sb.append("${it.date},${it.meal},${q(it.text)},${it.kcal},${it.protein},${it.carbs},${it.fat},${it.fiber},${it.sugar},${it.sodium},${it.grams},${it.planned}\n") }
         ctx.contentResolver.openOutputStream(uri, "wt")?.use { it.write(sb.toString().toByteArray()) }
             ?: error(ctx.getString(R.string.data_could_not_open_file))
         ctx.getString(R.string.data_food_csv_exported, food.size)

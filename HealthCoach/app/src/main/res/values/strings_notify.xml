@@ -23,4 +23,11 @@
     <string name="widget_of_left">of %1$d · %2$d left</string>
     <string name="widget_protein">Protein %1$d g</string>
     <string name="widget_protein_target">Protein %1$d / %2$d g</string>
+    <string name="notify_evening_title">Your day in review</string>
+    <string name="notify_evening_text">Still open: %1$d kcal and %2$d g protein. Snack idea: %3$s.</string>
+    <string name="notify_evening_no_idea">Still open: %1$d kcal and %2$d g protein. Tap to complete your day.</string>
+    <string name="notify_evening_over">You are %1$d kcal over your target. Tap for today\'s summary.</string>
+    <string name="notify_evening_no_target">Logged %1$d kcal and %2$d g protein today. Tap to complete your day.</string>
+    <string name="widget_usual_btn">Usual</string>
+    <string name="widget_usual_label">🔁 %1$s</string>
 </resources>

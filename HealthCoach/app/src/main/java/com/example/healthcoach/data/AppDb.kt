@@ -86,12 +86,24 @@ val MIGRATION_8_9 = object : Migration(8, 9) {
     }
 }
 
+/** v9 -> v10: eaten grams and planned flag for food, saved household portions. Keeps all existing data. */
+val MIGRATION_9_10 = object : Migration(9, 10) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE food ADD COLUMN grams INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE food ADD COLUMN planned INTEGER NOT NULL DEFAULT 0")
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS portion (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                "foodKey TEXT NOT NULL, label TEXT NOT NULL, grams INTEGER NOT NULL)"
+        )
+    }
+}
+
 @Database(
     entities = [
         Daily::class, Body::class, Workout::class, Food::class, Chat::class, WaterEntry::class, Report::class,
-        CustomFood::class, MealTemplate::class, ChatThread::class, Routine::class, Fast::class
+        CustomFood::class, MealTemplate::class, ChatThread::class, Routine::class, Fast::class, Portion::class
     ],
-    version = 9,
+    version = 10,
     exportSchema = false
 )
 abstract class AppDb : RoomDatabase() {
@@ -101,7 +113,7 @@ abstract class AppDb : RoomDatabase() {
         @Volatile private var inst: AppDb? = null
         fun get(c: Context): AppDb = inst ?: synchronized(this) {
             inst ?: Room.databaseBuilder(c.applicationContext, AppDb::class.java, "health.db")
-                .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
+                .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10)
                 .fallbackToDestructiveMigration()
                 .build().also { inst = it }
         }

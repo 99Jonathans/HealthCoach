@@ -42,6 +42,8 @@ class BackupTest {
         dao.upsertWorkouts(listOf(Workout(42L, "2026-12-15", 1700000000000L, "Push day", "WeightTraining", 45, 0.0, 320.0, 110.0, "Bench Press: 80x8", "manual")))
         dao.addFood(Food(date = "2026-12-15", text = "Oats", kcal = 300, protein = 10, carbs = 54, fat = 6, meal = "breakfast", fiber = 8, sugar = 12, sodium = 450))
         dao.addFood(Food(date = "2026-12-15", text = "Apple", kcal = 80, protein = 0, carbs = 20, fat = 0, meal = "snack", fiber = 3))
+        dao.addFood(Food(date = "2026-12-15", text = "Quark", kcal = 140, protein = 24, carbs = 8, fat = 1, meal = "snack", grams = 200, planned = true))
+        dao.addPortion(Portion(foodKey = "quark", label = "1 cup", grams = 250))
         dao.addWater(WaterEntry(date = "2026-12-15", amountMl = 250, ts = 1700000001000L))
         dao.addReport(Report(weekStart = "2026-12-09", createdTs = 1700000002000L, text = "Weekly summary", kind = "weekly"))
         dao.addCustom(CustomFood(name = "Protein shake", kcal = 200, protein = 30, carbs = 5, fat = 2, fiber = 1))
@@ -81,10 +83,15 @@ class BackupTest {
         val w = dao.allWorkoutsList().single()
         assertEquals("Push day", w.name); assertEquals("Bench Press: 80x8", w.description)
         val foods = dao.allFood()
-        assertEquals(2, foods.size)
+        assertEquals(3, foods.size)
         val oats = foods.first { it.text == "Oats" }
         assertEquals(12, oats.sugar); assertEquals(450, oats.sodium); assertEquals(8, oats.fiber)
         assertEquals("breakfast", oats.meal)
+        assertEquals(0, oats.grams); assertTrue(!oats.planned)
+        val quark = foods.first { it.text == "Quark" }
+        assertEquals(200, quark.grams); assertTrue(quark.planned); assertEquals(24, quark.protein); assertEquals(8, quark.carbs); assertEquals(1, quark.fat)
+        val portion = dao.allPortions().single()
+        assertEquals("quark", portion.foodKey); assertEquals("1 cup", portion.label); assertEquals(250, portion.grams)
         assertEquals(250, dao.allWater().single().amountMl)
         assertEquals("Weekly summary", dao.allReports().single().text)
         assertEquals("Protein shake", dao.allCustom().single().name)
@@ -169,6 +176,8 @@ class BackupTest {
         assertEquals(5, f.fiber)
         assertEquals(0, f.sugar)
         assertEquals(0, f.sodium)
+        assertEquals(0, f.grams)
+        assertEquals(false, f.planned)
     }
 
     @Test

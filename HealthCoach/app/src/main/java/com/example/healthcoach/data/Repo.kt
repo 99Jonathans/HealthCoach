@@ -53,6 +53,8 @@ object HcExport {
             val c = client(ctx) ?: return
             val f = dao.foodById(id) ?: return
             f.hcId?.let { c.deleteRecords(NutritionRecord::class, listOf(it), emptyList()) }
+            if (f.hcId != null) dao.setFoodHcId(id, null)
+            if (f.planned) return // planned meals are not eaten yet, so do not export them
             val (s, e, off) = span(f.date, null)
             val rec = NutritionRecord(
                 startTime = s, startZoneOffset = off, endTime = e, endZoneOffset = off,

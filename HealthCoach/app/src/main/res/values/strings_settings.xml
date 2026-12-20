@@ -91,4 +91,7 @@
     <string name="set_goal_workouts_hint">Shown as progress in the Training tab.</string>
     <string name="set_goal_workouts_value">%1$d / week</string>
     <string name="set_not_set">Not set</string>
+    <string name="set_evening_reminders">Evening check</string>
+    <string name="set_evening_reminders_note">Summary of the day with a snack idea from your history and what is still open</string>
+    <string name="set_evening_time">Evening check time</string>
 </resources>

@@ -1,10 +1,13 @@
 package com.example.healthcoach.ui
 
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -19,6 +22,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.healthcoach.R
 import com.example.healthcoach.data.MEALS
+import com.example.healthcoach.data.Portion
 import com.example.healthcoach.data.Product
 import com.example.healthcoach.data.mealLabel
 import com.example.healthcoach.data.suggestedMeal
@@ -63,19 +67,26 @@ fun WaterCard(ml: Int, goal: Int, onAdd: (Int) -> Unit, onUndo: () -> Unit, onSe
     }
 }
 
-/** Barcode / search result: per-100 g values, adjustable portion, live totals, meal selector (bottom sheet). */
+/** Barcode, search or label result: per-100 g values, adjustable portion, saved portions, live totals, meal selector. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun PortionDialog(p: Product, onDismiss: () -> Unit, onSave: (String, Int, Int, Int, Int, Int, Int, Int, String) -> Unit) {
+fun PortionDialog(
+    p: Product, initialGrams: Int? = null, savedPortions: List<Portion> = emptyList(),
+    onSavePortion: (String, Int) -> Unit = { _, _ -> }, onDeletePortion: (Portion) -> Unit = {},
+    onDismiss: () -> Unit,
+    onSave: (String, Int, Int, Int, Int, Int, Int, Int, Int, String) -> Unit
+) {
     val ctx = LocalContext.current
-    var grams by remember { mutableStateOf((p.servingG ?: 100).toString()) }
+    var grams by remember(p, initialGrams) { mutableStateOf((initialGrams ?: p.servingG ?: 100).toString()) }
     var meal by remember { mutableStateOf(suggestedMeal()) }
+    var portionLabel by remember { mutableStateOf("") }
     val g = grams.toIntOrNull() ?: 0
     fun v(per100: Double) = (per100 * g / 100.0).roundToInt()
     AppSheet(
         title = p.name, onDismiss = onDismiss, confirmEnabled = g > 0,
         onConfirm = {
             onSave(
-                "${p.name} ($g g)", v(p.kcal100), v(p.protein100), v(p.carbs100), v(p.fat100),
+                p.name, g, v(p.kcal100), v(p.protein100), v(p.carbs100), v(p.fat100),
                 v(p.fiber100), v(p.sugar100), v(p.sodium100), meal
             )
         }
@@ -88,11 +99,47 @@ fun PortionDialog(p: Product, onDismiss: () -> Unit, onSave: (String, Int, Int, 
             ),
             color = Muted, fontSize = 12.sp
         )
+        if (p.fiber100 > 0 || p.sugar100 > 0 || p.sodium100 > 0)
+            Text(
+                stringResource(
+                    R.string.nut_per_100g_extra,
+                    p.fiber100.roundToInt().toString(), p.sugar100.roundToInt().toString(), p.sodium100.roundToInt().toString()
+                ),
+                color = Muted, fontSize = 11.sp
+            )
         NumField(stringResource(R.string.nut_portion_g), grams, Modifier.fillMaxWidth()) { grams = it }
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             (listOfNotNull(p.servingG) + listOf(50, 100, 150, 200)).distinct().forEach { q ->
                 AssistChip(onClick = { grams = q.toString() }, label = { Text(stringResource(R.string.nut_grams, q.toString())) })
             }
+        }
+        if (savedPortions.isNotEmpty()) {
+            Text(stringResource(R.string.nut_saved_portions), color = Muted, fontSize = 11.sp)
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                savedPortions.forEach { portion ->
+                    InputChip(
+                        selected = g == portion.grams,
+                        onClick = { grams = portion.grams.toString() },
+                        label = { Text("${portion.label} · ${portion.grams} g") },
+                        trailingIcon = {
+                            Icon(
+                                Icons.Filled.Close, stringResource(R.string.common_delete), tint = Muted,
+                                modifier = Modifier.size(16.dp).clickable { onDeletePortion(portion) }
+                            )
+                        }
+                    )
+                }
+            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(
+                portionLabel, { portionLabel = it.take(24) }, Modifier.weight(1f), singleLine = true,
+                label = { Text(stringResource(R.string.nut_portion_name), fontSize = 12.sp) }
+            )
+            TextButton(
+                onClick = { onSavePortion(portionLabel.trim(), g); portionLabel = "" },
+                enabled = portionLabel.isNotBlank() && g > 0
+            ) { Text(stringResource(R.string.nut_portion_save)) }
         }
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             MEALS.forEach { m -> FilterChip(selected = meal == m, onClick = { meal = m }, label = { Text(mealLabel(ctx, m)) }) }
@@ -103,6 +150,10 @@ fun PortionDialog(p: Product, onDismiss: () -> Unit, onSave: (String, Int, Int, 
                 v(p.kcal100).toString(), v(p.protein100).toString(), v(p.carbs100).toString(), v(p.fat100).toString()
             ),
             fontWeight = FontWeight.SemiBold, color = Green
+        )
+        Text(
+            stringResource(R.string.nut_totals_extra, v(p.fiber100), v(p.sugar100), v(p.sodium100)),
+            color = Muted, fontSize = 11.sp
         )
     }
 }

@@ -166,4 +166,16 @@
     <string name="dash_quick_photo">Photo</string>
     <string name="dash_quick_water">+250 ml</string>
     <string name="dash_quick_weight">Weight</string>
+
+    <!-- Evening snack, planned meals, adaptive targets -->
+    <string name="dash_planned_free">%1$s kcal planned · %2$s kcal free</string>
+    <string name="dash_training_bonus">Training day: +%1$d g protein</string>
+    <string name="dash_adapt_title">ADJUST TARGETS?</string>
+    <string name="dash_adapt_slow_loss">Your weight has barely moved for over 2 weeks. 150 kcal less per day could get your trend going: %1$s kcal instead of %2$s kcal.</string>
+    <string name="dash_adapt_too_fast_loss">You are losing weight faster than 1 kg per week. 150 kcal more is gentler and protects muscle: %1$s kcal instead of %2$s kcal.</string>
+    <string name="dash_adapt_no_gain">Your weight is not rising yet. 150 kcal more per day could help: %1$s kcal instead of %2$s kcal.</string>
+    <string name="dash_adapt_too_fast_gain">You are gaining weight quickly. 150 kcal less keeps the gain steady: %1$s kcal instead of %2$s kcal.</string>
+    <string name="dash_adapt_apply">Apply</string>
+    <string name="dash_adapt_later">Later</string>
+    <string name="dash_adapt_applied">Calorie target set to %1$d kcal</string>
 </resources>

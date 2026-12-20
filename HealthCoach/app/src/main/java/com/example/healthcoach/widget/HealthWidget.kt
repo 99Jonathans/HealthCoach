@@ -35,6 +35,8 @@ import com.example.healthcoach.R
 import com.example.healthcoach.data.AppDb
 import com.example.healthcoach.data.Repo
 import com.example.healthcoach.data.Tokens
+import com.example.healthcoach.data.habitFoods
+import com.example.healthcoach.data.suggestedMeal
 import com.example.healthcoach.data.waterGoalMl
 import com.example.healthcoach.ui.MainActivity
 import android.content.Intent
@@ -64,7 +66,14 @@ class HealthWidget : GlanceAppWidget() {
             context.getString(R.string.widget_protein_target, s.protein, s.proteinT)
         else context.getString(R.string.widget_protein, s.protein)
         val logFoodLabel = context.getString(R.string.shortcut_log_food)
-        provideContent { WidgetContent(s, ring, kcalLine, targetLine, proteinLine, logFoodLabel) }
+        val todayDate = LocalDate.now()
+        val from = todayDate.minusDays(29).toString()
+        val usual = habitFoods(dao.foodSince(from), suggestedMeal(), from, 1).firstOrNull()
+        val usualLine = usual?.let {
+            context.getString(R.string.widget_usual_label, it.text + if (it.grams > 0) " (${it.grams} g)" else "")
+        }
+        val usualBtn = context.getString(R.string.widget_usual_btn)
+        provideContent { WidgetContent(s, ring, kcalLine, targetLine, proteinLine, logFoodLabel, usualLine, usualBtn) }
     }
 
     companion object {
@@ -93,7 +102,10 @@ private fun ringBitmap(progress: Float, color: Int, size: Int = 240): Bitmap {
 }
 
 @Composable
-private fun WidgetContent(s: Snap, ring: Bitmap, kcalLine: String, targetLine: String, proteinLine: String, logFoodLabel: String) {
+private fun WidgetContent(
+    s: Snap, ring: Bitmap, kcalLine: String, targetLine: String, proteinLine: String, logFoodLabel: String,
+    usualLine: String?, usualBtn: String
+) {
     val text = ColorProvider(Color(0xFFEEF2F6))
     val muted = ColorProvider(Color(0xFF8C97A8))
     Column(GlanceModifier.fillMaxSize().background(ColorProvider(Color(0xFF11161D))).padding(14.dp).cornerRadius(22.dp)) {
@@ -116,6 +128,16 @@ private fun WidgetContent(s: Snap, ring: Bitmap, kcalLine: String, targetLine: S
                     modifier = GlanceModifier.fillMaxWidth().height(6.dp),
                     color = ColorProvider(Color(0xFF82B8F0)), backgroundColor = ColorProvider(Color(0x3382B8F0))
                 )
+                if (usualLine != null) {
+                    Spacer(GlanceModifier.height(5.dp))
+                    Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(usualLine, modifier = GlanceModifier.defaultWeight(), style = TextStyle(color = muted, fontSize = 11.sp), maxLines = 1)
+                        Box(
+                            GlanceModifier.background(ColorProvider(Color(0xFF2A3442))).cornerRadius(12.dp)
+                                .padding(horizontal = 10.dp, vertical = 6.dp).clickable(actionRunCallback<LogUsualAction>())
+                        ) { Text(usualBtn, style = TextStyle(color = text, fontSize = 11.sp, fontWeight = FontWeight.Bold)) }
+                    }
+                }
             }
         }
         Spacer(GlanceModifier.height(10.dp))
@@ -144,6 +166,18 @@ private fun WidgetContent(s: Snap, ring: Bitmap, kcalLine: String, targetLine: S
 class AddWaterAction : ActionCallback {
     override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
         Repo.addWater(context, 250) // also refreshes the widget and exports to Health Connect
+    }
+}
+
+/** One-tap logging of the usual food for the current time of day (most frequent eaten food in the last 30 days). */
+class LogUsualAction : ActionCallback {
+    override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
+        val dao = AppDb.get(context).dao()
+        val today = LocalDate.now()
+        val meal = suggestedMeal()
+        val from = today.minusDays(29).toString()
+        val usual = habitFoods(dao.foodSince(from), meal, from, 1).firstOrNull() ?: return
+        Repo.addFood(context, usual.copy(id = 0, date = today.toString(), meal = meal, hcId = null, planned = false))
     }
 }
 

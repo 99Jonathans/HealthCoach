@@ -42,7 +42,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.healthcoach.MainViewModel
 import com.example.healthcoach.R
 import com.example.healthcoach.Targets
+import com.example.healthcoach.data.TargetAdjustment
+import com.example.healthcoach.data.TargetAdjustmentReason
+import com.example.healthcoach.data.Tokens
 import com.example.healthcoach.data.parseWorkout
+import com.example.healthcoach.data.suggestTargetAdjustment
 import com.example.healthcoach.data.weeklyRecap
 import java.time.DayOfWeek
 import java.time.Instant
@@ -52,6 +56,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.temporal.TemporalAdjusters
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /** Today tab: diary first (like common calorie trackers), then coach and the rest of the day at a glance. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -65,6 +70,11 @@ fun DashboardScreen(vm: MainViewModel, onNavigate: (Int) -> Unit, onOpenSettings
     val status by vm.status.collectAsStateWithLifecycle()
     val lastSync by vm.lastSyncMs.collectAsStateWithLifecycle()
     val targets by vm.targets.collectAsStateWithLifecycle()
+    val targetsToday by vm.targetsToday.collectAsStateWithLifecycle()
+    val statsFood by vm.statsFood.collectAsStateWithLifecycle()
+    val weightGoal by vm.weightGoal.collectAsStateWithLifecycle()
+    val recent by vm.recentFoods.collectAsStateWithLifecycle()
+    val favorites by vm.customFoods.collectAsStateWithLifecycle()
     val streak by vm.streak.collectAsStateWithLifecycle()
     val briefing by vm.briefing.collectAsStateWithLifecycle()
     val briefingLoading by vm.briefingLoading.collectAsStateWithLifecycle()
@@ -105,13 +115,30 @@ fun DashboardScreen(vm: MainViewModel, onNavigate: (Int) -> Unit, onOpenSettings
     } else stringResource(R.string.dash_not_synced)
     val hasProblem = status.contains("\u2717") || status.contains("expired")
 
-    val eaten = food.sumOf { it.kcal }
-    val prot = food.sumOf { it.protein }
-    val carbs = food.sumOf { it.carbs }
-    val fat = food.sumOf { it.fat }
-    val fiber = food.sumOf { it.fiber }
-    val sugar = food.sumOf { it.sugar }
-    val sodium = food.sumOf { it.sodium }
+    val eatenFood = food.filter { !it.planned }
+    val plannedFood = food.filter { it.planned }
+    val eaten = eatenFood.sumOf { it.kcal }
+    val prot = eatenFood.sumOf { it.protein }
+    val carbs = eatenFood.sumOf { it.carbs }
+    val fat = eatenFood.sumOf { it.fat }
+    val fiber = eatenFood.sumOf { it.fiber }
+    val sugar = eatenFood.sumOf { it.sugar }
+    val sodium = eatenFood.sumOf { it.sodium }
+    val plannedKcal = plannedFood.sumOf { it.kcal }
+    val plannedProt = plannedFood.sumOf { it.protein }
+    val plannedFiber = plannedFood.sumOf { it.fiber }
+    val trainingBonus = targetsToday.protein - targets.protein
+    val tokens = remember { Tokens(ctx) }
+    var adaptHidden by remember { mutableStateOf(false) }
+    var adaptDismissed by remember { mutableStateOf(tokens.long("adapt_until") > System.currentTimeMillis()) }
+    val adapt = remember(body, statsFood, targets.kcal, weightGoal, todayStr) {
+        if (targets.kcal < 1200 || weightGoal == null) null else {
+            val from = today.minusDays(13).toString()
+            val days = statsFood.filter { it.date >= from && it.date <= todayStr && !it.planned }.groupBy { it.date }
+            val avg = if (days.isEmpty()) null else days.values.sumOf { l -> l.sumOf { it.kcal } }.toDouble().div(days.size).roundToInt()
+            suggestTargetAdjustment(body, weightGoal, avg, days.size, targets.kcal, System.currentTimeMillis())
+        }
+    }
     val recap = remember(weekFood, weekWater, workouts, daily, targets, waterGoal, todayStr) {
         weeklyRecap(today, weekFood, weekWater, workouts, daily, targets.protein, waterGoal)
     }
@@ -155,11 +182,29 @@ fun DashboardScreen(vm: MainViewModel, onNavigate: (Int) -> Unit, onOpenSettings
             item {
                 TodayNutritionCard(
                     eaten = eaten, protein = prot, carbs = carbs, fat = fat, fiber = fiber, sugar = sugar, sodium = sodium,
-                    t = targets,
+                    t = targetsToday, plannedKcal = plannedKcal, trainingBonus = trainingBonus,
                     onOpen = { onNavigate(1) },
                     onPhoto = { vm.requestPhoto(); onNavigate(1) },
                     onWater = { vm.addWaterToday(250) },
                     onWeight = { onNavigate(3) }
+                )
+            }
+
+            // End of the day: snack suggestion from history and what is still open
+            if (hour >= 17 && targetsToday.kcal > 0 && eaten > 0) item {
+                EveningSnackCard(
+                    recent = recent, favorites = favorites, history = statsFood,
+                    remKcal = targetsToday.kcal - eaten - plannedKcal,
+                    remProtein = (targetsToday.protein - prot - plannedProt).coerceAtLeast(0),
+                    remFiber = (targetsToday.fiber - fiber - plannedFiber).coerceAtLeast(0),
+                    onLog = { s ->
+                        vm.addFood(
+                            s.name, s.kcal, s.protein, s.carbs, s.fat, "snack", date = today,
+                            fiber = s.fiber, sugar = s.sugar, sodium = s.sodium, grams = s.grams
+                        )
+                        vm.say(ctx.getString(R.string.data_snack_added, s.name))
+                    },
+                    onAsk = { vm.askCoachIdea(today); onNavigate(4) }
                 )
             }
 
@@ -257,6 +302,23 @@ fun DashboardScreen(vm: MainViewModel, onNavigate: (Int) -> Unit, onOpenSettings
                 }
             }
 
+            // Target adjustment from weight trend + intake
+            val adj = adapt
+            if (adj != null && !adaptDismissed && !adaptHidden) item {
+                AdaptiveTargetCard(
+                    adj = adj, currentKcal = targets.kcal,
+                    onApply = {
+                        vm.saveTargets(adj.newKcal, targets.protein, targets.carbs, targets.fat, targets.fiber, targets.sugar, targets.sodium)
+                        vm.say(ctx.getString(R.string.dash_adapt_applied, adj.newKcal))
+                        adaptHidden = true
+                    },
+                    onLater = {
+                        tokens.put("adapt_until", System.currentTimeMillis() + 14L * 86_400_000L)
+                        adaptDismissed = true
+                    }
+                )
+            }
+
             // Today's workout
             item {
                 AppCard(stringResource(R.string.dash_todays_workout), Orange, onClick = { onNavigate(2) }, enterIndex = 3) {
@@ -321,6 +383,7 @@ fun DashboardScreen(vm: MainViewModel, onNavigate: (Int) -> Unit, onOpenSettings
 @Composable
 private fun TodayNutritionCard(
     eaten: Int, protein: Int, carbs: Int, fat: Int, fiber: Int, sugar: Int, sodium: Int, t: Targets,
+    plannedKcal: Int = 0, trainingBonus: Int = 0,
     onOpen: () -> Unit, onPhoto: () -> Unit, onWater: () -> Unit, onWeight: () -> Unit
 ) {
     val over = t.kcal > 0 && eaten > t.kcal
@@ -336,6 +399,14 @@ private fun TodayNutritionCard(
                         else -> stringResource(R.string.dash_kcal_left, "%,d".format(t.kcal - eaten))
                     },
                     color = if (over) Warn else Green, fontSize = 14.sp, fontWeight = FontWeight.SemiBold
+                )
+                if (plannedKcal > 0) Text(
+                    stringResource(R.string.dash_planned_free, "%,d".format(plannedKcal), "%,d".format(t.kcal - eaten - plannedKcal)),
+                    color = Blue, fontSize = 11.sp
+                )
+                if (trainingBonus > 0) Text(
+                    stringResource(R.string.dash_training_bonus, trainingBonus),
+                    color = Purple, fontSize = 11.sp
                 )
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -409,6 +480,23 @@ private fun QuickAction(icon: ImageVector, label: String, accent: Color, modifie
     ) {
         Icon(icon, null, tint = accent, modifier = Modifier.size(19.dp))
         Text(label, fontSize = 10.5.sp, color = TextPrimary, maxLines = 1)
+    }
+}
+
+@Composable
+private fun AdaptiveTargetCard(adj: TargetAdjustment, currentKcal: Int, onApply: () -> Unit, onLater: () -> Unit) {
+    val reasonText = when (adj.reason) {
+        TargetAdjustmentReason.SLOW_LOSS -> R.string.dash_adapt_slow_loss
+        TargetAdjustmentReason.TOO_FAST_LOSS -> R.string.dash_adapt_too_fast_loss
+        TargetAdjustmentReason.NO_GAIN -> R.string.dash_adapt_no_gain
+        TargetAdjustmentReason.TOO_FAST_GAIN -> R.string.dash_adapt_too_fast_gain
+    }
+    AppCard(stringResource(R.string.dash_adapt_title), Purple) {
+        Text(stringResource(reasonText, "%,d".format(adj.newKcal), "%,d".format(currentKcal)), fontSize = 13.sp)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Button(onClick = onApply) { Text(stringResource(R.string.dash_adapt_apply)) }
+            TextButton(onClick = onLater) { Text(stringResource(R.string.dash_adapt_later)) }
+        }
     }
 }
 

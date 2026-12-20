@@ -166,4 +166,16 @@
     <string name="dash_quick_photo">Foto</string>
     <string name="dash_quick_water">+250 ml</string>
     <string name="dash_quick_weight">Gewicht</string>
+
+    <!-- Abschluss-Snack, geplante Mahlzeiten, adaptive Ziele -->
+    <string name="dash_planned_free">%1$s kcal geplant · %2$s kcal frei</string>
+    <string name="dash_training_bonus">Trainingstag: +%1$d g Protein</string>
+    <string name="dash_adapt_title">ZIELE ANPASSEN?</string>
+    <string name="dash_adapt_slow_loss">Dein Gewicht bewegt sich seit über 2 Wochen kaum. 150 kcal weniger am Tag könnten den Trend starten: %1$s kcal statt %2$s kcal.</string>
+    <string name="dash_adapt_too_fast_loss">Du nimmst schneller als 1 kg pro Woche ab. 150 kcal mehr sind sanfter und schützen Muskeln: %1$s kcal statt %2$s kcal.</string>
+    <string name="dash_adapt_no_gain">Dein Gewicht steigt noch nicht. 150 kcal mehr am Tag könnten helfen: %1$s kcal statt %2$s kcal.</string>
+    <string name="dash_adapt_too_fast_gain">Du nimmst schnell zu. 150 kcal weniger halten die Zunahme gleichmäßig: %1$s kcal statt %2$s kcal.</string>
+    <string name="dash_adapt_apply">Übernehmen</string>
+    <string name="dash_adapt_later">Später</string>
+    <string name="dash_adapt_applied">Kalorienziel auf %1$d kcal gesetzt</string>
 </resources>

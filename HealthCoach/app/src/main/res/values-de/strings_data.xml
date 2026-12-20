@@ -119,4 +119,9 @@
     <string name="data_coach_weight_logged_on">⚖️ Gewicht für %2$s gespeichert: %1$s kg</string>
     <string name="data_water_added">💧 +%1$d ml Wasser eingetragen</string>
     <string name="data_file_unreadable">Diese Datei konnte nicht gelesen werden. Unterstützt: PDF, DOCX, TXT, CSV, MD, JSON, XML und Bilder.</string>
+    <string name="data_reading_label">Nährwert-Etikett wird gelesen…</string>
+    <string name="data_recipe_offline">Du bist offline — ein Rezept-Link braucht Internet</string>
+    <string name="data_recipe_too_short">Füge einen Rezept-Link oder mehr Rezepttext ein</string>
+    <string name="data_recipe_saved">Rezept „%1$s“ in „Meine Lebensmittel“ gespeichert</string>
+    <string name="data_snack_added">Eingetragen: %1$s</string>
 </resources>

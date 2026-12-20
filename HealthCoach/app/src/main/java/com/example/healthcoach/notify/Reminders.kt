@@ -14,6 +14,8 @@ import androidx.work.*
 import com.example.healthcoach.R
 import com.example.healthcoach.data.AppDb
 import com.example.healthcoach.data.Tokens
+import com.example.healthcoach.data.buildFoodOptions
+import com.example.healthcoach.data.suggestFoods
 import com.example.healthcoach.data.waterGoalMl
 import com.example.healthcoach.ui.MainActivity
 import java.time.Duration
@@ -35,13 +37,14 @@ object Reminders {
 
     fun reschedule(ctx: Context) {
         val wm = WorkManager.getInstance(ctx)
-        listOf("rem_m1", "rem_m2", "rem_water").forEach { wm.cancelUniqueWork(it) }
+        listOf("rem_m1", "rem_m2", "rem_water", "rem_evening").forEach { wm.cancelUniqueWork(it) }
         val t = Tokens(ctx)
         if (t.long("rem_meals") == 1L) {
             schedule(ctx, "rem_m1", "meal", delayTo(t.intOr("rem_m1", 720)))
             schedule(ctx, "rem_m2", "meal", delayTo(t.intOr("rem_m2", 1080)))
         }
         if (t.long("rem_water") == 1L) schedule(ctx, "rem_water", "water", nextWaterDelay(t))
+        if (t.long("rem_evening") == 1L) schedule(ctx, "rem_evening", "evening", delayTo(t.intOr("rem_et", 1230)))
     }
 
     fun schedule(ctx: Context, slot: String, kind: String, delayMs: Long) {
@@ -131,6 +134,34 @@ class ReminderWorker(ctx: Context, p: WorkerParameters) : CoroutineWorker(ctx, p
                 if (inWindow && ml < goal)
                     Reminders.show(c, 77, c.getString(R.string.notify_water_title), c.getString(R.string.notify_water_text, ml, goal))
                 Reminders.schedule(c, "rem_water", "water", Reminders.nextWaterDelay(t))
+            }
+            "evening" -> if (t.long("rem_evening") == 1L) {
+                val today = LocalDate.now()
+                val dao = AppDb.get(c).dao()
+                val history = dao.foodSince(today.minusDays(29).toString())
+                val todayFood = history.filter { it.date == today.toString() && !it.planned }
+                val kcal = todayFood.sumOf { it.kcal }
+                val protein = todayFood.sumOf { it.protein }
+                val targetKcal = t.long("t_kcal").toInt().takeIf { it > 0 }
+                val targetP = t.long("t_protein").toInt().takeIf { it > 0 } ?: 0
+                val targetFiber = t.long("t_fiber").toInt().takeIf { it in 1..300 } ?: 30
+                val text = if (targetKcal != null) {
+                    val remKcal = targetKcal - kcal
+                    val remProtein = (targetP - protein).coerceAtLeast(0)
+                    if (remKcal > 0) {
+                        val options = buildFoodOptions(dao.customFoodsNow(), todayFood.sortedByDescending { it.id }, history)
+                        val s = suggestFoods(
+                            options, remKcal, remProtein,
+                            (targetFiber - todayFood.sumOf { it.fiber }).coerceAtLeast(0), snackMode = true, max = 1
+                        ).firstOrNull()
+                        if (s != null) {
+                            val label = if (s.grams > 0) "${s.name} (${s.grams} g)" else s.name
+                            c.getString(R.string.notify_evening_text, remKcal, remProtein, label)
+                        } else c.getString(R.string.notify_evening_no_idea, remKcal, remProtein)
+                    } else c.getString(R.string.notify_evening_over, -remKcal)
+                } else c.getString(R.string.notify_evening_no_target, kcal, protein)
+                Reminders.show(c, 78, c.getString(R.string.notify_evening_title), text)
+                Reminders.schedule(c, slot, "evening", Reminders.delayTo(t.intOr("rem_et", 1230)))
             }
         }
         return Result.success()

@@ -91,7 +91,7 @@ class Coach(private val ctx: Context) {
         val detailFrom = today.minusDays(2).toString()
         val food = dao.foodSince(from14)
         val water = dao.waterSince(from14).groupBy { it.date }.mapValues { (_, l) -> l.sumOf { it.amountMl } }
-        val todayFood = food.filter { it.date == today.toString() }
+        val todayFood = food.filter { it.date == today.toString() && !it.planned }
         val profile = tokens.str("profile")?.ifBlank { null } ?: "not provided (ask once if relevant)"
         val tk = tokens.long("t_kcal"); val tp = tokens.long("t_protein")
         val tc = tokens.long("t_carbs"); val tf = tokens.long("t_fat")
@@ -122,10 +122,11 @@ class Coach(private val ctx: Context) {
 ACTIONS - you can change the app data by appending tags on their own lines at the very END of your reply.
 This includes PAST days: if the user talks about yesterday, a weekday or a date, set "date" to that ISO date (YYYY-MM-DD).
 Never explain or show the tag syntax to the user; describe the change in plain words instead.
-1) Add food the user ATE (estimate calories/macros, state assumptions briefly). "date" is optional (default today):
-   <food>{"desc":"short name","date":"YYYY-MM-DD","meal":"breakfast|lunch|dinner|snack","kcal":0,"protein":0,"carbs":0,"fat":0,"fiber":0,"sugar":0,"sodium":0}</food>
-2) Edit an existing food entry (use its #id from the FOOD LOG; include only fields that change; "date" moves it to another day):
-   <edit_food>{"id":12,"date":"YYYY-MM-DD","desc":"...","meal":"lunch","kcal":0,"protein":0,"carbs":0,"fat":0,"fiber":0}</edit_food>
+1) Add food the user ATE. Log EVERY product separately with its portion weight in grams and its macros for exactly that weight. State assumptions briefly. "date" is optional (default today):
+   <food>{"desc":"product name only","grams":0,"date":"YYYY-MM-DD","meal":"breakfast|lunch|dinner|snack","kcal":0,"protein":0,"carbs":0,"fat":0,"fiber":0,"sugar":0,"sodium":0}</food>
+   RULES for <food>: "desc" is the product name ONLY (no weight inside, e.g. "Chicken breast", "Whole-grain bread"); "grams" is the eaten amount in grams (drinks in ml); ALWAYS include "grams", "protein", "carbs" and "fat" (each in grams for that portion). kcal, protein, carbs and fat must all belong to the same portion. Never log only calories, never merge several products into one entry, and use 0 for a macro only when the food truly contains none.
+2) Edit an existing food entry (use its #id from the FOOD LOG; include only fields that change; "date" moves it to another day; "grams" changes the weight):
+   <edit_food>{"id":12,"date":"YYYY-MM-DD","desc":"...","grams":200,"meal":"lunch","kcal":0,"protein":0,"carbs":0,"fat":0,"fiber":0}</edit_food>
 3) Delete a food entry the user wants removed:
    <delete_food>{"id":12}</delete_food>
 4) Log water the user drank (ml, 1-2000 per tag; "date" optional, past dates allowed):
@@ -202,8 +203,11 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
         }
         sb.append("\nFOOD LOG (editable; #id is what you reference in edit/delete; last 14 days):\n")
         food.groupBy { it.date }.forEach { (d, l) ->
-            sb.append("$d total: ${l.sumOf { it.kcal }} kcal, P ${l.sumOf { it.protein }} C ${l.sumOf { it.carbs }} F ${l.sumOf { it.fat }}\n")
-            l.forEach { sb.append("  #${it.id} [${it.meal}] ${it.text}: ${it.kcal} kcal, P${it.protein} C${it.carbs} F${it.fat} fiber${it.fiber}\n") }
+            val eaten = l.filter { !it.planned }
+            sb.append("$d total: ${eaten.sumOf { it.kcal }} kcal, P ${eaten.sumOf { it.protein }} C ${eaten.sumOf { it.carbs }} F ${eaten.sumOf { it.fat }}\n")
+            l.forEach {
+                sb.append("  #${it.id} [${it.meal}${if (it.planned) ", planned" else ""}] ${it.text}${if (it.grams > 0) " (${it.grams} g)" else ""}: ${it.kcal} kcal, P${it.protein} C${it.carbs} F${it.fat} fiber${it.fiber} sugar${it.sugar} sodium${it.sodium}\n")
+            }
         }
         sb.append("\nWATER (ml per day, goal $waterGoal; last 14 days):\n")
         water.toSortedMap().forEach { (d, ml) -> sb.append("$d: $ml\n") }
@@ -233,20 +237,46 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
         val notes = mutableListOf<String>()
         fun obj(s: String) = runCatching { Json.parseToJsonElement(s).jsonObject }.getOrNull()
         fun JsonObject.i(k: String): Int? = this[k].dbl()?.roundToInt()
+        fun JsonObject.num(vararg keys: String): Int? {
+            for (k in keys) {
+                val v = this[k]?.dbl() ?: continue
+                return v.roundToInt()
+            }
+            return null
+        }
         fun JsonObject.date(): LocalDate = AiActions.resolveDate(this["date"].str(), today, defaultDate)
+        // "Chicken (200 g)" or "Chicken 200 g" -> ("Chicken", 200); plain names stay unchanged.
+        fun weightEnd(rawName: String): Pair<String, Int>? {
+            val m = Regex("""^(.*?)\s*\(?\s*(\d{1,4})\s*(?:g|ml)\s*\)?\s*$""", RegexOption.IGNORE_CASE)
+                .matchEntire(rawName.trim()) ?: return null
+            val name = m.groupValues[1].trim()
+            val g = m.groupValues[2].toIntOrNull() ?: return null
+            return if (name.isNotEmpty() && g in 1..5000) name to g else null
+        }
+        fun noteText(f: Food) = if (f.grams > 0) "${f.text} (${f.grams} g)" else f.text
 
         for (m in addTag.findAll(raw)) {
             obj(m.groupValues[1])?.let { j ->
                 val date = j.date()
+                val rawName = (j["desc"].str() ?: j["text"].str() ?: j["name"].str() ?: userText.take(60)).trim()
+                val taggedGrams = j.num("grams", "weight", "weight_g", "amount_g", "portion_g", "quantity_g") ?: 0
+                val fromName = if (taggedGrams <= 0) weightEnd(rawName) else null
                 val f = Food(
-                    date = date.toString(), text = j["desc"].str() ?: j["text"].str() ?: userText.take(60),
-                    kcal = j.i("kcal") ?: 0, protein = j.i("protein") ?: 0, carbs = j.i("carbs") ?: 0, fat = j.i("fat") ?: 0,
-                    fiber = j.i("fiber") ?: 0, sugar = j.i("sugar") ?: 0, sodium = j.i("sodium") ?: 0,
-                    meal = mealOverride ?: normalizeMeal(j["meal"].str()) ?: suggestedMeal()
+                    date = date.toString(), text = fromName?.first ?: rawName,
+                    kcal = j.num("kcal", "calories", "energy_kcal", "energy") ?: 0,
+                    protein = j.num("protein", "proteins", "protein_g") ?: 0,
+                    carbs = j.num("carbs", "carbohydrates", "carbs_g", "carbohydrate") ?: 0,
+                    fat = j.num("fat", "fats", "fat_g") ?: 0,
+                    fiber = j.num("fiber", "fibre", "fiber_g") ?: 0,
+                    sugar = j.num("sugar", "sugars", "sugar_g") ?: 0,
+                    sodium = j.num("sodium", "sodium_mg", "salt_mg") ?: 0,
+                    meal = mealOverride ?: normalizeMeal(j["meal"].str()) ?: suggestedMeal(),
+                    grams = (if (taggedGrams > 0) taggedGrams else fromName?.second ?: 0).coerceIn(0, 5000)
                 )
                 Repo.addFood(ctx, f)
-                notes += if (date == today) ctx.getString(R.string.data_coach_logged_food, mealLabel(ctx, f.meal), f.text, f.kcal)
-                else ctx.getString(R.string.data_coach_logged_food_on, mealLabel(ctx, f.meal), f.date, f.text, f.kcal)
+                val shown = noteText(f)
+                notes += if (date == today) ctx.getString(R.string.data_coach_logged_food, mealLabel(ctx, f.meal), shown, f.kcal)
+                else ctx.getString(R.string.data_coach_logged_food_on, mealLabel(ctx, f.meal), f.date, shown, f.kcal)
             }
             reply = reply.replace(m.value, "")
         }
@@ -255,11 +285,18 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
             val old = j?.get("id").lng().takeIf { it != 0L }?.let { dao.foodById(it) }
             if (j != null && old != null) {
                 val date = if (j["date"] != null) j.date() else LocalDate.parse(old.date)
+                val newGrams = j.num("grams", "weight", "weight_g", "amount_g", "portion_g", "quantity_g")
                 val n = old.copy(
                     date = date.toString(),
-                    text = j["desc"].str() ?: j["text"].str() ?: old.text, kcal = j.i("kcal") ?: old.kcal,
-                    protein = j.i("protein") ?: old.protein, carbs = j.i("carbs") ?: old.carbs, fat = j.i("fat") ?: old.fat,
-                    fiber = j.i("fiber") ?: old.fiber, sugar = j.i("sugar") ?: old.sugar, sodium = j.i("sodium") ?: old.sodium,
+                    text = j["desc"].str() ?: j["text"].str() ?: j["name"].str() ?: old.text,
+                    kcal = j.num("kcal", "calories", "energy_kcal", "energy") ?: old.kcal,
+                    protein = j.num("protein", "proteins", "protein_g") ?: old.protein,
+                    carbs = j.num("carbs", "carbohydrates", "carbs_g", "carbohydrate") ?: old.carbs,
+                    fat = j.num("fat", "fats", "fat_g") ?: old.fat,
+                    fiber = j.num("fiber", "fibre", "fiber_g") ?: old.fiber,
+                    sugar = j.num("sugar", "sugars", "sugar_g") ?: old.sugar,
+                    sodium = j.num("sodium", "sodium_mg", "salt_mg") ?: old.sodium,
+                    grams = newGrams?.coerceIn(0, 5000) ?: old.grams,
                     meal = normalizeMeal(j["meal"].str()) ?: old.meal
                 )
                 Repo.updateFood(ctx, n)
@@ -500,7 +537,7 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
                             val caption = if (fileName != null) Attachments.caption(m.content)
                             else if (m.content.startsWith("\uD83D\uDCF7")) "" else m.content
                             val ask = caption.ifBlank {
-                                if (context == "nutrition") "What food is this? Estimate the calories and macros, then log it. If several foods are visible, log each one separately."
+                                if (context == "nutrition") "Identify every food and drink in this photo separately. Estimate the weight of each portion in grams, then log each product with its own <food> tag: desc = product name (no weight), grams = portion weight, kcal/protein/carbs/fat (and fiber if visible) for exactly that weight. Never merge the meal into one entry and never log only calories."
                                 else "Look at this attached image and tell me what is relevant for my health goals."
                             }
                             add(buildJsonObject {
@@ -628,6 +665,114 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
             })
         }
         return sanitizeReport(completion(payload))
+    }
+
+    /** First JSON object inside a model answer (tolerates text or code fences around it). */
+    private fun firstJsonObject(raw: String): JsonObject? {
+        val start = raw.indexOf('{')
+        val end = raw.lastIndexOf('}')
+        if (start < 0 || end <= start) return null
+        return runCatching { Json.parseToJsonElement(raw.substring(start, end + 1)).jsonObject }.getOrNull()
+    }
+
+    /**
+     * Reads a photo of a nutrition label and returns per-100 g values (plus serving size if visible).
+     * Tolerant to field name variants the model may use (carbohydrates, fat_g, serving, ...).
+     */
+    suspend fun readLabel(imagePath: String): Product {
+        check(BuildConfig.AI_API_KEY.isNotBlank()) { "No AI_API_KEY set in local.properties" }
+        val image = ImageUtil.fileBase64(imagePath) ?: error("Could not read the photo")
+        val payload = buildJsonObject {
+            put("model", BuildConfig.AI_MODEL)
+            put("temperature", 0.0)
+            put("messages", buildJsonArray {
+                add(buildJsonObject {
+                    put("role", "system")
+                    put(
+                        "content",
+                        "You read nutrition tables on food packages. Reply with ONLY one JSON object and nothing else. " +
+                            "Fields: name (product name, short), kcal, protein, carbs, fat, fiber, sugar (all in grams per 100 g), " +
+                            "sodium (mg per 100 g), serving (typical serving size in grams, 0 if unknown). " +
+                            "All nutrients are PER 100 g, even if the table shows another reference amount. Use numbers only. " +
+                            "If sodium is given as salt, convert: sodium mg = salt g x 400. Missing values are 0."
+                    )
+                })
+                add(buildJsonObject {
+                    put("role", "user")
+                    put("content", buildJsonArray {
+                        add(buildJsonObject { put("type", "text"); put("text", "Read this nutrition label and return the JSON.") })
+                        add(buildJsonObject {
+                            put("type", "image_url")
+                            put("image_url", buildJsonObject { put("url", "data:image/jpeg;base64,$image") })
+                        })
+                    })
+                })
+            })
+        }
+        val j = firstJsonObject(completion(payload)) ?: error("The AI returned no nutrition values")
+        fun n(vararg keys: String): Double {
+            for (k in keys) j[k]?.dbl()?.let { return it }
+            return 0.0
+        }
+        val kcal = n("kcal", "calories", "energy_kcal", "energy")
+        require(kcal > 0.0) { "The label has no calories" }
+        val sodium = when {
+            j["sodium"]?.dbl() != null -> j["sodium"]!!.dbl()!!
+            j["sodium_mg"]?.dbl() != null -> j["sodium_mg"]!!.dbl()!!
+            j["salt"]?.dbl() != null -> j["salt"]!!.dbl()!! * 400.0
+            j["salt_g"]?.dbl() != null -> j["salt_g"]!!.dbl()!! * 400.0
+            else -> 0.0
+        }
+        val name = j["name"].str()?.takeIf { it.isNotBlank() }?.trim() ?: "Label product"
+        return Product(
+            name = name.take(60),
+            kcal100 = kcal.coerceIn(0.0, 1000.0),
+            protein100 = n("protein", "protein_g", "proteins").coerceIn(0.0, 100.0),
+            carbs100 = n("carbs", "carbohydrates", "carbs_g", "carbohydrate").coerceIn(0.0, 100.0),
+            fat100 = n("fat", "fat_g", "fats").coerceIn(0.0, 100.0),
+            servingG = n("serving", "serving_g", "portion_g", "grams").roundToInt().takeIf { it in 1..2000 },
+            fiber100 = n("fiber", "fibre", "fiber_g").coerceIn(0.0, 100.0),
+            sugar100 = n("sugar", "sugars", "sugar_g").coerceIn(0.0, 100.0),
+            sodium100 = sodium.coerceIn(0.0, 30000.0)
+        )
+    }
+
+    /** Turns a recipe text or web page into per-serving nutrition values (estimates when missing). */
+    suspend fun recipeFromText(input: String): RecipeDraft {
+        check(BuildConfig.AI_API_KEY.isNotBlank()) { "No AI_API_KEY set in local.properties" }
+        val src = input.trim().take(14_000)
+        val payload = buildJsonObject {
+            put("model", BuildConfig.AI_MODEL)
+            put("temperature", 0.2)
+            put("messages", buildJsonArray {
+                add(buildJsonObject {
+                    put("role", "system")
+                    put(
+                        "content",
+                        "You turn recipe texts or web pages into nutrition values. Reply with ONLY one JSON object and nothing else. " +
+                            "Fields: name (recipe name in the recipe language), servings (number of servings, default 1), " +
+                            "kcal, protein, carbs, fat, fiber, sugar, sodium (mg) - all PER SERVING. Estimate from the ingredients " +
+                            "if the recipe gives no nutrition. Use numbers only, missing values are 0."
+                    )
+                })
+                add(buildJsonObject { put("role", "user"); put("content", src) })
+            })
+        }
+        val j = firstJsonObject(completion(payload)) ?: error("The AI returned no recipe")
+        fun i(vararg keys: String): Int {
+            for (k in keys) j[k]?.dbl()?.let { return it.roundToInt() }
+            return 0
+        }
+        val name = j["name"].str()?.trim()?.takeIf { it.isNotBlank() } ?: error("The AI returned no recipe name")
+        return RecipeDraft(
+            name = name.take(60),
+            servings = i("servings", "servings_count", "portionen").coerceIn(1, 50).takeIf { it > 0 } ?: 1,
+            kcal = i("kcal", "calories", "energy_kcal").coerceIn(0, 5000),
+            protein = i("protein", "protein_g", "proteins").coerceIn(0, 300),
+            carbs = i("carbs", "carbohydrates", "carbohydrate", "carbs_g").coerceIn(0, 500),
+            fat = i("fat", "fat_g", "fats").coerceIn(0, 300),
+            fiber = i("fiber", "fibre", "fiber_g").coerceIn(0, 100)
+        )
     }
 
     /** Reports and briefings are read-only: tags in the answer are stripped and never executed. */

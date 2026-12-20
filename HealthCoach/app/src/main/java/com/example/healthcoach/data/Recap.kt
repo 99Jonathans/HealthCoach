@@ -31,7 +31,7 @@ fun weeklyRecap(
     val to = today.toString()
     fun inRange(d: String) = d in from..to
 
-    val foodByDay = food.filter { inRange(it.date) }.groupBy { it.date }
+    val foodByDay = food.filter { inRange(it.date) && !it.planned }.groupBy { it.date }
     val kcalPerDay = foodByDay.mapValues { (_, list) -> list.sumOf { it.kcal } }
     val proteinHit = if (proteinTarget > 0) foodByDay.count { (_, list) -> list.sumOf { it.protein } >= proteinTarget } else 0
 

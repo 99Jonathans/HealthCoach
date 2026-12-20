@@ -34,7 +34,11 @@ data class Food(
     val sugar: Int = 0,
     val sodium: Int = 0,
     /** id of the NutritionRecord written to Health Connect (export), null if not exported */
-    val hcId: String? = null
+    val hcId: String? = null,
+    /** eaten amount in grams (0 = unknown); shown in the diary and used for suggestions */
+    val grams: Int = 0,
+    /** planned but not eaten yet: does not count toward day totals */
+    val planned: Boolean = false
 )
 
 @Entity(tableName = "chat")
@@ -84,6 +88,16 @@ data class CustomFood(
 @Entity(tableName = "meal_template")
 data class MealTemplate(
     @PrimaryKey(autoGenerate = true) val id: Long = 0, val name: String, val meal: String, val items: String
+)
+
+/** Saved household portion for a food or product, e.g. "1 slice" = 45 g. */
+@Entity(tableName = "portion")
+data class Portion(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    /** lower-case food/product name, see foodKey() */
+    val foodKey: String,
+    val label: String,
+    val grams: Int
 )
 
 /** One intermittent fasting session. [endTs] is null while the fast is running. */

@@ -17,7 +17,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlin.math.roundToInt
+import com.example.healthcoach.MainViewModel
 import com.example.healthcoach.R
 import com.example.healthcoach.data.CustomFood
 import com.example.healthcoach.data.MealTemplate
@@ -53,7 +55,7 @@ fun MyFoodsDialog(
     onToggleFavorite: (CustomFood) -> Unit,
     onLogCustom: (CustomFood) -> Unit, onDeleteCustom: (CustomFood) -> Unit,
     onApplyTemplate: (MealTemplate) -> Unit, onDeleteTemplate: (MealTemplate) -> Unit,
-    onNewRecipe: () -> Unit, onDismiss: () -> Unit
+    onNewRecipe: () -> Unit, onNewRecipeAi: () -> Unit, onDismiss: () -> Unit
 ) {
     val ctx = LocalContext.current
     AlertDialog(
@@ -62,7 +64,10 @@ fun MyFoodsDialog(
         title = { Text(stringResource(R.string.nut_library_title)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                TextButton(onClick = onNewRecipe, contentPadding = PaddingValues(0.dp)) { Text(stringResource(R.string.nut_new_recipe)) }
+                Column {
+                    TextButton(onClick = onNewRecipe, contentPadding = PaddingValues(0.dp)) { Text(stringResource(R.string.nut_new_recipe)) }
+                    TextButton(onClick = onNewRecipeAi, contentPadding = PaddingValues(0.dp)) { Text(stringResource(R.string.nut_new_recipe_ai)) }
+                }
                 SectionTitle(stringResource(R.string.nut_meal_templates))
                 if (templates.isEmpty())
                     Text(stringResource(R.string.nut_templates_empty), color = Muted, fontSize = 13.sp)
@@ -149,5 +154,51 @@ fun RecipeDialog(onDismiss: () -> Unit, onSave: (String, Int, Int, Int, Int, Int
             }) { Text(stringResource(R.string.common_save)) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_cancel)) } }
+    )
+}
+
+/** Recipe from a link or pasted text: the AI fills in the values per serving, the user saves it to My foods. */
+@Composable
+fun RecipeAiDialog(vm: MainViewModel, onDismiss: () -> Unit) {
+    val draft by vm.recipeDraft.collectAsStateWithLifecycle()
+    val loading by vm.recipeLoading.collectAsStateWithLifecycle()
+    val error by vm.recipeError.collectAsStateWithLifecycle()
+    var input by remember { mutableStateOf("") }
+    fun close() { vm.clearRecipeDraft(); onDismiss() }
+    AlertDialog(
+        onDismissRequest = { if (!loading) close() },
+        title = { Text(stringResource(R.string.nut_recipe_ai_title)) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(stringResource(R.string.nut_recipe_ai_hint), color = Muted, fontSize = 12.sp)
+                OutlinedTextField(
+                    input, { input = it.take(6000) }, Modifier.fillMaxWidth(), minLines = 4,
+                    label = { Text(stringResource(R.string.nut_recipe_ai_label)) },
+                    placeholder = { Text(stringResource(R.string.nut_recipe_ai_placeholder)) }
+                )
+                if (loading) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                    Text(stringResource(R.string.nut_recipe_ai_loading), color = Muted, fontSize = 13.sp)
+                }
+                if (error != null) Text(stringResource(R.string.nut_recipe_ai_error, error.orEmpty()), color = Warn, fontSize = 13.sp)
+                val d = draft
+                if (d != null) {
+                    SectionTitle(stringResource(R.string.nut_recipe_ai_result))
+                    Text(d.name, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        stringResource(R.string.nut_recipe_ai_macros, d.kcal.toString(), d.protein, d.carbs, d.fat, d.fiber, d.servings),
+                        color = Green, fontSize = 13.sp
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            val d = draft
+            if (d != null) TextButton(onClick = { vm.saveRecipeDraft(d); onDismiss() }) { Text(stringResource(R.string.common_save)) }
+            else TextButton(enabled = input.trim().length >= 20 && !loading, onClick = { vm.importRecipe(input) }) {
+                Text(stringResource(R.string.nut_recipe_ai_run))
+            }
+        },
+        dismissButton = { TextButton(onClick = { close() }) { Text(stringResource(R.string.common_cancel)) } }
     )
 }

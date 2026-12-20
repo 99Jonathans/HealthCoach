@@ -112,6 +112,7 @@ fun InlineCoach(
     val msgs = if (ctxId == context) allMsgs else emptyList()
     val busy = thinking && ctxId == context
     val targets by vm.targets.collectAsStateWithLifecycle()
+    val targetsToday by vm.targetsToday.collectAsStateWithLifecycle()
     val nutritionFood by vm.dayFood.collectAsStateWithLifecycle()
     val nutritionWater by vm.water.collectAsStateWithLifecycle()
     val waterGoal by vm.waterGoal.collectAsStateWithLifecycle()
@@ -210,11 +211,13 @@ fun InlineCoach(
                     if (d == LocalDate.now().minusDays(1)) ctx.getString(R.string.nut_yesterday) else d.format(DateTimeFormatter.ofPattern("dd.MM."))
                 }.getOrNull()
             }
+            val eatenFood = nutritionFood.filter { !it.planned }
             NutritionGapCard(
-                kcal = nutritionFood.sumOf { it.kcal }, protein = nutritionFood.sumOf { it.protein },
-                carbs = nutritionFood.sumOf { it.carbs }, fat = nutritionFood.sumOf { it.fat },
-                fiber = nutritionFood.sumOf { it.fiber }, sodium = nutritionFood.sumOf { it.sodium },
-                targets = targets, water = nutritionWater, waterGoal = waterGoal, dateLabel = dateLabel
+                kcal = eatenFood.sumOf { it.kcal }, protein = eatenFood.sumOf { it.protein },
+                carbs = eatenFood.sumOf { it.carbs }, fat = eatenFood.sumOf { it.fat },
+                fiber = eatenFood.sumOf { it.fiber }, sodium = eatenFood.sumOf { it.sodium },
+                targets = if (dateOverride == null) targetsToday else targets,
+                water = nutritionWater, waterGoal = waterGoal, dateLabel = dateLabel
             )
         }
 

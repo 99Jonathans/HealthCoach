@@ -24,8 +24,8 @@ interface HealthDao {
     @Query("DELETE FROM workout WHERE id = :id") suspend fun deleteWorkout(id: Long)
     @Query("SELECT * FROM workout WHERE id = :id") suspend fun workoutById(id: Long): Workout?
 
-    /** Last 8 distinct foods (by name) for quick-add. */
-    @Query("SELECT * FROM food WHERE id IN (SELECT MAX(id) FROM food GROUP BY text) ORDER BY id DESC LIMIT 8")
+    /** Last 8 distinct eaten foods (by name, planned entries skipped) for quick-add. */
+    @Query("SELECT * FROM food WHERE id IN (SELECT MAX(id) FROM food WHERE planned = 0 GROUP BY text) ORDER BY id DESC LIMIT 8")
     fun recentFoods(): Flow<List<Food>>
     @Query("SELECT DISTINCT date FROM food WHERE date >= :from") fun foodDays(from: String): Flow<List<String>>
 
@@ -85,6 +85,7 @@ interface HealthDao {
     @Insert suspend fun addCustom(c: CustomFood): Long
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun restoreCustom(l: List<CustomFood>)
     @Query("SELECT * FROM custom_food ORDER BY favorite DESC, name COLLATE NOCASE") fun customFoods(): Flow<List<CustomFood>>
+    @Query("SELECT * FROM custom_food") suspend fun customFoodsNow(): List<CustomFood>
     @Query("DELETE FROM custom_food WHERE id = :id") suspend fun deleteCustom(id: Long)
     @Query("UPDATE custom_food SET favorite = :fav WHERE id = :id") suspend fun setCustomFavorite(id: Long, fav: Boolean)
     @Insert suspend fun addTemplate(t: MealTemplate): Long
@@ -110,6 +111,13 @@ interface HealthDao {
     @Query("DELETE FROM fast WHERE id = :id") suspend fun deleteFast(id: Long)
     @Query("SELECT * FROM fast ORDER BY startTs") suspend fun allFasts(): List<Fast>
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun restoreFasts(l: List<Fast>)
+
+    // ---- saved household portions ----
+    @Insert suspend fun addPortion(p: Portion): Long
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun restorePortions(l: List<Portion>)
+    @Query("SELECT * FROM portion ORDER BY label COLLATE NOCASE") fun portions(): Flow<List<Portion>>
+    @Query("SELECT * FROM portion") suspend fun allPortions(): List<Portion>
+    @Query("DELETE FROM portion WHERE id = :id") suspend fun deletePortion(id: Long)
 
     // ---- backup / restore ----
     @Query("SELECT * FROM daily") suspend fun allDaily(): List<Daily>

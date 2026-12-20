@@ -139,6 +139,8 @@ fun ReminderCard(vm: MainViewModel) {
     var ws by remember(epoch) { mutableStateOf(t.intOr("rem_ws", 540)) }
     var we by remember(epoch) { mutableStateOf(t.intOr("rem_we", 1260)) }
     var wi by remember(epoch) { mutableStateOf(t.intOr("rem_wi", 2)) }
+    var evening by remember(epoch) { mutableStateOf(t.long("rem_evening") == 1L) }
+    var et by remember(epoch) { mutableStateOf(t.intOr("rem_et", 1230)) }
     var picking by remember { mutableStateOf<String?>(null) }
     val notifPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     fun askNotifications() {
@@ -169,14 +171,19 @@ fun ReminderCard(vm: MainViewModel) {
             TimeRow(stringResource(R.string.set_from), ws) { picking = "rem_ws" }
             TimeRow(stringResource(R.string.set_until), we) { picking = "rem_we" }
         }
+        HorizontalDivider()
+        SwitchRow(stringResource(R.string.set_evening_reminders), stringResource(R.string.set_evening_reminders_note), evening) {
+            evening = it; t.put("rem_evening", if (it) 1L else 0L); if (it) askNotifications(); Reminders.reschedule(ctx)
+        }
+        if (evening) TimeRow(stringResource(R.string.set_evening_time), et) { picking = "rem_et" }
     }
     picking?.let { key ->
         TimeDialog(
-            initial = when (key) { "rem_m1" -> m1; "rem_m2" -> m2; "rem_ws" -> ws; else -> we },
+            initial = when (key) { "rem_m1" -> m1; "rem_m2" -> m2; "rem_ws" -> ws; "rem_et" -> et; else -> we },
             onDismiss = { picking = null }
         ) { v ->
             t.put(key, v.toLong())
-            when (key) { "rem_m1" -> m1 = v; "rem_m2" -> m2 = v; "rem_ws" -> ws = v; else -> we = v }
+            when (key) { "rem_m1" -> m1 = v; "rem_m2" -> m2 = v; "rem_ws" -> ws = v; "rem_et" -> et = v; else -> we = v }
             Reminders.reschedule(ctx)
         }
     }

@@ -61,6 +61,52 @@ class CoachTagsTest {
     }
 
     @Test
+    fun foodTagAcceptsMacroAliasesAndWeight() = runBlocking {
+        val raw = "<food>{\"desc\":\"Magerquark\",\"weight\":250,\"calories\":160,\"protein\":30,\"carbohydrates\":11,\"fats\":1}</food>"
+        val out = coach.applyActions(raw, "250 g Magerquark", null)
+        assertFalse(out.contains("<food>"))
+        val f = dao.allFood().single()
+        assertEquals("Magerquark", f.text)
+        assertEquals(250, f.grams)
+        assertEquals(160, f.kcal)
+        assertEquals(30, f.protein)
+        assertEquals(11, f.carbs)
+        assertEquals(1, f.fat)
+        assertTrue(out.contains("Magerquark (250 g)"))
+    }
+
+    @Test
+    fun foodTagParsesWeightAtEndOfName() = runBlocking {
+        val raw = "<food>{\"desc\":\"H\u00E4hnchenbrust (200 g)\",\"meal\":\"dinner\",\"kcal\":220,\"protein\":46,\"carbs\":0,\"fat\":2}</food>"
+        coach.applyActions(raw, "H\u00E4hnchen 200 g", null)
+        val f = dao.allFood().single()
+        assertEquals("H\u00E4hnchenbrust", f.text)
+        assertEquals(200, f.grams)
+        assertEquals(46, f.protein)
+        assertEquals(2, f.fat)
+        assertEquals(0, f.carbs)
+    }
+
+    @Test
+    fun editFoodTagUpdatesGramsWithAliases() = runBlocking {
+        val id = dao.addFood(Food(date = today, text = "Reis", kcal = 260, protein = 5, carbs = 56, fat = 1, meal = "lunch", grams = 200))
+        val raw = "<edit_food>{\"id\":$id,\"weight\":150,\"carbohydrates\":42,\"fats\":1}</edit_food>"
+        coach.applyActions(raw, "weniger Reis", null)
+        val f = dao.foodById(id)!!
+        assertEquals(150, f.grams)
+        assertEquals(42, f.carbs)
+        assertEquals(1, f.fat)
+    }
+
+    @Test
+    fun promptRequiresGramsAndAllMacrosForFood() = runBlocking {
+        val p = coach.buildSystemPrompt("nutrition", null, actions = true)
+        assertTrue(p.contains("\"grams\""))
+        assertTrue(p.contains("ALWAYS include \"grams\", \"protein\", \"carbs\" and \"fat\""))
+        assertTrue(p.contains("Never log only calories"))
+    }
+
+    @Test
     fun mealOverrideWinsOverTagMeal() = runBlocking {
         val raw = "<food>{\"desc\":\"Toast\",\"meal\":\"breakfast\",\"kcal\":150,\"protein\":5,\"carbs\":20,\"fat\":2}</food>"
         coach.applyActions(raw, "toast", "lunch")

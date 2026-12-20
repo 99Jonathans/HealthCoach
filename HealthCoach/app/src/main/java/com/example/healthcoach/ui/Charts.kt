@@ -311,3 +311,72 @@ fun StackedBar(slices: List<Slice>, modifier: Modifier = Modifier, height: Dp = 
         }
     }
 }
+
+/** Stacked bars of protein (blue), carbs (amber) and fat (lilac) grams per day; tap a bar to read the values. */
+@Composable
+fun StackedMacroChart(
+    protein: List<Int>, carbs: List<Int>, fat: List<Int>, labels: List<String>, axisLabels: List<String>,
+    modifier: Modifier = Modifier, height: Dp = 120.dp
+) {
+    val haptic = LocalHapticFeedback.current
+    var sel by remember(protein, carbs, fat) { mutableStateOf<Int?>(null) }
+    val reveal = remember(protein, carbs, fat) { Animatable(0f) }
+    LaunchedEffect(protein, carbs, fat) { reveal.animateTo(1f, tween(800, easing = FastOutSlowInEasing)) }
+    val n = protein.size.coerceAtLeast(1)
+    val totals = protein.indices.map { protein[it] + carbs.getOrElse(it) { 0 } + fat.getOrElse(it) { 0 } }
+    if (totals.all { it <= 0 }) { EmptyChart(height); return }
+    val top = (totals.maxOrNull() ?: 1).coerceAtLeast(1)
+    val shown = (sel ?: (n - 1)).coerceIn(0, n - 1)
+    Column(modifier) {
+        Surface(shape = RoundedCornerShape(10.dp), color = Surf2) {
+            Text(
+                "${labels.getOrElse(shown) { "" }} · P ${protein.getOrElse(shown) { 0 }} g · C ${carbs.getOrElse(shown) { 0 }} g · F ${fat.getOrElse(shown) { 0 }} g",
+                Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                color = TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold
+            )
+        }
+        Canvas(
+            Modifier.fillMaxWidth().height(height).pointerInput(protein, carbs, fat) {
+                detectTapGestures { o ->
+                    sel = (o.x / (size.width.toFloat() / n)).toInt().coerceIn(0, n - 1)
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                }
+            }
+        ) {
+            val slot = size.width / n
+            val bw = (slot * 0.56f).coerceAtLeast(4.dp.toPx())
+            for (i in 0 until n) {
+                val p = protein.getOrElse(i) { 0 }; val c = carbs.getOrElse(i) { 0 }; val f = fat.getOrElse(i) { 0 }
+                if (p + c + f <= 0) continue
+                val x = i * slot + (slot - bw) / 2f
+                val alpha = if (i == shown) 1f else 0.5f
+                var y = 0f
+                fun seg(v: Int, color: Color) {
+                    if (v <= 0) return
+                    val h = size.height * (v.toFloat() / top) * reveal.value
+                    drawRoundRect(color.copy(alpha = alpha), Offset(x, size.height - y - h), Size(bw, h), CornerRadius(3.dp.toPx()))
+                    y += h
+                }
+                seg(c, Orange)
+                seg(f, Purple)
+                seg(p, Blue)
+            }
+        }
+        AxisLabels(axisLabels)
+        Row(
+            Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            listOf(
+                stringResource(R.string.nut_short_protein) to Blue,
+                stringResource(R.string.nut_short_carbs) to Orange,
+                stringResource(R.string.nut_short_fat) to Purple
+            ).forEach { (label, color) ->
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Box(Modifier.size(6.dp).background(color, RoundedCornerShape(3.dp)))
+                    Text(label, color = Muted, fontSize = 11.sp)
+                }
+            }
+        }
+    }
+}

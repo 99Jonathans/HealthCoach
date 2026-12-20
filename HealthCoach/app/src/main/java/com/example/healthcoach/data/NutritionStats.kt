@@ -35,7 +35,7 @@ fun nutritionStats(
     val to = today.toString()
     fun inRange(d: String) = d in from..to
 
-    val inFood = food.filter { inRange(it.date) }
+    val inFood = food.filter { inRange(it.date) && !it.planned }
     val byDay = inFood.groupBy { it.date }
     val kcalByDay = byDay.mapValues { (_, list) -> list.sumOf { it.kcal } }
 

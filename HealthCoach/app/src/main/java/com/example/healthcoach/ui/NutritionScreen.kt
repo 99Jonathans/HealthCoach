@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.QrCodeScanner
+import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
@@ -88,6 +89,8 @@ fun NutritionScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: 
     val busy by vm.busy.collectAsStateWithLifecycle()
     val custom by vm.customFoods.collectAsStateWithLifecycle()
     val templates by vm.templates.collectAsStateWithLifecycle()
+    val portions by vm.portions.collectAsStateWithLifecycle()
+    val allWorkouts by vm.allWorkouts.collectAsStateWithLifecycle()
     val waterGoal by vm.waterGoal.collectAsStateWithLifecycle()
     val statsFood by vm.statsFood.collectAsStateWithLifecycle()
     val statsWater by vm.statsWater.collectAsStateWithLifecycle()
@@ -107,9 +110,11 @@ fun NutritionScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: 
     var showLibrary by remember { mutableStateOf(false) }
     var showSearch by remember { mutableStateOf(false) }
     var showRecipe by remember { mutableStateOf(false) }
+    var showRecipeAi by remember { mutableStateOf(false) }
     var lastMeal by remember { mutableStateOf(suggestedMeal()) } // keeps the meal preset while logging several foods
     var templateFor by remember { mutableStateOf<String?>(null) }
     var photoMenu by remember { mutableStateOf(false) }
+    var labelMenu by remember { mutableStateOf(false) }
     var copying by remember { mutableStateOf<String?>(null) } // source meal being copied
     var fastingOpen by rememberSaveable { mutableStateOf(false) }
 
@@ -140,6 +145,28 @@ fun NutritionScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: 
     }
     BackHandler(enabled = scanning) { scanning = false }
 
+    // ---- nutrition label photo -> AI -> portion dialog ----
+    var labelUri by rememberSaveable { mutableStateOf<Uri?>(null) }
+    val takeLabelPicture = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
+        if (ok) labelUri?.let { vm.readLabel(it) }
+    }
+    val pickLabelGallery = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) vm.readLabel(uri)
+    }
+    fun startLabelCamera() {
+        val dir = File(ctx.cacheDir, "photos").apply { mkdirs() }
+        val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", File.createTempFile("label_", ".jpg", dir))
+        labelUri = uri
+        takeLabelPicture.launch(uri)
+    }
+    val labelCamPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) startLabelCamera() else vm.say(ctx.getString(R.string.nut_camera_permission))
+    }
+    fun labelPhoto() {
+        if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) startLabelCamera()
+        else labelCamPerm.launch(Manifest.permission.CAMERA)
+    }
+
     // ---- voice logging (system speech recognizer) -> Dietitian ----
     val voice = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
         val text = r.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
@@ -158,13 +185,22 @@ fun NutritionScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: 
     }
 
     val today = LocalDate.now()
-    val kcal = food.sumOf { it.kcal }
-    val prot = food.sumOf { it.protein }
-    val carbs = food.sumOf { it.carbs }
-    val fat = food.sumOf { it.fat }
-    val fiber = food.sumOf { it.fiber }
-    val sugar = food.sumOf { it.sugar }
-    val sodium = food.sumOf { it.sodium }
+    val eatenFood = food.filter { !it.planned }
+    val plannedFood = food.filter { it.planned }
+    val kcal = eatenFood.sumOf { it.kcal }
+    val prot = eatenFood.sumOf { it.protein }
+    val carbs = eatenFood.sumOf { it.carbs }
+    val fat = eatenFood.sumOf { it.fat }
+    val fiber = eatenFood.sumOf { it.fiber }
+    val sugar = eatenFood.sumOf { it.sugar }
+    val sodium = eatenFood.sumOf { it.sodium }
+    val plannedKcal = plannedFood.sumOf { it.kcal }
+    val plannedProt = plannedFood.sumOf { it.protein }
+    val plannedFiber = plannedFood.sumOf { it.fiber }
+    val isTrainingDay = date == today && allWorkouts.any { it.date == date.toString() }
+    val effTargets = remember(targets, isTrainingDay) { targets.forTrainingDay(isTrainingDay) }
+    val trainingBonus = effTargets.protein - targets.protein
+    val usual = remember(statsFood, lastMeal, today) { habitFoods(statsFood, lastMeal, today.minusDays(29).toString(), 4) }
     val kcalByDay = remember(statsFood) { statsFood.groupBy { it.date }.mapValues { e -> e.value.sumOf { it.kcal } } }
     val prevDayKcal = kcalByDay[date.minusDays(1).toString()] ?: 0
 
@@ -207,7 +243,30 @@ fun NutritionScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: 
                     }
                 }
             }
-            item { DailySummaryCard(kcal, prot, carbs, fat, fiber, sugar, sodium, targets, onSetTargets = { showTargets = true }, onShowStats = { showStats = true }) }
+            item {
+                DailySummaryCard(
+                    kcal, prot, carbs, fat, fiber, sugar, sodium, effTargets,
+                    plannedKcal = plannedKcal, trainingBonus = trainingBonus,
+                    onSetTargets = { showTargets = true }, onShowStats = { showStats = true }
+                )
+            }
+            item {
+                NutritionFitCard(
+                    recent = recent, favorites = custom, history = statsFood,
+                    eatenKcal = kcal, eatenProtein = prot, eatenFiber = fiber,
+                    plannedKcal = plannedKcal, plannedProtein = plannedProt, plannedFiber = plannedFiber,
+                    targets = effTargets,
+                    onLog = { s ->
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        vm.addFood(
+                            s.name, s.kcal, s.protein, s.carbs, s.fat, suggestedMeal(), date = date,
+                            fiber = s.fiber, sugar = s.sugar, sodium = s.sodium, grams = s.grams
+                        )
+                        savedHint()
+                    },
+                    onAsk = { vm.askCoachIdea(date); onAskCoach() }
+                )
+            }
             item {
                 InlineCoach(
                     vm, "nutrition", Pink, onOpenFull = onAskCoach,
@@ -262,6 +321,22 @@ fun NutritionScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: 
                     onSaveTemplate = { templateFor = meal }
                 )
             }
+            if (usual.isNotEmpty()) item {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SectionTitle(stringResource(R.string.nut_usual_for, mealLabel(ctx, lastMeal)))
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        usual.forEach { f ->
+                            QuickAddTile(
+                                f.text, f.kcal, stringResource(R.string.nut_macros_short, f.protein, f.carbs, f.fat),
+                                Blue, favorite = false, grams = f.grams
+                            ) {
+                                vm.addFood(f.text, f.kcal, f.protein, f.carbs, f.fat, lastMeal, fiber = f.fiber, sugar = f.sugar, sodium = f.sodium, grams = f.grams)
+                                savedHint()
+                            }
+                        }
+                    }
+                }
+            }
             if (recent.isNotEmpty() || custom.isNotEmpty() || prevDayKcal > 0) item {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -280,9 +355,9 @@ fun NutritionScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: 
                         recent.take(6).forEach { f ->
                             QuickAddTile(
                                 f.text, f.kcal, stringResource(R.string.nut_macros_short, f.protein, f.carbs, f.fat),
-                                Green, favorite = false
+                                Green, favorite = false, grams = f.grams
                             ) {
-                                vm.addFood(f.text, f.kcal, f.protein, f.carbs, f.fat, lastMeal, fiber = f.fiber, sugar = f.sugar, sodium = f.sodium)
+                                vm.addFood(f.text, f.kcal, f.protein, f.carbs, f.fat, lastMeal, fiber = f.fiber, sugar = f.sugar, sodium = f.sodium, grams = f.grams)
                                 savedHint()
                             }
                         }
@@ -357,6 +432,7 @@ fun NutritionScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: 
                     SheetAction(Icons.Filled.Search, stringResource(R.string.nut_action_search), Green) { showSearch = true },
                     SheetAction(Icons.Filled.QrCodeScanner, stringResource(R.string.nut_action_scan), Blue) { scanning = true },
                     SheetAction(Icons.Filled.PhotoCamera, stringResource(R.string.nut_action_photo), Orange) { photoMenu = true },
+                    SheetAction(Icons.Filled.ReceiptLong, stringResource(R.string.nut_action_label), Blue) { labelMenu = true },
                     SheetAction(Icons.Filled.Mic, stringResource(R.string.nut_fab_voice), Pink) { startVoice() },
                     SheetAction(Icons.Filled.Star, stringResource(R.string.nut_fab_library), Purple) { showLibrary = true },
                     SheetAction(Icons.Filled.Add, stringResource(R.string.nut_fab_manual), Green) { editor = Editor(null, lastMeal) }
@@ -379,28 +455,38 @@ fun NutritionScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: 
     editor?.let { e ->
         FoodEditorDialog(
             initial = e.food, defaultMeal = e.meal, onDismiss = { editor = null },
-            onSave = { name, k, p, c, f, fib, sug, sod, meal, fav ->
+            onSave = { name, k, p, c, f, fib, sug, sod, gr, meal, planned, fav ->
                 if (e.food == null) {
-                    vm.addFood(name, k, p, c, f, meal, fiber = fib, sugar = sug, sodium = sod)
+                    vm.addFood(name, k, p, c, f, meal, date = date, fiber = fib, sugar = sug, sodium = sod, grams = gr, planned = planned)
                     lastMeal = meal; savedHint()
                     if (fav) vm.saveFavorite(name, k, p, c, f, fib)
-                } else vm.updateFood(e.food.copy(text = name, kcal = k, protein = p, carbs = c, fat = f, fiber = fib, sugar = sug, sodium = sod, meal = meal))
+                } else vm.updateFood(e.food.copy(text = name, kcal = k, protein = p, carbs = c, fat = f, fiber = fib, sugar = sug, sodium = sod, grams = gr, meal = meal, planned = planned))
             },
             onDelete = e.food?.let { f -> { editor = null; delete(f) } }
         )
     }
     if (showTargets) TargetsDialog(targets, { showTargets = false }) { k, p, c, f, fib, sug, sod -> vm.saveTargets(k, p, c, f, fib, sug, sod) }
-    if (showStats) NutritionStatsDialog(statsFood, statsWater, targets.protein, onDismiss = { showStats = false })
+    if (showStats) NutritionStatsDialog(statsFood, statsWater, effTargets, onDismiss = { showStats = false })
     scanned?.let { p ->
-        PortionDialog(p, onDismiss = { vm.dismissScan() }) { n, k, pr, c, f, fib, sug, sod, m ->
-            vm.addFood(n, k, pr, c, f, m, fiber = fib, sugar = sug, sodium = sod); lastMeal = m; savedHint()
+        val key = foodKey(p.name)
+        PortionDialog(
+            p = p,
+            initialGrams = vm.lastGrams(key) ?: p.servingG,
+            savedPortions = portions.filter { it.foodKey == key },
+            onSavePortion = { label, g -> vm.savePortion(p.name, label, g) },
+            onDeletePortion = { vm.deletePortion(it) },
+            onDismiss = { vm.dismissScan() }
+        ) { n, g, k, pr, c, f, fib, sug, sod, m ->
+            vm.rememberGrams(key, g)
+            vm.addFood(n, k, pr, c, f, m, date = date, fiber = fib, sugar = sug, sodium = sod, grams = g)
+            lastMeal = m; savedHint()
         }
     }
     if (showSearch) FoodSearchDialog(
         recent, custom, online = vm.isOnline(), search = { vm.searchFoods(it) },
         onLogRecent = { f ->
             showSearch = false
-            vm.addFood(f.text, f.kcal, f.protein, f.carbs, f.fat, lastMeal, fiber = f.fiber, sugar = f.sugar, sodium = f.sodium); savedHint()
+            vm.addFood(f.text, f.kcal, f.protein, f.carbs, f.fat, lastMeal, fiber = f.fiber, sugar = f.sugar, sodium = f.sodium, grams = f.grams); savedHint()
         },
         onLogCustom = { c -> showSearch = false; vm.logCustom(c, lastMeal); savedHint() },
         onFavoriteRecent = { f ->
@@ -417,8 +503,10 @@ fun NutritionScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: 
         vm.saveFavorite(n, k, p, c, f, fib)
         vm.say(ctx.getString(R.string.nut_recipe_saved))
     }
+    if (showRecipeAi) RecipeAiDialog(vm, onDismiss = { showRecipeAi = false })
     if (showLibrary) MyFoodsDialog(
         custom, templates, onNewRecipe = { showLibrary = false; showRecipe = true },
+        onNewRecipeAi = { showLibrary = false; showRecipeAi = true },
         onToggleFavorite = { c -> vm.setCustomFavorite(c, !c.favorite) },
         onLogCustom = { vm.logCustom(it, lastMeal); savedHint() },
         onDeleteCustom = { c ->
@@ -458,6 +546,24 @@ fun NutritionScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: 
                     }, Modifier.fillMaxWidth()
                 ) { Text(stringResource(R.string.nut_choose_gallery)) }
                 TextButton(onClick = { photoMenu = false }, Modifier.fillMaxWidth()) { Text(stringResource(R.string.common_cancel)) }
+            }
+        }
+    }
+    if (labelMenu) {
+        ModalBottomSheet(onDismissRequest = { labelMenu = false }, containerColor = Surf) {
+            Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(stringResource(R.string.nut_label_sheet_title), style = MaterialTheme.typography.titleLarge)
+                Text(stringResource(R.string.nut_label_sheet_text), color = Muted, fontSize = 12.sp)
+                FilledTonalButton(onClick = { labelMenu = false; labelPhoto() }, Modifier.fillMaxWidth()) {
+                    Icon(Icons.Filled.PhotoCamera, null); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.nut_label_take))
+                }
+                OutlinedButton(
+                    onClick = {
+                        labelMenu = false
+                        pickLabelGallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                    }, Modifier.fillMaxWidth()
+                ) { Text(stringResource(R.string.nut_label_gallery)) }
+                TextButton(onClick = { labelMenu = false }, Modifier.fillMaxWidth()) { Text(stringResource(R.string.common_cancel)) }
             }
         }
     }
@@ -505,7 +611,7 @@ private fun SheetActionTile(item: SheetAction, modifier: Modifier = Modifier, on
 }
 
 @Composable
-private fun QuickAddTile(name: String, kcal: Int, macros: String, accent: Color, favorite: Boolean, onClick: () -> Unit) {
+private fun QuickAddTile(name: String, kcal: Int, macros: String, accent: Color, favorite: Boolean, grams: Int = 0, onClick: () -> Unit) {
     val haptic = LocalHapticFeedback.current
     Surface(
         onClick = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); onClick() },
@@ -520,7 +626,7 @@ private fun QuickAddTile(name: String, kcal: Int, macros: String, accent: Color,
                     Icon(Icons.Filled.Add, null, tint = accent, modifier = Modifier.size(13.dp))
                 }
             }
-            Text("$kcal kcal", color = accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            Text(if (grams > 0) stringResource(R.string.nut_quick_kcal_grams, grams, kcal) else "$kcal kcal", color = accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
             Text(macros, color = Muted, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
@@ -585,6 +691,7 @@ private fun DateBar(date: LocalDate, today: LocalDate, onPrev: () -> Unit, onNex
 @Composable
 private fun DailySummaryCard(
     kcal: Int, p: Int, c: Int, f: Int, fiber: Int, sugar: Int, sodium: Int, t: Targets,
+    plannedKcal: Int = 0, trainingBonus: Int = 0,
     onSetTargets: () -> Unit, onShowStats: () -> Unit
 ) {
     fun frac(v: Int, target: Int) = if (target > 0) v.toFloat() / target else 0f
@@ -608,6 +715,14 @@ private fun DailySummaryCard(
                         else -> stringResource(R.string.nut_kcal_left_line, "%,d".format(t.kcal - kcal))
                     },
                     color = if (over) Warn else Green, fontSize = 15.sp, fontWeight = FontWeight.SemiBold
+                )
+                if (plannedKcal > 0) Text(
+                    stringResource(R.string.nut_planned_free, "%,d".format(plannedKcal), "%,d".format(t.kcal - kcal - plannedKcal)),
+                    color = Blue, fontSize = 11.5.sp
+                )
+                if (trainingBonus > 0) Text(
+                    stringResource(R.string.nut_training_bonus, trainingBonus),
+                    color = Purple, fontSize = 11.sp
                 )
                 SummaryMacro(stringResource(R.string.nut_protein), p, t.protein, Blue)
                 SummaryMacro(stringResource(R.string.nut_carbs), c, t.carbs, Orange)
@@ -697,7 +812,9 @@ private fun MealCard(
     val ctx = LocalContext.current
     val accent = mealAccent(meal)
     var menu by remember { mutableStateOf(false) }
-    val kcal = entries.sumOf { it.kcal }
+    val eaten = entries.filter { !it.planned }
+    val kcal = eaten.sumOf { it.kcal }
+    val plannedKcal = entries.filter { it.planned }.sumOf { it.kcal }
     AppCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
@@ -710,8 +827,8 @@ private fun MealCard(
                 Text(
                     if (entries.isEmpty()) stringResource(R.string.nut_meal_empty)
                     else "$kcal kcal \u00B7 " + stringResource(
-                        R.string.nut_macros_short, entries.sumOf { it.protein }, entries.sumOf { it.carbs }, entries.sumOf { it.fat }
-                    ),
+                        R.string.nut_macros_short, eaten.sumOf { it.protein }, eaten.sumOf { it.carbs }, eaten.sumOf { it.fat }
+                    ) + if (plannedKcal > 0) stringResource(R.string.nut_planned_suffix, "%,d".format(plannedKcal)) else "",
                     color = Muted, fontSize = 12.sp, maxLines = 1
                 )
             }
@@ -780,17 +897,22 @@ private fun FoodEntryRow(f: Food, onEdit: () -> Unit, onDelete: () -> Unit) {
             Modifier.fillMaxWidth().background(Color.Transparent).clickable(onClick = onEdit).padding(vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            val gramsText = if (f.grams > 0) stringResource(R.string.nut_grams, f.grams.toString()) + " \u00B7 " else ""
+            val macroText = stringResource(R.string.nut_macros_short, f.protein, f.carbs, f.fat)
+            val fiberText = if (f.fiber > 0) stringResource(R.string.nut_fiber_suffix, f.fiber) else ""
+            val sugarText = if (f.sugar > 0) stringResource(R.string.nut_sugar_suffix, f.sugar) else ""
+            val sodiumText = if (f.sodium > 0) stringResource(R.string.nut_sodium_suffix, f.sodium) else ""
             Column(Modifier.weight(1f).padding(end = 8.dp)) {
-                Text(f.text, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1)
-                Text(
-                    listOfNotNull(
-                        stringResource(R.string.nut_macros_short, f.protein, f.carbs, f.fat),
-                        if (f.fiber > 0) stringResource(R.string.nut_fiber_suffix, f.fiber) else null,
-                        if (f.sugar > 0) stringResource(R.string.nut_sugar_suffix, f.sugar) else null,
-                        if (f.sodium > 0) stringResource(R.string.nut_sodium_suffix, f.sodium) else null
-                    ).joinToString(""),
-                    color = Muted, fontSize = 11.sp
-                )
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(f.text, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, modifier = Modifier.weight(1f, fill = false))
+                    if (f.planned) Surface(shape = RoundedCornerShape(6.dp), color = Blue.copy(alpha = 0.16f)) {
+                        Text(
+                            stringResource(R.string.nut_planned_badge), color = Blue, fontSize = 9.sp,
+                            fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                        )
+                    }
+                }
+                Text(gramsText + macroText + fiberText + sugarText + sodiumText, color = Muted, fontSize = 11.sp)
             }
             Surface(shape = RoundedCornerShape(10.dp), color = Surf2.copy(alpha = 0.55f)) {
                 Text(
@@ -809,10 +931,11 @@ private fun FoodEntryRow(f: Food, onEdit: () -> Unit, onDelete: () -> Unit) {
 @Composable
 private fun FoodEditorDialog(
     initial: Food?, defaultMeal: String, onDismiss: () -> Unit,
-    onSave: (String, Int, Int, Int, Int, Int, Int, Int, String, Boolean) -> Unit,
+    onSave: (String, Int, Int, Int, Int, Int, Int, Int, Int, String, Boolean, Boolean) -> Unit,
     onDelete: (() -> Unit)? = null
 ) {
     var name by remember { mutableStateOf(initial?.text ?: "") }
+    var grams by remember { mutableStateOf(initial?.grams?.takeIf { it > 0 }?.toString() ?: "") }
     var kcal by remember { mutableStateOf(initial?.kcal?.toString() ?: "") }
     var protein by remember { mutableStateOf(initial?.protein?.toString() ?: "") }
     var carbs by remember { mutableStateOf(initial?.carbs?.toString() ?: "") }
@@ -821,6 +944,7 @@ private fun FoodEditorDialog(
     var sugar by remember { mutableStateOf(initial?.sugar?.takeIf { it > 0 }?.toString() ?: "") }
     var sodium by remember { mutableStateOf(initial?.sodium?.takeIf { it > 0 }?.toString() ?: "") }
     var meal by remember { mutableStateOf(normalizeMeal(initial?.meal) ?: defaultMeal) }
+    var planned by remember { mutableStateOf(initial?.planned ?: false) }
     var fav by remember { mutableStateOf(false) }
 
     val ctx = LocalContext.current
@@ -831,7 +955,7 @@ private fun FoodEditorDialog(
             onSave(
                 name.trim(), kcal.toIntOrNull() ?: 0, protein.toIntOrNull() ?: 0,
                 carbs.toIntOrNull() ?: 0, fat.toIntOrNull() ?: 0, fiber.toIntOrNull() ?: 0,
-                sugar.toIntOrNull() ?: 0, sodium.toIntOrNull() ?: 0, meal, fav
+                sugar.toIntOrNull() ?: 0, sodium.toIntOrNull() ?: 0, grams.toIntOrNull() ?: 0, meal, planned, fav
             )
         }
     ) {
@@ -839,6 +963,7 @@ private fun FoodEditorDialog(
             MEALS.forEach { m -> FilterChip(selected = meal == m, onClick = { meal = m }, label = { Text(mealLabel(ctx, m)) }) }
         }
         OutlinedTextField(name, { name = it.take(60) }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.common_name)) }, singleLine = true)
+        NumField(stringResource(R.string.nut_amount_g_optional), grams, Modifier.fillMaxWidth()) { grams = it }
         NumField(stringResource(R.string.nut_calories_kcal), kcal, Modifier.fillMaxWidth()) { kcal = it }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             NumField(stringResource(R.string.nut_protein_g), protein, Modifier.weight(1f)) { protein = it }
@@ -849,6 +974,10 @@ private fun FoodEditorDialog(
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             NumField(stringResource(R.string.nut_sugar_g_optional), sugar, Modifier.weight(1f)) { sugar = it }
             NumField(stringResource(R.string.nut_sodium_mg_optional), sodium, Modifier.weight(1f)) { sodium = it }
+        }
+        Row(Modifier.fillMaxWidth().clickable { planned = !planned }, verticalAlignment = Alignment.CenterVertically) {
+            Checkbox(planned, { planned = it })
+            Text(stringResource(R.string.nut_planned_toggle), fontSize = 14.sp)
         }
         if (initial == null) Row(Modifier.fillMaxWidth().clickable { fav = !fav }, verticalAlignment = Alignment.CenterVertically) {
             Checkbox(fav, { fav = it })

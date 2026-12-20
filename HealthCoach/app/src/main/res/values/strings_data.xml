@@ -119,4 +119,9 @@
     <string name="data_coach_weight_logged_on">⚖️ Weight saved for %2$s: %1$s kg</string>
     <string name="data_water_added">💧 +%1$d ml water logged</string>
     <string name="data_file_unreadable">Could not read this file. Supported: PDF, DOCX, TXT, CSV, MD, JSON, XML and images.</string>
+    <string name="data_reading_label">Reading nutrition label…</string>
+    <string name="data_recipe_offline">You\'re offline — a recipe link needs internet</string>
+    <string name="data_recipe_too_short">Paste a recipe link or more recipe text</string>
+    <string name="data_recipe_saved">Recipe “%1$s” saved to My foods</string>
+    <string name="data_snack_added">Added: %1$s</string>
 </resources>

@@ -91,4 +91,7 @@
     <string name="set_goal_workouts_hint">Wird als Fortschritt im Training-Tab angezeigt.</string>
     <string name="set_goal_workouts_value">%1$d / Woche</string>
     <string name="set_not_set">Nicht festgelegt</string>
+    <string name="set_evening_reminders">Abend-Check</string>
+    <string name="set_evening_reminders_note">Tagesstand mit Snack-Vorschlag aus deiner Vergangenheit und was noch offen ist</string>
+    <string name="set_evening_time">Uhrzeit Abend-Check</string>
 </resources>

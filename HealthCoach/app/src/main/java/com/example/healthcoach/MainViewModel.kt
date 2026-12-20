@@ -72,6 +72,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val reports = dao.reports().state(emptyList())
     val customFoods = dao.customFoods().state(emptyList())
     val templates = dao.templates().state(emptyList())
+    val portions = dao.portions().state(emptyList())
     val routines = dao.routines().state(emptyList())
     val waterGoal = MutableStateFlow(waterGoalMl(ctx))
     /** adjustable goals: steps per day, sleep per night, height (for BMI), workouts per week */
@@ -114,7 +115,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- nutrition helpers ----
     val busy = MutableStateFlow<String?>(null)       // "Analysing your meal..." overlay
-    val scanned = MutableStateFlow<Product?>(null)   // barcode result waiting for portion confirmation
+    val scanned = MutableStateFlow<Product?>(null)   // barcode or label result waiting for portion confirmation
+    val recipeDraft = MutableStateFlow<RecipeDraft?>(null)
+    val recipeLoading = MutableStateFlow(false)
+    val recipeError = MutableStateFlow<String?>(null)
 
     // ---- sync / settings ----
     val syncing = MutableStateFlow(false)
@@ -133,6 +137,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         sodium = tokens.long("t_sodium").toInt().takeIf { it in 500..10000 } ?: 2300
     )
     val targets = MutableStateFlow(readTargets())
+    /** Today's targets: the protein target is raised on days with a logged workout. */
+    val targetsToday = combine(targets, allWorkouts, todayKey) { t, w, day -> t.forTrainingDay(w.any { it.date == day }) }
+        .state(readTargets())
     private fun readWeightGoal(): Double? = tokens.long("weight_goal").takeIf { it in 300..4000 }?.let { it / 10.0 }
     private fun readFastGoal(): Int = tokens.long("fast_goal").toInt().takeIf { it in 600..1380 } ?: 960
 
@@ -458,14 +465,21 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun addFood(
         name: String, kcal: Int, protein: Int, carbs: Int, fat: Int,
         meal: String = suggestedMeal(), date: LocalDate = selectedDate.value, fiber: Int = 0,
-        sugar: Int = 0, sodium: Int = 0
+        sugar: Int = 0, sodium: Int = 0, grams: Int = 0, planned: Boolean = false
     ) = viewModelScope.launch {
-        Repo.addFood(ctx, Food(date = date.toString(), text = name, kcal = kcal, protein = protein, carbs = carbs, fat = fat, fiber = fiber, meal = meal, sugar = sugar, sodium = sodium))
+        Repo.addFood(
+            ctx,
+            Food(
+                date = date.toString(), text = name, kcal = kcal, protein = protein, carbs = carbs, fat = fat,
+                fiber = fiber, meal = meal, sugar = sugar, sodium = sodium, grams = grams.coerceIn(0, 5000),
+                planned = planned
+            )
+        )
     }
 
     fun quickAdd(f: Food) = addFood(
         f.text, f.kcal, f.protein, f.carbs, f.fat, suggestedMeal(),
-        fiber = f.fiber, sugar = f.sugar, sodium = f.sodium
+        fiber = f.fiber, sugar = f.sugar, sodium = f.sodium, grams = f.grams
     )
     fun updateFood(f: Food) = viewModelScope.launch { Repo.updateFood(ctx, f) }
     fun deleteFood(f: Food) = viewModelScope.launch { Repo.deleteFood(ctx, f) }
@@ -483,7 +497,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val target = selectedDate.value
         val src = dao.foodOnList(target.minusDays(1).toString())
         if (src.isEmpty()) { messages.tryEmit(ctx.getString(R.string.data_nothing_previous_day)); return@launch }
-        src.forEach { Repo.addFood(ctx, it.copy(id = 0, date = target.toString(), hcId = null)) }
+        src.forEach { Repo.addFood(ctx, it.copy(id = 0, date = target.toString(), hcId = null, planned = false)) }
         messages.tryEmit(ctx.getString(R.string.data_copied_entries, src.size))
     }
 
@@ -587,6 +601,72 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     suspend fun searchFoods(q: String): List<Product> = try {
         if (Net.isOnline(ctx)) OpenFoodFacts.search(q) else emptyList()
     } catch (e: Exception) { emptyList() }
+
+    /** Nutrition label photo -> AI -> result waits in [scanned] for portion confirmation. */
+    fun readLabel(uri: Uri) = viewModelScope.launch {
+        busy.value = ctx.getString(R.string.data_reading_label)
+        try {
+            val path = withContext(Dispatchers.IO) { ImageUtil.saveJpeg(ctx, uri) }
+            if (path == null) { messages.tryEmit(ctx.getString(R.string.data_could_not_read_photo)); return@launch }
+            scanned.value = coach.readLabel(path)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            messages.tryEmit(coach.friendly(e))
+        } finally {
+            busy.value = null
+        }
+    }
+
+    // saved household portions and the last used grams per product
+    fun lastGrams(key: String): Int? = lastGramsGet(tokens.str("last_grams"), key)
+    fun rememberGrams(key: String, grams: Int) { tokens.put("last_grams", lastGramsPut(tokens.str("last_grams"), key, grams)) }
+    fun savePortion(name: String, label: String, grams: Int) = viewModelScope.launch {
+        val clean = label.trim().take(24)
+        if (clean.isBlank() || grams <= 0) return@launch
+        val key = foodKey(name)
+        if (portions.value.any { it.foodKey == key && it.label.equals(clean, ignoreCase = true) }) return@launch
+        dao.addPortion(Portion(foodKey = key, label = clean, grams = grams.coerceIn(1, 5000)))
+    }
+    fun deletePortion(p: Portion) = viewModelScope.launch { dao.deletePortion(p.id) }
+
+    // recipe from link or text -> AI
+    fun importRecipe(input: String) = viewModelScope.launch {
+        if (recipeLoading.value) return@launch
+        recipeError.value = null; recipeDraft.value = null
+        val src = input.trim()
+        if (RecipeWeb.isUrl(src)) {
+            if (!Net.isOnline(ctx)) { recipeError.value = ctx.getString(R.string.data_recipe_offline); return@launch }
+        } else if (src.length < 20) {
+            recipeError.value = ctx.getString(R.string.data_recipe_too_short); return@launch
+        }
+        recipeLoading.value = true
+        try {
+            val text = if (RecipeWeb.isUrl(src)) withContext(Dispatchers.IO) { RecipeWeb.fetchText(src) } else src
+            recipeDraft.value = coach.recipeFromText(text)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            recipeError.value = coach.friendly(e)
+        } finally {
+            recipeLoading.value = false
+        }
+    }
+    fun clearRecipeDraft() { recipeDraft.value = null; recipeError.value = null }
+    fun saveRecipeDraft(d: RecipeDraft) = viewModelScope.launch {
+        dao.addCustom(CustomFood(name = d.name, kcal = d.kcal, protein = d.protein, carbs = d.carbs, fat = d.fat, fiber = d.fiber))
+        messages.tryEmit(ctx.getString(R.string.data_recipe_saved, d.name))
+        recipeDraft.value = null
+    }
+
+    /** Asks the dietitian for one quick idea that fits what is still open today. */
+    fun askCoachIdea(date: LocalDate = selectedDate.value) {
+        setCoachContext("nutrition")
+        send(
+            "Give me one quick, easy snack or meal idea that fits what is still open today (my remaining calories and protein). Give the portion in grams and keep it short.",
+            dateOverride = date.takeIf { it != LocalDate.now() }?.toString()
+        )
+    }
 
     // ---- training ----
     fun logWorkout(name: String, minutes: Int, kcal: Int, notes: String, daysAgo: Int) = viewModelScope.launch {
