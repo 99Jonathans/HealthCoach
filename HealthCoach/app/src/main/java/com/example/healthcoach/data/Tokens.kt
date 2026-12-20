@@ -24,6 +24,8 @@ class Tokens(ctx: Context) {
 
     fun str(k: String): String? = sp.getString(k, null)
     fun long(k: String): Long = sp.getLong(k, 0L)
+    /** True if [k] is stored with any type (getString returns null for Long values in EncryptedSharedPreferences). */
+    fun has(k: String): Boolean = sp.contains(k)
     fun put(k: String, v: String) = sp.edit().putString(k, v).apply()
     fun put(k: String, v: Long) = sp.edit().putLong(k, v).apply()
     /** Removes every stored setting (used by "delete all data"). */

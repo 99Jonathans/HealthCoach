@@ -63,7 +63,7 @@
     <string name="set_workout_reminders_note">Reminds you on the chosen weekdays.</string>
     <string name="set_workout_time">Training time</string>
     <string name="notify_planned_title">Planned meal is still open</string>
-    <string name="notify_planned_text">Still planned today: %1$s kcal (%2$d entries). Tap to open your diary.</string>
+    <string name="notify_planned_text">Still planned today: %1$s kcal, entries: %2$d. Tap to open your diary.</string>
     <string name="notify_workout_title">Training today</string>
     <string name="notify_workout_text">Time for your workout. Tap to open Training.</string>
 

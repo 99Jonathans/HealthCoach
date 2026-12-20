@@ -111,7 +111,8 @@ object Reminders {
     /** Weekday bit for [dayOfWeek] (Monday = 1 .. Sunday = 7): bit 0 = Monday. */
     fun weekdayBit(dayOfWeek: Int): Int = 1 shl (dayOfWeek - 1)
 
-    private fun openIntent(ctx: Context, tab: Int, requestCode: Int = 0): PendingIntent =
+    // One PendingIntent per tab: FLAG_UPDATE_CURRENT would overwrite the tab extra if all notifications shared one.
+    private fun openIntent(ctx: Context, tab: Int, requestCode: Int = 200 + tab): PendingIntent =
         PendingIntent.getActivity(
             ctx, requestCode, Intent(ctx, MainActivity::class.java).putExtra("tab", tab)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
@@ -264,7 +265,7 @@ class ReminderWorker(ctx: Context, p: WorkerParameters) : CoroutineWorker(ctx, p
                 Reminders.schedule(c, slot, "planned", Reminders.delayTo(t.intOr("rem_pt", 1020)))
             }
             "workout" -> if (t.long("rem_workout") == 1L) {
-                val mask = if (t.str("rem_wd") == null) 0x1F else t.long("rem_wd").toInt()
+                val mask = if (!t.has("rem_wd")) 0x1F else t.long("rem_wd").toInt()
                 val bit = Reminders.weekdayBit(LocalDate.now().dayOfWeek.value)
                 if (mask and bit != 0) {
                     Reminders.show(

@@ -63,7 +63,7 @@
     <string name="set_workout_reminders_note">Erinnert dich an den gewählten Wochentagen.</string>
     <string name="set_workout_time">Trainingszeit</string>
     <string name="notify_planned_title">Geplante Mahlzeit ist noch offen</string>
-    <string name="notify_planned_text">Heute noch geplant: %1$s kcal (%2$d Einträge). Tippe für dein Tagebuch.</string>
+    <string name="notify_planned_text">Heute noch geplant: %1$s kcal, Einträge: %2$d. Tippe für dein Tagebuch.</string>
     <string name="notify_workout_title">Training heute</string>
     <string name="notify_workout_text">Zeit für dein Training. Tippe für Training.</string>
 

@@ -147,7 +147,7 @@ fun ReminderCard(vm: MainViewModel) {
     var pt by remember(epoch) { mutableStateOf(t.intOr("rem_pt", 1020)) }
     var workout by remember(epoch) { mutableStateOf(t.long("rem_workout") == 1L) }
     var wt by remember(epoch) { mutableStateOf(t.intOr("rem_wt", 1020)) }
-    var wd by remember(epoch) { mutableStateOf(if (t.str("rem_wd") == null) 0x1F else t.long("rem_wd").toInt()) }
+    var wd by remember(epoch) { mutableStateOf(if (!t.has("rem_wd")) 0x1F else t.long("rem_wd").toInt()) }
     val dayNames = remember { java.text.DateFormatSymbols.getInstance().shortWeekdays }
     var picking by remember { mutableStateOf<String?>(null) }
     val notifPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }

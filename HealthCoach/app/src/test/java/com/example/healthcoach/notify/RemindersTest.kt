@@ -93,6 +93,15 @@ class RemindersTest {
     }
 
     @Test
+    fun tokensHasFindsStoredLongSetting() {
+        val t = Tokens(ctx)
+        assertFalse(t.has("rem_wd"))
+        t.put("rem_wd", 94L)
+        assertTrue(t.has("rem_wd"))
+        assertEquals(94L, t.long("rem_wd"))
+    }
+
+    @Test
     fun intOrFallsBackForMissingOrZero() {
         val t = Tokens(ctx)
         assertEquals(1020, t.intOr("rem_pt", 1020))

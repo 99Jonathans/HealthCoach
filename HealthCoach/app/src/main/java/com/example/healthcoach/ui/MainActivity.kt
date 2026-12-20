@@ -122,7 +122,9 @@ fun Root(vm: MainViewModel) {
     val persona by vm.coachContext.collectAsStateWithLifecycle()
     val onboarded by vm.onboarded.collectAsStateWithLifecycle()
     val pendingTab by vm.pendingTab.collectAsStateWithLifecycle()
-    LaunchedEffect(pendingTab) { pendingTab?.let { tab = it; vm.consumeTab() } }
+    LaunchedEffect(pendingTab) { pendingTab?.let { tab = it; showSettings = false; vm.consumeTab() } }
+    // After a wipe or a replayed intro, finish on the Today tab, not on the old Settings screen.
+    LaunchedEffect(onboarded) { if (!onboarded) { showSettings = false; tab = 0 } }
     // Every tab has its own AI persona: Today = general coach, Nutrition = dietitian, Training = trainer, Health = sleep coach.
     LaunchedEffect(tab, showSettings) { if (!showSettings && tab != TAB_COACH) vm.setCoachContext(TAB_PERSONAS[tab]) }
     val personaIcon = when (persona) {
