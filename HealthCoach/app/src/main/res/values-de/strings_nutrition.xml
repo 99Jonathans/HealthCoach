@@ -72,7 +72,7 @@
     <string name="nut_save_to_my_foods">In „Meine Lebensmittel“ speichern</string>
     <string name="nut_delete_food">Dieses Essen löschen</string>
     <string name="nut_daily_targets">Tagesziele</string>
-    <string name="nut_targets_hint">Lass ein Feld leer, um dieses Ziel zu entfernen.</string>
+    <string name="nut_targets_hint">Lass ein Feld leer, um dieses Ziel zu entfernen. Leere Felder bei Ballaststoffen, Zucker und Natrium setzen den Standardwert: 30 g, 50 g und 2.300 mg.</string>
 
     <!-- Water card and portion dialog -->
     <string name="nut_water_title">WASSER</string>

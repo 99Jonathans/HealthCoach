@@ -72,7 +72,7 @@
     <string name="nut_save_to_my_foods">Save to My foods</string>
     <string name="nut_delete_food">Delete this food</string>
     <string name="nut_daily_targets">Daily targets</string>
-    <string name="nut_targets_hint">Leave a field empty to clear that target.</string>
+    <string name="nut_targets_hint">Leave a field empty to clear that target. Empty fiber, sugar or sodium fields reset to the default: 30 g, 50 g or 2,300 mg.</string>
 
     <!-- Water card and portion dialog -->
     <string name="nut_water_title">WATER</string>
