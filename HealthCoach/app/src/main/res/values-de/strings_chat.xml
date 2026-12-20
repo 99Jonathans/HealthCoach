@@ -74,4 +74,12 @@
     <string name="chat_remove_file">Datei entfernen</string>
     <string name="chat_file_hint">PDF, DOCX, TXT, CSV, MD, JSON und Bilder werden unterstützt (max. 15 MB).</string>
     <string name="chat_document">Dokument</string>
+
+    <!-- Nährstoffbilanz beim Ernährungs-Coach -->
+    <string name="chat_gap_title">NÄHRSTOFFBILANZ</string>
+    <string name="chat_gap_left">übrig</string>
+    <string name="chat_gap_over">über</string>
+    <string name="chat_gap_kcal">kcal</string>
+    <string name="chat_gap_total">%1$s / %2$s kcal</string>
+    <string name="chat_gap_water">Wasser</string>
 </resources>

@@ -74,4 +74,12 @@
     <string name="chat_remove_file">Remove file</string>
     <string name="chat_file_hint">PDF, DOCX, TXT, CSV, MD, JSON and images are supported (max 15 MB).</string>
     <string name="chat_document">Document</string>
+
+    <!-- Nutrient balance shown with the Dietitian -->
+    <string name="chat_gap_title">NUTRIENT BALANCE</string>
+    <string name="chat_gap_left">left</string>
+    <string name="chat_gap_over">over</string>
+    <string name="chat_gap_kcal">kcal</string>
+    <string name="chat_gap_total">%1$s / %2$s kcal</string>
+    <string name="chat_gap_water">Water</string>
 </resources>

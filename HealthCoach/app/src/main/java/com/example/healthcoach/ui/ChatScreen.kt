@@ -32,6 +32,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDropDown
@@ -145,6 +146,10 @@ fun ChatScreen(vm: MainViewModel) {
     val threads by vm.threads.collectAsStateWithLifecycle()
     val active by vm.activeThread.collectAsStateWithLifecycle()
     val styles by vm.chatStyles.collectAsStateWithLifecycle()
+    val todayFood by vm.food.collectAsStateWithLifecycle()
+    val targets by vm.targets.collectAsStateWithLifecycle()
+    val todayWater by vm.todayWater.collectAsStateWithLifecycle()
+    val waterGoal by vm.waterGoal.collectAsStateWithLifecycle()
     val allPersonas = personas()
     val persona = allPersonas.firstOrNull { it.id == ctxId } ?: allPersonas.first()
     val style = styles[ctxId] ?: "normal"
@@ -282,6 +287,18 @@ fun ChatScreen(vm: MainViewModel) {
             }
         }
 
+        // The dietitian shows a visual nutrient balance (calories left, macros, fiber, water) instead of only text.
+        if (ctxId == "nutrition") {
+            NutritionGapCard(
+                kcal = todayFood.sumOf { it.kcal }, protein = todayFood.sumOf { it.protein },
+                carbs = todayFood.sumOf { it.carbs }, fat = todayFood.sumOf { it.fat },
+                fiber = todayFood.sumOf { it.fiber }, sodium = todayFood.sumOf { it.sodium },
+                targets = targets, water = todayWater, waterGoal = waterGoal,
+                dateLabel = stringResource(R.string.nut_today),
+                modifier = Modifier.padding(horizontal = 12.dp).padding(bottom = 6.dp)
+            )
+        }
+
         LazyColumn(
             Modifier.weight(1f), state = state, contentPadding = PaddingValues(12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -293,7 +310,18 @@ fun ChatScreen(vm: MainViewModel) {
                         Text(persona.intro, color = Muted, fontSize = 14.sp, modifier = Modifier.weight(1f))
                     }
                     persona.suggestions.forEach { s ->
-                        SuggestionChip(onClick = { vm.send(s, meal) }, label = { Text(s, fontSize = 13.sp) })
+                        Surface(
+                            onClick = { vm.send(s, meal) }, shape = RoundedCornerShape(16.dp),
+                            color = Surf, border = BorderStroke(1.dp, Line)
+                        ) {
+                            Row(
+                                Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(s, fontSize = 13.5.sp, modifier = Modifier.weight(1f))
+                                Icon(Icons.AutoMirrored.Filled.ArrowForward, null, tint = Muted, modifier = Modifier.size(15.dp))
+                            }
+                        }
                     }
                     Text(
                         stringResource(R.string.chat_attach_hint),

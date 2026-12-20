@@ -42,8 +42,8 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.filled.BookmarkAdd
-import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.BarChart
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -51,6 +51,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -58,6 +60,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import com.example.healthcoach.R
 import androidx.compose.ui.unit.dp
@@ -70,8 +73,12 @@ import com.example.healthcoach.Targets
 import com.example.healthcoach.data.*
 import kotlinx.coroutines.launch
 import java.io.File
+import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
+import java.time.format.TextStyle
+import java.time.temporal.TemporalAdjusters
+import java.util.Locale
 import kotlin.math.abs
 
 private class Editor(val food: Food?, val meal: String)
@@ -102,7 +109,7 @@ fun NutritionScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: 
     var editor by remember { mutableStateOf<Editor?>(null) }
     var showTargets by remember { mutableStateOf(false) }
     var showStats by remember { mutableStateOf(false) }
-    var fabOpen by remember { mutableStateOf(false) }
+    var fabSheet by remember { mutableStateOf(false) }
     var scanning by remember { mutableStateOf(false) }
     var showLibrary by remember { mutableStateOf(false) }
     var showSearch by remember { mutableStateOf(false) }
@@ -165,6 +172,8 @@ fun NutritionScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: 
     val fiber = food.sumOf { it.fiber }
     val sugar = food.sumOf { it.sugar }
     val sodium = food.sumOf { it.sodium }
+    val kcalByDay = remember(statsFood) { statsFood.groupBy { it.date }.mapValues { e -> e.value.sumOf { it.kcal } } }
+    val prevDayKcal = kcalByDay[date.minusDays(1).toString()] ?: 0
 
     fun delete(f: Food) {
         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -189,16 +198,19 @@ fun NutritionScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: 
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             item { DateBar(date, today, { vm.shiftDay(-1) }, { vm.shiftDay(1) }, { vm.goToToday() }) }
+            item { WeekStrip(date, today, kcalByDay) { vm.selectDate(it) } }
             item {
                 Surface(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable { showSearch = true },
                     shape = RoundedCornerShape(14.dp), color = Surf, border = BorderStroke(1.dp, Line)
                 ) {
-                    Row(Modifier.padding(horizontal = 14.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Filled.Search, null, tint = Muted, modifier = Modifier.size(20.dp))
                         Spacer(Modifier.width(10.dp))
                         Text(stringResource(R.string.nut_search_food), color = Muted, fontSize = 14.sp, modifier = Modifier.weight(1f))
-                        Text(stringResource(R.string.nut_search_hint_short), color = Muted.copy(alpha = 0.7f), fontSize = 11.sp)
+                        IconButton(onClick = { scanning = true }, modifier = Modifier.size(38.dp)) {
+                            Icon(Icons.Filled.QrCodeScanner, stringResource(R.string.nut_action_scan), tint = Muted, modifier = Modifier.size(19.dp))
+                        }
                     }
                 }
             }
@@ -257,26 +269,29 @@ fun NutritionScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: 
                     onSaveTemplate = { templateFor = meal }
                 )
             }
-            if (recent.isNotEmpty() || custom.isNotEmpty()) item {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    SectionTitle(stringResource(R.string.nut_quick_add_to, mealLabel(ctx, lastMeal)))
+            if (recent.isNotEmpty() || custom.isNotEmpty() || prevDayKcal > 0) item {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        SectionTitle(stringResource(R.string.nut_quick_add_to, mealLabel(ctx, lastMeal)), Modifier.weight(1f))
+                        if (prevDayKcal > 0) TextButton(
+                            onClick = { vm.copyYesterday() }, contentPadding = PaddingValues(horizontal = 6.dp)
+                        ) { Text(stringResource(R.string.nut_copy_prev_short), fontSize = 12.sp) }
+                    }
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         custom.take(4).forEach { c ->
-                            AssistChip(
-                                onClick = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); vm.logCustom(c, lastMeal); savedHint() },
-                                label = { Text(stringResource(R.string.nut_quick_custom, c.name, c.kcal.toString()), maxLines = 1) }
-                            )
+                            QuickAddTile(
+                                c.name, c.kcal, stringResource(R.string.nut_macros_short, c.protein, c.carbs, c.fat),
+                                Orange, favorite = true
+                            ) { vm.logCustom(c, lastMeal); savedHint() }
                         }
                         recent.take(6).forEach { f ->
-                            AssistChip(
-                                onClick = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    vm.addFood(f.text, f.kcal, f.protein, f.carbs, f.fat, lastMeal, fiber = f.fiber, sugar = f.sugar, sodium = f.sodium)
-                                    savedHint()
-                                },
-                                label = { Text("${f.text} \u00B7 ${f.kcal}", maxLines = 1) },
-                                leadingIcon = { Icon(Icons.Filled.Add, null, Modifier.size(16.dp)) }
-                            )
+                            QuickAddTile(
+                                f.text, f.kcal, stringResource(R.string.nut_macros_short, f.protein, f.carbs, f.fat),
+                                Green, favorite = false
+                            ) {
+                                vm.addFood(f.text, f.kcal, f.protein, f.carbs, f.fat, lastMeal, fiber = f.fiber, sugar = f.sugar, sodium = f.sodium)
+                                savedHint()
+                            }
                         }
                     }
                 }
@@ -313,44 +328,12 @@ fun NutritionScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: 
             item { Text(stringResource(R.string.nut_swipe_hint), color = Muted, fontSize = 11.sp) }
         }
 
-        // Expandable FAB
-        Column(
-            Modifier.align(Alignment.BottomEnd).padding(16.dp),
-            horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            AnimatedVisibility(fabOpen, enter = fadeIn() + slideInVertically { it / 2 }, exit = fadeOut() + slideOutVertically { it / 2 }) {
-                Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    ExtendedFloatingActionButton(
-                        text = { Text(stringResource(R.string.nut_fab_ask_dietitian)) }, icon = { Icon(Icons.Filled.AutoAwesome, null) },
-                        onClick = { fabOpen = false; onAskCoach() }, containerColor = Surf2
-                    )
-                    ExtendedFloatingActionButton(
-                        text = { Text(stringResource(R.string.nut_fab_photo)) }, icon = { Icon(Icons.Filled.PhotoCamera, null) },
-                        onClick = { fabOpen = false; photoMenu = true }, containerColor = Surf2
-                    )
-                    ExtendedFloatingActionButton(
-                        text = { Text(stringResource(R.string.nut_fab_scan)) }, icon = { Icon(Icons.Filled.QrCodeScanner, null) },
-                        onClick = { fabOpen = false; scanning = true }, containerColor = Surf2
-                    )
-                    ExtendedFloatingActionButton(
-                        text = { Text(stringResource(R.string.nut_fab_voice)) }, icon = { Icon(Icons.Filled.Mic, null) },
-                        onClick = { fabOpen = false; startVoice() }, containerColor = Surf2
-                    )
-                    ExtendedFloatingActionButton(
-                        text = { Text(stringResource(R.string.nut_fab_library)) }, icon = { Icon(Icons.Filled.Star, null) },
-                        onClick = { fabOpen = false; showLibrary = true }, containerColor = Surf2
-                    )
-                    ExtendedFloatingActionButton(
-                        text = { Text(stringResource(R.string.nut_fab_manual)) }, icon = { Icon(Icons.Filled.Add, null) },
-                        onClick = { fabOpen = false; editor = Editor(null, lastMeal) }, containerColor = Surf2
-                    )
-                }
-            }
-            FloatingActionButton(
-                onClick = { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); fabOpen = !fabOpen },
-                containerColor = Green, contentColor = Color.Black
-            ) { Icon(if (fabOpen) Icons.Filled.Close else Icons.Filled.Add, stringResource(if (fabOpen) R.string.common_close else R.string.nut_cd_add)) }
-        }
+        // One FAB -> clean action sheet with every logging option (no stacked FABs)
+        FloatingActionButton(
+            onClick = { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); fabSheet = true },
+            modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
+            containerColor = Green, contentColor = Color.Black
+        ) { Icon(Icons.Filled.Add, stringResource(R.string.nut_cd_add)) }
 
         busy?.let {
             Surface(
@@ -369,6 +352,37 @@ fun NutritionScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: 
         if (scanning) BarcodeScannerScreen(onCode = { scanning = false; vm.lookupBarcode(it) }, onClose = { scanning = false })
     }
 
+    if (fabSheet) {
+        ModalBottomSheet(onDismissRequest = { fabSheet = false }, containerColor = Surf) {
+            Column(
+                Modifier.padding(horizontal = 20.dp).padding(bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(stringResource(R.string.nut_sheet_title), style = MaterialTheme.typography.titleLarge)
+                Text(stringResource(R.string.nut_sheet_sub), color = Muted, fontSize = 12.sp)
+                val actions = listOf(
+                    SheetAction(Icons.Filled.Search, stringResource(R.string.nut_action_search), Green) { showSearch = true },
+                    SheetAction(Icons.Filled.QrCodeScanner, stringResource(R.string.nut_action_scan), Blue) { scanning = true },
+                    SheetAction(Icons.Filled.PhotoCamera, stringResource(R.string.nut_action_photo), Orange) { photoMenu = true },
+                    SheetAction(Icons.Filled.Mic, stringResource(R.string.nut_fab_voice), Pink) { startVoice() },
+                    SheetAction(Icons.Filled.Star, stringResource(R.string.nut_fab_library), Purple) { showLibrary = true },
+                    SheetAction(Icons.Filled.Add, stringResource(R.string.nut_fab_manual), Green) { editor = Editor(null, lastMeal) }
+                )
+                Spacer(Modifier.height(2.dp))
+                actions.chunked(2).forEach { row ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        row.forEach { a -> SheetActionTile(a, Modifier.weight(1f)) { fabSheet = false; a.action() } }
+                        if (row.size == 1) Spacer(Modifier.weight(1f))
+                    }
+                }
+                SheetActionTile(
+                    SheetAction(Icons.Filled.AutoAwesome, stringResource(R.string.nut_fab_ask_dietitian), Pink) { onAskCoach() },
+                    Modifier.fillMaxWidth()
+                ) { fabSheet = false; onAskCoach() }
+            }
+        }
+    }
+
     editor?.let { e ->
         FoodEditorDialog(
             initial = e.food, defaultMeal = e.meal, onDismiss = { editor = null },
@@ -382,7 +396,7 @@ fun NutritionScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: 
             onDelete = e.food?.let { f -> { editor = null; delete(f) } }
         )
     }
-    if (showTargets) TargetsDialog(targets, { showTargets = false }) { k, p, c, f -> vm.saveTargets(k, p, c, f) }
+    if (showTargets) TargetsDialog(targets, { showTargets = false }) { k, p, c, f, fib, sug, sod -> vm.saveTargets(k, p, c, f, fib, sug, sod) }
     if (showStats) NutritionStatsDialog(statsFood, statsWater, targets.protein, onDismiss = { showStats = false })
     scanned?.let { p ->
         PortionDialog(p, onDismiss = { vm.dismissScan() }) { n, k, pr, c, f, fib, sug, sod, m ->
@@ -476,18 +490,100 @@ fun NutritionScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: 
     }
 }
 
+private data class SheetAction(val icon: ImageVector, val label: String, val accent: Color, val action: () -> Unit)
+
+@Composable
+private fun SheetActionTile(item: SheetAction, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick, modifier = modifier, shape = RoundedCornerShape(16.dp),
+        color = Surf2.copy(alpha = 0.6f), border = BorderStroke(1.dp, Line)
+    ) {
+        Row(
+            Modifier.padding(horizontal = 12.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Box(
+                Modifier.size(32.dp).background(item.accent.copy(alpha = 0.15f), CircleShape),
+                contentAlignment = Alignment.Center
+            ) { Icon(item.icon, null, tint = item.accent, modifier = Modifier.size(17.dp)) }
+            Text(item.label, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+@Composable
+private fun QuickAddTile(name: String, kcal: Int, macros: String, accent: Color, favorite: Boolean, onClick: () -> Unit) {
+    val haptic = LocalHapticFeedback.current
+    Surface(
+        onClick = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); onClick() },
+        shape = RoundedCornerShape(16.dp), color = Surf, border = BorderStroke(1.dp, Line),
+        modifier = Modifier.width(158.dp)
+    ) {
+        Column(Modifier.padding(horizontal = 11.dp, vertical = 9.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (favorite) Text("\u2605", color = Orange, fontSize = 12.sp)
+                Text(name, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                Box(Modifier.size(20.dp).background(accent.copy(alpha = 0.16f), CircleShape), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Filled.Add, null, tint = accent, modifier = Modifier.size(13.dp))
+                }
+            }
+            Text("$kcal kcal", color = accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            Text(macros, color = Muted, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+/** Cronometer-style week strip: tap a day to jump, dots mark days with logged food. */
+@Composable
+private fun WeekStrip(selected: LocalDate, today: LocalDate, kcalByDay: Map<String, Int>, onSelect: (LocalDate) -> Unit) {
+    val weekStart = selected.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+    val locale = Locale.getDefault()
+    val days = remember(weekStart) { (0L..6L).map { weekStart.plusDays(it) } }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+        days.forEach { d ->
+            val future = d.isAfter(today)
+            val sel = d == selected
+            val kcal = kcalByDay[d.toString()] ?: 0
+            val dayLabel = remember(d, locale) { d.dayOfWeek.getDisplayName(TextStyle.SHORT, locale).take(3).trimEnd('.') }
+            Column(
+                Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).clickable(enabled = !future) { onSelect(d) }.padding(vertical = 5.dp),
+                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                Text(dayLabel, color = if (sel) Green else Muted, fontSize = 10.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+                Box(
+                    Modifier.size(32.dp).background(if (sel) Green else Color.Transparent, CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        d.dayOfMonth.toString(),
+                        color = when {
+                            sel -> Color(0xFF06140F)
+                            future -> Muted.copy(alpha = 0.35f)
+                            d == today -> Green
+                            else -> TextPrimary
+                        },
+                        fontSize = 13.sp, fontWeight = if (sel || d == today) FontWeight.Bold else FontWeight.Medium
+                    )
+                }
+                Box(Modifier.size(4.dp).background(if (kcal > 0) (if (sel) Green else Pink) else Color.Transparent, CircleShape))
+            }
+        }
+    }
+}
+
 @Composable
 private fun DateBar(date: LocalDate, today: LocalDate, onPrev: () -> Unit, onNext: () -> Unit, onToday: () -> Unit) {
+    val dateText = date.format(DateTimeFormatter.ofPattern("EEE, d. MMM", Locale.getDefault()))
     val label = when (date) {
         today -> stringResource(R.string.nut_today)
         today.minusDays(1) -> stringResource(R.string.nut_yesterday)
-        else -> date.format(DateTimeFormatter.ofPattern("EEE, d MMM"))
+        else -> dateText
     }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         IconButton(onClick = onPrev) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, stringResource(R.string.nut_prev_day)) }
         Column(Modifier.weight(1f).clickable(onClick = onToday), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(label, style = MaterialTheme.typography.titleLarge)
-            Text(stringResource(R.string.nut_tab_title), color = Muted, fontSize = 12.sp)
+            Text(if (label == dateText) stringResource(R.string.nut_tab_title) else dateText, color = Muted, fontSize = 12.sp)
         }
         IconButton(onClick = onNext, enabled = date < today) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, stringResource(R.string.nut_next_day)) }
     }
@@ -500,43 +596,63 @@ private fun DailySummaryCard(
 ) {
     fun frac(v: Int, target: Int) = if (target > 0) v.toFloat() / target else 0f
     val over = t.kcal > 0 && kcal > t.kcal
-    AppCard {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-            Ring(frac(kcal, t.kcal), if (over) Warn else Pink, Modifier.size(124.dp), 12.dp) {
+    AppCard(stringResource(R.string.nut_summary_title), Pink) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            Ring(frac(kcal, t.kcal), if (over) Warn else Pink, Modifier.size(132.dp), 12.dp) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("%,d".format(kcal), fontSize = 23.sp, fontWeight = FontWeight.Bold)
+                    Text("%,d".format(kcal), fontSize = 24.sp, fontWeight = FontWeight.Bold)
                     Text(
                         if (t.kcal > 0) stringResource(R.string.nut_of_target, "%,d".format(t.kcal)) else stringResource(R.string.nut_kcal),
                         color = Muted, fontSize = 11.sp
                     )
                 }
             }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                Text(
+                    when {
+                        t.kcal == 0 -> stringResource(R.string.nut_set_targets_hint)
+                        over -> stringResource(R.string.nut_kcal_over_line, "%,d".format(abs(t.kcal - kcal)))
+                        else -> stringResource(R.string.nut_kcal_left_line, "%,d".format(t.kcal - kcal))
+                    },
+                    color = if (over) Warn else Green, fontSize = 15.sp, fontWeight = FontWeight.SemiBold
+                )
                 SummaryMacro(stringResource(R.string.nut_protein), p, t.protein, Blue)
                 SummaryMacro(stringResource(R.string.nut_carbs), c, t.carbs, Orange)
                 SummaryMacro(stringResource(R.string.nut_fat), f, t.fat, Purple)
             }
         }
-        Text(
-            when {
-                t.kcal == 0 -> stringResource(R.string.nut_set_targets_hint)
-                over -> stringResource(R.string.nut_kcal_over_line, abs(t.kcal - kcal))
-                else -> stringResource(R.string.nut_kcal_left_line, t.kcal - kcal)
-            },
-            color = if (over) Warn else Muted, fontSize = 12.sp
-        )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            NutrientCell(stringResource(R.string.nut_fiber), "$fiber g", Green, Modifier.weight(1f))
-            NutrientCell(stringResource(R.string.nut_sugar), "$sugar g", Orange, Modifier.weight(1f))
-            NutrientCell(stringResource(R.string.nut_sodium), "$sodium mg", Blue, Modifier.weight(1f))
+            NutrientCell(stringResource(R.string.nut_fiber), "$fiber / ${t.fiber} g", frac(fiber, t.fiber), Green, Modifier.weight(1f))
+            NutrientCell(
+                stringResource(R.string.nut_sugar), "$sugar / ${t.sugar} g", frac(sugar, t.sugar),
+                if (t.sugar > 0 && sugar > t.sugar) Warn else Orange, Modifier.weight(1f)
+            )
+            NutrientCell(
+                stringResource(R.string.nut_sodium), "%,d / %,d mg".format(sodium, t.sodium), frac(sodium, t.sodium),
+                if (t.sodium > 0 && sodium > t.sodium) Warn else Blue, Modifier.weight(1f)
+            )
         }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = onSetTargets, contentPadding = PaddingValues(0.dp)) {
-                Text(stringResource(if (t.kcal == 0) R.string.nut_set_targets else R.string.nut_edit_targets), fontSize = 13.sp)
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(stringResource(R.string.nut_macro_split), color = Muted, style = MaterialTheme.typography.labelSmall)
+            Spacer(Modifier.height(4.dp))
+            MacroSplitBar(p, c, f)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(
+                onClick = onSetTargets, modifier = Modifier.weight(1f),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp), shape = RoundedCornerShape(12.dp)
+            ) {
+                Icon(Icons.Filled.Tune, null, Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(stringResource(R.string.nut_targets_btn), fontSize = 12.sp, maxLines = 1)
             }
-            Spacer(Modifier.width(18.dp))
-            TextButton(onClick = onShowStats, contentPadding = PaddingValues(0.dp)) {
-                Text(stringResource(R.string.nut_stats_button), fontSize = 13.sp)
+            OutlinedButton(
+                onClick = onShowStats, modifier = Modifier.weight(1f),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp), shape = RoundedCornerShape(12.dp)
+            ) {
+                Icon(Icons.Filled.BarChart, null, Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(stringResource(R.string.nut_stats_button), fontSize = 12.sp, maxLines = 1)
             }
         }
     }
@@ -559,12 +675,17 @@ private fun SummaryMacro(label: String, value: Int, target: Int, color: Color) {
 }
 
 @Composable
-private fun NutrientCell(label: String, value: String, accent: Color, modifier: Modifier = Modifier) {
+private fun NutrientCell(label: String, value: String, progress: Float, accent: Color, modifier: Modifier = Modifier) {
     Column(
-        modifier.background(accent.copy(alpha = 0.08f), RoundedCornerShape(12.dp)).padding(horizontal = 10.dp, vertical = 8.dp)
+        modifier.background(accent.copy(alpha = 0.08f), RoundedCornerShape(12.dp)).padding(horizontal = 8.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        Text(label.uppercase(), color = accent, fontSize = 9.5.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp)
-        Text(value, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        Text(label.uppercase(), color = accent, fontSize = 8.5.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.5.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+        Text(value, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        LinearProgressIndicator(
+            progress = { progress.coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth().height(3.5.dp),
+            color = accent, trackColor = accent.copy(alpha = 0.18f), strokeCap = StrokeCap.Round, drawStopIndicator = {}
+        )
     }
 }
 
@@ -626,6 +747,15 @@ private fun MealCard(
                     if (index != entries.lastIndex) HorizontalDivider(color = Line.copy(alpha = 0.7f))
                 }
             }
+        } else {
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(accent.copy(alpha = 0.08f)).clickable(onClick = onAdd).padding(vertical = 10.dp),
+                horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(Icons.Filled.Add, null, tint = accent, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(stringResource(R.string.nut_add_to_meal, mealLabel(ctx, meal)), color = accent, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+            }
         }
     }
 }
@@ -669,13 +799,16 @@ private fun FoodEntryRow(f: Food, onEdit: () -> Unit, onDelete: () -> Unit) {
                     color = Muted, fontSize = 11.sp
                 )
             }
-            Text(
-                buildAnnotatedString {
-                    append("${f.kcal}")
-                    withStyle(SpanStyle(color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Normal)) { append(" kcal") }
-                },
-                fontWeight = FontWeight.SemiBold
-            )
+            Surface(shape = RoundedCornerShape(10.dp), color = Surf2.copy(alpha = 0.55f)) {
+                Text(
+                    buildAnnotatedString {
+                        append("${f.kcal}")
+                        withStyle(SpanStyle(color = Muted, fontSize = 10.sp, fontWeight = FontWeight.Normal)) { append(" kcal") }
+                    },
+                    fontWeight = FontWeight.SemiBold, fontSize = 13.sp,
+                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
+                )
+            }
         }
     }
 }
@@ -739,21 +872,35 @@ private fun FoodEditorDialog(
 }
 
 @Composable
-private fun TargetsDialog(initial: Targets, onDismiss: () -> Unit, onSave: (Int, Int, Int, Int) -> Unit) {
+private fun TargetsDialog(initial: Targets, onDismiss: () -> Unit, onSave: (Int, Int, Int, Int, Int, Int, Int) -> Unit) {
     fun s(v: Int) = if (v > 0) v.toString() else ""
     var kcal by remember { mutableStateOf(s(initial.kcal)) }
     var protein by remember { mutableStateOf(s(initial.protein)) }
     var carbs by remember { mutableStateOf(s(initial.carbs)) }
     var fat by remember { mutableStateOf(s(initial.fat)) }
+    var fiber by remember { mutableStateOf(s(initial.fiber)) }
+    var sugar by remember { mutableStateOf(s(initial.sugar)) }
+    var sodium by remember { mutableStateOf(s(initial.sodium)) }
     AppSheet(
         title = stringResource(R.string.nut_daily_targets), onDismiss = onDismiss,
-        onConfirm = { onSave(kcal.toIntOrNull() ?: 0, protein.toIntOrNull() ?: 0, carbs.toIntOrNull() ?: 0, fat.toIntOrNull() ?: 0) }
+        onConfirm = {
+            onSave(
+                kcal.toIntOrNull() ?: 0, protein.toIntOrNull() ?: 0, carbs.toIntOrNull() ?: 0, fat.toIntOrNull() ?: 0,
+                (fiber.toIntOrNull() ?: 30).coerceIn(1, 300), (sugar.toIntOrNull() ?: 50).coerceIn(1, 500),
+                (sodium.toIntOrNull() ?: 2300).coerceIn(500, 10000)
+            )
+        }
     ) {
         NumField(stringResource(R.string.nut_calories_kcal), kcal, Modifier.fillMaxWidth()) { kcal = it }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             NumField(stringResource(R.string.nut_protein_g), protein, Modifier.weight(1f)) { protein = it }
             NumField(stringResource(R.string.nut_carbs_g), carbs, Modifier.weight(1f)) { carbs = it }
             NumField(stringResource(R.string.nut_fat_g), fat, Modifier.weight(1f)) { fat = it }
+        }
+        NumField(stringResource(R.string.nut_fiber_g_optional), fiber, Modifier.fillMaxWidth()) { fiber = it }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            NumField(stringResource(R.string.nut_sugar_g_optional), sugar, Modifier.weight(1f)) { sugar = it }
+            NumField(stringResource(R.string.nut_sodium_mg_optional), sodium, Modifier.weight(1f)) { sodium = it }
         }
         Text(stringResource(R.string.nut_targets_hint), color = Muted, fontSize = 12.sp)
     }

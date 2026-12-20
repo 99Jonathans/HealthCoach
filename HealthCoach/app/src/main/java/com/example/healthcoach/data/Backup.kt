@@ -10,7 +10,7 @@ import kotlinx.serialization.json.*
 /** JSON backup / restore of every table (+ profile, targets and settings) and CSV export of food / workouts. */
 object Backup {
     private val LONG_SETTINGS = listOf(
-        "t_kcal", "t_protein", "t_carbs", "t_fat", "water_goal", "weight_goal", "fast_goal",
+        "t_kcal", "t_protein", "t_carbs", "t_fat", "t_fiber", "t_sugar", "t_sodium", "water_goal", "weight_goal", "fast_goal",
         "step_goal", "sleep_goal", "height_cm", "workout_goal",
         "rem_meals", "rem_water", "rem_m1", "rem_m2", "rem_ws", "rem_we", "rem_wi"
     )
@@ -35,7 +35,7 @@ object Backup {
             put("app", "HealthCoach"); put("schema", 8); put("exportedAt", System.currentTimeMillis())
             put("profile", t.str("profile").orEmpty())
             put("targets", buildJsonObject {
-                listOf("t_kcal", "t_protein", "t_carbs", "t_fat").forEach { k -> put(k, t.long(k)) }
+                listOf("t_kcal", "t_protein", "t_carbs", "t_fat", "t_fiber", "t_sugar", "t_sodium").forEach { k -> put(k, t.long(k)) }
             })
             put("settings", buildJsonObject {
                 // Include zero values so a restore can switch reminders/goals off again.
@@ -171,7 +171,11 @@ object Backup {
         dao.restoreWater(water); dao.restoreReports(reports); dao.restoreCustom(custom); dao.restoreTemplates(templates)
         dao.restoreThreads(threads); dao.restoreChats(chats); dao.restoreRoutines(routines); dao.restoreFasts(fasts)
         root["profile"].str()?.takeIf { it.isNotBlank() }?.let { t.put("profile", it) }
-        root["targets"]?.jsonObject?.let { o -> listOf("t_kcal", "t_protein", "t_carbs", "t_fat").forEach { k -> t.put(k, o[k].lng()) } }
+        root["targets"]?.jsonObject?.let { o ->
+            listOf("t_kcal", "t_protein", "t_carbs", "t_fat", "t_fiber", "t_sugar", "t_sodium").forEach { k ->
+                (o[k] as? JsonPrimitive)?.longOrNull?.let { v -> t.put(k, v) }
+            }
+        }
         root["settings"]?.jsonObject?.let { o ->
             STRING_SETTINGS.forEach { k -> o[k].str()?.let { v -> t.put(k, v) } }
             LONG_SETTINGS.forEach { k -> (o[k] as? JsonPrimitive)?.longOrNull?.let { v -> t.put(k, v) } }

@@ -82,8 +82,8 @@ fun ScreenHeader(title: String, subtitle: String? = null, actions: @Composable R
 }
 
 @Composable
-fun SectionTitle(text: String) {
-    Text(text.uppercase(), color = Muted, style = MaterialTheme.typography.labelSmall)
+fun SectionTitle(text: String, modifier: Modifier = Modifier) {
+    Text(text.uppercase(), modifier = modifier, color = Muted, style = MaterialTheme.typography.labelSmall)
 }
 
 enum class CardStyle { Flat, Outlined, Elevated }
@@ -139,7 +139,7 @@ fun AppCard(
 
 /** Number that counts up/down smoothly when [value] changes (e.g. on tab load). */
 @Composable
-fun AnimatedNumber(value: Int, size: TextUnit, color: Color = Color.Unspecified, format: (Int) -> String = { it.toString() }) {
+fun AnimatedNumber(value: Int, size: TextUnit, color: Color = Color.Unspecified, format: (Int) -> String = { "%,d".format(it) }) {
     val v by animateIntAsState(value, tween(800, easing = FastOutSlowInEasing), label = "num")
     Text(format(v), fontSize = size, fontWeight = FontWeight.Bold, color = color)
 }

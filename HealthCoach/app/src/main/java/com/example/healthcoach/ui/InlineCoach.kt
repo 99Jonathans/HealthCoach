@@ -52,6 +52,8 @@ import com.example.healthcoach.R
 import com.example.healthcoach.ai.Attachments
 import com.example.healthcoach.data.Chat
 import com.example.healthcoach.data.FileUtil
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
 
 private const val INLINE_WARN = "\u26A0\uFE0F"
 
@@ -109,6 +111,10 @@ fun InlineCoach(
     val streaming by vm.streaming.collectAsStateWithLifecycle()
     val msgs = if (ctxId == context) allMsgs else emptyList()
     val busy = thinking && ctxId == context
+    val targets by vm.targets.collectAsStateWithLifecycle()
+    val nutritionFood by vm.dayFood.collectAsStateWithLifecycle()
+    val nutritionWater by vm.water.collectAsStateWithLifecycle()
+    val waterGoal by vm.waterGoal.collectAsStateWithLifecycle()
 
     var input by remember { mutableStateOf("") }
     var image by remember { mutableStateOf<Uri?>(null) }
@@ -194,6 +200,21 @@ fun InlineCoach(
                 else if (last.role == "assistant" && !last.content.startsWith(INLINE_WARN)) stringResource(R.string.inline_latest_answer)
                 else stringResource(R.string.inline_your_message),
                 color = Muted, fontSize = 12.sp, modifier = Modifier.weight(1f)
+            )
+        }
+
+        if (context == "nutrition") {
+            val dateLabel = dateOverride?.let { iso ->
+                runCatching {
+                    val d = LocalDate.parse(iso)
+                    if (d == LocalDate.now().minusDays(1)) ctx.getString(R.string.nut_yesterday) else d.format(DateTimeFormatter.ofPattern("dd.MM."))
+                }.getOrNull()
+            }
+            NutritionGapCard(
+                kcal = nutritionFood.sumOf { it.kcal }, protein = nutritionFood.sumOf { it.protein },
+                carbs = nutritionFood.sumOf { it.carbs }, fat = nutritionFood.sumOf { it.fat },
+                fiber = nutritionFood.sumOf { it.fiber }, sodium = nutritionFood.sumOf { it.sodium },
+                targets = targets, water = nutritionWater, waterGoal = waterGoal, dateLabel = dateLabel
             )
         }
 

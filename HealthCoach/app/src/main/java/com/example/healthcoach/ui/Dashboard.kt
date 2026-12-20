@@ -1,22 +1,35 @@
 package com.example.healthcoach.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.DirectionsWalk
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.MonitorWeight
+import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Restaurant
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.WaterDrop
 import androidx.compose.material3.*
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -28,6 +41,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.healthcoach.MainViewModel
 import com.example.healthcoach.R
+import com.example.healthcoach.Targets
 import com.example.healthcoach.data.parseWorkout
 import com.example.healthcoach.data.weeklyRecap
 import java.time.DayOfWeek
@@ -39,7 +53,7 @@ import java.time.format.DateTimeFormatter
 import java.time.temporal.TemporalAdjusters
 import kotlin.math.abs
 
-/** Today tab: a calm high-level summary. Each card opens its detail tab. */
+/** Today tab: diary first (like common calorie trackers), then coach and the rest of the day at a glance. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DashboardScreen(vm: MainViewModel, onNavigate: (Int) -> Unit, onOpenSettings: () -> Unit) {
@@ -96,6 +110,8 @@ fun DashboardScreen(vm: MainViewModel, onNavigate: (Int) -> Unit, onOpenSettings
     val carbs = food.sumOf { it.carbs }
     val fat = food.sumOf { it.fat }
     val fiber = food.sumOf { it.fiber }
+    val sugar = food.sumOf { it.sugar }
+    val sodium = food.sumOf { it.sodium }
     val recap = remember(weekFood, weekWater, workouts, daily, targets, waterGoal, todayStr) {
         weeklyRecap(today, weekFood, weekWater, workouts, daily, targets.protein, waterGoal)
     }
@@ -135,6 +151,18 @@ fun DashboardScreen(vm: MainViewModel, onNavigate: (Int) -> Unit, onOpenSettings
                 }
             }
 
+            // Diary-first hero card with quick logging (like Cronometer)
+            item {
+                TodayNutritionCard(
+                    eaten = eaten, protein = prot, carbs = carbs, fat = fat, fiber = fiber, sugar = sugar, sodium = sodium,
+                    t = targets,
+                    onOpen = { onNavigate(1) },
+                    onPhoto = { vm.requestPhoto(); onNavigate(1) },
+                    onWater = { vm.addWaterToday(250) },
+                    onWeight = { onNavigate(3) }
+                )
+            }
+
             // In-tab AI coach
             item { InlineCoach(vm, "general", Green, onOpenFull = { onNavigate(4) }) }
 
@@ -158,7 +186,7 @@ fun DashboardScreen(vm: MainViewModel, onNavigate: (Int) -> Unit, onOpenSettings
                             Text(stringResource(R.string.dash_briefing_error, briefingError.orEmpty()), color = Warn, fontSize = 13.sp)
                             FilledTonalButton(onClick = { vm.loadBriefing() }) { Text(stringResource(R.string.common_retry)) }
                         }
-                        briefing != null -> Text(briefing.orEmpty(), style = MaterialTheme.typography.bodyMedium)
+                        briefing != null -> Text(formatMarkdown(briefing.orEmpty()), style = MaterialTheme.typography.bodyMedium)
                         else -> {
                             Text(stringResource(R.string.dash_briefing_empty), color = Muted, fontSize = 13.sp)
                             FilledTonalButton(onClick = { vm.loadBriefing() }) { Text(stringResource(R.string.dash_get_briefing)) }
@@ -172,10 +200,20 @@ fun DashboardScreen(vm: MainViewModel, onNavigate: (Int) -> Unit, onOpenSettings
                 AppCard(stringResource(R.string.dash_reports_title), Purple, enterIndex = 1) {
                     val latest = reports.firstOrNull { it.kind != "daily" }
                     if (latest != null) {
-                        Text(
-                            stringResource(if (latest.kind == "monthly") R.string.dash_report_monthly else R.string.dash_report_weekly) + "\n" + latest.text,
-                            maxLines = 6, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Surface(shape = RoundedCornerShape(8.dp), color = Purple.copy(alpha = 0.14f)) {
+                                Text(
+                                    stringResource(if (latest.kind == "monthly") R.string.dash_report_monthly else R.string.dash_report_weekly),
+                                    color = Purple, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                )
+                            }
+                            Text(
+                                Instant.ofEpochMilli(latest.createdTs).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("dd.MM.yyyy")),
+                                color = Muted, fontSize = 11.sp
+                            )
+                        }
+                        Text(formatMarkdown(latest.text), maxLines = 6, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
                     } else {
                         Text(stringResource(R.string.dash_reports_empty), color = Muted, fontSize = 13.sp)
                     }
@@ -216,35 +254,6 @@ fun DashboardScreen(vm: MainViewModel, onNavigate: (Int) -> Unit, onOpenSettings
                             RecapCell(stringResource(R.string.dash_recap_water), "${recap.waterGoalDays} / ${recap.days}", Green, Modifier.weight(1f))
                         }
                     }
-                }
-            }
-
-            // Calories ring
-            item {
-                val over = targets.kcal > 0 && eaten > targets.kcal
-                AppCard(stringResource(R.string.dash_calories_title), Pink, onClick = { onNavigate(1) }, enterIndex = 2) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-                        Ring(if (targets.kcal > 0) eaten.toFloat() / targets.kcal else 0f, if (over) Warn else Pink, Modifier.size(116.dp), 13.dp) {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                AnimatedNumber(eaten, 24.sp)
-                                Text(if (targets.kcal > 0) stringResource(R.string.dash_of_kcal, targets.kcal) else stringResource(R.string.dash_kcal), color = Muted, fontSize = 11.sp)
-                            }
-                        }
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                            MacroBar(stringResource(R.string.dash_protein), prot, targets.protein, Blue)
-                            MacroBar(stringResource(R.string.dash_carbs), carbs, targets.carbs, Orange)
-                            MacroBar(stringResource(R.string.dash_fat), fat, targets.fat, Purple)
-                            MacroBar(stringResource(R.string.dash_fiber), fiber, 30, Green)
-                        }
-                    }
-                    Text(
-                        when {
-                            targets.kcal == 0 -> stringResource(R.string.dash_set_targets_hint)
-                            over -> stringResource(R.string.dash_kcal_over, abs(targets.kcal - eaten))
-                            else -> stringResource(R.string.dash_kcal_left, targets.kcal - eaten)
-                        },
-                        color = Muted, fontSize = 12.sp
-                    )
                 }
             }
 
@@ -297,15 +306,110 @@ fun DashboardScreen(vm: MainViewModel, onNavigate: (Int) -> Unit, onOpenSettings
             // Quick stats
             item {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    MiniStat(stringResource(R.string.dash_steps), "%,d".format(td?.steps ?: 0L), Green, Modifier.weight(1f)) { onNavigate(3) }
-                    MiniStat(stringResource(R.string.dash_weight), weight?.let { "%.1f kg".format(it) } ?: "\u2014", Blue, Modifier.weight(1f)) { onNavigate(3) }
-                    MiniStat(stringResource(R.string.dash_readiness), readiness(ctx, daily, workouts, sleepGoal.toLong())?.let { "${it.score}/100" } ?: "\u2014", Pink, Modifier.weight(1f)) { onNavigate(3) }
+                    QuickStat(Icons.Filled.DirectionsWalk, stringResource(R.string.dash_steps), "%,d".format(td?.steps ?: 0L), Green, Modifier.weight(1f)) { onNavigate(3) }
+                    QuickStat(Icons.Filled.MonitorWeight, stringResource(R.string.dash_weight), weight?.let { "%.1f kg".format(it) } ?: "\u2014", Blue, Modifier.weight(1f)) { onNavigate(3) }
+                    QuickStat(Icons.Filled.Favorite, stringResource(R.string.dash_readiness), readiness(ctx, daily, workouts, sleepGoal.toLong())?.let { "${it.score}/100" } ?: "\u2014", Pink, Modifier.weight(1f)) { onNavigate(3) }
                 }
             }
         }
     }
 
     if (showReports) ReportsDialog(reports, onDelete = { vm.deleteReport(it) }) { showReports = false }
+}
+
+/** Cronometer-style hero card: calorie ring, what is left, macros, micro targets, macro split and quick actions. */
+@Composable
+private fun TodayNutritionCard(
+    eaten: Int, protein: Int, carbs: Int, fat: Int, fiber: Int, sugar: Int, sodium: Int, t: Targets,
+    onOpen: () -> Unit, onPhoto: () -> Unit, onWater: () -> Unit, onWeight: () -> Unit
+) {
+    val over = t.kcal > 0 && eaten > t.kcal
+    AppCard(onClick = onOpen, enterIndex = 0) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(stringResource(R.string.dash_nutrition_title), color = Pink, style = MaterialTheme.typography.labelSmall)
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    when {
+                        t.kcal == 0 -> stringResource(R.string.dash_set_targets_hint)
+                        over -> stringResource(R.string.dash_kcal_over, "%,d".format(abs(t.kcal - eaten)))
+                        else -> stringResource(R.string.dash_kcal_left, "%,d".format(t.kcal - eaten))
+                    },
+                    color = if (over) Warn else Green, fontSize = 14.sp, fontWeight = FontWeight.SemiBold
+                )
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(stringResource(R.string.dash_open), color = Muted, fontSize = 12.sp)
+                Icon(Icons.AutoMirrored.Filled.ArrowForward, null, tint = Muted, modifier = Modifier.size(16.dp))
+            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            Ring(if (t.kcal > 0) eaten.toFloat() / t.kcal else 0f, if (over) Warn else Pink, Modifier.size(124.dp), 12.dp) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    AnimatedNumber(eaten, 24.sp)
+                    Text(if (t.kcal > 0) stringResource(R.string.dash_of_kcal, "%,d".format(t.kcal)) else stringResource(R.string.dash_kcal), color = Muted, fontSize = 11.sp)
+                }
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                MacroBar(stringResource(R.string.dash_protein), protein, t.protein, Blue)
+                MacroBar(stringResource(R.string.dash_carbs), carbs, t.carbs, Orange)
+                MacroBar(stringResource(R.string.dash_fat), fat, t.fat, Purple)
+                MacroBar(stringResource(R.string.dash_fiber), fiber, t.fiber, Green)
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            NutrientMini(stringResource(R.string.nut_fiber), "$fiber / ${t.fiber} g", if (t.fiber > 0) fiber.toFloat() / t.fiber else 0f, Green, Modifier.weight(1f))
+            NutrientMini(
+                stringResource(R.string.nut_sugar), "$sugar / ${t.sugar} g",
+                if (t.sugar > 0) sugar.toFloat() / t.sugar else 0f,
+                if (t.sugar > 0 && sugar > t.sugar) Warn else Orange, Modifier.weight(1f)
+            )
+            NutrientMini(
+                stringResource(R.string.nut_sodium), "%,d / %,d mg".format(sodium, t.sodium),
+                if (t.sodium > 0) sodium.toFloat() / t.sodium else 0f,
+                if (t.sodium > 0 && sodium > t.sodium) Warn else Blue, Modifier.weight(1f)
+            )
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(stringResource(R.string.nut_macro_split), color = Muted, style = MaterialTheme.typography.labelSmall)
+            MacroSplitBar(protein, carbs, fat)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            QuickAction(Icons.Filled.Restaurant, stringResource(R.string.dash_quick_food), Green, Modifier.weight(1f), onClick = onOpen)
+            QuickAction(Icons.Filled.PhotoCamera, stringResource(R.string.dash_quick_photo), Orange, Modifier.weight(1f), onClick = onPhoto)
+            QuickAction(Icons.Filled.WaterDrop, stringResource(R.string.dash_quick_water), Blue, Modifier.weight(1f), onClick = onWater)
+            QuickAction(Icons.Filled.MonitorWeight, stringResource(R.string.dash_quick_weight), Purple, Modifier.weight(1f), onClick = onWeight)
+        }
+    }
+}
+
+@Composable
+private fun NutrientMini(label: String, value: String, progress: Float, color: Color, modifier: Modifier = Modifier) {
+    Column(
+        modifier.background(Surf2.copy(alpha = 0.5f), RoundedCornerShape(12.dp)).padding(horizontal = 9.dp, vertical = 7.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp)
+    ) {
+        Text(label.uppercase(), color = color, fontSize = 8.5.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.6.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(value, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        LinearProgressIndicator(
+            progress = { progress.coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth().height(3.dp),
+            color = color, trackColor = color.copy(alpha = 0.16f), strokeCap = StrokeCap.Round, drawStopIndicator = {}
+        )
+    }
+}
+
+@Composable
+private fun QuickAction(icon: ImageVector, label: String, accent: Color, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val haptic = LocalHapticFeedback.current
+    Column(
+        modifier.clip(RoundedCornerShape(14.dp)).background(Surf2.copy(alpha = 0.5f)).clickable {
+            haptic.performHapticFeedback(HapticFeedbackType.LongPress); onClick()
+        }.padding(vertical = 9.dp, horizontal = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Icon(icon, null, tint = accent, modifier = Modifier.size(19.dp))
+        Text(label, fontSize = 10.5.sp, color = TextPrimary, maxLines = 1)
+    }
 }
 
 @Composable
@@ -325,14 +429,26 @@ private fun MacroBar(label: String, value: Int, target: Int, color: Color) {
 }
 
 @Composable
-private fun MiniStat(label: String, value: String, accent: Color, modifier: Modifier, onClick: () -> Unit) {
+private fun QuickStat(icon: ImageVector, label: String, value: String, accent: Color, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val haptic = LocalHapticFeedback.current
     Card(
-        modifier.clickable(onClick = onClick), shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = Surf)
+        modifier.clip(RoundedCornerShape(16.dp)).clickable {
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); onClick()
+        },
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = Color.Transparent),
+        border = BorderStroke(1.dp, Line)
     ) {
-        Column(Modifier.padding(12.dp)) {
-            Text(label.uppercase(), color = accent, style = MaterialTheme.typography.labelSmall)
-            Spacer(Modifier.height(4.dp))
+        Column(
+            Modifier.background(Brush.verticalGradient(listOf(SurfTop, Surf))).padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Box(Modifier.size(24.dp).background(accent.copy(alpha = 0.14f), CircleShape), contentAlignment = Alignment.Center) {
+                    Icon(icon, null, tint = accent, modifier = Modifier.size(14.dp))
+                }
+                Text(label.uppercase(), color = accent, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
             Text(value, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
         }
     }

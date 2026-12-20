@@ -117,5 +117,6 @@
     <string name="data_coach_workout_not_found">⚠️ Couldn\'t find that workout</string>
     <string name="data_coach_weight_logged">⚖️ Weight saved: %1$s kg</string>
     <string name="data_coach_weight_logged_on">⚖️ Weight saved for %2$s: %1$s kg</string>
+    <string name="data_water_added">💧 +%1$d ml water logged</string>
     <string name="data_file_unreadable">Could not read this file. Supported: PDF, DOCX, TXT, CSV, MD, JSON, XML and images.</string>
 </resources>

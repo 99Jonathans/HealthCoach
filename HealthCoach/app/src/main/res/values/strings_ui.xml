@@ -68,15 +68,15 @@
     <string name="dash_monthly">Monthly</string>
     <string name="dash_all_reports">All (%1$d)</string>
     <string name="dash_calories_title">CALORIES</string>
-    <string name="dash_of_kcal">of %1$d</string>
+    <string name="dash_of_kcal">of %1$s</string>
     <string name="dash_kcal">kcal</string>
     <string name="dash_protein">Protein</string>
     <string name="dash_carbs">Carbs</string>
     <string name="dash_fat">Fat</string>
     <string name="dash_fiber">Fiber</string>
     <string name="dash_set_targets_hint">Set your daily targets in the Nutrition tab</string>
-    <string name="dash_kcal_over">%1$d kcal over today\'s target</string>
-    <string name="dash_kcal_left">%1$d kcal left today</string>
+    <string name="dash_kcal_over">%1$s kcal over today\'s target</string>
+    <string name="dash_kcal_left">%1$s kcal left today</string>
     <string name="dash_todays_workout">TODAY\'S WORKOUT</string>
     <string name="dash_rest_day">Rest day so far</string>
     <string name="dash_no_sessions_week">No sessions this week yet — tap to log or import one</string>
@@ -158,4 +158,12 @@
     <string name="inline_open_full">Open full chat</string>
     <string name="inline_latest_answer">Latest answer</string>
     <string name="inline_your_message">Your message</string>
+
+    <!-- Today nutrition card -->
+    <string name="dash_nutrition_title">NUTRITION</string>
+    <string name="dash_open">Open</string>
+    <string name="dash_quick_food">Food</string>
+    <string name="dash_quick_photo">Photo</string>
+    <string name="dash_quick_water">+250 ml</string>
+    <string name="dash_quick_weight">Weight</string>
 </resources>

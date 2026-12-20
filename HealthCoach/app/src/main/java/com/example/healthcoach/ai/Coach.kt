@@ -137,8 +137,8 @@ Never explain or show the tag syntax to the user; describe the change in plain w
 7) Delete a workout: <delete_workout>{"id":123}</delete_workout>
 8) Log body weight and optional body fat (date optional):
    <weight>{"kg":82.5,"fat":18.0,"date":"YYYY-MM-DD"}</weight>
-9) Set daily targets (include only fields that change):
-   <set_targets>{"kcal":2600,"protein":160,"carbs":280,"fat":80}</set_targets>
+9) Set daily targets (include only fields that change; fiber/sugar/sodium are optional):
+   <set_targets>{"kcal":2600,"protein":160,"carbs":280,"fat":80,"fiber":30,"sugar":50,"sodium":2300}</set_targets>
 $mealRule
 Tag rules: only use tags when the user clearly asks, reports or corrects something; never for hypotheticals or questions. All kcal / grams / ml are integers. Several tags in one reply are fine. Never use a future date. If an id is unclear, ask instead of guessing. If an existing entry is not in the data, say so; never invent ids.
 """.trimIndent() else
@@ -281,6 +281,9 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
                 j.i("protein")?.let { tokens.put("t_protein", it.toLong()) }
                 j.i("carbs")?.let { tokens.put("t_carbs", it.toLong()) }
                 j.i("fat")?.let { tokens.put("t_fat", it.toLong()) }
+                j.i("fiber")?.let { tokens.put("t_fiber", it.coerceIn(1, 300).toLong()) }
+                j.i("sugar")?.let { tokens.put("t_sugar", it.coerceIn(1, 500).toLong()) }
+                j.i("sodium")?.let { tokens.put("t_sodium", it.coerceIn(500, 10000).toLong()) }
                 notes += ctx.getString(
                     R.string.data_coach_targets_updated,
                     tokens.long("t_kcal"), tokens.long("t_protein"), tokens.long("t_carbs"), tokens.long("t_fat")

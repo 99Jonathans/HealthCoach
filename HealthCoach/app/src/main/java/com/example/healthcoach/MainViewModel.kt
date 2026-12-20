@@ -31,7 +31,10 @@ data class Connections(
     val error: String? = null
 )
 
-data class Targets(val kcal: Int = 0, val protein: Int = 0, val carbs: Int = 0, val fat: Int = 0)
+data class Targets(
+    val kcal: Int = 0, val protein: Int = 0, val carbs: Int = 0, val fat: Int = 0,
+    val fiber: Int = 30, val sugar: Int = 50, val sodium: Int = 2300
+)
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class MainViewModel(app: Application) : AndroidViewModel(app) {
@@ -55,6 +58,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** food and water of the last 7 days (weekly recap on Today) */
     val weekFood = todayKey.flatMapLatest { dao.foodSinceFlow(LocalDate.parse(it).minusDays(6).toString()) }.state(emptyList())
     val weekWater = todayKey.flatMapLatest { dao.waterSinceFlow(LocalDate.parse(it).minusDays(6).toString()) }.state(emptyList())
+    /** water of the real "today" (Today tab, coach balance) */
+    val todayWater = todayKey.flatMapLatest { dao.waterTotal(it) }.state(0)
     /** food and water of the last 30 days (nutrition statistics) */
     val statsFood = todayKey.flatMapLatest { dao.foodSinceFlow(LocalDate.parse(it).minusDays(29).toString()) }.state(emptyList())
     val statsWater = todayKey.flatMapLatest { dao.waterSinceFlow(LocalDate.parse(it).minusDays(29).toString()) }.state(emptyList())
@@ -122,7 +127,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun readTargets() = Targets(
         tokens.long("t_kcal").toInt(), tokens.long("t_protein").toInt(),
-        tokens.long("t_carbs").toInt(), tokens.long("t_fat").toInt()
+        tokens.long("t_carbs").toInt(), tokens.long("t_fat").toInt(),
+        fiber = tokens.long("t_fiber").toInt().takeIf { it in 1..300 } ?: 30,
+        sugar = tokens.long("t_sugar").toInt().takeIf { it in 1..500 } ?: 50,
+        sodium = tokens.long("t_sodium").toInt().takeIf { it in 500..10000 } ?: 2300
     )
     val targets = MutableStateFlow(readTargets())
     private fun readWeightGoal(): Double? = tokens.long("weight_goal").takeIf { it in 300..4000 }?.let { it / 10.0 }
@@ -444,6 +452,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val d = selectedDate.value.plusDays(delta.toLong())
         selectedDate.value = if (d.isAfter(LocalDate.now())) LocalDate.now() else d
     }
+    fun selectDate(d: LocalDate) { selectedDate.value = if (d.isAfter(LocalDate.now())) LocalDate.now() else d }
     fun goToToday() { selectedDate.value = LocalDate.now() }
 
     fun addFood(
@@ -478,10 +487,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         messages.tryEmit(ctx.getString(R.string.data_copied_entries, src.size))
     }
 
-    fun saveTargets(kcal: Int, protein: Int, carbs: Int, fat: Int) {
+    fun saveTargets(
+        kcal: Int, protein: Int, carbs: Int, fat: Int,
+        fiber: Int = targets.value.fiber, sugar: Int = targets.value.sugar, sodium: Int = targets.value.sodium
+    ) {
+        val fib = fiber.coerceIn(1, 300); val sug = sugar.coerceIn(1, 500); val sod = sodium.coerceIn(500, 10000)
         tokens.put("t_kcal", kcal.toLong()); tokens.put("t_protein", protein.toLong())
         tokens.put("t_carbs", carbs.toLong()); tokens.put("t_fat", fat.toLong())
-        targets.value = Targets(kcal, protein, carbs, fat)
+        tokens.put("t_fiber", fib.toLong()); tokens.put("t_sugar", sug.toLong()); tokens.put("t_sodium", sod.toLong())
+        targets.value = Targets(kcal, protein, carbs, fat, fib, sug, sod)
         viewModelScope.launch { Repo.refreshWidget(ctx) }
     }
 
@@ -516,6 +530,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     // water
     fun addWater(ml: Int) = viewModelScope.launch { Repo.addWater(ctx, ml, selectedDate.value.toString()) }
+    /** Quick +water from the Today tab always logs to the real today, whatever day the Nutrition tab shows. */
+    fun addWaterToday(ml: Int) = viewModelScope.launch {
+        Repo.addWater(ctx, ml, LocalDate.now().toString())
+        messages.tryEmit(ctx.getString(R.string.data_water_added, ml))
+    }
     fun undoWater() = viewModelScope.launch {
         if (!Repo.undoWater(ctx, selectedDate.value.toString())) messages.tryEmit(ctx.getString(R.string.data_nothing_to_undo))
     }

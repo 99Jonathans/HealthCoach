@@ -117,5 +117,6 @@
     <string name="data_coach_workout_not_found">⚠️ Dieses Training wurde nicht gefunden</string>
     <string name="data_coach_weight_logged">⚖️ Gewicht gespeichert: %1$s kg</string>
     <string name="data_coach_weight_logged_on">⚖️ Gewicht für %2$s gespeichert: %1$s kg</string>
+    <string name="data_water_added">💧 +%1$d ml Wasser eingetragen</string>
     <string name="data_file_unreadable">Diese Datei konnte nicht gelesen werden. Unterstützt: PDF, DOCX, TXT, CSV, MD, JSON, XML und Bilder.</string>
 </resources>
