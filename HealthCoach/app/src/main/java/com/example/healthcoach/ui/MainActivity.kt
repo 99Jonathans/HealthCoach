@@ -15,6 +15,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -30,11 +31,13 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.healthcoach.MainViewModel
@@ -106,6 +109,7 @@ private val TABS = listOf(
 )
 
 private const val TAB_COACH = 4
+private val TAB_PERSONAS = listOf("general", "nutrition", "training", "health")
 
 @Composable
 fun Root(vm: MainViewModel) {
@@ -118,6 +122,8 @@ fun Root(vm: MainViewModel) {
     val onboarded by vm.onboarded.collectAsStateWithLifecycle()
     val pendingTab by vm.pendingTab.collectAsStateWithLifecycle()
     LaunchedEffect(pendingTab) { pendingTab?.let { tab = it; vm.consumeTab() } }
+    // Every tab has its own AI persona: Today = general coach, Nutrition = dietitian, Training = trainer, Health = sleep coach.
+    LaunchedEffect(tab, showSettings) { if (!showSettings && tab != TAB_COACH) vm.setCoachContext(TAB_PERSONAS[tab]) }
     val personaIcon = when (persona) {
         "nutrition" -> Icons.Filled.Restaurant
         "training" -> Icons.Filled.FitnessCenter
@@ -137,32 +143,37 @@ fun Root(vm: MainViewModel) {
     BackHandler(enabled = showSettings || tab != 0) { if (showSettings) showSettings = false else tab = 0 }
 
     if (!onboarded) {
-        Surface(color = Bg, modifier = Modifier.fillMaxSize()) { OnboardingScreen(vm) }
+        Box(Modifier.fillMaxSize().background(AppGradient)) { OnboardingScreen(vm) }
         return
     }
 
     /** "Ask Coach" buttons: open the Coach tab with the matching persona. */
     fun askCoach(context: String) { vm.setCoachContext(context); showSettings = false; tab = TAB_COACH }
 
+    Box(Modifier.fillMaxSize().background(AppGradient)) {
     Scaffold(
-        containerColor = Bg,
+        containerColor = Color.Transparent,
+        contentColor = TextPrimary,
         snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
-            NavigationBar(containerColor = Surf) {
-                TABS.forEachIndexed { i, t ->
-                    NavigationBarItem(
-                        selected = !showSettings && tab == i,
-                        onClick = {
-                            if (showSettings || tab != i) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            tab = i; showSettings = false
-                        },
-                        icon = { Icon(if (i == TAB_COACH && tab == TAB_COACH && !showSettings) personaIcon else t.icon, stringResource(t.labelRes)) },
-                        label = { Text(stringResource(t.labelRes), fontSize = 11.sp, maxLines = 1) },
-                        colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = Green, selectedTextColor = Green, indicatorColor = Green.copy(alpha = 0.16f),
-                            unselectedIconColor = Muted, unselectedTextColor = Muted
+            Column {
+                HorizontalDivider(color = Line)
+                NavigationBar(containerColor = Surf, tonalElevation = 0.dp) {
+                    TABS.forEachIndexed { i, t ->
+                        NavigationBarItem(
+                            selected = !showSettings && tab == i,
+                            onClick = {
+                                if (showSettings || tab != i) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                tab = i; showSettings = false
+                            },
+                            icon = { Icon(if (i == TAB_COACH && tab == TAB_COACH && !showSettings) personaIcon else t.icon, stringResource(t.labelRes)) },
+                            label = { Text(stringResource(t.labelRes), fontSize = 11.sp, maxLines = 1, fontWeight = if (!showSettings && tab == i) FontWeight.SemiBold else FontWeight.Normal) },
+                            colors = NavigationBarItemDefaults.colors(
+                                selectedIconColor = Green, selectedTextColor = Green, indicatorColor = Green.copy(alpha = 0.14f),
+                                unselectedIconColor = Muted, unselectedTextColor = Muted
+                            )
                         )
-                    )
+                    }
                 }
             }
         }
@@ -193,5 +204,6 @@ fun Root(vm: MainViewModel) {
                 }
             }
         }
+    }
     }
 }

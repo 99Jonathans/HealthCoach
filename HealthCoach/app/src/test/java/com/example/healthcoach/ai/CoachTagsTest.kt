@@ -7,6 +7,7 @@ import com.example.healthcoach.data.AppDb
 import com.example.healthcoach.data.Food
 import com.example.healthcoach.data.HealthDao
 import com.example.healthcoach.data.Tokens
+import com.example.healthcoach.data.Workout
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -167,5 +168,123 @@ class CoachTagsTest {
         assertTrue(dao.allFood().isEmpty())
         assertTrue(dao.allWorkoutsList().isEmpty())
         assertEquals(0L, Tokens(ctx).long("t_kcal"))
+    }
+
+    @Test
+    fun foodTagWithPastDateLogsToThatDay() = runBlocking {
+        val yesterday = LocalDate.now().minusDays(1).toString()
+        val raw = "Nachtrag.\n<food>{\"desc\":\"Haferflocken\",\"date\":\"$yesterday\",\"meal\":\"breakfast\",\"kcal\":350,\"protein\":12,\"carbs\":60,\"fat\":6,\"fiber\":8,\"sugar\":5,\"sodium\":40}</food>"
+        val out = coach.applyActions(raw, "gestern Haferflocken", null)
+        assertFalse(out.contains("<food>"))
+        val f = dao.allFood().single()
+        assertEquals(yesterday, f.date)
+        assertEquals("Haferflocken", f.text)
+        assertEquals(350, f.kcal)
+        assertEquals(5, f.sugar)
+        assertEquals(40, f.sodium)
+        assertTrue(out.contains(yesterday))
+        assertEquals(0, dao.foodOnList(today).size)
+    }
+
+    @Test
+    fun foodTagUsesDefaultDateWhenTagHasNoDate() = runBlocking {
+        val twoDaysAgo = LocalDate.now().minusDays(2)
+        val raw = "<food>{\"desc\":\"Apfel\",\"kcal\":80,\"meal\":\"snack\"}</food>"
+        coach.applyActions(raw, "Apfel", null, defaultDate = twoDaysAgo)
+        assertEquals(twoDaysAgo.toString(), dao.allFood().single().date)
+    }
+
+    @Test
+    fun futureFoodDateIsClampedToToday() = runBlocking {
+        val tomorrow = LocalDate.now().plusDays(1).toString()
+        val raw = "<food>{\"desc\":\"Kuchen\",\"date\":\"$tomorrow\",\"kcal\":300}</food>"
+        coach.applyActions(raw, "Kuchen", null)
+        assertEquals(today, dao.allFood().single().date)
+    }
+
+    @Test
+    fun editFoodTagCanChangeDateAndMeal() = runBlocking {
+        val yesterday = LocalDate.now().minusDays(1).toString()
+        val id = dao.addFood(Food(date = today, text = "Toast", kcal = 150, protein = 5, carbs = 20, fat = 2, meal = "breakfast"))
+        val raw = "<edit_food>{\"id\":$id,\"date\":\"$yesterday\",\"meal\":\"snack\",\"kcal\":180}</edit_food>"
+        val out = coach.applyActions(raw, "der Toast war gestern", null)
+        val f = dao.foodById(id)!!
+        assertEquals(yesterday, f.date)
+        assertEquals("snack", f.meal)
+        assertEquals(180, f.kcal)
+        assertEquals(20, f.carbs)
+        assertTrue(out.contains(yesterday))
+    }
+
+    @Test
+    fun waterTagWithDateLogsPastDay() = runBlocking {
+        val yesterday = LocalDate.now().minusDays(1).toString()
+        val raw = "<water>{\"ml\":500,\"date\":\"$yesterday\"}</water>"
+        val out = coach.applyActions(raw, "gestern 500 ml", null)
+        assertEquals(500, dao.waterTotalNow(yesterday))
+        assertEquals(0, dao.waterTotalNow(today))
+        assertTrue(out.contains(yesterday))
+    }
+
+    @Test
+    fun editAndDeleteWorkoutTags() = runBlocking {
+        val yesterday = LocalDate.now().minusDays(1).toString()
+        val w = Workout(
+            id = 77L, date = today, startTs = System.currentTimeMillis(), name = "Push", type = "Workout",
+            durationMin = 45, distanceKm = 0.0, kcal = 200.0, avgHr = 0.0, description = "Bench Press: 80x8", source = "manual"
+        )
+        dao.upsertWorkouts(listOf(w))
+        val edit = "<edit_workout>{\"id\":77,\"name\":\"Pull\",\"date\":\"$yesterday\",\"durationMin\":60,\"description\":\"Rows: 60x10\"}</edit_workout>"
+        val outEdit = coach.applyActions(edit, "war gestern Pull", null)
+        assertFalse(outEdit.contains("<edit_workout>"))
+        val edited = dao.allWorkoutsList().single()
+        assertEquals("Pull", edited.name)
+        assertEquals(yesterday, edited.date)
+        assertEquals(60, edited.durationMin)
+        assertEquals("Rows: 60x10", edited.description)
+        assertEquals(200.0, edited.kcal, 0.01)
+        assertEquals(77L, edited.id)
+        val del = "<delete_workout>{\"id\":77}</delete_workout>"
+        val outDel = coach.applyActions(del, "Pull löschen", null)
+        assertFalse(outDel.contains("<delete_workout>"))
+        assertTrue(dao.allWorkoutsList().isEmpty())
+        val missing = coach.applyActions("<delete_workout>{\"id\":999}</delete_workout>", "x", null)
+        assertTrue(missing.contains("\u26A0"))
+    }
+
+    @Test
+    fun weightTagAddsBodyForPastDate() = runBlocking {
+        val yesterday = LocalDate.now().minusDays(1)
+        val raw = "<weight>{\"kg\":82.4,\"fat\":17.5,\"date\":\"$yesterday\"}</weight>"
+        val out = coach.applyActions(raw, "gestern 82,4 kg", null)
+        assertFalse(out.contains("<weight>"))
+        val b = dao.allBody().single()
+        assertEquals(82.4, b.weightKg!!, 0.001)
+        assertEquals(17.5, b.fatPct!!, 0.001)
+        val day = java.time.Instant.ofEpochMilli(b.ts).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+        assertEquals(yesterday, day)
+        assertTrue(out.contains("82.4"))
+    }
+
+    @Test
+    fun promptExplainsLanguageDatesAndPastActions() = runBlocking {
+        val yesterday = LocalDate.now().minusDays(1).toString()
+        val p = coach.buildSystemPrompt("nutrition", null, actions = true, dateOverride = yesterday)
+        assertTrue(p.contains("LANGUAGE: Always reply in the language"))
+        assertTrue(p.contains("DATE CONTEXT"))
+        assertTrue(p.contains("DATE OVERRIDE: the user is currently viewing $yesterday"))
+        assertTrue(p.contains("<edit_workout>"))
+        assertTrue(p.contains("<delete_workout>"))
+        assertTrue(p.contains("<weight>"))
+        assertTrue(p.contains("<edit_food>"))
+        assertTrue(p.contains("HOW TO UNDERSTAND THE USER"))
+        assertTrue(p.contains("Never use a future date"))
+    }
+
+    @Test
+    fun stripTagsRemovesNewActionTags() {
+        assertEquals("Ok", coach.stripTags("Ok <edit_workout>{\"id\":1}</edit_workout>").trim())
+        assertEquals("Ok", coach.stripTags("Ok <weight>{\"kg\":80}</weight>").trim())
+        assertEquals("Ok", coach.stripTags("Ok <delete_workout>{\"id\":1}").trim())
     }
 }

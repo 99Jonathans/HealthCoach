@@ -22,6 +22,7 @@ interface HealthDao {
     @Query("DELETE FROM food WHERE id = :id") suspend fun deleteFood(id: Long)
     @Query("UPDATE food SET hcId = :hc WHERE id = :id") suspend fun setFoodHcId(id: Long, hc: String?)
     @Query("DELETE FROM workout WHERE id = :id") suspend fun deleteWorkout(id: Long)
+    @Query("SELECT * FROM workout WHERE id = :id") suspend fun workoutById(id: Long): Workout?
 
     /** Last 8 distinct foods (by name) for quick-add. */
     @Query("SELECT * FROM food WHERE id IN (SELECT MAX(id) FROM food GROUP BY text) ORDER BY id DESC LIMIT 8")

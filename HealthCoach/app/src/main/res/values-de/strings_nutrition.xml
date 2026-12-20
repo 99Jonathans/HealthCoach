@@ -170,4 +170,15 @@
     <string name="weight_add_title">Gewicht hinzufügen</string>
     <string name="weight_kg">Gewicht (kg)</string>
     <string name="weight_fat_optional">Körperfettanteil (optional)</string>
+
+    <!-- Aufgeräumtes Tagesprotokoll -->
+    <string name="nut_of_target">von %1$s</string>
+    <string name="nut_set_targets_hint">Lege ein Kalorienziel fest, um zu sehen, was übrig bleibt.</string>
+    <string name="nut_kcal_left_line">noch %1$d kcal übrig</string>
+    <string name="nut_kcal_over_line">%1$d kcal über dem Ziel</string>
+    <string name="nut_fiber">Ballaststoffe</string>
+    <string name="nut_sugar">Zucker</string>
+    <string name="nut_sodium">Natrium</string>
+    <string name="nut_search_hint_short">Datenbank</string>
+    <string name="nut_fast_open">Öffnen</string>
 </resources>

@@ -147,4 +147,15 @@
     <string name="report_sort_newest">Newest first</string>
     <string name="report_sort_oldest">Oldest first</string>
     <string name="report_no_filter_match">No reports for this filter</string>
+
+    <!-- In-tab AI assistant -->
+    <string name="inline_coach_hint_general">Ask anything about your recovery, training or food — or just chat.</string>
+    <string name="inline_coach_hint_nutrition">Log food by text, photo or file — or ask about your macros.</string>
+    <string name="inline_coach_hint_training">Ask about your training, exercises or the next session.</string>
+    <string name="inline_coach_hint_health">Ask about sleep, recovery and your trends.</string>
+    <string name="inline_show_chat">Chat (%1$d)</string>
+    <string name="inline_hide_chat">Hide</string>
+    <string name="inline_open_full">Open full chat</string>
+    <string name="inline_latest_answer">Latest answer</string>
+    <string name="inline_your_message">Your message</string>
 </resources>

@@ -147,4 +147,15 @@
     <string name="report_sort_newest">Neueste zuerst</string>
     <string name="report_sort_oldest">Älteste zuerst</string>
     <string name="report_no_filter_match">Keine Berichte für diesen Filter</string>
+
+    <!-- KI-Assistent direkt im Tab -->
+    <string name="inline_coach_hint_general">Frag alles zu Erholung, Training oder Essen — oder plaudere einfach.</string>
+    <string name="inline_coach_hint_nutrition">Trage Essen per Text, Foto oder Datei ein — oder frag zu deinen Makros.</string>
+    <string name="inline_coach_hint_training">Frag zu Training, Übungen oder der nächsten Einheit.</string>
+    <string name="inline_coach_hint_health">Frag zu Schlaf, Erholung und deinen Trends.</string>
+    <string name="inline_show_chat">Chat (%1$d)</string>
+    <string name="inline_hide_chat">Ausblenden</string>
+    <string name="inline_open_full">Ganzen Chat öffnen</string>
+    <string name="inline_latest_answer">Letzte Antwort</string>
+    <string name="inline_your_message">Deine Nachricht</string>
 </resources>

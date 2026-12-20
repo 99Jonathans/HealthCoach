@@ -17,6 +17,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -37,6 +38,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Star
@@ -53,7 +55,10 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import com.example.healthcoach.R
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -106,6 +111,7 @@ fun NutritionScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: 
     var templateFor by remember { mutableStateOf<String?>(null) }
     var photoMenu by remember { mutableStateOf(false) }
     var copying by remember { mutableStateOf<String?>(null) } // source meal being copied
+    var fastingOpen by rememberSaveable { mutableStateOf(false) }
 
     // widget action / shortcut: open the photo chooser
     LaunchedEffect(openPhotoReq) { if (openPhotoReq) { photoMenu = true; vm.consumePhoto() } }
@@ -185,34 +191,22 @@ fun NutritionScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: 
             item { DateBar(date, today, { vm.shiftDay(-1) }, { vm.shiftDay(1) }, { vm.goToToday() }) }
             item {
                 Surface(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable { showSearch = true },
-                    shape = RoundedCornerShape(16.dp), color = Surf2
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable { showSearch = true },
+                    shape = RoundedCornerShape(14.dp), color = Surf, border = BorderStroke(1.dp, Line)
                 ) {
-                    Row(Modifier.padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Filled.Search, null, tint = Muted)
+                    Row(Modifier.padding(horizontal = 14.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Filled.Search, null, tint = Muted, modifier = Modifier.size(20.dp))
                         Spacer(Modifier.width(10.dp))
-                        Text(stringResource(R.string.nut_search_food), color = Muted)
+                        Text(stringResource(R.string.nut_search_food), color = Muted, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                        Text(stringResource(R.string.nut_search_hint_short), color = Muted.copy(alpha = 0.7f), fontSize = 11.sp)
                     }
                 }
             }
-            item { RingsCard(kcal, prot, carbs, fat, fiber, sugar, sodium, targets, onSetTargets = { showTargets = true }, onShowStats = { showStats = true }) }
+            item { DailySummaryCard(kcal, prot, carbs, fat, fiber, sugar, sodium, targets, onSetTargets = { showTargets = true }, onShowStats = { showStats = true }) }
             item {
-                WaterCard(
-                    water, waterGoal, { vm.addWater(it) }, { vm.undoWater() },
-                    onSetGoal = { ml -> vm.saveWaterGoal(ml) }
-                )
-            }
-            item {
-                FastingCard(
-                    activeFast, fastHistory, fastGoalMin,
-                    onStart = {
-                        if (Build.VERSION.SDK_INT >= 33 &&
-                            ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-                        ) fastNotifPerm.launch(Manifest.permission.POST_NOTIFICATIONS)
-                        vm.startFast()
-                    },
-                    onEnd = { vm.endFast() },
-                    onGoal = { vm.setFastGoal(it) }, onDelete = { vm.deleteFast(it) }
+                InlineCoach(
+                    vm, "nutrition", Pink, onOpenFull = onAskCoach,
+                    dateOverride = date.takeIf { it != today }?.toString()
                 )
             }
             if (food.isEmpty()) item {
@@ -253,6 +247,16 @@ fun NutritionScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: 
                     OutlinedButton(onClick = { vm.copyYesterday() }, Modifier.fillMaxWidth()) { Text(stringResource(R.string.nut_copy_prev_day)) }
                 }
             }
+            items(MEALS, key = { it }) { meal ->
+                MealCard(
+                    meal, food.filter { (normalizeMeal(it.meal) ?: "snack") == meal },
+                    onAdd = { lastMeal = meal; editor = Editor(null, meal) },
+                    onEdit = { editor = Editor(it, meal) },
+                    onDelete = { delete(it) },
+                    onCopy = { copying = meal },
+                    onSaveTemplate = { templateFor = meal }
+                )
+            }
             if (recent.isNotEmpty() || custom.isNotEmpty()) item {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     SectionTitle(stringResource(R.string.nut_quick_add_to, mealLabel(ctx, lastMeal)))
@@ -277,15 +281,34 @@ fun NutritionScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: 
                     }
                 }
             }
-            items(MEALS, key = { it }) { meal ->
-                MealCard(
-                    meal, food.filter { (normalizeMeal(it.meal) ?: "snack") == meal },
-                    onAdd = { lastMeal = meal; editor = Editor(null, meal) },
-                    onEdit = { editor = Editor(it, meal) },
-                    onDelete = { delete(it) },
-                    onCopy = { copying = meal },
-                    onSaveTemplate = { templateFor = meal }
+            item {
+                WaterCard(
+                    water, waterGoal, { vm.addWater(it) }, { vm.undoWater() },
+                    onSetGoal = { ml -> vm.saveWaterGoal(ml) }
                 )
+            }
+            item {
+                if (activeFast != null || fastingOpen) {
+                    FastingCard(
+                        activeFast, fastHistory, fastGoalMin,
+                        onStart = {
+                            if (Build.VERSION.SDK_INT >= 33 &&
+                                ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                            ) fastNotifPerm.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            vm.startFast()
+                        },
+                        onEnd = { vm.endFast() },
+                        onGoal = { vm.setFastGoal(it) }, onDelete = { vm.deleteFast(it) }
+                    )
+                } else {
+                    AppCard(stringResource(R.string.nut_fast_title), Purple, trailing = {
+                        TextButton(onClick = { fastingOpen = true }, contentPadding = PaddingValues(horizontal = 4.dp)) {
+                            Text(stringResource(R.string.nut_fast_open), fontSize = 12.sp)
+                        }
+                    }) {
+                        Text(stringResource(R.string.nut_fast_sub), color = Muted, fontSize = 12.sp)
+                    }
+                }
             }
             item { Text(stringResource(R.string.nut_swipe_hint), color = Muted, fontSize = 11.sp) }
         }
@@ -471,48 +494,47 @@ private fun DateBar(date: LocalDate, today: LocalDate, onPrev: () -> Unit, onNex
 }
 
 @Composable
-private fun RingsCard(kcal: Int, p: Int, c: Int, f: Int, fiber: Int, sugar: Int, sodium: Int, t: Targets, onSetTargets: () -> Unit, onShowStats: () -> Unit) {
+private fun DailySummaryCard(
+    kcal: Int, p: Int, c: Int, f: Int, fiber: Int, sugar: Int, sodium: Int, t: Targets,
+    onSetTargets: () -> Unit, onShowStats: () -> Unit
+) {
     fun frac(v: Int, target: Int) = if (target > 0) v.toFloat() / target else 0f
     val over = t.kcal > 0 && kcal > t.kcal
     AppCard {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            ConcentricRings(
-                listOf(
-                    RingSpec(frac(kcal, t.kcal), if (over) Warn else Pink),
-                    RingSpec(frac(p, t.protein), Blue),
-                    RingSpec(frac(c, t.carbs), Orange),
-                    RingSpec(frac(f, t.fat), Purple)
-                ),
-                Modifier.size(150.dp)
-            ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+            Ring(frac(kcal, t.kcal), if (over) Warn else Pink, Modifier.size(124.dp), 12.dp) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(if (t.kcal > 0) "${abs(t.kcal - kcal)}" else "$kcal", fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                    Text("%,d".format(kcal), fontSize = 23.sp, fontWeight = FontWeight.Bold)
                     Text(
-                        if (t.kcal > 0) stringResource(if (over) R.string.nut_kcal_over else R.string.nut_kcal_left)
-                        else stringResource(R.string.nut_kcal),
+                        if (t.kcal > 0) stringResource(R.string.nut_of_target, "%,d".format(t.kcal)) else stringResource(R.string.nut_kcal),
                         color = Muted, fontSize = 11.sp
                     )
                 }
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                LegendRow(stringResource(R.string.nut_calories), Pink, "$kcal", t.kcal, " kcal")
-                LegendRow(stringResource(R.string.nut_protein), Blue, "$p", t.protein, " g")
-                LegendRow(stringResource(R.string.nut_carbs), Orange, "$c", t.carbs, " g")
-                LegendRow(stringResource(R.string.nut_fat), Purple, "$f", t.fat, " g")
+                SummaryMacro(stringResource(R.string.nut_protein), p, t.protein, Blue)
+                SummaryMacro(stringResource(R.string.nut_carbs), c, t.carbs, Orange)
+                SummaryMacro(stringResource(R.string.nut_fat), f, t.fat, Purple)
             }
         }
-        Text(stringResource(R.string.nut_fiber_g, fiber), color = Muted, fontSize = 12.sp)
-        if (sugar > 0 || sodium > 0) {
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (sugar > 0) Text(stringResource(R.string.nut_sugar_g, sugar), color = Muted, fontSize = 12.sp)
-                if (sodium > 0) Text(stringResource(R.string.nut_sodium_mg, sodium), color = Muted, fontSize = 12.sp)
-            }
+        Text(
+            when {
+                t.kcal == 0 -> stringResource(R.string.nut_set_targets_hint)
+                over -> stringResource(R.string.nut_kcal_over_line, abs(t.kcal - kcal))
+                else -> stringResource(R.string.nut_kcal_left_line, t.kcal - kcal)
+            },
+            color = if (over) Warn else Muted, fontSize = 12.sp
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            NutrientCell(stringResource(R.string.nut_fiber), "$fiber g", Green, Modifier.weight(1f))
+            NutrientCell(stringResource(R.string.nut_sugar), "$sugar g", Orange, Modifier.weight(1f))
+            NutrientCell(stringResource(R.string.nut_sodium), "$sodium mg", Blue, Modifier.weight(1f))
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = onSetTargets, contentPadding = PaddingValues(0.dp)) {
                 Text(stringResource(if (t.kcal == 0) R.string.nut_set_targets else R.string.nut_edit_targets), fontSize = 13.sp)
             }
-            Spacer(Modifier.width(16.dp))
+            Spacer(Modifier.width(18.dp))
             TextButton(onClick = onShowStats, contentPadding = PaddingValues(0.dp)) {
                 Text(stringResource(R.string.nut_stats_button), fontSize = 13.sp)
             }
@@ -521,15 +543,36 @@ private fun RingsCard(kcal: Int, p: Int, c: Int, f: Int, fiber: Int, sugar: Int,
 }
 
 @Composable
-private fun LegendRow(label: String, color: Color, value: String, target: Int, unit: String) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(8.dp).background(color, CircleShape))
-        Spacer(Modifier.width(8.dp))
-        Column {
-            Text(label, color = Muted, fontSize = 11.sp)
-            Text(if (target > 0) "$value / $target$unit" else "$value$unit", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+private fun SummaryMacro(label: String, value: Int, target: Int, color: Color) {
+    Column {
+        Row {
+            Text(label, color = Muted, fontSize = 12.sp, modifier = Modifier.weight(1f))
+            Text(if (target > 0) "$value / $target g" else "$value g", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
         }
+        Spacer(Modifier.height(4.dp))
+        LinearProgressIndicator(
+            progress = { if (target > 0) (value.toFloat() / target).coerceIn(0f, 1f) else 0f },
+            modifier = Modifier.fillMaxWidth().height(5.dp), color = color, trackColor = color.copy(alpha = 0.16f),
+            strokeCap = androidx.compose.ui.graphics.StrokeCap.Round, drawStopIndicator = {}
+        )
     }
+}
+
+@Composable
+private fun NutrientCell(label: String, value: String, accent: Color, modifier: Modifier = Modifier) {
+    Column(
+        modifier.background(accent.copy(alpha = 0.08f), RoundedCornerShape(12.dp)).padding(horizontal = 10.dp, vertical = 8.dp)
+    ) {
+        Text(label.uppercase(), color = accent, fontSize = 9.5.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp)
+        Text(value, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+    }
+}
+
+private fun mealAccent(meal: String): Color = when (meal) {
+    "breakfast" -> Orange
+    "lunch" -> Green
+    "dinner" -> Purple
+    else -> Blue
 }
 
 @Composable
@@ -538,20 +581,52 @@ private fun MealCard(
     onCopy: () -> Unit, onSaveTemplate: () -> Unit
 ) {
     val ctx = LocalContext.current
+    val accent = mealAccent(meal)
+    var menu by remember { mutableStateOf(false) }
+    val kcal = entries.sumOf { it.kcal }
     AppCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("${mealEmoji(meal)}  ${mealLabel(ctx, meal)}", Modifier.weight(1f), fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-            Text("${entries.sumOf { it.kcal }} kcal", color = Muted, fontSize = 13.sp)
-            if (entries.isNotEmpty()) IconButton(onClick = onCopy, Modifier.size(36.dp)) {
-                Icon(Icons.Filled.ContentCopy, stringResource(R.string.nut_cd_copy_meal), tint = Muted)
+            Box(
+                Modifier.size(34.dp).background(accent.copy(alpha = 0.13f), RoundedCornerShape(10.dp)),
+                contentAlignment = Alignment.Center
+            ) { Text(mealEmoji(meal), fontSize = 16.sp) }
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(mealLabel(ctx, meal), fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                Text(
+                    if (entries.isEmpty()) stringResource(R.string.nut_meal_empty)
+                    else "$kcal kcal \u00B7 " + stringResource(
+                        R.string.nut_macros_short, entries.sumOf { it.protein }, entries.sumOf { it.carbs }, entries.sumOf { it.fat }
+                    ),
+                    color = Muted, fontSize = 12.sp, maxLines = 1
+                )
             }
-            if (entries.isNotEmpty()) IconButton(onClick = onSaveTemplate, Modifier.size(36.dp)) {
-                Icon(Icons.Filled.BookmarkAdd, stringResource(R.string.nut_cd_save_template), tint = Muted)
+            if (entries.isNotEmpty()) {
+                Box {
+                    IconButton(onClick = { menu = true }, modifier = Modifier.size(34.dp)) {
+                        Icon(Icons.Filled.MoreVert, stringResource(R.string.chat_options), tint = Muted, modifier = Modifier.size(18.dp))
+                    }
+                    DropdownMenu(menu, { menu = false }) {
+                        DropdownMenuItem(text = { Text(stringResource(R.string.nut_cd_copy_meal)) }, onClick = { menu = false; onCopy() })
+                        DropdownMenuItem(text = { Text(stringResource(R.string.nut_cd_save_template)) }, onClick = { menu = false; onSaveTemplate() })
+                    }
+                }
             }
-            IconButton(onClick = onAdd, Modifier.size(36.dp)) { Icon(Icons.Filled.Add, stringResource(R.string.nut_cd_add_to, mealLabel(ctx, meal)), tint = Green) }
+            IconButton(onClick = onAdd, modifier = Modifier.size(36.dp)) {
+                Box(
+                    Modifier.size(30.dp).background(accent.copy(alpha = 0.16f), CircleShape),
+                    contentAlignment = Alignment.Center
+                ) { Icon(Icons.Filled.Add, stringResource(R.string.nut_cd_add_to, mealLabel(ctx, meal)), tint = accent, modifier = Modifier.size(18.dp)) }
+            }
         }
-        if (entries.isEmpty()) Text(stringResource(R.string.nut_meal_empty), color = Muted, fontSize = 13.sp)
-        entries.forEach { f -> key(f.id) { FoodEntryRow(f, { onEdit(f) }, { onDelete(f) }) } }
+        if (entries.isNotEmpty()) {
+            entries.forEachIndexed { index, f ->
+                key(f.id) {
+                    FoodEntryRow(f, { onEdit(f) }, { onDelete(f) })
+                    if (index != entries.lastIndex) HorizontalDivider(color = Line.copy(alpha = 0.7f))
+                }
+            }
+        }
     }
 }
 
@@ -568,20 +643,22 @@ private fun FoodEntryRow(f: Food, onEdit: () -> Unit, onDelete: () -> Unit) {
     SwipeToDismissBox(
         state = state,
         backgroundContent = {
-            val right = state.dismissDirection == SwipeToDismissBoxValue.StartToEnd
-            val tint = if (right) Blue else Warn
-            Box(
-                Modifier.fillMaxSize().clip(RoundedCornerShape(10.dp)).background(tint.copy(alpha = 0.22f)).padding(horizontal = 16.dp),
-                contentAlignment = if (right) Alignment.CenterStart else Alignment.CenterEnd
-            ) { Icon(if (right) Icons.Filled.Edit else Icons.Filled.Delete, stringResource(if (right) R.string.common_edit else R.string.common_delete), tint = tint) }
+            if (state.dismissDirection != SwipeToDismissBoxValue.Settled) {
+                val right = state.dismissDirection == SwipeToDismissBoxValue.StartToEnd
+                val tint = if (right) Blue else Warn
+                Box(
+                    Modifier.fillMaxSize().clip(RoundedCornerShape(10.dp)).background(tint.copy(alpha = 0.22f)).padding(horizontal = 16.dp),
+                    contentAlignment = if (right) Alignment.CenterStart else Alignment.CenterEnd
+                ) { Icon(if (right) Icons.Filled.Edit else Icons.Filled.Delete, stringResource(if (right) R.string.common_edit else R.string.common_delete), tint = tint) }
+            }
         }
     ) {
         Row(
-            Modifier.fillMaxWidth().background(Surf).clickable(onClick = onEdit).padding(vertical = 8.dp),
+            Modifier.fillMaxWidth().background(Color.Transparent).clickable(onClick = onEdit).padding(vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column(Modifier.weight(1f)) {
-                Text(f.text, fontSize = 14.sp, maxLines = 1)
+            Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                Text(f.text, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1)
                 Text(
                     listOfNotNull(
                         stringResource(R.string.nut_macros_short, f.protein, f.carbs, f.fat),
@@ -592,8 +669,13 @@ private fun FoodEntryRow(f: Food, onEdit: () -> Unit, onDelete: () -> Unit) {
                     color = Muted, fontSize = 11.sp
                 )
             }
-            Text("${f.kcal}", fontWeight = FontWeight.SemiBold)
-            Text(" kcal", color = Muted, fontSize = 11.sp)
+            Text(
+                buildAnnotatedString {
+                    append("${f.kcal}")
+                    withStyle(SpanStyle(color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Normal)) { append(" kcal") }
+                },
+                fontWeight = FontWeight.SemiBold
+            )
         }
     }
 }

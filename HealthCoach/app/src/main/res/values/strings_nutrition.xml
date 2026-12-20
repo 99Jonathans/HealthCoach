@@ -170,4 +170,15 @@
     <string name="weight_add_title">Add weight</string>
     <string name="weight_kg">Weight (kg)</string>
     <string name="weight_fat_optional">Body fat percentage (optional)</string>
+
+    <!-- Clean diary summary -->
+    <string name="nut_of_target">of %1$s</string>
+    <string name="nut_set_targets_hint">Set a calorie target to see what is left.</string>
+    <string name="nut_kcal_left_line">%1$d kcal left today</string>
+    <string name="nut_kcal_over_line">%1$d kcal over target</string>
+    <string name="nut_fiber">Fiber</string>
+    <string name="nut_sugar">Sugar</string>
+    <string name="nut_sodium">Sodium</string>
+    <string name="nut_search_hint_short">Database</string>
+    <string name="nut_fast_open">Open</string>
 </resources>

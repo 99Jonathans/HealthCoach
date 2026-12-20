@@ -55,7 +55,7 @@ class HealthWidget : GlanceAppWidget() {
             dao.waterTotalNow(today), waterGoalMl(context)
         )
         val over = s.kcalT > 0 && s.kcal > s.kcalT
-        val ring = ringBitmap(if (s.kcalT > 0) s.kcal.toFloat() / s.kcalT else 0f, if (over) 0xFFF87171.toInt() else 0xFFF472B6.toInt())
+        val ring = ringBitmap(if (s.kcalT > 0) s.kcal.toFloat() / s.kcalT else 0f, if (over) 0xFFE67575.toInt() else 0xFFE38FA8.toInt())
         val kcalLine = context.getString(R.string.widget_kcal, s.kcal)
         val targetLine = if (s.kcalT > 0)
             context.getString(if (over) R.string.widget_of_over else R.string.widget_of_left, s.kcalT, abs(s.kcalT - s.kcal))
@@ -94,9 +94,9 @@ private fun ringBitmap(progress: Float, color: Int, size: Int = 240): Bitmap {
 
 @Composable
 private fun WidgetContent(s: Snap, ring: Bitmap, kcalLine: String, targetLine: String, proteinLine: String, logFoodLabel: String) {
-    val text = ColorProvider(Color(0xFFE6EDF3))
-    val muted = ColorProvider(Color(0xFF8B98A9))
-    Column(GlanceModifier.fillMaxSize().background(ColorProvider(Color(0xFF151B23))).padding(14.dp).cornerRadius(22.dp)) {
+    val text = ColorProvider(Color(0xFFEEF2F6))
+    val muted = ColorProvider(Color(0xFF8C97A8))
+    Column(GlanceModifier.fillMaxSize().background(ColorProvider(Color(0xFF11161D))).padding(14.dp).cornerRadius(22.dp)) {
         Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Image(ImageProvider(ring), null, GlanceModifier.size(72.dp))
             Spacer(GlanceModifier.width(12.dp))
@@ -114,7 +114,7 @@ private fun WidgetContent(s: Snap, ring: Bitmap, kcalLine: String, targetLine: S
                 LinearProgressIndicator(
                     progress = if (s.proteinT > 0) (s.protein.toFloat() / s.proteinT).coerceIn(0f, 1f) else 0f,
                     modifier = GlanceModifier.fillMaxWidth().height(6.dp),
-                    color = ColorProvider(Color(0xFF60A5FA)), backgroundColor = ColorProvider(Color(0x3360A5FA))
+                    color = ColorProvider(Color(0xFF82B8F0)), backgroundColor = ColorProvider(Color(0x3382B8F0))
                 )
             }
         }
@@ -125,14 +125,14 @@ private fun WidgetContent(s: Snap, ring: Bitmap, kcalLine: String, targetLine: S
                 style = TextStyle(color = text, fontSize = 13.sp)
             )
             Box(
-                GlanceModifier.background(ColorProvider(Color(0xFF60A5FA))).cornerRadius(14.dp)
+                GlanceModifier.background(ColorProvider(Color(0xFF82B8F0))).cornerRadius(14.dp)
                     .padding(horizontal = 10.dp, vertical = 7.dp).clickable(actionStartActivity(openPhotoIntent()))
             ) {
                 Text(logFoodLabel, style = TextStyle(color = ColorProvider(Color.White), fontSize = 12.sp, fontWeight = FontWeight.Bold))
             }
             Spacer(GlanceModifier.width(6.dp))
             Box(
-                GlanceModifier.background(ColorProvider(Color(0xFF4ADE80))).cornerRadius(14.dp)
+                GlanceModifier.background(ColorProvider(Color(0xFF6FD3AE))).cornerRadius(14.dp)
                     .padding(horizontal = 12.dp, vertical = 7.dp).clickable(actionRunCallback<AddWaterAction>())
             ) {
                 Text("+250 ml", style = TextStyle(color = ColorProvider(Color.Black), fontSize = 13.sp, fontWeight = FontWeight.Bold))

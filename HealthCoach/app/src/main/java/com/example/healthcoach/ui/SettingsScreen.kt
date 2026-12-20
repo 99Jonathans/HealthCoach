@@ -37,8 +37,6 @@ import com.example.healthcoach.data.Tokens
 import com.example.healthcoach.sync.HealthConnectSource
 import com.example.healthcoach.widget.HealthWidgetReceiver
 
-internal val Warn = Color(0xFFF87171)
-
 internal fun batteryOptimizationIgnored(ctx: Context): Boolean =
     (ctx.getSystemService(Context.POWER_SERVICE) as PowerManager).isIgnoringBatteryOptimizations(ctx.packageName)
 

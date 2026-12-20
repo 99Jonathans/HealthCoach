@@ -13,6 +13,7 @@ import androidx.compose.animation.core.animateIntAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -22,6 +23,7 @@ import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -94,6 +96,7 @@ enum class CardStyle { Flat, Outlined, Elevated }
 fun AppCard(
     title: String? = null, accent: Color = Muted, onClick: (() -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null, style: CardStyle = CardStyle.Outlined, enterIndex: Int = -1,
+    modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val haptic = LocalHapticFeedback.current
@@ -101,29 +104,35 @@ fun AppCard(
     LaunchedEffect(Unit) {
         if (enterIndex >= 0) { delay(enterIndex * 40L); enter.animateTo(1f, tween(320)) }
     }
-    Card(
-        Modifier.fillMaxWidth()
-            .graphicsLayer { alpha = enter.value; translationY = (1f - enter.value) * 24f }
-            .clip(CardShape)
-            .then(
-                if (onClick != null) Modifier.clickable {
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    onClick()
-                } else Modifier
-            ),
-        shape = CardShape,
-        colors = CardDefaults.cardColors(containerColor = if (style == CardStyle.Elevated) Surf2 else Surf),
-        border = if (style == CardStyle.Outlined) BorderStroke(1.dp, Surf2) else null,
-        elevation = CardDefaults.cardElevation(defaultElevation = if (style == CardStyle.Elevated) Elevation.mid else Elevation.flat)
-    ) {
-        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (title != null || trailing != null) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(title.orEmpty().uppercase(), Modifier.weight(1f), color = accent, style = MaterialTheme.typography.labelSmall)
-                    trailing?.invoke()
+    CompositionLocalProvider(LocalContentColor provides TextPrimary) {
+        Card(
+            modifier.fillMaxWidth()
+                .graphicsLayer { alpha = enter.value; translationY = (1f - enter.value) * 24f }
+                .clip(CardShape)
+                .background(
+                    if (style == CardStyle.Elevated) Brush.verticalGradient(listOf(Surf2, SurfTop)) else CardGradient,
+                    CardShape
+                )
+                .then(
+                    if (onClick != null) Modifier.clickable {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onClick()
+                    } else Modifier
+                ),
+            shape = CardShape,
+            colors = CardDefaults.cardColors(containerColor = Color.Transparent),
+            border = if (style == CardStyle.Outlined) BorderStroke(1.dp, Line) else null,
+            elevation = CardDefaults.cardElevation(defaultElevation = Elevation.flat)
+        ) {
+            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (title != null || trailing != null) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(title.orEmpty().uppercase(), Modifier.weight(1f), color = accent, style = MaterialTheme.typography.labelSmall)
+                        trailing?.invoke()
+                    }
                 }
+                content()
             }
-            content()
         }
     }
 }

@@ -55,6 +55,8 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+    // PDF text extraction for files attached to the AI chat
+    implementation("com.tom-roush:pdfbox-android:2.0.27.0")
 
     // Home-screen widget (Glance)
     implementation("androidx.glance:glance-appwidget:1.1.1")

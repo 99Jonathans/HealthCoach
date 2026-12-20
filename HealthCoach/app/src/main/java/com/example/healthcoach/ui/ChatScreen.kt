@@ -5,10 +5,10 @@ import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.speech.RecognizerIntent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.speech.RecognizerIntent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -36,13 +36,14 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.AttachFile
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Stop
-import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -50,6 +51,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
@@ -58,6 +60,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -67,7 +70,9 @@ import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.healthcoach.MainViewModel
 import com.example.healthcoach.R
+import com.example.healthcoach.ai.Attachments
 import com.example.healthcoach.data.Chat
+import com.example.healthcoach.data.FileUtil
 import com.example.healthcoach.data.ImageUtil
 import com.example.healthcoach.data.MEALS
 import com.example.healthcoach.data.mealLabel
@@ -128,6 +133,9 @@ private fun personas(): List<Persona> = listOf(
 private const val WARN_PREFIX = "\u26A0\uFE0F"
 private const val NEW_CHAT_SENTINEL = "New chat"
 
+/** A file picked from the device but not sent yet. */
+internal data class PickedFile(val uri: Uri, val name: String)
+
 @Composable
 fun ChatScreen(vm: MainViewModel) {
     val msgs by vm.chat.collectAsStateWithLifecycle()
@@ -138,14 +146,15 @@ fun ChatScreen(vm: MainViewModel) {
     val active by vm.activeThread.collectAsStateWithLifecycle()
     val styles by vm.chatStyles.collectAsStateWithLifecycle()
     val allPersonas = personas()
-    val persona = allPersonas.first { it.id == ctxId }
-    val style = styles[ctxId] ?: "short"
+    val persona = allPersonas.firstOrNull { it.id == ctxId } ?: allPersonas.first()
+    val style = styles[ctxId] ?: "normal"
     val ctx = LocalContext.current
     val haptic = LocalHapticFeedback.current
     val clipboard = LocalClipboardManager.current
 
     var input by remember { mutableStateOf("") }
     var image by remember { mutableStateOf<Uri?>(null) }
+    var file by remember { mutableStateOf<PickedFile?>(null) }
     var meal by remember(ctxId) { mutableStateOf<String?>(null) }
     var editing by remember { mutableStateOf<Chat?>(null) }
     var renaming by remember { mutableStateOf(false) }
@@ -178,10 +187,10 @@ fun ChatScreen(vm: MainViewModel) {
         }
     }
 
-    // ---- photo: gallery or camera ----
-    val gallery = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { if (it != null) image = it }
+    // ---- photo: gallery or camera; file: PDF, DOCX, text or image ----
+    val gallery = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { if (it != null) { image = it; file = null } }
     var camUri by rememberSaveable { mutableStateOf<Uri?>(null) }
-    val takePicture = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok -> if (ok) image = camUri }
+    val takePicture = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok -> if (ok) { image = camUri; file = null } }
     fun startCamera() {
         val dir = File(ctx.cacheDir, "photos").apply { mkdirs() }
         val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", File.createTempFile("chat_", ".jpg", dir))
@@ -195,6 +204,15 @@ fun ChatScreen(vm: MainViewModel) {
         if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) startCamera()
         else camPerm.launch(Manifest.permission.CAMERA)
     }
+    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            val name = FileUtil.displayName(ctx, uri)
+            val mime = ctx.contentResolver.getType(uri)
+            val isImage = FileUtil.isImageMime(mime) || name.substringAfterLast('.', "").lowercase() in setOf("jpg", "jpeg", "png", "webp", "gif", "bmp", "heic")
+            if (isImage) { image = uri; file = null } else { file = PickedFile(uri, name); image = null }
+        }
+    }
+    fun pickFile() = filePicker.launch(arrayOf("*/*"))
 
     LaunchedEffect(msgs.size, thinking, ctxId, active) {
         val n = state.layoutInfo.totalItemsCount
@@ -258,8 +276,9 @@ fun ChatScreen(vm: MainViewModel) {
             // answer style per persona
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(R.string.chat_answers), color = Muted, fontSize = 12.sp)
-                FilterChip(selected = style == "short", onClick = { vm.setStyle(ctxId, "short") }, label = { Text(stringResource(R.string.chat_short)) })
-                FilterChip(selected = style == "detailed", onClick = { vm.setStyle(ctxId, "detailed") }, label = { Text(stringResource(R.string.chat_detailed)) })
+                listOf("short" to R.string.chat_short, "normal" to R.string.chat_normal, "detailed" to R.string.chat_detailed).forEach { (id, label) ->
+                    FilterChip(selected = style == id, onClick = { vm.setStyle(ctxId, id) }, label = { Text(stringResource(label)) })
+                }
             }
         }
 
@@ -269,10 +288,17 @@ fun ChatScreen(vm: MainViewModel) {
         ) {
             if (msgs.isEmpty() && !thinking) item {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(persona.intro, color = Muted, fontSize = 14.sp)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        PersonaAvatar(error = false)
+                        Text(persona.intro, color = Muted, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                    }
                     persona.suggestions.forEach { s ->
                         SuggestionChip(onClick = { vm.send(s, meal) }, label = { Text(s, fontSize = 13.sp) })
                     }
+                    Text(
+                        stringResource(R.string.chat_attach_hint),
+                        color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 4.dp)
+                    )
                 }
             }
             items(msgs, key = { it.id }) { m ->
@@ -302,27 +328,59 @@ fun ChatScreen(vm: MainViewModel) {
                 MEALS.forEach { m -> FilterChip(selected = meal == m, onClick = { meal = m }, label = { Text(mealLabel(ctx, m)) }) }
             }
         }
-        image?.let { uri ->
-            Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                UriThumb(uri)
-                TextButton(onClick = { image = null }) {
-                    Icon(Icons.Filled.Close, null, Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text(stringResource(R.string.chat_remove_photo))
+        if (image != null || file != null) {
+            Row(
+                Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (image != null) {
+                    UriThumb(image!!)
+                    TextButton(onClick = { image = null }) {
+                        Icon(Icons.Filled.Close, null, Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(stringResource(R.string.chat_remove_photo))
+                    }
+                } else file?.let { f ->
+                    Surface(
+                        shape = RoundedCornerShape(12.dp), color = Surf2, border = BorderStroke(1.dp, Line)
+                    ) {
+                        Row(Modifier.padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Icon(Icons.Filled.Description, null, tint = Blue, modifier = Modifier.size(20.dp))
+                            Text(f.name, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 170.dp))
+                        }
+                    }
+                    TextButton(onClick = { file = null }) {
+                        Icon(Icons.Filled.Close, null, Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(stringResource(R.string.chat_remove_file))
+                    }
                 }
             }
+            if (file != null) Text(
+                stringResource(R.string.chat_file_hint), color = Muted, fontSize = 11.sp,
+                modifier = Modifier.padding(horizontal = 16.dp)
+            )
         }
-        Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.Bottom) {
+        Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 6.dp, bottom = 8.dp), verticalAlignment = Alignment.Bottom) {
             Box {
-                IconButton(onClick = { attachMenu = true }, enabled = !thinking) { Icon(Icons.Filled.AttachFile, stringResource(R.string.chat_attach_photo), tint = Muted) }
+                IconButton(onClick = { attachMenu = true }, enabled = !thinking) { Icon(Icons.Filled.AttachFile, stringResource(R.string.chat_attach), tint = Muted) }
                 DropdownMenu(attachMenu, { attachMenu = false }) {
-                    DropdownMenuItem(text = { Text(stringResource(R.string.chat_take_photo)) }, onClick = { attachMenu = false; camera() })
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.chat_take_photo)) },
+                        leadingIcon = { Icon(Icons.Filled.AttachFile, null) },
+                        onClick = { attachMenu = false; camera() }
+                    )
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.chat_choose_gallery)) },
                         onClick = {
                             attachMenu = false
                             gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                         }
+                    )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.chat_choose_file)) },
+                        leadingIcon = { Icon(Icons.Filled.Description, null) },
+                        onClick = { attachMenu = false; pickFile() }
                     )
                 }
             }
@@ -336,42 +394,51 @@ fun ChatScreen(vm: MainViewModel) {
                             "training" -> stringResource(R.string.chat_placeholder_training)
                             "health" -> stringResource(R.string.chat_placeholder_health)
                             else -> stringResource(R.string.chat_placeholder_general)
-                        }
+                        },
+                        maxLines = 1, overflow = TextOverflow.Ellipsis
                     )
                 },
                 maxLines = 6, shape = RoundedCornerShape(24.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = Green.copy(alpha = 0.7f), unfocusedBorderColor = Line,
+                    focusedContainerColor = Surf, unfocusedContainerColor = Surf
+                ),
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences) // Enter = new line
             )
             if (thinking) {
                 TextButton(
                     onClick = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); vm.stopReply() },
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
                 ) {
                     Icon(Icons.Filled.Stop, null, Modifier.size(18.dp), tint = Warn)
-                    Spacer(Modifier.width(4.dp))
-                    Text(stringResource(R.string.chat_stop), color = Warn, fontSize = 13.sp)
+                    Spacer(Modifier.width(2.dp))
+                    Text(stringResource(R.string.chat_stop), color = Warn, fontSize = 12.sp)
                 }
             } else {
-                IconButton(
+                FilledIconButton(
                     onClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        vm.send(input, meal, image)
-                        input = ""; image = null
+                        vm.send(input, meal, image, file?.uri)
+                        input = ""; image = null; file = null
                     },
-                    enabled = input.isNotBlank() || image != null
-                ) { Icon(Icons.AutoMirrored.Filled.Send, stringResource(R.string.chat_send), tint = Green) }
+                    enabled = input.isNotBlank() || image != null || file != null,
+                    colors = IconButtonDefaults.filledIconButtonColors(containerColor = Green, contentColor = Color(0xFF06140F))
+                ) { Icon(Icons.AutoMirrored.Filled.Send, stringResource(R.string.chat_send)) }
             }
         }
     }
 
     editing?.let { m ->
-        var text by remember(m.id) { mutableStateOf(m.content) }
+        var text by remember(m.id) { mutableStateOf(Attachments.caption(m.content).ifBlank { m.content }) }
         AlertDialog(
             onDismissRequest = { editing = null },
             title = { Text(stringResource(R.string.chat_edit_message)) },
             text = { OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), maxLines = 6) },
             confirmButton = {
-                TextButton(enabled = text.isNotBlank(), onClick = { vm.editMessage(m, text); editing = null }) { Text(stringResource(R.string.chat_save_regenerate)) }
+                TextButton(enabled = text.isNotBlank(), onClick = {
+                    val prefix = Attachments.name(m.content)?.let { Attachments.prefix(it) + "\n" }.orEmpty()
+                    vm.editMessage(m, prefix + text.trim()); editing = null
+                }) { Text(stringResource(R.string.chat_save_regenerate)) }
             },
             dismissButton = { TextButton(onClick = { editing = null }) { Text(stringResource(R.string.common_cancel)) } }
         )
@@ -386,8 +453,47 @@ fun ChatScreen(vm: MainViewModel) {
     )
 }
 
+/** Small round assistant avatar (sparkle icon) shown next to coach answers. */
 @Composable
-private fun UriThumb(uri: Uri) {
+internal fun PersonaAvatar(error: Boolean = false) {
+    Box(
+        Modifier.size(26.dp).background(if (error) Warn.copy(alpha = 0.18f) else Green.copy(alpha = 0.14f), CircleShape),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(Icons.Filled.AutoAwesome, null, tint = if (error) Warn else Green, modifier = Modifier.size(15.dp))
+    }
+}
+
+/** Document attachment chip shown inside a chat bubble. */
+@Composable
+internal fun FileChip(name: String) {
+    Surface(shape = RoundedCornerShape(12.dp), color = Surf2, border = BorderStroke(1.dp, Line)) {
+        Row(Modifier.padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Icon(Icons.Filled.Description, null, tint = Blue, modifier = Modifier.size(22.dp))
+            Column(Modifier.widthIn(max = 220.dp)) {
+                Text(name, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(stringResource(R.string.chat_document), color = Muted, fontSize = 11.sp)
+            }
+        }
+    }
+}
+
+@Composable
+internal fun ImageThumb(path: String, maxHeight: Int = 150) {
+    val bmp by produceState<Bitmap?>(null, path) {
+        value = withContext(Dispatchers.IO) { ImageUtil.thumbnail(path, 360) }
+    }
+    bmp?.let {
+        Image(
+            it.asImageBitmap(), null,
+            Modifier.widthIn(max = 220.dp).heightIn(max = maxHeight.dp).clip(RoundedCornerShape(12.dp)),
+            contentScale = ContentScale.Crop
+        )
+    }
+}
+
+@Composable
+internal fun UriThumb(uri: Uri) {
     val ctx = LocalContext.current
     val bmp by produceState<Bitmap?>(null, uri) {
         value = withContext(Dispatchers.IO) {
@@ -413,10 +519,11 @@ private fun TypingDots() {
 }
 
 @Composable
-private fun Thinking() {
+internal fun Thinking() {
     val t = rememberInfiniteTransition(label = "think")
     val a by t.animateFloat(0.35f, 1f, infiniteRepeatable(tween(800), RepeatMode.Reverse), label = "thinkAlpha")
-    Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    Row(Modifier.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        PersonaAvatar()
         TypingDots()
         Text(stringResource(R.string.chat_thinking), color = Muted, fontSize = 13.sp, modifier = Modifier.alpha(a))
     }
@@ -424,13 +531,15 @@ private fun Thinking() {
 
 /** The assistant bubble that grows while the answer streams in. */
 @Composable
-private fun StreamBubble(text: String) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Start) {
+internal fun StreamBubble(text: String) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Start, verticalAlignment = Alignment.Top) {
+        PersonaAvatar()
+        Spacer(Modifier.width(8.dp))
         Surface(
-            color = Surf, border = BorderStroke(1.dp, Surf2),
-            shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp, bottomStart = 4.dp, bottomEnd = 18.dp),
+            color = Surf, border = BorderStroke(1.dp, Line),
+            shape = RoundedCornerShape(topStart = 6.dp, topEnd = 20.dp, bottomStart = 20.dp, bottomEnd = 20.dp),
             modifier = Modifier.widthIn(max = 320.dp)
-        ) { Text(text + " \u258C", Modifier.padding(12.dp), fontSize = 15.sp) }
+        ) { Text(formatMarkdown(text + " \u258C"), Modifier.padding(12.dp), fontSize = 15.sp) }
     }
 }
 
@@ -438,31 +547,48 @@ private fun StreamBubble(text: String) {
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun Bubble(
-    m: Chat, busy: Boolean, onRetry: (() -> Unit)?, onEdit: () -> Unit, onDelete: () -> Unit,
+    m: Chat, busy: Boolean, onRetry: (() -> Unit)?, onEdit: (() -> Unit)?, onDelete: () -> Unit,
     onCopy: () -> Unit, onRegenerate: () -> Unit
 ) {
     val mine = m.role == "user"
     val error = !mine && m.content.startsWith(WARN_PREFIX)
     var menu by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(
-        topStart = 18.dp, topEnd = 18.dp, bottomStart = if (mine) 18.dp else 4.dp, bottomEnd = if (mine) 4.dp else 18.dp
+        topStart = if (mine) 20.dp else 6.dp, topEnd = 20.dp,
+        bottomStart = 20.dp, bottomEnd = if (mine) 6.dp else 20.dp
     )
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start) {
+    val attName = Attachments.name(m.content)
+    val display = if (mine && m.imagePath != null && m.content.startsWith("\uD83D\uDCF7")) "" else Attachments.caption(m.content)
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start, verticalAlignment = Alignment.Top) {
+        if (!mine) { PersonaAvatar(error); Spacer(Modifier.width(8.dp)) }
         Box {
             Surface(
-                color = when { mine -> Green.copy(alpha = 0.22f); error -> Warn.copy(alpha = 0.14f); else -> Surf },
-                border = if (mine) null else BorderStroke(1.dp, if (error) Warn.copy(alpha = 0.4f) else Surf2),
+                color = when { mine -> Color(0xFF1A3B32); error -> Warn.copy(alpha = 0.12f); else -> Surf },
+                border = if (mine) BorderStroke(1.dp, Green.copy(alpha = 0.28f)) else BorderStroke(1.dp, if (error) Warn.copy(alpha = 0.35f) else Line),
                 shape = shape,
-                modifier = Modifier.widthIn(max = 320.dp).combinedClickable(onClick = { menu = true }, onLongClick = { menu = true })
+                modifier = Modifier.widthIn(max = 312.dp).combinedClickable(onClick = { menu = true }, onLongClick = { menu = true })
             ) {
-                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(Modifier.padding(horizontal = 13.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     m.imagePath?.let { p ->
-                        val bmp by produceState<Bitmap?>(null, p) {
-                            value = withContext(Dispatchers.IO) { ImageUtil.thumbnail(p) }
+                        if (FileUtil.isImagePath(p)) {
+                            val bmp by produceState<Bitmap?>(null, p) {
+                                value = withContext(Dispatchers.IO) { ImageUtil.thumbnail(p) }
+                            }
+                            bmp?.let {
+                                Image(
+                                    it.asImageBitmap(), attName ?: stringResource(R.string.chat_photo),
+                                    Modifier.widthIn(max = 220.dp).heightIn(max = 220.dp).clip(RoundedCornerShape(12.dp)),
+                                    contentScale = ContentScale.Crop
+                                )
+                            }
+                        } else {
+                            FileChip(attName ?: stringResource(R.string.chat_document))
                         }
-                        bmp?.let { Image(it.asImageBitmap(), stringResource(R.string.chat_photo), Modifier.size(160.dp).clip(RoundedCornerShape(12.dp)), contentScale = ContentScale.Crop) }
                     }
-                    if (!(mine && m.imagePath != null && m.content.startsWith("\uD83D\uDCF7"))) Text(m.content, fontSize = 15.sp)
+                    if (display.isNotBlank()) {
+                        if (mine) Text(display, fontSize = 15.sp)
+                        else Text(formatMarkdown(display), fontSize = 15.sp)
+                    }
                     if (onRetry != null) {
                         FilledTonalButton(onClick = onRetry, contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp)) {
                             Icon(Icons.Filled.Refresh, null, Modifier.size(16.dp))
@@ -473,7 +599,7 @@ fun Bubble(
                 }
             }
             DropdownMenu(menu, { menu = false }) {
-                if (mine) DropdownMenuItem(text = { Text(stringResource(R.string.common_edit)) }, enabled = !busy, onClick = { menu = false; onEdit() })
+                if (mine && onEdit != null) DropdownMenuItem(text = { Text(stringResource(R.string.common_edit)) }, enabled = !busy, onClick = { menu = false; onEdit() })
                 if (!mine) DropdownMenuItem(text = { Text(stringResource(R.string.chat_regenerate)) }, enabled = !busy, onClick = { menu = false; onRegenerate() })
                 DropdownMenuItem(text = { Text(stringResource(R.string.chat_copy)) }, onClick = { menu = false; onCopy() })
                 DropdownMenuItem(text = { Text(stringResource(R.string.common_delete), color = Warn) }, enabled = !busy, onClick = { menu = false; onDelete() })

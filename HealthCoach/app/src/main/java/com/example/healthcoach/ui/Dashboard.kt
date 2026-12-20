@@ -135,6 +135,9 @@ fun DashboardScreen(vm: MainViewModel, onNavigate: (Int) -> Unit, onOpenSettings
                 }
             }
 
+            // In-tab AI coach
+            item { InlineCoach(vm, "general", Green, onOpenFull = { onNavigate(4) }) }
+
             // AI briefing
             item {
                 AppCard(
@@ -316,7 +319,7 @@ private fun MacroBar(label: String, value: Int, target: Int, color: Color) {
         LinearProgressIndicator(
             progress = { if (target > 0) (value.toFloat() / target).coerceIn(0f, 1f) else 0f },
             modifier = Modifier.fillMaxWidth().height(6.dp), color = color, trackColor = color.copy(alpha = 0.16f),
-            strokeCap = StrokeCap.Round
+            strokeCap = StrokeCap.Round, drawStopIndicator = {}
         )
     }
 }

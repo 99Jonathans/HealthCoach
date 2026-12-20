@@ -163,6 +163,7 @@ fun TrainingScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: (
                     IconButton(onClick = onAskCoach) { Icon(Icons.Filled.AutoAwesome, stringResource(R.string.train_ask_trainer)) }
                 }
             }
+            item { InlineCoach(vm, "training", Orange, onOpenFull = onAskCoach) }
             if (workouts.isNotEmpty()) item {
                 OutlinedTextField(
                     query, { query = it.take(50) }, Modifier.fillMaxWidth(), singleLine = true,
@@ -270,7 +271,7 @@ fun TrainingScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: (
                         LinearProgressIndicator(
                             progress = { if (workoutGoal > 0) (summary.weekSessions.toFloat() / workoutGoal).coerceIn(0f, 1f) else 0f },
                             modifier = Modifier.fillMaxWidth().height(6.dp), color = Orange,
-                            trackColor = Orange.copy(alpha = 0.16f), strokeCap = androidx.compose.ui.graphics.StrokeCap.Round
+                            trackColor = Orange.copy(alpha = 0.16f), strokeCap = androidx.compose.ui.graphics.StrokeCap.Round, drawStopIndicator = {}
                         )
                         HorizontalDivider()
                         SectionTitle(stringResource(if (useVolume) R.string.train_weekly_volume else R.string.train_weekly_minutes))

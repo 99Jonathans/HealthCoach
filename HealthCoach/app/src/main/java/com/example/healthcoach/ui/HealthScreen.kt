@@ -67,7 +67,7 @@ private fun ScoreBar(label: String, value: Int, max: Int, color: Color, trailing
         LinearProgressIndicator(
             progress = { if (max > 0) (value.toFloat() / max).coerceIn(0f, 1f) else 0f },
             modifier = Modifier.fillMaxWidth().height(5.dp), color = color, trackColor = color.copy(alpha = 0.16f),
-            strokeCap = StrokeCap.Round
+            strokeCap = StrokeCap.Round, drawStopIndicator = {}
         )
     }
 }
@@ -121,6 +121,7 @@ fun HealthScreen(vm: MainViewModel, onAskCoach: () -> Unit, onOpenSettings: () -
                 IconButton(onClick = onAskCoach) { Icon(Icons.Filled.AutoAwesome, stringResource(R.string.health_ask_sleep_coach)) }
             }
         }
+        item { InlineCoach(vm, "health", Purple, onOpenFull = onAskCoach) }
         if (daily.isEmpty() && body.isEmpty()) {
             item {
                 EmptyState(
@@ -380,7 +381,7 @@ fun HealthScreen(vm: MainViewModel, onAskCoach: () -> Unit, onOpenSettings: () -
                             LinearProgressIndicator(
                                 progress = { done }, modifier = Modifier.fillMaxWidth().height(6.dp),
                                 color = if (reached) Green else Blue, trackColor = Blue.copy(alpha = 0.16f),
-                                strokeCap = StrokeCap.Round
+                                strokeCap = StrokeCap.Round, drawStopIndicator = {}
                             )
                             Text(
                                 if (reached) stringResource(R.string.health_goal_reached)

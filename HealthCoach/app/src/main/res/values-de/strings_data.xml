@@ -106,4 +106,16 @@
     <string name="data_progress_workouts_weight">Trainings &amp; Gewicht</string>
     <string name="data_hc_unavailable">Health Connect ist auf diesem Gerät nicht verfügbar</string>
     <string name="data_hc_permissions_not_granted">Health-Connect-Berechtigungen nicht erteilt</string>
+
+    <!-- KI: vergangene Daten, Trainings, Gewicht, Dateien -->
+    <string name="data_coach_logged_food_on">✅ Am %2$s zu %1$s hinzugefügt: %3$s (%4$d kcal)</string>
+    <string name="data_coach_updated_food_on">✏️ Am %4$s geändert: %1$s → %2$d kcal (%3$s)</string>
+    <string name="data_coach_water_logged_on">💧 Wasser für %2$s eingetragen: +%1$d ml</string>
+    <string name="data_coach_workout_logged_on">🏋 Training am %2$s eingetragen: %1$s</string>
+    <string name="data_coach_workout_updated">✏️ Training geändert: %1$s (%2$s)</string>
+    <string name="data_coach_workout_deleted">🗑️ Training gelöscht: %1$s (%2$s)</string>
+    <string name="data_coach_workout_not_found">⚠️ Dieses Training wurde nicht gefunden</string>
+    <string name="data_coach_weight_logged">⚖️ Gewicht gespeichert: %1$s kg</string>
+    <string name="data_coach_weight_logged_on">⚖️ Gewicht für %2$s gespeichert: %1$s kg</string>
+    <string name="data_file_unreadable">Diese Datei konnte nicht gelesen werden. Unterstützt: PDF, DOCX, TXT, CSV, MD, JSON, XML und Bilder.</string>
 </resources>

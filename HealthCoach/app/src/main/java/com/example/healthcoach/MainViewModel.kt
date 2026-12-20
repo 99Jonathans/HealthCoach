@@ -5,6 +5,7 @@ import android.content.Context
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.healthcoach.ai.Attachments
 import com.example.healthcoach.ai.Coach
 import com.example.healthcoach.data.*
 import com.example.healthcoach.notify.FastReminder
@@ -92,9 +93,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val chat = activeThread.flatMapLatest { dao.chatFlow(it) }.state(emptyList())
     /** partial assistant text while a reply streams in (null when idle) */
     val streaming = MutableStateFlow<String?>(null)
-    /** "short" | "detailed" per persona */
+    /** "short" | "normal" | "detailed" per persona */
     val chatStyles = MutableStateFlow(
-        listOf("general", "nutrition", "training", "health").associateWith { tokens.str("style_$it") ?: "short" }
+        listOf("general", "nutrition", "training", "health").associateWith { tokens.str("style_$it") ?: "normal" }
     )
     val thinking = MutableStateFlow(false)
     val briefing = MutableStateFlow(
@@ -282,7 +283,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         chatStyles.value = chatStyles.value + (ctxId to style)
         tokens.put("style_$ctxId", style)
     }
-    private fun styleOf(ctxId: String) = chatStyles.value[ctxId] ?: "short"
+    private fun styleOf(ctxId: String) = chatStyles.value[ctxId] ?: "normal"
 
     private suspend fun autoTitle(threadId: Long, text: String) {
         val t = dao.threadById(threadId) ?: return
@@ -291,7 +292,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Runs one (streamed) assistant turn for the last user message of the thread; [stopReply] cancels it. */
     private fun launchReply(
-        ctxId: String, meal: String?, resolveThread: suspend () -> Long, prepare: suspend (Long) -> Unit = {}
+        ctxId: String, meal: String?, resolveThread: suspend () -> Long, dateOverride: String? = null,
+        prepare: suspend (Long) -> Boolean = { true }
     ) {
         if (thinking.value) return
         sendJob = viewModelScope.launch {
@@ -301,8 +303,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 threadId = resolveThread()
                 if (threadId == 0L) return@launch
-                prepare(threadId)
-                coach.reply(threadId, ctxId, meal, styleOf(ctxId)) { partial -> streaming.value = coach.stripTags(partial) }
+                if (!prepare(threadId)) return@launch
+                coach.reply(threadId, ctxId, meal, styleOf(ctxId), { partial -> streaming.value = coach.stripTags(partial) }, dateOverride)
                 targets.value = readTargets() // the coach may have changed targets
             } catch (e: CancellationException) {
                 val partial = streaming.value
@@ -319,28 +321,64 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun stopReply() { sendJob?.cancel() }
 
-    fun send(text: String, meal: String? = null, image: Uri? = null) {
-        if (text.isBlank() && image == null) return
+    /** Sends a chat message with an optional photo ([image]) or any attached [file] (image, PDF, DOCX, text). */
+    fun send(text: String, meal: String? = null, image: Uri? = null, file: Uri? = null, dateOverride: String? = null) {
+        if (text.isBlank() && image == null && file == null) return
         val ctxId = coachContext.value
-        launchReply(ctxId, meal, resolveThread = {
+        launchReply(ctxId, meal, dateOverride = dateOverride, resolveThread = {
             val current = activeThread.value
             val id = current.takeIf { it != 0L && dao.threadById(it)?.context == ctxId } ?: ensureThread(ctxId)
             if (activeThread.value != id) { activeThread.value = id; tokens.put("thread_$ctxId", id) }
             id
         }) { thread ->
-            val path = image?.let { withContext(Dispatchers.IO) { ImageUtil.saveJpeg(ctx, it) } }
-            val body = text.trim().ifBlank { "\uD83D\uDCF7 " + ctx.getString(R.string.data_photo_body) }
-            autoTitle(thread, body)
+            var path: String? = null
+            var body: String
+            var title = text.trim()
+            if (file != null) {
+                val name = withContext(Dispatchers.IO) { FileUtil.displayName(ctx, file) }
+                val mime = ctx.contentResolver.getType(file)
+                val isImage = FileUtil.isImageMime(mime) || name.substringAfterLast('.', "").lowercase() in setOf("jpg", "jpeg", "png", "webp", "gif", "bmp", "heic")
+                if (isImage) {
+                    val saved = withContext(Dispatchers.IO) { ImageUtil.saveJpeg(ctx, file) }
+                    if (saved == null) {
+                        messages.tryEmit(ctx.getString(R.string.data_could_not_read_photo)); return@launchReply false
+                    }
+                    path = saved
+                    body = Attachments.build(name, text)
+                    if (title.isBlank()) title = name
+                } else {
+                    val extracted = withContext(Dispatchers.IO) { FileUtil.extractText(ctx, file, name, mime) }
+                    if (extracted.isNullOrBlank()) {
+                        messages.tryEmit(ctx.getString(R.string.data_file_unreadable))
+                        return@launchReply false
+                    }
+                    path = withContext(Dispatchers.IO) { FileUtil.saveText(ctx, extracted) }
+                    body = Attachments.build(name, text)
+                    if (title.isBlank()) title = name
+                }
+            } else if (image != null) {
+                val saved = withContext(Dispatchers.IO) { ImageUtil.saveJpeg(ctx, image) }
+                if (saved == null) {
+                    messages.tryEmit(ctx.getString(R.string.data_could_not_read_photo)); return@launchReply false
+                }
+                path = saved
+                body = text.trim().ifBlank { "\uD83D\uDCF7 " + ctx.getString(R.string.data_photo_body) }
+            } else {
+                body = text.trim()
+            }
+            autoTitle(thread, title.ifBlank { Attachments.caption(body).ifBlank { ctx.getString(R.string.data_photo_title) } })
             dao.addChat(Chat(role = "user", content = body, ts = System.currentTimeMillis(), context = ctxId, threadId = thread, imagePath = path))
+            true
         }
     }
 
     /** "Retry" under a failed answer: removes the error bubble and asks again (photo included). */
-    fun retry(meal: String? = null) {
+    fun retry(meal: String? = null, dateOverride: String? = null) {
         val ctxId = coachContext.value
-        launchReply(ctxId, meal, resolveThread = { activeThread.value }) { thread ->
+        launchReply(ctxId, meal, dateOverride = dateOverride, resolveThread = { activeThread.value }) { thread ->
             dao.recentChat(thread, 8).firstOrNull { it.role == "assistant" && it.content.startsWith("\u26A0\uFE0F") }
                 ?.let { dao.deleteChat(it.id) }
+            true
         }
     }
 
@@ -350,13 +388,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         launchReply(m.context, null, resolveThread = { m.threadId }) {
             dao.setChatText(m.id, newText.trim())
             dao.deleteChatsAfter(m.threadId, m.id)
+            true
         }
     }
 
     /** Regenerate an assistant message: it and everything after it is removed, then the question is answered again. */
     fun regenerate(m: Chat) {
         if (m.role != "assistant") return
-        launchReply(m.context, null, resolveThread = { m.threadId }) { dao.deleteChatsFrom(m.threadId, m.id) }
+        launchReply(m.context, null, resolveThread = { m.threadId }) { dao.deleteChatsFrom(m.threadId, m.id); true }
     }
 
     fun deleteMessage(m: Chat) = viewModelScope.launch {
@@ -481,6 +520,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (!Repo.undoWater(ctx, selectedDate.value.toString())) messages.tryEmit(ctx.getString(R.string.data_nothing_to_undo))
     }
 
+    /** When the Nutrition tab shows a past day, AI logging from there belongs to that day. */
+    private fun viewedDateOverride(): String? =
+        selectedDate.value.takeIf { it != LocalDate.now() }?.toString()
+
     // AI photo logging: the <food> tags in the reply do the actual logging (answer lives in the Dietitian thread)
     fun logPhoto(uri: Uri, meal: String? = null) = viewModelScope.launch {
         busy.value = ctx.getString(R.string.data_analysing_meal)
@@ -489,7 +532,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             if (path == null) { messages.tryEmit(ctx.getString(R.string.data_could_not_read_photo)); return@launch }
             val thread = ensureThread("nutrition")
             autoTitle(thread, ctx.getString(R.string.data_meal_photo_title))
-            val reply = coach.ask("\uD83D\uDCF7 " + ctx.getString(R.string.data_photo_of_meal), "nutrition", thread, meal, imagePath = path, style = styleOf("nutrition"))
+            val reply = coach.ask(
+                "\uD83D\uDCF7 " + ctx.getString(R.string.data_photo_of_meal), "nutrition", thread, meal, imagePath = path,
+                style = styleOf("nutrition"), dateOverride = viewedDateOverride()
+            )
             val logged = reply?.lines()?.filter { it.startsWith("\u2705") }.orEmpty()
             messages.tryEmit(
                 when {
@@ -581,7 +627,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         try {
             val thread = ensureThread("nutrition")
             autoTitle(thread, text)
-            val reply = coach.ask(text, "nutrition", thread, null, style = styleOf("nutrition"))
+            val reply = coach.ask(text, "nutrition", thread, null, style = styleOf("nutrition"), dateOverride = viewedDateOverride())
             val logged = reply?.lines()?.filter { it.startsWith("\u2705") }.orEmpty()
             messages.tryEmit(
                 when {
@@ -622,7 +668,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             workoutGoal.value = workoutGoalSessions(ctx)
             weightGoal.value = readWeightGoal()
             fastGoalMin.value = readFastGoal()
-            chatStyles.value = listOf("general", "nutrition", "training", "health").associateWith { tokens.str("style_$it") ?: "short" }
+            chatStyles.value = listOf("general", "nutrition", "training", "health").associateWith { tokens.str("style_$it") ?: "normal" }
             // Keep background jobs, notifications and the widget in sync with the restored settings.
             Reminders.reschedule(ctx)
             Repo.refreshWidget(ctx)
@@ -646,6 +692,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         dao.clearChat()
         dao.clearThreads()
         File(ctx.filesDir, "chat_images").deleteRecursively()
+        File(ctx.filesDir, "chat_files").deleteRecursively()
         selectThread(ensureThread(coachContext.value))
     }
 }

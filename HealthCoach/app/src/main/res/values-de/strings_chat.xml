@@ -65,4 +65,13 @@
     <string name="chat_thinking">Denkt nach…</string>
     <string name="chat_regenerate">Neu erzeugen</string>
     <string name="chat_copy">Kopieren</string>
+
+    <!-- Chat upgrades: normal style, files, hints -->
+    <string name="chat_normal">Normal</string>
+    <string name="chat_attach">Foto oder Datei anhängen</string>
+    <string name="chat_attach_hint">Hänge ein Foto, PDF oder eine Textdatei über die Büroklammer an — oder schreib einfach.</string>
+    <string name="chat_choose_file">Datei wählen</string>
+    <string name="chat_remove_file">Datei entfernen</string>
+    <string name="chat_file_hint">PDF, DOCX, TXT, CSV, MD, JSON und Bilder werden unterstützt (max. 15 MB).</string>
+    <string name="chat_document">Dokument</string>
 </resources>

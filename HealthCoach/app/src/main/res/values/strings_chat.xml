@@ -65,4 +65,13 @@
     <string name="chat_thinking">Thinking…</string>
     <string name="chat_regenerate">Regenerate</string>
     <string name="chat_copy">Copy</string>
+
+    <!-- Chat upgrades: normal style, files, hints -->
+    <string name="chat_normal">Normal</string>
+    <string name="chat_attach">Attach photo or file</string>
+    <string name="chat_attach_hint">Attach a photo, PDF or text file with the paperclip — or just type.</string>
+    <string name="chat_choose_file">Choose file</string>
+    <string name="chat_remove_file">Remove file</string>
+    <string name="chat_file_hint">PDF, DOCX, TXT, CSV, MD, JSON and images are supported (max 15 MB).</string>
+    <string name="chat_document">Document</string>
 </resources>

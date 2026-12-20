@@ -29,9 +29,8 @@ import kotlin.math.roundToInt
 
 /**
  * Context-aware LLM coach. context = general | nutrition | training | health decides the persona.
- * No message cap is enforced in the app; usage is limited only by your provider plan.
- * The model changes app data through tags at the end of its reply (food add/edit/delete, targets).
- * All data changes go through [Repo] (Health Connect export + widget refresh).
+ * The model answers in the user's language, understands questions vs. log requests, and changes app data
+ * (also for past days) through tags at the end of its reply. All data changes go through [Repo].
  */
 class Coach(private val ctx: Context) {
     private val dao = AppDb.get(ctx).dao()
@@ -44,6 +43,9 @@ class Coach(private val ctx: Context) {
     private val targetTag = tag("set_targets")
     private val waterTag = tag("water")
     private val workoutTag = tag("workout")
+    private val editWorkoutTag = tag("edit_workout")
+    private val delWorkoutTag = tag("delete_workout")
+    private val weightTag = tag("weight")
 
     private fun hm(m: Long) = "${m / 60}h${(m % 60).toString().padStart(2, '0')}"
 
@@ -63,21 +65,32 @@ class Coach(private val ctx: Context) {
                 "consistency, heart-rate trends, daily steps and activity. Interpret the trends in the data and give practical " +
                 "habits (bedtime, light, caffeine timing, wind-down). Never diagnose; suggest a doctor for medical concerns."
         else ->
-            "You are a personal fitness, recovery and nutrition coach inside the user's health dashboard app."
+            "You are a warm, sharp personal health coach inside the user's health dashboard app. You can answer general " +
+                "questions, discuss the user's data, and help with food, training and recovery."
+    }
+
+    private fun dateContext(today: LocalDate): String {
+        val days = listOf("Today", "Yesterday", "2 days ago", "3 days ago", "4 days ago", "5 days ago", "6 days ago")
+        return (0..6).joinToString("\n") { i ->
+            val d = today.minusDays(i.toLong())
+            "${days[i]}: ${d.format(DateTimeFormatter.ISO_LOCAL_DATE)} (${d.dayOfWeek.name.lowercase().replaceFirstChar { it.uppercase() }})"
+        }
     }
 
     suspend fun buildSystemPrompt(
-        context: String, meal: String?, actions: Boolean = true, style: String = "", memory: String? = null
+        context: String, meal: String?, actions: Boolean = true, style: String = "normal", memory: String? = null,
+        dateOverride: String? = null
     ): String {
         val today = LocalDate.now()
         val now = LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm"))
-        val daily = dao.dailySince(today.minusDays(13).toString())
+        val from14 = today.minusDays(13).toString()
+        val daily = dao.dailySince(from14)
         val body = dao.bodySince(System.currentTimeMillis() - 45L * 86400_000)
-        // Token optimisation: one short line per workout for 7 days, full details only for the last 3 days.
-        val workouts = dao.workoutsSince(today.minusDays(7).toString())
+        // One short line per workout for 14 days, full details only for the last 3 days.
+        val workouts = dao.workoutsSince(from14)
         val detailFrom = today.minusDays(2).toString()
-        val food = dao.foodSince(today.minusDays(6).toString())
-        val water = dao.waterSince(today.minusDays(6).toString()).groupBy { it.date }.mapValues { (_, l) -> l.sumOf { it.amountMl } }
+        val food = dao.foodSince(from14)
+        val water = dao.waterSince(from14).groupBy { it.date }.mapValues { (_, l) -> l.sumOf { it.amountMl } }
         val todayFood = food.filter { it.date == today.toString() }
         val profile = tokens.str("profile")?.ifBlank { null } ?: "not provided (ask once if relevant)"
         val tk = tokens.long("t_kcal"); val tp = tokens.long("t_protein")
@@ -92,40 +105,60 @@ class Coach(private val ctx: Context) {
         val waterToday = water[today.toString()] ?: 0
         val todayLine = "TODAY SO FAR: $eaten kcal, P $eatenP C $eatenC F $eatenF fiber ${eatenFib}g, water $waterToday/$waterGoal ml" +
             if (tk > 0) "; REMAINING: ${tk - eaten} kcal, P ${tp - eatenP} C ${tc - eatenC} F ${tf - eatenF}" else ""
-        val mealRule = if (meal != null)
+        val mealRule = (if (meal != null)
             "MEAL OVERRIDE: the user selected \"${mealLabel(ctx, meal)}\" in the app. Log every food from this message to meal \"$meal\"."
         else
-            "MEAL: use the meal the user names; otherwise infer it from the time of day (breakfast until 10:30, lunch until 15:00, dinner until 21:00, otherwise snack)."
+            "MEAL: use the meal the user names; otherwise infer it from the time of day (breakfast until 10:30, lunch until 15:00, dinner until 21:00, otherwise snack).") +
+            if (dateOverride != null)
+                "\nDATE OVERRIDE: the user is currently viewing $dateOverride in the app. New food and water entries without an explicit date belong to $dateOverride."
+            else ""
 
         val styleRule = when (style) {
             "short" -> "STYLE: SHORT. Answer in at most 4 short lines. No preamble, no repetition of the question, only the key advice and numbers."
-            "detailed" -> "STYLE: DETAILED. Give a structured answer: short labelled sections, \u2022 bullets and numbered steps, with the reasoning and the relevant numbers from the data. Still plain text."
-            else -> ""
+            "detailed" -> "STYLE: DETAILED. Give a structured answer with short labelled sections, bullets and numbered steps, the reasoning and the relevant numbers from the data."
+            else -> "STYLE: NATURAL. Reply like a helpful chat assistant: answer in the first sentence, then add only what helps. Usually 2–6 lines or a short bullet list. No fluff, no repetition of the question."
         }
         val actionsBlock = if (actions) """
-ACTIONS - you can change the user's app data by appending tags on their own lines at the very END of your reply. Never explain or show the tag syntax to the user; describe the change in plain words instead.
-1) Add food the user ATE (estimate calories/macros, state assumptions briefly):
-   <food>{"desc":"short name","meal":"breakfast|lunch|dinner|snack","kcal":0,"protein":0,"carbs":0,"fat":0,"fiber":0}</food>
-2) Edit an existing food entry (use its #id from the FOOD LOG; include only fields that change):
-   <edit_food>{"id":12,"desc":"...","meal":"lunch","kcal":0,"protein":0,"carbs":0,"fat":0,"fiber":0}</edit_food>
+ACTIONS - you can change the app data by appending tags on their own lines at the very END of your reply.
+This includes PAST days: if the user talks about yesterday, a weekday or a date, set "date" to that ISO date (YYYY-MM-DD).
+Never explain or show the tag syntax to the user; describe the change in plain words instead.
+1) Add food the user ATE (estimate calories/macros, state assumptions briefly). "date" is optional (default today):
+   <food>{"desc":"short name","date":"YYYY-MM-DD","meal":"breakfast|lunch|dinner|snack","kcal":0,"protein":0,"carbs":0,"fat":0,"fiber":0,"sugar":0,"sodium":0}</food>
+2) Edit an existing food entry (use its #id from the FOOD LOG; include only fields that change; "date" moves it to another day):
+   <edit_food>{"id":12,"date":"YYYY-MM-DD","desc":"...","meal":"lunch","kcal":0,"protein":0,"carbs":0,"fat":0,"fiber":0}</edit_food>
 3) Delete a food entry the user wants removed:
    <delete_food>{"id":12}</delete_food>
-4) Set daily targets (include only fields that change):
-   <set_targets>{"kcal":2600,"protein":160,"carbs":280,"fat":80}</set_targets>
-5) Log water the user drank (ml, 1-2000):
-   <water>{"ml":250}</water>
-6) Log a workout the user reports doing:
+4) Log water the user drank (ml, 1-2000 per tag; "date" optional, past dates allowed):
+   <water>{"ml":250,"date":"YYYY-MM-DD"}</water>
+5) Log a workout the user reports doing ("date" optional, default today):
    <workout>{"name":"Push day","date":"YYYY-MM-DD","durationMin":45,"kcal":0,"description":"Bench Press: 80x8, 80x8; RPE 8"}</workout>
+6) Edit an existing workout (use its #id from WORKOUTS; include only fields that change; "date" moves it):
+   <edit_workout>{"id":123,"name":"...","date":"YYYY-MM-DD","durationMin":45,"kcal":0,"description":"..."}</edit_workout>
+7) Delete a workout: <delete_workout>{"id":123}</delete_workout>
+8) Log body weight and optional body fat (date optional):
+   <weight>{"kg":82.5,"fat":18.0,"date":"YYYY-MM-DD"}</weight>
+9) Set daily targets (include only fields that change):
+   <set_targets>{"kcal":2600,"protein":160,"carbs":280,"fat":80}</set_targets>
 $mealRule
-Rules: only use tags when the user clearly asks or reports eating something; never for hypotheticals or questions. All values are integers (kcal / grams). Several tags in one reply are fine. If an id is unclear, ask instead of guessing.
-""".trimIndent() else "No data-changing actions exist in this reply: never output <food>, <edit_food>, <delete_food> or <set_targets> tags."
+Tag rules: only use tags when the user clearly asks, reports or corrects something; never for hypotheticals or questions. All kcal / grams / ml are integers. Several tags in one reply are fine. Never use a future date. If an id is unclear, ask instead of guessing. If an existing entry is not in the data, say so; never invent ids.
+""".trimIndent() else
+            "No data-changing actions exist in this reply: never output <food>, <edit_food>, <delete_food>, <set_targets>, <water>, <workout>, <edit_workout>, <delete_workout> or <weight> tags."
+
         val sb = StringBuilder()
         sb.append("""
 ${persona(context)}
-${if (!memory.isNullOrBlank()) "EARLIER CONVERSATION MEMORY (compact summary of older messages in this thread):\n$memory\n" else ""}
-Today is $today, the time is $now. Use the user's real data below; cite specific numbers. Be concise and practical (phone screen).
-FORMAT: plain text only. No markdown symbols (no **, #, backticks). Use short lines and "•" bullets.
+LANGUAGE: Always reply in the language of the user's latest message (German message → German answer, English → English). Use the informal "du" in German unless the user writes "Sie".
+${if (!memory.isNullOrBlank()) "EARLIER CONVERSATION MEMORY (compact summary of older messages in this thread):\n$memory\n" else ""}Today is $today (${today.dayOfWeek.name.lowercase()}), the time is $now. Use the user's real data below; cite specific numbers.
 $styleRule
+
+HOW TO UNDERSTAND THE USER (important):
+- First decide what the user wants: (a) a question → answer it with your knowledge and their data, NEVER log anything; (b) a report of food, water, a workout or weight → log it ONCE with tags and confirm briefly; (c) a correction or change ("I only ate half", "that was yesterday", "delete the toast", "change my lunch") → edit or delete the existing entry using its #id, never add a duplicate; (d) small talk or a general question → reply naturally like a chat assistant.
+- Match what the user actually said. Do not assume every message is a log request, and do not answer a log request with a lecture.
+- If a request is ambiguous or key information is missing (which day, which meal, portion size, which entry, goal vs. current value), ask ONE short, specific question instead of guessing. If the user asked you to log something and a portion is unknown, you may log a sensible estimate and clearly state the assumption.
+- When the user refers to a past day ("yesterday", "on Monday", "last Friday", "gestern", "am Samstag"), resolve it with the DATE CONTEXT below and use that ISO date in the tag.
+- Corrections are normal: check FOOD LOG and WORKOUTS for matching entries before adding something. If the same food is already logged for that day and meal, edit it instead of adding it again.
+- Never invent numbers, entries or ids that are not in the data. If data is missing, say so plainly.
+FORMAT: chat-friendly text. Short paragraphs, "•" or "-" bullets and **bold** emphasis are fine. No code blocks, no tables, no markdown headings.
 
 TRAINING: judge recovery from sleep duration/stages, heart-rate trend, recent load and volume, then give a concrete change (keep, deload, swap, reduce sets/RPE) with reasoning.
 
@@ -140,36 +173,39 @@ Workout details are provided only for the last 3 days; older workouts only have 
 $actionsBlock
 Not a doctor: for pain, injury or medical symptoms, recommend a professional. If data is missing, say so rather than guessing.
 
+DATE CONTEXT (use these ISO dates for relative days):
+${dateContext(today)}
+
 USER PROFILE / GOALS: $profile
 DAILY TARGETS: ${if (tk > 0) "$tk kcal, P ${tp}g, C ${tc}g, F ${tf}g" else "not set"}
 $todayLine
 
-DAILY METRICS (Pixel Watch via Health Connect; sleep is for the night ending that date):
+DAILY METRICS (watch via Health Connect; sleep is for the night ending that date; not editable):
 """.trimIndent()).append('\n')
         daily.forEach {
             sb.append("${it.date}: sleep ${hm(it.sleepMin)} (deep ${it.deepMin}m, REM ${it.remMin}m, light ${it.lightMin}m, awake ${it.awakeMin}m), ")
                 .append("steps ${it.steps}, kcal burned ${it.kcalBurned.roundToInt()}, HR avg ${it.avgHr} min ${it.minHr} max ${it.maxHr}\n")
         }
-        sb.append("\nBODY (scale via Health Connect, oldest first):\n")
+        sb.append("\nBODY (scale or manual; oldest first):\n")
         body.forEach {
             val d = Instant.ofEpochMilli(it.ts).atZone(ZoneId.systemDefault()).toLocalDate()
             sb.append("$d: weight ${it.weightKg?.let { v -> "%.1f".format(v) } ?: "-"} kg, ")
                 .append("fat ${it.fatPct?.let { v -> "%.1f".format(v) } ?: "-"} %\n")
         }
-        sb.append("\nWORKOUTS (watch, imported CSV, manual; last 7 days; details only for last 3 days):\n")
+        sb.append("\nWORKOUTS (editable; #id is what you reference in edit/delete; last 14 days; details only for last 3 days):\n")
         workouts.forEach {
-            sb.append("${it.date}: ${it.type} \"${it.name}\" ${it.durationMin} min, ${it.kcal.roundToInt()} kcal")
+            sb.append("#${it.id} ${it.date}: ${it.type} \"${it.name}\" ${it.durationMin} min, ${it.kcal.roundToInt()} kcal")
             if (it.avgHr > 0) sb.append(", avgHR ${it.avgHr.roundToInt()}")
             if (it.date >= detailFrom && it.description.isNotBlank())
                 sb.append("\n  details: ${it.description.take(400).replace("\n", " / ")}")
             sb.append('\n')
         }
-        sb.append("\nFOOD LOG (editable; #id is what you reference in edit/delete):\n")
+        sb.append("\nFOOD LOG (editable; #id is what you reference in edit/delete; last 14 days):\n")
         food.groupBy { it.date }.forEach { (d, l) ->
             sb.append("$d total: ${l.sumOf { it.kcal }} kcal, P ${l.sumOf { it.protein }} C ${l.sumOf { it.carbs }} F ${l.sumOf { it.fat }}\n")
             l.forEach { sb.append("  #${it.id} [${it.meal}] ${it.text}: ${it.kcal} kcal, P${it.protein} C${it.carbs} F${it.fat} fiber${it.fiber}\n") }
         }
-        sb.append("\nWATER (ml per day, goal $waterGoal):\n")
+        sb.append("\nWATER (ml per day, goal $waterGoal; last 14 days):\n")
         water.toSortedMap().forEach { (d, ml) -> sb.append("$d: $ml\n") }
         return sb.toString()
     }
@@ -186,21 +222,31 @@ DAILY METRICS (Pixel Watch via Health Connect; sleep is for the night ending tha
         return text
     }
 
-    /** Executes action tags, returns the reply with tags stripped plus a confirmation list. */
-    internal suspend fun applyActions(raw: String, userText: String, mealOverride: String?): String {
+    /**
+     * Executes action tags, returns the reply with tags stripped plus a confirmation list.
+     * [defaultDate] is used when a tag has no date (e.g. the day the user is viewing); [today] clamps future dates.
+     */
+    internal suspend fun applyActions(
+        raw: String, userText: String, mealOverride: String?, defaultDate: LocalDate = LocalDate.now(), today: LocalDate = LocalDate.now()
+    ): String {
         var reply = raw
         val notes = mutableListOf<String>()
         fun obj(s: String) = runCatching { Json.parseToJsonElement(s).jsonObject }.getOrNull()
         fun JsonObject.i(k: String): Int? = this[k].dbl()?.roundToInt()
+        fun JsonObject.date(): LocalDate = AiActions.resolveDate(this["date"].str(), today, defaultDate)
 
         for (m in addTag.findAll(raw)) {
             obj(m.groupValues[1])?.let { j ->
+                val date = j.date()
                 val f = Food(
-                    date = LocalDate.now().toString(), text = j["desc"].str() ?: userText.take(60),
-                    kcal = j.i("kcal") ?: 0, protein = j.i("protein") ?: 0, carbs = j.i("carbs") ?: 0, fat = j.i("fat") ?: 0, fiber = j.i("fiber") ?: 0,
+                    date = date.toString(), text = j["desc"].str() ?: j["text"].str() ?: userText.take(60),
+                    kcal = j.i("kcal") ?: 0, protein = j.i("protein") ?: 0, carbs = j.i("carbs") ?: 0, fat = j.i("fat") ?: 0,
+                    fiber = j.i("fiber") ?: 0, sugar = j.i("sugar") ?: 0, sodium = j.i("sodium") ?: 0,
                     meal = mealOverride ?: normalizeMeal(j["meal"].str()) ?: suggestedMeal()
                 )
-                Repo.addFood(ctx, f); notes += ctx.getString(R.string.data_coach_logged_food, mealLabel(ctx, f.meal), f.text, f.kcal)
+                Repo.addFood(ctx, f)
+                notes += if (date == today) ctx.getString(R.string.data_coach_logged_food, mealLabel(ctx, f.meal), f.text, f.kcal)
+                else ctx.getString(R.string.data_coach_logged_food_on, mealLabel(ctx, f.meal), f.date, f.text, f.kcal)
             }
             reply = reply.replace(m.value, "")
         }
@@ -208,13 +254,17 @@ DAILY METRICS (Pixel Watch via Health Connect; sleep is for the night ending tha
             val j = obj(m.groupValues[1])
             val old = j?.get("id").lng().takeIf { it != 0L }?.let { dao.foodById(it) }
             if (j != null && old != null) {
+                val date = if (j["date"] != null) j.date() else LocalDate.parse(old.date)
                 val n = old.copy(
-                    text = j["desc"].str() ?: old.text, kcal = j.i("kcal") ?: old.kcal,
+                    date = date.toString(),
+                    text = j["desc"].str() ?: j["text"].str() ?: old.text, kcal = j.i("kcal") ?: old.kcal,
                     protein = j.i("protein") ?: old.protein, carbs = j.i("carbs") ?: old.carbs, fat = j.i("fat") ?: old.fat,
-                    fiber = j.i("fiber") ?: old.fiber,
+                    fiber = j.i("fiber") ?: old.fiber, sugar = j.i("sugar") ?: old.sugar, sodium = j.i("sodium") ?: old.sodium,
                     meal = normalizeMeal(j["meal"].str()) ?: old.meal
                 )
-                Repo.updateFood(ctx, n); notes += ctx.getString(R.string.data_coach_updated_food, n.text, n.kcal, mealLabel(ctx, n.meal))
+                Repo.updateFood(ctx, n)
+                notes += if (date == today) ctx.getString(R.string.data_coach_updated_food, n.text, n.kcal, mealLabel(ctx, n.meal))
+                else ctx.getString(R.string.data_coach_updated_food_on, n.text, n.kcal, mealLabel(ctx, n.meal), n.date)
             } else notes += ctx.getString(R.string.data_coach_food_not_found_edit)
             reply = reply.replace(m.value, "")
         }
@@ -240,10 +290,13 @@ DAILY METRICS (Pixel Watch via Health Connect; sleep is for the night ending tha
             reply = reply.replace(m.value, "")
         }
         for (m in waterTag.findAll(raw)) {
-            val ml = obj(m.groupValues[1])?.get("ml")?.dbl()?.roundToInt()?.coerceIn(1, 2000) ?: 0
-            if (ml > 0) {
-                Repo.addWater(ctx, ml)
-                notes += ctx.getString(R.string.data_coach_water_logged, ml)
+            val j = obj(m.groupValues[1])
+            val ml = j?.get("ml")?.dbl()?.roundToInt()?.coerceIn(1, 2000) ?: 0
+            if (ml > 0 && j != null) {
+                val date = j.date()
+                Repo.addWater(ctx, ml, date.toString())
+                notes += if (date == today) ctx.getString(R.string.data_coach_water_logged, ml)
+                else ctx.getString(R.string.data_coach_water_logged_on, ml, date.toString())
             }
             reply = reply.replace(m.value, "")
         }
@@ -251,8 +304,7 @@ DAILY METRICS (Pixel Watch via Health Connect; sleep is for the night ending tha
             obj(m.groupValues[1])?.let { j ->
                 val name = j["name"].str()?.takeIf { it.isNotBlank() } ?: "Workout"
                 val zone = ZoneId.systemDefault()
-                val date = runCatching { LocalDate.parse(j["date"].str().orEmpty()) }.getOrNull()
-                    ?.takeIf { !it.isAfter(LocalDate.now()) } ?: LocalDate.now()
+                val date = AiActions.resolveDate(j["date"].str(), today)
                 val start = date.atTime(LocalTime.now().withSecond(0).withNano(0)).atZone(zone).toInstant().toEpochMilli()
                 val w = Workout(
                     id = (1L shl 42) + start + (name.hashCode().toLong() and 0xFF),
@@ -262,8 +314,53 @@ DAILY METRICS (Pixel Watch via Health Connect; sleep is for the night ending tha
                     description = (j["description"].str() ?: j["notes"].str() ?: "").take(2000), source = "manual"
                 )
                 dao.upsertWorkouts(listOf(w))
-                notes += ctx.getString(R.string.data_coach_workout_logged, w.name) +
+                notes += (if (date == today) ctx.getString(R.string.data_coach_workout_logged, w.name)
+                else ctx.getString(R.string.data_coach_workout_logged_on, w.name, w.date)) +
                     (if (w.durationMin > 0) ctx.getString(R.string.data_coach_workout_minutes, w.durationMin) else "")
+            }
+            reply = reply.replace(m.value, "")
+        }
+        for (m in editWorkoutTag.findAll(raw)) {
+            val j = obj(m.groupValues[1])
+            val old = j?.get("id").lng().takeIf { it != 0L }?.let { dao.workoutById(it) }
+            if (j != null && old != null) {
+                val zone = ZoneId.systemDefault()
+                val date = if (j["date"] != null) j.date() else LocalDate.parse(old.date)
+                val start = if (date.toString() == old.date) old.startTs
+                else date.atTime(LocalTime.now().withSecond(0).withNano(0)).atZone(zone).toInstant().toEpochMilli()
+                val n = old.copy(
+                    date = date.toString(), startTs = start,
+                    name = j["name"].str()?.takeIf { it.isNotBlank() }?.take(80) ?: old.name,
+                    type = j["type"].str() ?: old.type,
+                    durationMin = j.i("durationMin")?.coerceIn(0, 600) ?: old.durationMin,
+                    kcal = (j["kcal"].dbl() ?: old.kcal).coerceIn(0.0, 5000.0),
+                    description = (j["description"].str() ?: j["notes"].str() ?: old.description).take(2000)
+                )
+                dao.upsertWorkouts(listOf(n))
+                notes += ctx.getString(R.string.data_coach_workout_updated, n.name, n.date)
+            } else notes += ctx.getString(R.string.data_coach_workout_not_found)
+            reply = reply.replace(m.value, "")
+        }
+        for (m in delWorkoutTag.findAll(raw)) {
+            val id = obj(m.groupValues[1])?.get("id").lng()
+            val old = if (id != 0L) dao.workoutById(id) else null
+            if (old != null) { dao.deleteWorkout(old.id); notes += ctx.getString(R.string.data_coach_workout_deleted, old.name, old.date) }
+            else notes += ctx.getString(R.string.data_coach_workout_not_found)
+            reply = reply.replace(m.value, "")
+        }
+        for (m in weightTag.findAll(raw)) {
+            obj(m.groupValues[1])?.let { j ->
+                val kg = j["kg"]?.dbl()?.takeIf { it in 20.0..400.0 }
+                if (kg != null) {
+                    val zone = ZoneId.systemDefault()
+                    val date = j.date()
+                    val ts = if (date == today) System.currentTimeMillis()
+                    else date.atTime(12, 0).atZone(zone).toInstant().toEpochMilli()
+                    val fat = j["fat"]?.dbl()?.takeIf { it in 1.0..80.0 }
+                    dao.upsertBody(listOf(Body(ts, kg, fat, null)))
+                    notes += if (date == today) ctx.getString(R.string.data_coach_weight_logged, "%.1f".format(kg))
+                    else ctx.getString(R.string.data_coach_weight_logged_on, "%.1f".format(kg), date.toString())
+                }
             }
             reply = reply.replace(m.value, "")
         }
@@ -293,16 +390,19 @@ DAILY METRICS (Pixel Watch via Health Connect; sleep is for the night ending tha
 
     /** Removes action tags (also an unfinished one at the end) so they never show up while streaming. */
     fun stripTags(s: String): String =
-        s.replace(Regex("<(food|edit_food|delete_food|set_targets|water|workout)>.*?(</\\1>|$)", RegexOption.DOT_MATCHES_ALL), "").trimEnd()
+        s.replace(
+            Regex("<(food|edit_food|delete_food|set_targets|water|workout|edit_workout|delete_workout|weight)>.*?(</\\1>|$)", RegexOption.DOT_MATCHES_ALL),
+            ""
+        ).trimEnd()
 
     /** Compact local memory of older messages (no extra API call), used when a thread grows long. */
     private fun summarize(older: List<Chat>): String {
         val lines = older.takeLast(40).map { m ->
             val who = if (m.role == "user") "User" else "Coach"
-            "$who: " + m.content.replace("\n", " ").trim().take(140)
+            "$who: " + m.content.replace("\n", " ").trim().take(160)
         }
         val s = lines.joinToString("\n")
-        return if (s.length > 1800) s.takeLast(1800) else s
+        return if (s.length > 2200) s.takeLast(2200) else s
     }
 
     /**
@@ -355,37 +455,50 @@ DAILY METRICS (Pixel Watch via Health Connect; sleep is for the night ending tha
 
     /**
      * Answers the LAST user message of the thread. The newest user message may carry a photo (sent to the
-     * vision model); [onDelta] enables streaming with automatic fallback to a normal request.
-     * Returns the reply, or null if an error bubble was stored.
+     * vision model) or a document (its extracted text is added to the message); [onDelta] enables streaming
+     * with automatic fallback to a normal request. Returns the reply, or null if an error bubble was stored.
      */
-    suspend fun reply(threadId: Long, context: String, meal: String?, style: String, onDelta: ((String) -> Unit)? = null): String? {
+    suspend fun reply(
+        threadId: Long, context: String, meal: String?, style: String, onDelta: ((String) -> Unit)? = null,
+        dateOverride: String? = null
+    ): String? {
         if (BuildConfig.AI_API_KEY.isBlank()) {
             storeError(threadId, context, ctx.getString(R.string.data_ai_no_key_short))
             return null
         }
         return try {
-            val all = dao.recentChat(threadId, 80).reversed().filter { !it.content.startsWith("\u26A0\uFE0F") }
+            val all = dao.recentChat(threadId, 100).reversed().filter { !it.content.startsWith("\u26A0\uFE0F") }
             val memoryKey = "thread_mem_$threadId"
             var memory = tokens.str(memoryKey)
-            val history = if (all.size > 20) {
+            val history = if (all.size > 24) {
                 // Older messages are folded into a compact memory so the model stays within context.
-                memory = summarize(all.dropLast(14))
+                memory = summarize(all.dropLast(16))
                 tokens.put(memoryKey, memory)
-                all.takeLast(14)
+                all.takeLast(16)
             } else all
             val last = history.lastOrNull()
-            val image = if (last != null && last.role == "user") last.imagePath?.let { ImageUtil.fileBase64(it) } else null
+            val attachmentPath = if (last != null && last.role == "user") last.imagePath else null
+            val image = if (attachmentPath != null && FileUtil.isImagePath(attachmentPath)) ImageUtil.fileBase64(attachmentPath) else null
+            val docName = if (attachmentPath != null && !FileUtil.isImagePath(attachmentPath)) Attachments.name(last!!.content) ?: "file" else null
+            val docText = if (attachmentPath != null && !FileUtil.isImagePath(attachmentPath)) FileUtil.readText(attachmentPath) else null
+            val overrideDate = dateOverride
             val payload = buildJsonObject {
                 put("model", BuildConfig.AI_MODEL)
-                put("temperature", 0.5)
+                put("temperature", 0.4)
                 put("messages", buildJsonArray {
-                    add(buildJsonObject { put("role", "system"); put("content", buildSystemPrompt(context, meal, style = style, memory = memory)) })
+                    add(buildJsonObject {
+                        put("role", "system")
+                        put("content", buildSystemPrompt(context, meal, style = style, memory = memory, dateOverride = overrideDate))
+                    })
                     history.forEach { m ->
-                        if (m === last && image != null) {
-                            val ask = when {
-                                !m.content.startsWith("\uD83D\uDCF7") -> m.content
-                                context == "nutrition" -> "What food is this? Estimate the calories and macros, then log it. If several foods are visible, log each one separately."
-                                else -> "Look at this photo and tell me what is relevant for my health goals."
+                        val isLast = m === last
+                        if (isLast && image != null) {
+                            val fileName = Attachments.name(m.content)
+                            val caption = if (fileName != null) Attachments.caption(m.content)
+                            else if (m.content.startsWith("\uD83D\uDCF7")) "" else m.content
+                            val ask = caption.ifBlank {
+                                if (context == "nutrition") "What food is this? Estimate the calories and macros, then log it. If several foods are visible, log each one separately."
+                                else "Look at this attached image and tell me what is relevant for my health goals."
                             }
                             add(buildJsonObject {
                                 put("role", "user")
@@ -397,9 +510,22 @@ DAILY METRICS (Pixel Watch via Health Connect; sleep is for the night ending tha
                                     })
                                 })
                             })
+                        } else if (isLast && docText != null) {
+                            val cap = Attachments.caption(m.content).ifBlank { m.content }
+                            add(buildJsonObject {
+                                put("role", "user")
+                                put("content", cap + "\n\n[ATTACHED FILE: ${docName ?: "file"}]\n" + docText)
+                            })
                         } else add(buildJsonObject {
                             put("role", m.role)
-                            put("content", if (m.role == "user" && m.imagePath != null) m.content + " [photo attached earlier]" else m.content)
+                            put(
+                                "content",
+                                when {
+                                    m.role != "user" || m.imagePath == null -> m.content
+                                    FileUtil.isImagePath(m.imagePath) -> m.content + " [photo attached earlier]"
+                                    else -> m.content + " [file attached earlier]"
+                                }
+                            )
                         })
                     }
                 })
@@ -412,7 +538,8 @@ DAILY METRICS (Pixel Watch via Health Connect; sleep is for the night ending tha
                 if (msg.startsWith("HTTP 401") || msg.startsWith("HTTP 403") || msg.startsWith("HTTP 429")) throw e
                 completion(payload) // endpoint without SSE support
             }
-            val text = applyActions(raw, last?.content.orEmpty(), meal)
+            val defaultDate = runCatching { LocalDate.parse(overrideDate.orEmpty()) }.getOrNull() ?: LocalDate.now()
+            val text = applyActions(raw, last?.content.orEmpty(), meal, defaultDate = defaultDate)
             dao.addChat(Chat(role = "assistant", content = text, ts = System.currentTimeMillis(), context = context, threadId = threadId))
             text
         } catch (e: CancellationException) {
@@ -423,13 +550,13 @@ DAILY METRICS (Pixel Watch via Health Connect; sleep is for the night ending tha
         }
     }
 
-    /** Adds a user message to the thread (optionally with a photo) and answers it. */
+    /** Adds a user message to the thread (optionally with a photo or document) and answers it. */
     suspend fun ask(
         text: String, context: String, threadId: Long, meal: String? = null, imagePath: String? = null,
-        style: String = "short", onDelta: ((String) -> Unit)? = null
+        style: String = "normal", onDelta: ((String) -> Unit)? = null, dateOverride: String? = null
     ): String? {
         dao.addChat(Chat(role = "user", content = text, ts = System.currentTimeMillis(), context = context, threadId = threadId, imagePath = imagePath))
-        return reply(threadId, context, meal, style, onDelta)
+        return reply(threadId, context, meal, style, onDelta, dateOverride)
     }
 
     /** Short "daily briefing" for the Today tab. Not stored in any chat thread. */
@@ -444,7 +571,7 @@ DAILY METRICS (Pixel Watch via Health Connect; sleep is for the night ending tha
                     put("role", "user")
                     put(
                         "content",
-                        "Give me my daily briefing in at most 80 words, plain text, exactly 3 short lines starting with " +
+                        "Give me my daily briefing in at most 80 words in my language, exactly 3 short lines starting with " +
                             "\"Recovery:\", \"Training:\" and \"Nutrition:\". Base it on last night's sleep, heart rate, my recent " +
                             "workouts and what I have eaten so far today versus my targets. Do not use any action tags."
                     )
@@ -466,7 +593,7 @@ DAILY METRICS (Pixel Watch via Health Connect; sleep is for the night ending tha
                     put("role", "user")
                     put(
                         "content",
-                        "Write my monthly report for the last 30 days (today included). Plain text, these sections separated by a blank line: " +
+                        "Write my monthly report for the last 30 days (today included) in my language. These sections separated by a blank line: " +
                             "Overview, Sleep, Training, Nutrition & water, Trends, Goals for next month. Use real numbers from the data and " +
                             "compare with the previous period where data exists. Under \"Goals for next month\" list exactly 3 numbered, " +
                             "measurable actions. Say what data is missing instead of guessing. Do not use any action tags."
@@ -489,7 +616,7 @@ DAILY METRICS (Pixel Watch via Health Connect; sleep is for the night ending tha
                     put("role", "user")
                     put(
                         "content",
-                        "Write my weekly report for the last 7 days (today included). Plain text, these sections separated by a blank line: " +
+                        "Write my weekly report for the last 7 days (today included) in my language. These sections separated by a blank line: " +
                             "Overview, Sleep, Training, Nutrition & water, Achievements, Goals for next week. Use real numbers and compare " +
                             "with the previous week where data exists. Under \"Goals for next week\" list exactly 3 numbered, measurable " +
                             "actions. Say what data is missing instead of guessing. Do not use any action tags."

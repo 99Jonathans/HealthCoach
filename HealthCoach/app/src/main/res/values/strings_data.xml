@@ -106,4 +106,16 @@
     <string name="data_progress_workouts_weight">workouts &amp; weight</string>
     <string name="data_hc_unavailable">Health Connect not available on this device</string>
     <string name="data_hc_permissions_not_granted">Health Connect permissions not granted</string>
+
+    <!-- Coach: past data, workouts, weight, files -->
+    <string name="data_coach_logged_food_on">✅ Added to %1$s on %2$s: %3$s (%4$d kcal)</string>
+    <string name="data_coach_updated_food_on">✏️ Changed on %4$s: %1$s → %2$d kcal (%3$s)</string>
+    <string name="data_coach_water_logged_on">💧 Water logged for %2$s: +%1$d ml</string>
+    <string name="data_coach_workout_logged_on">🏋 Workout added on %2$s: %1$s</string>
+    <string name="data_coach_workout_updated">✏️ Workout updated: %1$s (%2$s)</string>
+    <string name="data_coach_workout_deleted">🗑️ Workout deleted: %1$s (%2$s)</string>
+    <string name="data_coach_workout_not_found">⚠️ Couldn\'t find that workout</string>
+    <string name="data_coach_weight_logged">⚖️ Weight saved: %1$s kg</string>
+    <string name="data_coach_weight_logged_on">⚖️ Weight saved for %2$s: %1$s kg</string>
+    <string name="data_file_unreadable">Could not read this file. Supported: PDF, DOCX, TXT, CSV, MD, JSON, XML and images.</string>
 </resources>
