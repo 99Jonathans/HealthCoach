@@ -151,7 +151,10 @@
     <string name="nut_stats_low">Niedrigster Tag</string>
     <string name="nut_stats_top_meal">Top-Mahlzeit</string>
     <string name="nut_stats_streak">Beste Serie</string>
-    <string name="nut_stats_streak_value">%1$d Tage in Folge</string>
+    <plurals name="nut_stats_streak_value">
+        <item quantity="one">%1$d Tag in Folge</item>
+        <item quantity="other">%1$d Tage in Folge</item>
+    </plurals>
     <string name="nut_stats_high_value">%1$s kcal</string>
     <string name="nut_stats_meal_value">%1$s · %2$d kcal</string>
     <string name="nut_stats_meal_total">%1$d kcal gesamt</string>

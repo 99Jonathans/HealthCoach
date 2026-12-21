@@ -196,6 +196,45 @@ object Repo {
         refreshWidget(ctx)
     }
 
+    /**
+     * Saves confirmed AI food items. Items that share a non-blank [FoodMatch.dishKey] become one dish
+     * ([Dish] row plus ingredient rows with `dishId`). Every confirmed product is remembered for later lookups.
+     * Returns the number of saved food rows.
+     */
+    suspend fun addMatches(ctx: Context, matches: List<FoodMatch>): Int {
+        if (matches.isEmpty()) return 0
+        val dao = AppDb.get(ctx).dao()
+        val dishIds = HashMap<String, Long>()
+        for (m in matches) {
+            val meal = normalizeMeal(m.meal) ?: m.meal
+            var dishId = 0L
+            if (m.dishKey.isNotBlank()) {
+                dishId = dishIds.getOrPut(m.dishKey) {
+                    dao.addDish(
+                        Dish(
+                            date = m.date, meal = meal, name = m.dishName.ifBlank { m.displayName }.trim().take(70),
+                            grams = 0, createdTs = System.currentTimeMillis()
+                        )
+                    )
+                }
+            }
+            addFood(
+                ctx,
+                Food(
+                    date = m.date, text = m.displayName, kcal = m.kcal, protein = m.protein, carbs = m.carbs, fat = m.fat,
+                    fiber = m.fiber, sugar = m.sugar, sodium = m.sodium, meal = meal, grams = m.grams,
+                    planned = m.planned, dishId = dishId
+                )
+            )
+            FoodLookup.remember(ctx, dao, m.chosen)
+        }
+        for (id in dishIds.values) {
+            val grams = dao.foodsOfDish(id).sumOf { it.grams }
+            dao.dishById(id)?.let { dao.updateDish(it.copy(grams = grams)) }
+        }
+        return matches.size
+    }
+
     suspend fun addWater(ctx: Context, ml: Int, date: String = LocalDate.now().toString()): Long {
         val dao = AppDb.get(ctx).dao()
         val ts = if (date == LocalDate.now().toString()) System.currentTimeMillis()

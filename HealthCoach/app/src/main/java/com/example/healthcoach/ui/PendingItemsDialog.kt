@@ -6,6 +6,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.LunchDining
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -26,6 +29,7 @@ import com.example.healthcoach.data.LOOKUP_SOURCE_HISTORY
 import com.example.healthcoach.data.LOOKUP_SOURCE_OFF
 import com.example.healthcoach.data.LOOKUP_SOURCE_WEB
 import com.example.healthcoach.data.mealLabel
+import kotlin.math.roundToInt
 
 /**
  * Confirmation card for food items named by the AI: the app looked up real products (history, remembered
@@ -45,7 +49,18 @@ fun PendingItemsDialog(vm: MainViewModel) {
                     Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    list.forEachIndexed { i, m -> PendingItemRow(vm, i, m) }
+                    var lastKey = ""
+                    list.forEachIndexed { i, m ->
+                        if (m.dishKey.isNotBlank() && m.dishKey != lastKey) {
+                            lastKey = m.dishKey
+                            val group = list.filter { it.dishKey == m.dishKey }
+                            PendingDishHeader(
+                                m.dishName.ifBlank { stringResource(R.string.dish_label) },
+                                group.size, group.sumOf { it.kcal }
+                            )
+                        }
+                        PendingItemRow(vm, i, m)
+                    }
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     TextButton(onClick = { vm.dismissPendingItems() }, Modifier.weight(1f)) { Text(stringResource(R.string.common_cancel)) }
@@ -54,6 +69,20 @@ fun PendingItemsDialog(vm: MainViewModel) {
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun PendingDishHeader(name: String, count: Int, kcal: Int) {
+    Row(
+        Modifier.fillMaxWidth().padding(top = 4.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Icon(Icons.Filled.LunchDining, null, tint = Gold, modifier = Modifier.size(18.dp))
+        Column(Modifier.weight(1f)) {
+            Text(name, fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 2)
+            Text(stringResource(R.string.pending_dish_header, count, kcal), color = Muted, fontSize = 11.sp)
         }
     }
 }
@@ -81,7 +110,12 @@ private fun PendingItemRow(vm: MainViewModel, index: Int, m: FoodMatch) {
         Modifier.fillMaxWidth().background(Surf2.copy(alpha = 0.55f), RoundedCornerShape(16.dp)).padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        Text(m.displayName, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 2)
+        Row(verticalAlignment = Alignment.Top) {
+            Text(m.displayName, Modifier.weight(1f), fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 2)
+            IconButton(onClick = { vm.pendingItemRemove(index) }, modifier = Modifier.size(28.dp)) {
+                Icon(Icons.Filled.Close, stringResource(R.string.pending_remove_item), tint = Muted, modifier = Modifier.size(16.dp))
+            }
+        }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Surface(shape = RoundedCornerShape(8.dp), color = badgeColor.copy(alpha = 0.16f)) {
                 Text(
@@ -98,6 +132,13 @@ private fun PendingItemRow(vm: MainViewModel, index: Int, m: FoodMatch) {
         Text(
             stringResource(R.string.items_macros, m.kcal, m.protein, m.carbs, m.fat),
             color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium
+        )
+        Text(
+            stringResource(
+                R.string.pending_per100, c.kcal100.roundToInt(), c.protein100.roundToInt(),
+                c.carbs100.roundToInt(), c.fat100.roundToInt()
+            ),
+            color = Muted, fontSize = 10.5.sp
         )
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(

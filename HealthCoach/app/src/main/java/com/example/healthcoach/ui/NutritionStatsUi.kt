@@ -8,6 +8,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -97,7 +98,11 @@ fun NutritionStatsDialog(food: List<Food>, water: List<WaterEntry>, targets: Tar
                         dailyKcal, dayLabels.map { it.format(longFmt) }, dayLabels.map { it.format(shortFmt) },
                         Pink,
                         { ctx.getString(R.string.nut_stats_high_value, "%,d".format(it.roundToInt())) },
-                        height = 110.dp
+                        height = 110.dp, goal = targets.kcal.takeIf { it > 0 }?.toFloat()
+                    )
+                    if (targets.kcal > 0) Text(
+                        stringResource(R.string.chart_goal_value, "%,d kcal".format(targets.kcal)),
+                        color = Gold, fontSize = 11.sp
                     )
                     SectionTitle(stringResource(R.string.nut_stats_macro_chart))
                     StackedMacroChart(
@@ -124,7 +129,7 @@ fun NutritionStatsDialog(food: List<Food>, water: List<WaterEntry>, targets: Tar
                         )
                         NutStat(
                             stringResource(R.string.nut_stats_streak),
-                            if (s.bestStreak > 0) stringResource(R.string.nut_stats_streak_value, s.bestStreak) else "—",
+                            if (s.bestStreak > 0) pluralStringResource(R.plurals.nut_stats_streak_value, s.bestStreak, s.bestStreak) else "—",
                             modifier = Modifier.weight(1f)
                         )
                     }

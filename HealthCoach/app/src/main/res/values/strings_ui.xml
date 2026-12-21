@@ -130,7 +130,7 @@
     <string name="chart_stage_rem">REM</string>
     <string name="chart_stage_light">Light</string>
     <string name="chart_stage_awake">Awake</string>
-    <string name="chart_tap_details">Tap the chart for details</string>
+    <string name="chart_tap_details">Tap or drag on the chart to read values</string>
 
     <!-- Reports dialog -->
     <string name="report_title">Reports &amp; briefings</string>

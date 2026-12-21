@@ -71,6 +71,27 @@ class BackupTest {
     }
 
     @Test
+    fun backupRoundTripKeepsDishes() = runBlocking {
+        val dishId = dao.addDish(Dish(date = "2026-12-21", meal = "lunch", name = "Spaghetti Bolognese", grams = 270, createdTs = 1))
+        dao.addFood(Food(date = "2026-12-21", text = "Spaghetti", kcal = 430, protein = 14, carbs = 85, fat = 2, meal = "lunch", grams = 120, dishId = dishId))
+        dao.addFood(Food(date = "2026-12-21", text = "Sauce", kcal = 110, protein = 4, carbs = 8, fat = 6, meal = "lunch", grams = 150, dishId = dishId))
+        val file = File(ctx.cacheDir, "backup-dishes.json")
+        file.delete()
+        Backup.exportJson(ctx, Uri.fromFile(file))
+        assertTrue(file.readText().contains("\"schema\":11"))
+        runBlocking(Dispatchers.IO) { AppDb.get(ctx).clearAllTables() }
+        clearPrefs()
+        Backup.restoreJson(ctx, Uri.fromFile(file))
+        val dish = dao.allDishes().single()
+        assertEquals("Spaghetti Bolognese", dish.name)
+        assertEquals(270, dish.grams)
+        assertEquals("lunch", dish.meal)
+        val foods = dao.allFood()
+        assertEquals(2, foods.size)
+        assertTrue(foods.all { it.dishId == dish.id })
+    }
+
+    @Test
     fun backupRoundTripKeepsAllTablesAndSettings() = runBlocking {
         seed()
         val file = File(ctx.cacheDir, "backup-roundtrip.json")

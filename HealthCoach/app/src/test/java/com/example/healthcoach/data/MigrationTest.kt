@@ -61,6 +61,7 @@ class MigrationTest {
                 MIGRATION_8_9.migrate(db)
                 MIGRATION_9_10.migrate(db)
                 MIGRATION_10_11.migrate(db)
+                MIGRATION_11_12.migrate(db)
                 db.setTransactionSuccessful()
             } finally {
                 db.endTransaction()
@@ -135,6 +136,19 @@ class MigrationTest {
             db.query("SELECT COUNT(*) FROM meal_plan").use { c -> assertEquals(true, c.moveToFirst()); assertEquals(1, c.getInt(0)) }
             db.query("SELECT COUNT(*) FROM shopping_item").use { c -> assertEquals(true, c.moveToFirst()); assertEquals(1, c.getInt(0)) }
             db.query("SELECT COUNT(*) FROM product_cache").use { c -> assertEquals(true, c.moveToFirst()); assertEquals(1, c.getInt(0)) }
+
+            // v12: dish table works and existing food rows default to dishId 0 (no dish).
+            db.execSQL("INSERT INTO dish (date, meal, name, grams, createdTs, recipe) VALUES ('2026-12-21', 'lunch', 'Spaghetti Bolognese', 350, 1, '')")
+            db.query("SELECT name, grams FROM dish").use { c ->
+                assertEquals(true, c.moveToFirst())
+                assertEquals("Spaghetti Bolognese", c.getString(0))
+                assertEquals(350, c.getInt(1))
+            }
+            db.query("SELECT text, dishId FROM food").use { c ->
+                assertEquals(true, c.moveToFirst())
+                assertEquals("Oats", c.getString(0))
+                assertEquals(0, c.getInt(1))
+            }
         } finally {
             helper.close()
             ctx.deleteDatabase(name)

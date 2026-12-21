@@ -5,6 +5,7 @@ import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.example.healthcoach.data.AppDb
 import com.example.healthcoach.data.Food
+import com.example.healthcoach.data.FoodMatch
 import com.example.healthcoach.data.HealthDao
 import com.example.healthcoach.data.Tokens
 import com.example.healthcoach.data.Workout
@@ -354,6 +355,59 @@ class CoachTagsTest {
         val p = coach.buildSystemPrompt("nutrition", null, actions = true)
         assertTrue(p.contains("\"planned\":true"))
         assertTrue(p.contains("\"planned\":false"))
+    }
+
+    @Test
+    fun dishTagResolvesGroupedIngredientsForConfirmation() = runBlocking {
+        var got: List<FoodMatch>? = null
+        val raw = "Looks good.\n<dish>{\"name\":\"Porridge Bowl\",\"meal\":\"breakfast\",\"ingredients\":[" +
+            "{\"desc\":\"Oats\",\"grams\":60,\"estKcal\":220,\"estProtein\":8,\"estCarbs\":40,\"estFat\":4}," +
+            "{\"desc\":\"Banana\",\"grams\":100,\"estKcal\":90,\"estProtein\":1,\"estCarbs\":20,\"estFat\":0}]}</dish>"
+        val out = coach.applyActions(raw, "Porridge mit Banane", null, onItems = { got = it })
+        assertFalse(out.contains("<dish>"))
+        val items = got!!
+        assertEquals(2, items.size)
+        assertTrue(items.all { it.dishName == "Porridge Bowl" })
+        assertEquals(1, items.map { it.dishKey }.distinct().size)
+        assertTrue(items.all { it.dishKey.isNotBlank() })
+        assertEquals("breakfast", items[0].meal)
+        assertEquals("breakfast", items[1].meal)
+        // Nothing is saved before the user confirms.
+        assertTrue(dao.allFood().isEmpty())
+        assertTrue(dao.allDishes().isEmpty())
+    }
+
+    @Test
+    fun dishTagWithoutCallbackSavesDishAndIngredients() = runBlocking {
+        val raw = "<dish>{\"name\":\"Haferflocken Bowl\",\"meal\":\"breakfast\",\"ingredients\":[" +
+            "{\"desc\":\"Oats\",\"grams\":60,\"estKcal\":220,\"estProtein\":8,\"estCarbs\":40,\"estFat\":4}," +
+            "{\"desc\":\"Banana\",\"grams\":100,\"estKcal\":90,\"estProtein\":1,\"estCarbs\":20,\"estFat\":0}]}</dish>"
+        val out = coach.applyActions(raw, "Bowl", null)
+        assertFalse(out.contains("<dish>"))
+        val dish = dao.allDishes().single()
+        assertEquals("Haferflocken Bowl", dish.name)
+        assertEquals("breakfast", dish.meal)
+        assertEquals(today, dish.date)
+        val items = dao.allFood()
+        assertEquals(2, items.size)
+        assertTrue(items.all { it.dishId == dish.id })
+        assertEquals(items.sumOf { it.grams }, dish.grams)
+        assertTrue(items.sumOf { it.kcal } > 0)
+        assertEquals(items.sumOf { it.kcal }, items.sumOf { it.kcal })
+        assertTrue(out.contains("Oats"))
+    }
+
+    @Test
+    fun stripTagsRemovesDishTag() {
+        assertEquals("Ok", coach.stripTags("Ok <dish>{\"name\":\"Bowl\"}</dish>").trim())
+    }
+
+    @Test
+    fun promptMentionsDishTagWithIngredients() = runBlocking {
+        val p = coach.buildSystemPrompt("nutrition", null, actions = true)
+        assertTrue(p.contains("<dish>"))
+        assertTrue(p.contains("DISH RULE"))
+        assertTrue(p.contains("\"ingredients\""))
     }
 
     @Test

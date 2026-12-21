@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="nut_action_dish">Dish</string>
+    <string name="nut_cd_add_dish">Add a dish</string>
+    <string name="dish_builder_new_title">Build a dish</string>
+    <string name="dish_builder_edit_title">Edit dish</string>
+    <string name="dish_name_label">Dish name</string>
+    <string name="dish_name_placeholder">e.g. Spaghetti Bolognese</string>
+    <string name="dish_ingredients_title">Ingredients</string>
+    <string name="dish_ingredients_empty">Add at least one ingredient.</string>
+    <string name="dish_ingredient_hint">Food, brand or store – e.g. Migros Bio Joghurt 150 g</string>
+    <string name="dish_ingredient_add">Add</string>
+    <string name="dish_ingredient_looking">Looking up …</string>
+    <string name="dish_ingredient_lookup_failed">No match found. Added as a manual ingredient – tap it to enter the values.</string>
+    <string name="dish_quick_add">Quick add</string>
+    <string name="dish_total">Total</string>
+    <plurals name="dish_ingredients_count">
+        <item quantity="one">%1$d ingredient</item>
+        <item quantity="other">%1$d ingredients</item>
+    </plurals>
+    <string name="dish_save">Save dish</string>
+    <plurals name="dish_saved">
+        <item quantity="one">%1$s saved with %2$d ingredient</item>
+        <item quantity="other">%1$s saved with %2$d ingredients</item>
+    </plurals>
+    <string name="dish_updated">%1$s updated</string>
+    <string name="dish_deleted">%1$s deleted</string>
+    <string name="dish_again">Log again</string>
+    <string name="dish_logged_again">%1$s logged again for today</string>
+    <string name="dish_marked_eaten">%1$s marked as eaten</string>
+    <string name="dish_marked_planned">%1$s marked as planned</string>
+    <string name="dish_label">Dish</string>
+    <string name="dish_show_ingredients">Show ingredients</string>
+    <string name="dish_hide_ingredients">Hide ingredients</string>
+    <string name="dish_tap_hint">Tap the dish for details and editing</string>
+    <string name="dish_detail_title">Dish details</string>
+    <string name="dish_edit">Edit dish</string>
+    <string name="dish_delete">Delete dish</string>
+    <string name="dish_eaten_action">Mark as eaten</string>
+    <string name="dish_ingredient_field_name">Ingredient</string>
+    <string name="dish_ingredient_grams">Grams</string>
+    <string name="dish_ingredient_values">Values</string>
+    <string name="dish_ingredient_edit_hint">Tap an ingredient to change its name, portion or values.</string>
+    <string name="dish_value_missing">Values missing – tap to edit</string>
+    <string name="dish_manual_add">Add manually</string>
+    <string name="dish_ingredient_share">%1$d%% of calories</string>
+    <string name="pending_dish_header">%1$d ingredients · %2$d kcal total</string>
+    <string name="pending_remove_item">Remove ingredient</string>
+    <string name="pending_per100">per 100 g: %1$d kcal · P %2$d · C %3$d · F %4$d</string>
+    <string name="food_detail_title">Food details</string>
+    <string name="food_detail_per100">Per 100 g: %1$d kcal · P %2$d g · C %3$d g · F %4$d g</string>
+    <string name="food_detail_per100_unknown">Add the portion in grams to see values per 100 g.</string>
+    <string name="food_detail_meal">Meal</string>
+    <string name="food_detail_portion">Portion (g)</string>
+    <string name="food_detail_macros">Nutrition</string>
+    <string name="food_detail_save_changes">Save changes</string>
+    <string name="food_detail_edit">Edit values</string>
+    <string name="food_detail_planned">Planned (not eaten yet)</string>
+    <string name="food_detail_of_dish">Part of %1$s</string>
+    <string name="ai_items_logged_dishes">%1$d entries in %2$d dishes saved</string>
+    <string name="chart_goal_value">Goal: %1$s</string>
+    <string name="health_sleep_tap_hint">Tap the ring or a stage to see details</string>
+</resources>

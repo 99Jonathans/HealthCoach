@@ -3,9 +3,11 @@ package com.example.healthcoach.ui
 import android.content.Context
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Favorite
@@ -14,6 +16,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalContext
@@ -261,24 +264,37 @@ fun HealthScreen(vm: MainViewModel, onAskCoach: () -> Unit, onOpenSettings: () -
                         val slices = stageSlices(ctx, lastSleep)
                         val total = slices.sumOf { it.minutes }.coerceAtLeast(1L)
                         val score = sleepScore(lastSleep, sleepGoal.toLong())
+                        var sleepSel by remember(lastSleep.date) { mutableStateOf<Int?>(null) }
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                            Donut(slices, Modifier.size(130.dp)) {
+                            Donut(slices, Modifier.size(130.dp), selected = sleepSel, onSelect = { sleepSel = it }) {
+                                val selSlice = sleepSel?.let { slices.getOrNull(it) }
                                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Text(hm(lastSleep.sleepMin), fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                                    Text(stringResource(R.string.health_asleep), color = Muted, fontSize = 11.sp)
+                                    Text(hm(selSlice?.minutes ?: lastSleep.sleepMin), fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                                    Text(
+                                        if (selSlice != null) "${selSlice.label} · ${selSlice.minutes * 100 / total}%" else stringResource(R.string.health_asleep),
+                                        color = if (selSlice != null) selSlice.color else Muted, fontSize = 11.sp, maxLines = 1
+                                    )
                                 }
                             }
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                                slices.forEach { s ->
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                slices.forEachIndexed { i, s ->
+                                    val selected = sleepSel == i
+                                    Row(
+                                        Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
+                                            .background(if (selected) s.color.copy(alpha = 0.16f) else Color.Transparent)
+                                            .clickable { sleepSel = if (selected) null else i }
+                                            .padding(vertical = 3.dp, horizontal = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
                                         Box(Modifier.size(8.dp).background(s.color, CircleShape))
                                         Spacer(Modifier.width(8.dp))
-                                        Text(s.label, Modifier.weight(1f), fontSize = 13.sp)
+                                        Text(s.label, Modifier.weight(1f), fontSize = 13.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
                                         Text(stringResource(R.string.health_stage_value, hm(s.minutes), s.minutes * 100 / total), color = Muted, fontSize = 12.sp)
                                     }
                                 }
                             }
                         }
+                        Text(stringResource(R.string.health_sleep_tap_hint), color = Muted, fontSize = 10.5.sp)
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(stringResource(R.string.health_sleep_score), color = Muted, fontSize = 13.sp)
                             Text("$score", color = scoreColor(score), fontWeight = FontWeight.Bold, fontSize = 16.sp)

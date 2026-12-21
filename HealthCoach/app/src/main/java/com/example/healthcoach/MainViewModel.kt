@@ -67,6 +67,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** day selected in the Nutrition tab (food + water) */
     val selectedDate = MutableStateFlow(LocalDate.now())
     val dayFood = selectedDate.flatMapLatest { dao.foodOn(it.toString()) }.state(emptyList())
+    /** Dishes (ingredient groups) of the selected day. */
+    val dayDishes = selectedDate.flatMapLatest { dao.dishesOn(it.toString()) }.state(emptyList())
     val water = selectedDate.flatMapLatest { dao.waterTotal(it.toString()) }.state(0)
     val recentFoods = dao.recentFoods().state(emptyList())
     val streak = dao.foodDays(LocalDate.now().minusDays(60).toString()).map { computeStreak(it) }.state(0)
@@ -549,11 +551,38 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun deleteFood(f: Food) = viewModelScope.launch { Repo.deleteFood(ctx, f) }
     fun restoreFood(f: Food) = viewModelScope.launch { Repo.addFood(ctx, f.copy(id = 0, hcId = null)) }
 
-    /** Copies one meal of the selected day into another meal (default: same entries, new meal). */
+    /** Copies food rows (and their dishes) to [date], optionally into another meal; returns the number of copied rows. */
+    private suspend fun copyEntries(entries: List<Food>, date: LocalDate, mealOverride: String? = null, planned: Boolean? = null): Int {
+        if (entries.isEmpty()) return 0
+        val dishes = runCatching { dao.allDishes() }.getOrDefault(emptyList()).associateBy { it.id }
+        val newDishes = HashMap<Long, Long>()
+        entries.forEach { f ->
+            val targetMeal = mealOverride ?: f.meal
+            var dishId = 0L
+            if (f.dishId > 0) {
+                dishId = newDishes.getOrPut(f.dishId) {
+                    val d = dishes[f.dishId]
+                    dao.addDish(
+                        Dish(
+                            date = date.toString(), meal = normalizeMeal(targetMeal) ?: targetMeal,
+                            name = d?.name ?: f.text, grams = d?.grams ?: 0,
+                            createdTs = System.currentTimeMillis(), recipe = d?.recipe.orEmpty()
+                        )
+                    )
+                }
+            }
+            Repo.addFood(
+                ctx,
+                f.copy(id = 0, date = date.toString(), meal = targetMeal, planned = planned ?: f.planned, dishId = dishId, hcId = null)
+            )
+        }
+        return entries.size
+    }
+
+    /** Copies one meal of the selected day into another meal (default: same entries, new meal), keeping dishes together. */
     fun copyMeal(entries: List<Food>, toMeal: String) = viewModelScope.launch {
         if (entries.isEmpty()) return@launch
-        val date = selectedDate.value.toString()
-        entries.forEach { Repo.addFood(ctx, it.copy(id = 0, date = date, meal = toMeal, hcId = null)) }
+        copyEntries(entries, selectedDate.value, mealOverride = toMeal)
         messages.tryEmit(ctx.getString(R.string.data_copied_items_to, entries.size, mealLabel(ctx, toMeal)))
     }
 
@@ -561,7 +590,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val target = selectedDate.value
         val src = dao.foodOnList(target.minusDays(1).toString())
         if (src.isEmpty()) { messages.tryEmit(ctx.getString(R.string.data_nothing_previous_day)); return@launch }
-        src.forEach { Repo.addFood(ctx, it.copy(id = 0, date = target.toString(), hcId = null, planned = false)) }
+        copyEntries(src, target, planned = false)
         messages.tryEmit(ctx.getString(R.string.data_copied_entries, src.size))
     }
 
@@ -902,26 +931,101 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val m = list.getOrNull(index) ?: return
         pendingItems.value = list.toMutableList().also { it[index] = FoodLookup.select(m, candidate) }
     }
+    fun pendingItemRemove(index: Int) {
+        val list = pendingItems.value ?: return
+        if (index !in list.indices) return
+        val next = list.toMutableList().also { it.removeAt(index) }
+        pendingItems.value = if (next.isEmpty()) null else next
+    }
     fun confirmPendingItems() = viewModelScope.launch {
         val list = pendingItems.value ?: return@launch
         pendingItems.value = null
         if (list.isEmpty()) return@launch
-        var planned = 0
-        list.forEach { m ->
-            Repo.addFood(
-                ctx,
-                Food(
-                    date = m.date, text = m.displayName, kcal = m.kcal, protein = m.protein, carbs = m.carbs, fat = m.fat,
-                    fiber = m.fiber, sugar = m.sugar, sodium = m.sodium, meal = normalizeMeal(m.meal) ?: m.meal,
-                    grams = m.grams, planned = m.planned
-                )
-            )
-            if (m.planned) planned++
-            FoodLookup.remember(ctx, dao, m.chosen)
-        }
-        messages.tryEmit(ctx.getString(if (planned == list.size) R.string.ai_items_planned else R.string.ai_items_logged, list.size))
+        val planned = list.count { it.planned }
+        val dishes = list.map { it.dishKey }.filter { it.isNotBlank() }.distinct().size
+        Repo.addMatches(ctx, list)
+        messages.tryEmit(
+            when {
+                dishes > 0 && planned < list.size -> ctx.getString(R.string.ai_items_logged_dishes, list.size, dishes)
+                planned == list.size -> ctx.getString(R.string.ai_items_planned, list.size)
+                else -> ctx.getString(R.string.ai_items_logged, list.size)
+            }
+        )
     }
     fun dismissPendingItems() { pendingItems.value = null }
+
+    // ---- dishes (user-built or AI-logged groups of ingredients) ----
+    /** Creates a dish on the selected day with its ingredient rows. */
+    fun saveDish(name: String, meal: String, planned: Boolean, ingredients: List<Food>, recipe: String = "") = viewModelScope.launch {
+        val items = ingredients.filter { it.text.isNotBlank() }
+        if (items.isEmpty()) return@launch
+        val date = selectedDate.value.toString()
+        val m = normalizeMeal(meal) ?: meal
+        val dishName = name.trim().take(70).ifBlank { items.first().text.take(70) }
+        val dishId = dao.addDish(
+            Dish(
+                date = date, meal = m, name = dishName, grams = items.sumOf { it.grams.coerceAtLeast(0) },
+                createdTs = System.currentTimeMillis(), recipe = recipe
+            )
+        )
+        items.forEach { g ->
+            Repo.addFood(ctx, g.copy(id = 0, date = date, meal = m, planned = planned, dishId = dishId, hcId = null))
+        }
+        messages.tryEmit(ctx.resources.getQuantityString(R.plurals.dish_saved, items.size, dishName, items.size))
+    }
+
+    /** Updates a dish (name, meal, planned flag) and its ingredient rows (changed, added and removed ones). */
+    fun updateDish(dish: Dish, name: String, meal: String, planned: Boolean, ingredients: List<Food>) = viewModelScope.launch {
+        val items = ingredients.filter { it.text.isNotBlank() }
+        if (items.isEmpty()) return@launch
+        val m = normalizeMeal(meal) ?: meal
+        val dishName = name.trim().take(70).ifBlank { dish.name }
+        val old = dao.foodsOfDish(dish.id).associateBy { it.id }
+        dao.updateDish(dish.copy(name = dishName, meal = m, grams = items.sumOf { it.grams.coerceAtLeast(0) }))
+        items.forEach { g ->
+            if (g.id > 0 && old.containsKey(g.id)) {
+                Repo.updateFood(ctx, g.copy(date = dish.date, meal = m, planned = planned, dishId = dish.id))
+            } else {
+                Repo.addFood(ctx, g.copy(id = 0, date = dish.date, meal = m, planned = planned, dishId = dish.id, hcId = null))
+            }
+        }
+        val keep = items.map { it.id }.filter { it > 0 }.toSet()
+        old.values.filter { it.id !in keep }.forEach { Repo.deleteFood(ctx, it) }
+        messages.tryEmit(ctx.getString(R.string.dish_updated, dishName))
+    }
+
+    fun deleteDish(dish: Dish) = viewModelScope.launch {
+        val items = dao.foodsOfDish(dish.id)
+        items.forEach { Repo.deleteFood(ctx, it) }
+        dao.deleteDish(dish.id)
+        messages.tryEmit(ctx.getString(R.string.dish_deleted, dish.name))
+    }
+
+    fun setDishPlanned(dish: Dish, planned: Boolean) = viewModelScope.launch {
+        dao.foodsOfDish(dish.id).forEach { Repo.updateFood(ctx, it.copy(planned = planned)) }
+        messages.tryEmit(ctx.getString(if (planned) R.string.dish_marked_planned else R.string.dish_marked_eaten, dish.name))
+    }
+
+    /** Copies a dish with all ingredients to today as eaten – handy to repeat a favorite meal. */
+    fun logDishAgain(dish: Dish) = viewModelScope.launch {
+        val items = dao.foodsOfDish(dish.id)
+        if (items.isEmpty()) return@launch
+        copyEntries(items, LocalDate.now(), mealOverride = dish.meal, planned = false)
+        messages.tryEmit(ctx.getString(R.string.dish_logged_again, dish.name))
+    }
+
+    /** Looks up a typed ingredient for the dish builder (online, history, remembered products) and returns the best match. */
+    fun lookupIngredient(text: String, grams: Int, onResult: (FoodMatch?) -> Unit) {
+        viewModelScope.launch {
+            val cleaned = text.trim()
+            if (cleaned.isBlank()) { onResult(null); return@launch }
+            val split = splitAmount(cleaned)
+            val g = (if (grams > 0) grams else split?.second ?: 100).coerceIn(1, 5000)
+            val q = LookupQuery(desc = (split?.first ?: cleaned).take(80), grams = g)
+            val m = runCatching { FoodLookup.resolve(ctx, dao, q, selectedDate.value.toString(), "lunch", false) }.getOrNull()
+            onResult(m)
+        }
+    }
 
     // ---- training ----
     fun logWorkout(name: String, minutes: Int, kcal: Int, notes: String, daysAgo: Int) = viewModelScope.launch {
@@ -964,13 +1068,29 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun logCustom(c: CustomFood, meal: String = suggestedMeal()) = addFood(c.name, c.kcal, c.protein, c.carbs, c.fat, meal, fiber = c.fiber)
 
     fun saveTemplate(name: String, meal: String, entries: List<Food>) = viewModelScope.launch {
-        dao.addTemplate(MealTemplate(name = name, meal = meal, items = encodeItems(entries)))
+        val dishNames = runCatching { dao.allDishes().associate { it.id to it.name } }.getOrDefault(emptyMap())
+        dao.addTemplate(MealTemplate(name = name, meal = meal, items = encodeItems(entries, dishNames)))
         messages.tryEmit(ctx.getString(R.string.data_template_saved, name))
     }
     fun applyTemplate(t: MealTemplate) = viewModelScope.launch {
         val date = selectedDate.value.toString()
-        val items = decodeItems(t.items)
-        items.forEach { Repo.addFood(ctx, it.copy(date = date, meal = t.meal)) }
+        val items = decodeTemplate(t.items)
+        val dishIds = HashMap<String, Long>()
+        items.forEach { (f, dName) ->
+            var dishId = 0L
+            if (dName.isNotBlank()) {
+                dishId = dishIds.getOrPut(dName) {
+                    val group = items.filter { it.second == dName }.map { it.first }
+                    dao.addDish(
+                        Dish(
+                            date = date, meal = t.meal, name = dName, grams = group.sumOf { it.grams },
+                            createdTs = System.currentTimeMillis()
+                        )
+                    )
+                }
+            }
+            Repo.addFood(ctx, f.copy(id = 0, date = date, meal = t.meal, dishId = dishId, hcId = null))
+        }
         messages.tryEmit(ctx.getString(R.string.data_template_applied, items.size, t.name))
     }
     fun deleteTemplate(t: MealTemplate) = viewModelScope.launch { dao.deleteTemplate(t.id) }

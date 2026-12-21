@@ -46,7 +46,21 @@ data class Food(
     /** eaten amount in grams (0 = unknown); shown in the diary and used for suggestions */
     val grams: Int = 0,
     /** planned but not eaten yet: does not count toward day totals */
-    val planned: Boolean = false
+    val planned: Boolean = false,
+    /** id of the dish this entry belongs to (0 = standalone food) */
+    val dishId: Long = 0
+)
+
+/** A composed dish (e.g. "Spaghetti Bolognese"): its ingredients are regular [Food] rows with [Food.dishId] = [Dish.id]. */
+@Entity(tableName = "dish")
+data class Dish(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val date: String, val meal: String, val name: String,
+    /** total weight of all ingredients in grams (0 = unknown) */
+    val grams: Int = 0,
+    val createdTs: Long = 0,
+    /** saved recipe this dish came from, "" otherwise */
+    val recipe: String = ""
 )
 
 @Entity(tableName = "chat")

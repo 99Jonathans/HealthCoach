@@ -29,6 +29,16 @@ interface HealthDao {
     fun recentFoods(): Flow<List<Food>>
     @Query("SELECT DISTINCT date FROM food WHERE date >= :from") fun foodDays(from: String): Flow<List<String>>
 
+    // ---- dishes ----
+    @Insert suspend fun addDish(d: Dish): Long
+    @Update suspend fun updateDish(d: Dish)
+    @Query("SELECT * FROM dish WHERE id = :id") suspend fun dishById(id: Long): Dish?
+    @Query("SELECT * FROM dish WHERE date = :d ORDER BY id") fun dishesOn(d: String): Flow<List<Dish>>
+    @Query("DELETE FROM dish WHERE id = :id") suspend fun deleteDish(id: Long)
+    @Query("SELECT * FROM dish") suspend fun allDishes(): List<Dish>
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun restoreDishes(l: List<Dish>)
+    @Query("SELECT * FROM food WHERE dishId = :id ORDER BY id") suspend fun foodsOfDish(id: Long): List<Food>
+
     // ---- water ----
     @Insert suspend fun addWater(w: WaterEntry): Long
     @Query("UPDATE water SET hcId = :hc WHERE id = :id") suspend fun setWaterHcId(id: Long, hc: String?)

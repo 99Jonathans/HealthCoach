@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -29,6 +30,9 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.LunchDining
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.ReceiptLong
@@ -51,6 +55,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -83,6 +88,7 @@ private class Editor(val food: Food?, val meal: String)
 @Composable
 fun NutritionScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: () -> Unit) {
     val food by vm.dayFood.collectAsStateWithLifecycle()
+    val dishes by vm.dayDishes.collectAsStateWithLifecycle()
     val date by vm.selectedDate.collectAsStateWithLifecycle()
     val targets by vm.targets.collectAsStateWithLifecycle()
     val recent by vm.recentFoods.collectAsStateWithLifecycle()
@@ -107,6 +113,15 @@ fun NutritionScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: 
     val ctx = LocalContext.current
 
     var editor by remember { mutableStateOf<Editor?>(null) }
+    var detailFood by remember { mutableStateOf<Food?>(null) }
+    var detailDish by remember { mutableStateOf<Dish?>(null) }
+    /** null = new dish (value = default meal), else the dish being edited and its meal */
+    var dishEditor by remember { mutableStateOf<Pair<Dish?, String>?>(null) }
+    // Keep an open detail card in sync with the database (e.g. after deleting or marking eaten elsewhere).
+    LaunchedEffect(food, dishes) {
+        detailFood = detailFood?.let { cur -> food.firstOrNull { it.id == cur.id } }
+        detailDish = detailDish?.let { cur -> dishes.firstOrNull { it.id == cur.id } }
+    }
     var showTargets by remember { mutableStateOf(false) }
     var showStats by remember { mutableStateOf(false) }
     var fabSheet by remember { mutableStateOf(false) }
@@ -330,13 +345,34 @@ fun NutritionScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: 
                             }
                         }
                     }
-                    OutlinedButton(onClick = { vm.copyYesterday() }, Modifier.fillMaxWidth()) { Text(stringResource(R.string.nut_copy_prev_day)) }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = { dishEditor = null to lastMeal }, Modifier.weight(1f),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
+                        ) {
+                            Icon(Icons.Filled.LunchDining, null, modifier = Modifier.size(16.dp), tint = Gold)
+                            Spacer(Modifier.width(6.dp))
+                            Text(stringResource(R.string.nut_action_dish), fontSize = 12.sp, maxLines = 1)
+                        }
+                        OutlinedButton(
+                            onClick = { vm.copyYesterday() }, Modifier.weight(1f),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
+                        ) { Text(stringResource(R.string.nut_copy_prev_day), fontSize = 12.sp, maxLines = 1) }
+                    }
                 }
             }
             items(MEALS, key = { it }) { meal ->
                 MealCard(
-                    meal, food.filter { (normalizeMeal(it.meal) ?: "snack") == meal },
+                    meal, food.filter { (normalizeMeal(it.meal) ?: "snack") == meal }, dishes,
                     onAdd = { lastMeal = meal; editor = Editor(null, meal) },
+                    onAddDish = { lastMeal = meal; dishEditor = null to meal },
+                    onOpenFood = { detailFood = it },
+                    onOpenDish = { g ->
+                        detailDish = g.dish ?: Dish(
+                            id = g.dishId, date = date.toString(), meal = meal, name = g.name,
+                            grams = g.items.sumOf { it.grams }
+                        )
+                    },
                     onEdit = { editor = Editor(it, meal) },
                     onDelete = { delete(it) },
                     onEaten = { vm.setFoodPlanned(it, false) },
@@ -446,7 +482,7 @@ fun NutritionScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: 
     if (fabSheet) {
         ModalBottomSheet(onDismissRequest = { fabSheet = false }, containerColor = Surf) {
             Column(
-                Modifier.padding(horizontal = 20.dp).padding(bottom = 28.dp),
+                Modifier.padding(horizontal = 20.dp).padding(bottom = 28.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(stringResource(R.string.nut_sheet_title), style = MaterialTheme.typography.titleLarge)
@@ -458,6 +494,7 @@ fun NutritionScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: 
                     SheetAction(Icons.Filled.ReceiptLong, stringResource(R.string.nut_action_label), Blue) { labelMenu = true },
                     SheetAction(Icons.Filled.Mic, stringResource(R.string.nut_fab_voice), Pink) { startVoice() },
                     SheetAction(Icons.Filled.Star, stringResource(R.string.nut_fab_library), Purple) { showLibrary = true },
+                    SheetAction(Icons.Filled.LunchDining, stringResource(R.string.nut_action_dish), Gold) { dishEditor = null to lastMeal },
                     SheetAction(Icons.Filled.Add, stringResource(R.string.nut_fab_manual), Green) { editor = Editor(null, lastMeal) }
                 )
                 Spacer(Modifier.height(2.dp))
@@ -610,6 +647,37 @@ fun NutritionScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: 
                 }
             },
             confirmButton = { TextButton(onClick = { copying = null }) { Text(stringResource(R.string.common_cancel)) } }
+        )
+    }
+
+    // ---- detail cards and dish builder ----
+    detailFood?.let { f ->
+        FoodDetailDialog(
+            f = f, dish = dishes.firstOrNull { it.id == f.dishId && it.id > 0 },
+            onDismiss = { detailFood = null },
+            onSave = { n -> vm.updateFood(n); savedHint() },
+            onEdit = { detailFood = null; editor = Editor(f, normalizeMeal(f.meal) ?: "snack") },
+            onDelete = { detailFood = null; delete(f) },
+            onEaten = { detailFood = null; vm.setFoodPlanned(f, false) }
+        )
+    }
+    detailDish?.let { d ->
+        DishDetailDialog(
+            dish = d, items = food.filter { it.dishId == d.id },
+            onDismiss = { detailDish = null },
+            onEdit = { detailDish = null; dishEditor = d to (normalizeMeal(d.meal) ?: "snack") },
+            onDelete = { detailDish = null; vm.deleteDish(d) },
+            onEaten = { detailDish = null; vm.setDishPlanned(d, false) },
+            onAgain = { detailDish = null; vm.logDishAgain(d); savedHint() },
+            onIngredient = { f -> detailDish = null; detailFood = f }
+        )
+    }
+    dishEditor?.let { (d, meal) ->
+        DishBuilderDialog(
+            vm = vm, date = date, initialDish = d,
+            initialItems = if (d != null) food.filter { it.dishId == d.id } else emptyList(),
+            defaultMeal = meal, onDismiss = { dishEditor = null },
+            onSaved = { lastMeal = meal }
         )
     }
 }
@@ -831,7 +899,9 @@ private fun mealAccent(meal: String): Color = when (meal) {
 
 @Composable
 private fun MealCard(
-    meal: String, entries: List<Food>, onAdd: () -> Unit, onEdit: (Food) -> Unit, onDelete: (Food) -> Unit,
+    meal: String, entries: List<Food>, dishes: List<Dish>, onAdd: () -> Unit, onAddDish: () -> Unit,
+    onOpenFood: (Food) -> Unit, onOpenDish: (MealGroup.DishGroup) -> Unit,
+    onEdit: (Food) -> Unit, onDelete: (Food) -> Unit,
     onCopy: () -> Unit, onSaveTemplate: () -> Unit, onEaten: (Food) -> Unit = {}
 ) {
     val ctx = LocalContext.current
@@ -840,6 +910,7 @@ private fun MealCard(
     val eaten = entries.filter { !it.planned }
     val kcal = eaten.sumOf { it.kcal }
     val plannedKcal = entries.filter { it.planned }.sumOf { it.kcal }
+    val groups = remember(entries, dishes) { groupMealEntries(entries, dishes) }
     AppCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
@@ -857,12 +928,17 @@ private fun MealCard(
                     color = Muted, fontSize = 12.sp, maxLines = 1
                 )
             }
-            if (entries.isNotEmpty()) {
-                Box {
-                    IconButton(onClick = { menu = true }, modifier = Modifier.size(34.dp)) {
-                        Icon(Icons.Filled.MoreVert, stringResource(R.string.chat_options), tint = Muted, modifier = Modifier.size(18.dp))
-                    }
-                    DropdownMenu(menu, { menu = false }) {
+            Box {
+                IconButton(onClick = { menu = true }, modifier = Modifier.size(34.dp)) {
+                    Icon(Icons.Filled.MoreVert, stringResource(R.string.chat_options), tint = Muted, modifier = Modifier.size(18.dp))
+                }
+                DropdownMenu(menu, { menu = false }) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.nut_cd_add_dish)) },
+                        leadingIcon = { Icon(Icons.Filled.LunchDining, null, tint = Gold, modifier = Modifier.size(18.dp)) },
+                        onClick = { menu = false; onAddDish() }
+                    )
+                    if (entries.isNotEmpty()) {
                         DropdownMenuItem(text = { Text(stringResource(R.string.nut_cd_copy_meal)) }, onClick = { menu = false; onCopy() })
                         DropdownMenuItem(text = { Text(stringResource(R.string.nut_cd_save_template)) }, onClick = { menu = false; onSaveTemplate() })
                     }
@@ -876,10 +952,19 @@ private fun MealCard(
             }
         }
         if (entries.isNotEmpty()) {
-            entries.forEachIndexed { index, f ->
-                key(f.id) {
-                    FoodEntryRow(f, { onEdit(f) }, { onDelete(f) }, onEaten = { onEaten(f) })
-                    if (index != entries.lastIndex) HorizontalDivider(color = Line.copy(alpha = 0.7f))
+            groups.forEachIndexed { index, g ->
+                val groupKey = when (g) {
+                    is MealGroup.Single -> "f${g.food.id}"
+                    is MealGroup.DishGroup -> "d${g.dishId}"
+                }
+                key(groupKey) {
+                    when (g) {
+                        is MealGroup.Single -> FoodEntryRow(
+                            g.food, { onOpenFood(g.food) }, { onEdit(g.food) }, { onDelete(g.food) }, onEaten = { onEaten(g.food) }
+                        )
+                        is MealGroup.DishGroup -> DishEntryRow(g, onOpen = { onOpenDish(g) }, onIngredient = onOpenFood)
+                    }
+                    if (index != groups.lastIndex) HorizontalDivider(color = Line.copy(alpha = 0.7f))
                 }
             }
         } else {
@@ -895,9 +980,82 @@ private fun MealCard(
     }
 }
 
+/** Dish row in the diary: name, ingredient count and totals; the chevron expands the single ingredients. */
+@Composable
+private fun DishEntryRow(g: MealGroup.DishGroup, onOpen: () -> Unit, onIngredient: (Food) -> Unit) {
+    var open by rememberSaveable(g.dishId) { mutableStateOf(false) }
+    val t = remember(g.items) { dishTotals(g.items) }
+    val allPlanned = g.items.isNotEmpty() && g.items.all { it.planned }
+    Column(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                Modifier.size(34.dp).background(Gold.copy(alpha = 0.16f), RoundedCornerShape(10.dp)),
+                contentAlignment = Alignment.Center
+            ) { Icon(Icons.Filled.LunchDining, null, tint = Gold, modifier = Modifier.size(18.dp)) }
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f).padding(end = 6.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        g.name, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
+                        overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false)
+                    )
+                    if (allPlanned) Surface(shape = RoundedCornerShape(6.dp), color = Blue.copy(alpha = 0.16f)) {
+                        Text(
+                            stringResource(R.string.nut_planned_badge), color = Blue, fontSize = 9.sp,
+                            fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                        )
+                    }
+                }
+                val gramsText = if (t.grams > 0) stringResource(R.string.nut_grams, t.grams.toString()) + " \u00B7 " else ""
+                Text(
+                    pluralStringResource(R.plurals.dish_ingredients_count, t.count, t.count) + " \u00B7 " + gramsText +
+                        stringResource(R.string.nut_macros_short, t.protein, t.carbs, t.fat),
+                    color = Muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
+                )
+            }
+            Surface(shape = RoundedCornerShape(10.dp), color = Surf2.copy(alpha = 0.55f)) {
+                Text(
+                    buildAnnotatedString {
+                        append("${t.kcal}")
+                        withStyle(SpanStyle(color = Muted, fontSize = 10.sp, fontWeight = FontWeight.Normal)) { append(" kcal") }
+                    },
+                    fontWeight = FontWeight.SemiBold, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
+                )
+            }
+            IconButton(onClick = { open = !open }, modifier = Modifier.size(32.dp)) {
+                Icon(
+                    if (open) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                    stringResource(if (open) R.string.dish_hide_ingredients else R.string.dish_show_ingredients),
+                    tint = Muted, modifier = Modifier.size(20.dp)
+                )
+            }
+        }
+        if (open) {
+            Column(Modifier.fillMaxWidth().padding(start = 44.dp, bottom = 6.dp), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                g.items.forEach { f ->
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable { onIngredient(f) }.padding(vertical = 5.dp, horizontal = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(f.text, Modifier.weight(1f), fontSize = 12.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            (if (f.grams > 0) "${f.grams} g \u00B7 " else "") + "${f.kcal} kcal",
+                            color = Muted, fontSize = 11.5.sp
+                        )
+                    }
+                }
+                Text(stringResource(R.string.dish_tap_hint), color = Muted, fontSize = 10.sp)
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun FoodEntryRow(f: Food, onEdit: () -> Unit, onDelete: () -> Unit, onEaten: (() -> Unit)? = null) {
+private fun FoodEntryRow(f: Food, onTap: () -> Unit, onEdit: () -> Unit, onDelete: () -> Unit, onEaten: (() -> Unit)? = null) {
     val state = rememberSwipeToDismissBoxState(confirmValueChange = { v ->
         when (v) {
             SwipeToDismissBoxValue.EndToStart -> { onDelete(); true }   // swipe left = delete (with Undo)
@@ -919,7 +1077,7 @@ private fun FoodEntryRow(f: Food, onEdit: () -> Unit, onDelete: () -> Unit, onEa
         }
     ) {
         Row(
-            Modifier.fillMaxWidth().background(Color.Transparent).clickable(onClick = onEdit).padding(vertical = 9.dp),
+            Modifier.fillMaxWidth().background(Color.Transparent).clickable(onClick = onTap).padding(vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             val gramsText = if (f.grams > 0) stringResource(R.string.nut_grams, f.grams.toString()) + " \u00B7 " else ""

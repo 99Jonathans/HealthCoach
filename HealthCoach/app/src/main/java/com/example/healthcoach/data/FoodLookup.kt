@@ -50,12 +50,17 @@ data class FoodMatch(
     val query: LookupQuery, val date: String, val meal: String, val planned: Boolean,
     val chosen: LookupCandidate, val alternatives: List<LookupCandidate>,
     val grams: Int, val kcal: Int, val protein: Int, val carbs: Int, val fat: Int,
-    val fiber: Int = 0, val sugar: Int = 0, val sodium: Int = 0
+    val fiber: Int = 0, val sugar: Int = 0, val sodium: Int = 0,
+    /** name of the dish this ingredient belongs to ("" for a standalone product) */
+    val dishName: String = "",
+    /** shared key of all ingredients of the same dish inside one AI reply ("" for standalone products) */
+    val dishKey: String = ""
 ) {
     /** Chosen candidate first, then the alternatives (for "other product" cycling). */
     val all: List<LookupCandidate> get() = (listOf(chosen) + alternatives).distinct()
     val displayName: String get() = chosen.displayName
     val chosenIndex: Int get() = all.indexOfFirst { it === chosen }.let { if (it < 0) 0 else it }
+    val isDishItem: Boolean get() = dishKey.isNotBlank()
 }
 
 /** Nutrition values read from a web page (per 100 g). */
