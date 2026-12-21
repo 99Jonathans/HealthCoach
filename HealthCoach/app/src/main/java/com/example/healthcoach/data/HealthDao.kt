@@ -52,6 +52,7 @@ interface HealthDao {
 
     @Query("SELECT * FROM daily WHERE date >= :from ORDER BY date DESC") fun dailyFlow(from: String): Flow<List<Daily>>
     @Query("SELECT * FROM daily WHERE date >= :from ORDER BY date ASC") suspend fun dailySince(from: String): List<Daily>
+    @Query("SELECT * FROM daily WHERE date >= :from ORDER BY date DESC") fun dailyWindow(from: String): Flow<List<Daily>>
     @Query("SELECT * FROM body ORDER BY ts DESC LIMIT 200") fun bodyFlow(): Flow<List<Body>>
     @Query("SELECT * FROM body WHERE ts >= :from ORDER BY ts ASC") suspend fun bodySince(from: Long): List<Body>
     @Query("SELECT * FROM workout WHERE date >= :from ORDER BY startTs DESC") fun workoutsFlow(from: String): Flow<List<Workout>>
@@ -118,6 +119,30 @@ interface HealthDao {
     @Query("SELECT * FROM portion ORDER BY label COLLATE NOCASE") fun portions(): Flow<List<Portion>>
     @Query("SELECT * FROM portion") suspend fun allPortions(): List<Portion>
     @Query("DELETE FROM portion WHERE id = :id") suspend fun deletePortion(id: Long)
+
+    // ---- weekly meal plan ----
+    @Insert suspend fun addPlan(p: PlanEntry): Long
+    @Query("SELECT * FROM meal_plan WHERE date >= :from AND date <= :to ORDER BY date, id") fun planBetween(from: String, to: String): Flow<List<PlanEntry>>
+    @Query("SELECT * FROM meal_plan ORDER BY date, id") suspend fun allPlan(): List<PlanEntry>
+    @Query("DELETE FROM meal_plan WHERE id = :id") suspend fun deletePlan(id: Long)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun restorePlan(l: List<PlanEntry>)
+
+    // ---- shopping list ----
+    @Insert suspend fun addShopping(s: ShoppingItem): Long
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun upsertShopping(s: ShoppingItem)
+    @Query("SELECT * FROM shopping_item ORDER BY done, createdTs, id") fun shopping(): Flow<List<ShoppingItem>>
+    @Query("SELECT * FROM shopping_item") suspend fun allShopping(): List<ShoppingItem>
+    @Query("UPDATE shopping_item SET done = :done WHERE id = :id") suspend fun setShoppingDone(id: Long, done: Boolean)
+    @Query("DELETE FROM shopping_item WHERE id = :id") suspend fun deleteShopping(id: Long)
+    @Query("DELETE FROM shopping_item WHERE done = 1") suspend fun clearDoneShopping()
+    @Query("DELETE FROM shopping_item WHERE fromPlan = 1") suspend fun clearPlanShopping()
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun restoreShopping(l: List<ShoppingItem>)
+
+    // ---- remembered products (AI food lookup) ----
+    @Insert suspend fun addCachedProduct(p: CachedProduct): Long
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun restoreCachedProducts(l: List<CachedProduct>)
+    @Query("SELECT * FROM product_cache ORDER BY lastUsedTs DESC") suspend fun allCachedProducts(): List<CachedProduct>
+    @Query("SELECT * FROM product_cache ORDER BY lastUsedTs DESC") fun cachedProducts(): Flow<List<CachedProduct>>
 
     // ---- backup / restore ----
     @Query("SELECT * FROM daily") suspend fun allDaily(): List<Daily>

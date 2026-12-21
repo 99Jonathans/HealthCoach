@@ -30,4 +30,9 @@
     <string name="notify_evening_no_target">Logged %1$d kcal and %2$d g protein today. Tap to complete your day.</string>
     <string name="widget_usual_btn">Usual</string>
     <string name="widget_usual_label">🔁 %1$s</string>
+    <string name="notify_snooze_10">Snooze 10 min</string>
+    <string name="notify_skip_today">Skip today</string>
+    <string name="set_exact_title">Exact reminder times</string>
+    <string name="set_exact_note">Android may delay reminders without the "Alarms &amp; reminders" permission. Allow it so reminders arrive on time.</string>
+    <string name="set_exact_button">Allow exact alarms</string>
 </resources>

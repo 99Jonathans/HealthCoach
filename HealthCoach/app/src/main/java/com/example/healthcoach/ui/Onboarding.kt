@@ -41,7 +41,9 @@ fun OnboardingScreen(vm: MainViewModel) {
     val permLauncher = rememberLauncherForActivityResult(PermissionController.createRequestPermissionResultContract()) {
         vm.refreshConnections(); vm.sync()
     }
-    val aiReady = BuildConfig.AI_API_KEY.isNotBlank()
+    val aiSettings by vm.aiSettings.collectAsStateWithLifecycle()
+    val aiReady = aiSettings.apiKey.isNotBlank() || BuildConfig.AI_API_KEY.isNotBlank()
+    val ctx = androidx.compose.ui.platform.LocalContext.current
 
     Column(
         Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(20.dp)
@@ -87,6 +89,21 @@ fun OnboardingScreen(vm: MainViewModel) {
                         color = Muted, fontSize = 12.sp
                     )
                 }
+            }
+            if (!aiReady) {
+                Text(stringResource(R.string.onb_ai_open_settings), color = Muted, fontSize = 11.sp)
+                OutlinedButton(
+                    onClick = {
+                        runCatching {
+                            ctx.startActivity(
+                                android.content.Intent(
+                                    android.content.Intent.ACTION_VIEW,
+                                    android.net.Uri.parse("https://aistudio.google.com/app/apikey")
+                                )
+                            )
+                        }
+                    }
+                ) { Text(stringResource(R.string.ai_get_key), fontSize = 12.sp) }
             }
         }
         AppCard(stringResource(R.string.onb_profile_title), Purple) {

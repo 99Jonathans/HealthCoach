@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Weekly plan & shopping list -->
+    <string name="plan_title">Weekly plan</string>
+    <string name="plan_today">Today</string>
+    <string name="plan_prev_week">Previous week</string>
+    <string name="plan_next_week">Next week</string>
+    <string name="plan_tab_plan">Plan</string>
+    <string name="plan_tab_shopping">Shopping list</string>
+    <string name="plan_week_autofill">Fill the week</string>
+    <string name="plan_empty_day">Nothing planned yet.</string>
+    <string name="plan_add_meal">Add meal</string>
+    <string name="plan_delete">Delete</string>
+    <string name="plan_servings">%1$s servings</string>
+    <string name="plan_share_title">Share shopping list</string>
+    <string name="plan_entry_button">Weekly plan &amp; shopping list</string>
+    <string name="plan_added">%1$s added to the plan.</string>
+    <string name="plan_marked_eaten">%1$s moved to your diary.</string>
+    <string name="plan_autofill_done">%1$d meals planned automatically.</string>
+    <string name="plan_autofill_none">All meals for this week are already planned.</string>
+    <string name="plan_autofill_no_recipes">Save a recipe first – then the week can be filled automatically.</string>
+    <string name="plan_pick_title">Add to %1$s</string>
+    <string name="plan_pick_recipes">My recipes</string>
+    <string name="plan_pick_favorites">My foods</string>
+    <string name="plan_pick_manual">Quick entry</string>
+    <string name="plan_pick_name">Name</string>
+    <string name="plan_pick_kcal">kcal</string>
+    <string name="plan_pick_add">Add</string>
+    <string name="plan_pick_empty">No recipes or saved foods yet. Use the quick entry below.</string>
+    <string name="shop_title">Shopping list</string>
+    <string name="shop_empty">Nothing on the list yet. Plan meals with recipes or add items by hand.</string>
+    <string name="shop_item_name">Item (e.g. tomatoes)</string>
+    <string name="shop_item_amount">Amount</string>
+    <string name="shop_add">Add</string>
+    <string name="shop_fill_from_plan">Add ingredients from the plan</string>
+    <string name="shop_clear_done">Remove done items</string>
+    <string name="shop_share">Share list</string>
+    <string name="shop_share_empty">The shopping list is empty.</string>
+    <string name="shop_share_header">Shopping list – Health Coach</string>
+    <string name="shop_filled_from_plan">Shopping list updated from the plan.</string>
+
+    <!-- AI item confirmation -->
+    <string name="ai_items_logged">%1$d products logged.</string>
+    <string name="ai_items_planned">%1$d products planned.</string>
+    <string name="data_coach_items_ready">%1$d products looked up – confirm them in the card.</string>
+    <string name="items_dialog_title">Confirm products</string>
+    <string name="items_dialog_note">Looked up from your history, stores and the web. Check the portion and add.</string>
+    <string name="items_confirm">Log %1$d</string>
+    <string name="items_grams">Portion (g)</string>
+    <string name="items_other">Other product</string>
+    <string name="items_macros">%1$d kcal · P %2$d g · C %3$d g · F %4$d g</string>
+    <string name="items_source_history">Your history</string>
+    <string name="items_source_cache">Confirmed before</string>
+    <string name="items_source_off">Open Food Facts</string>
+    <string name="items_source_web">Web page</string>
+    <string name="items_source_estimate">AI estimate</string>
+    <string name="items_estimate_hint">No product match found – this is an estimate. Check the packaging if possible.</string>
+
+    <!-- Dashboard cards -->
+    <string name="dash_plan_title">Weekly plan</string>
+    <string name="dash_plan_text">Plan meals for the week and create a shopping list.</string>
+    <string name="dash_backup_stale_title">Backup</string>
+    <string name="dash_backup_never">No backup yet. Save your data so nothing is lost on a phone change.</string>
+    <string name="dash_backup_stale">Last backup was %1$d days ago. Tap to back up now.</string>
+
+    <!-- AI key help -->
+    <string name="ai_get_key">Get a free key (Google AI Studio)</string>
+    <string name="onb_ai_open_settings">You can also enter the key later in Settings → AI connection.</string>
+
+    <!-- Shortcuts -->
+    <string name="shortcut_plan">Weekly plan</string>
+    <string name="shortcut_plan_long">Plan meals for the week</string>
+</resources>

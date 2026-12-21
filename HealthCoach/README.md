@@ -1,14 +1,16 @@
 # Health Coach (Android)
 
-Kotlin + Jetpack Compose + Room (v10) + WorkManager + Health Connect + Glance widget + CameraX/ML Kit + any OpenAI-compatible LLM (default: Gemini).
+Kotlin + Jetpack Compose + Room (v11) + WorkManager + AlarmManager + Health Connect + Glance widget + CameraX/ML Kit + any OpenAI-compatible LLM (default: Gemini).
 
-Version 1.1 (versionCode 2).
+Version 1.2 (versionCode 3).
 
 ## Run
 1. Android Studio Ladybug (2024.2) or newer -> File > Open -> `HealthCoach/`, wait for Gradle sync (JDK 17 = bundled JBR).
 2. Copy `local.properties.example` to `local.properties` and fill in the keys. `AI_API_KEY` is the only required one.
    Optional: `AI_BASE_URL` (OpenAI-compatible endpoint), `AI_MODEL`. Never commit `local.properties`.
 3. Phone: Developer options > USB debugging, plug in, press Run.
+
+Release build: `gradle :app:assembleRelease` (unsigned). For a signed release APK set the environment variables `HC_KEYSTORE`, `HC_KEYSTORE_PASSWORD`, `HC_KEY_ALIAS` and `HC_KEY_PASSWORD` before building – never commit the keystore. Privacy notes: `PRIVACY.md`.
 4. First start: onboarding explains the app, connects Health Connect, shows AI key status and collects profile/goals.
 
 The AI key can also be entered in the app: Settings -> AI connection (key, base URL, model, "Test connection"). It is stored encrypted on the phone, never written to backups, and blank fields fall back to the build defaults from `local.properties`.
@@ -68,11 +70,24 @@ Do these checks on the phone after installing the latest debug build:
 15. **Shortcuts**: long-press the app icon -> "Log water" logs 250 ml immediately; "Scan label" opens Nutrition with the label photo sheet.
 16. **Backup, auto backup and wipe**: Settings -> Backup -> enable "Daily automatic backup" and tap "Backup now" -> last backup time updates and a file appears in Android/data/com.example.healthcoach/files/backups (newest 7 kept). Export JSON, add extra data, restore it with "Replace everything" -> extra data is gone and the local AI key is still set. "Delete all data" -> confirmation -> all tabs empty, onboarding shows again.
 
+## Version 1.2 highlights
+- **Design:** "Ink & Jade" system with serif display headings, champagne-gold accents and full system light/dark mode (every screen, navigation bar and status bar follow the phone theme).
+- **Weekly plan & shopping list:** full-screen Mon–Sun plan (open from Today, Nutrition or the "Weekly plan" app shortcut) with recipe/food picker, ½/1/2 portion logging, "Fill the week" from saved recipes, "Eaten" moves a planned meal into the diary, and a checkable shopping list built from recipe ingredients (add by hand, share as text, remove done items).
+- **AI food items instead of guessed calories:** the coach now emits `<item>` tags only (name, brand, store, grams) and the app looks each product up in confirmed products, the user's own history, Open Food Facts and Swiss retailer/web pages (Coop, Migros, Denner, …) before showing a confirmation card with portion field, source badge and "Other product". The AI estimate is only the last fallback and is labelled as such. Confirmed products are remembered for the next lookup.
+- **Exact reminders:** meal, water, planned-meal, workout, evening-check, rest-timer and fasting notifications now use exact AlarmManager alarms (with a settings warning + button when the system does not allow exact alarms). All reminders have "Snooze 10 min" and "Skip today"; alarms are restored after reboot/update/time change.
+- **Backup that survives a phone change:** choose a backup folder (e.g. a Google Drive folder via Android's picker); manual and daily automatic backups write an `.hcb` ZIP including chat photos, optionally encrypted with a backup password (PBKDF2 + AES-256-GCM). Restore accepts old JSON backups, encrypted files and `.hcb` archives; an old or missing backup triggers a hint on the Today tab.
+- **Weekly review:** offline card on the Today tab with six metrics of the last 7 days and up to three one-tap actions (plan the week, plan protein meals, plan a workout, check bedtime, check water goal, review targets).
+- **Health Connect:** HRV, oxygen saturation, respiratory rate and resting heart rate are read as optional metrics and shown on the Health tab; manual workouts can be written back to Health Connect (opt-in).
+- **Other:** AI key helper button in onboarding (also recognises the in-app key) and settings, app shortcut "Log food" opens the add-food sheet immediately, new "Weekly plan" shortcut, new-launch privacy notes, release build configuration and CI release build.
+
 ## Known limitations / out of scope
 - There is no in-app language switch; the app follows the system language.
 - Real AI calls, real LiftOff exports, Health Connect data (watch/scale) and HyperOS background behavior cannot be verified in JVM tests or an emulator without those accounts/devices.
 - Strava sync, Wear OS companion, wake-up alarm and cloud sync are out of scope.
 - Health Connect export now also tries to write sugar and sodium; whether the Health Connect version on the phone accepts them can only be checked on a real device.
-- Fixed dark theme (no light/dark switch), metric units only, week starts on Monday, no cloud sync, no release signing config yet, and no Health Connect types beyond the existing ones (HRV, SpO2 etc.).
-- Rest and fasting notifications are scheduled with WorkManager. HyperOS can delay them in deep Doze when battery optimization/autostart are not allowed. The rest-done haptic/snackbar only fires while the app process is running; the notification is the fallback.
-- Photo files are not embedded in JSON backups; only their paths are restored (photos stay on the same phone).
+- The theme follows the system light/dark mode (no manual switch inside the app), units are metric only, the week starts on Monday, and the app language follows the system (no in-app switch).
+- Reminders, rest timer and fasting goal use exact alarms. On Android 12+ the user must allow "Alarms & reminders" for exact timing; without it the system may delay alarms slightly. HyperOS can still delay notifications in deep Doze when battery optimization/autostart are not allowed. The rest-done haptic/snackbar only fires while the app process is running; the notification is the fallback.
+- Plain JSON backups (old format or provider without `.hcb` support) do not include photo files. `.hcb` ZIP backups include chat photos and restore them on a new phone.
+- The web product lookup parses public product pages and DuckDuckGo results; it degrades gracefully to Open Food Facts, history or the labelled AI estimate when a site blocks requests. Values from web pages should be checked once against the packaging.
+- Release builds stay unsigned unless the signing environment variables are set; the app ID is still `com.example.healthcoach`.
+- No cloud sync of our own and no Strava/Wear OS companion (see above).

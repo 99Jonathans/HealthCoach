@@ -9,6 +9,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -22,6 +23,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.core.content.ContextCompat
 import androidx.health.connect.client.PermissionController
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.healthcoach.MainViewModel
 import com.example.healthcoach.R
@@ -127,7 +130,17 @@ private fun TimeDialog(initial: Int, onDismiss: () -> Unit, onPick: (Int) -> Uni
     }
 }
 
-/** Meal + water reminders (WorkManager). Times, interval and active hours are customisable. */
+/** Opens the system screen where the user allows exact alarms ("Alarms & reminders") for this app. */
+private fun openExactAlarmSettings(ctx: android.content.Context) {
+    val pkg = android.net.Uri.parse("package:${ctx.packageName}")
+    val details = Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkg).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    val intent = if (Build.VERSION.SDK_INT >= 31)
+        Intent(android.provider.Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, pkg).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    else details
+    runCatching { ctx.startActivity(intent) }.onFailure { runCatching { ctx.startActivity(details) } }
+}
+
+/** Meal, water, evening, planned-meal and training reminders with exact alarms. Times, intervals and weekdays are customisable. */
 @Composable
 fun ReminderCard(vm: MainViewModel) {
     val ctx = LocalContext.current
@@ -156,8 +169,25 @@ fun ReminderCard(vm: MainViewModel) {
             ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) notifPerm.launch(Manifest.permission.POST_NOTIFICATIONS)
     }
+    var exactOk by remember { mutableStateOf(Reminders.canExact(ctx)) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { exactOk = Reminders.canExact(ctx) }
+    val anyReminder = meals || water || evening || planned || workout
 
     AppCard(stringResource(R.string.set_reminders_title), Orange) {
+        if (anyReminder && !exactOk) {
+            Card(
+                Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp),
+                colors = CardDefaults.cardColors(containerColor = Orange.copy(alpha = 0.14f))
+            ) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(stringResource(R.string.set_exact_title), color = Orange, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    Text(stringResource(R.string.set_exact_note), color = Muted, fontSize = 12.sp)
+                    TextButton(onClick = { openExactAlarmSettings(ctx) }, contentPadding = PaddingValues(0.dp)) {
+                        Text(stringResource(R.string.set_exact_button), fontSize = 12.sp)
+                    }
+                }
+            }
+        }
         SwitchRow(stringResource(R.string.set_meal_reminders), stringResource(R.string.set_meal_reminders_note), meals) {
             meals = it; t.put("rem_meals", if (it) 1L else 0L); if (it) askNotifications(); Reminders.reschedule(ctx)
         }

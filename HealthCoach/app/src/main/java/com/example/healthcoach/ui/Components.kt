@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.animation.core.Animatable
@@ -28,6 +29,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -104,13 +106,14 @@ fun AppCard(
     LaunchedEffect(Unit) {
         if (enterIndex >= 0) { delay(enterIndex * 40L); enter.animateTo(1f, tween(320)) }
     }
+    val elevated = style == CardStyle.Elevated
     CompositionLocalProvider(LocalContentColor provides TextPrimary) {
         Card(
             modifier.fillMaxWidth()
                 .graphicsLayer { alpha = enter.value; translationY = (1f - enter.value) * 24f }
                 .clip(CardShape)
                 .background(
-                    if (style == CardStyle.Elevated) Brush.verticalGradient(listOf(Surf2, SurfTop)) else CardGradient,
+                    if (elevated) Brush.verticalGradient(listOf(Surf2, SurfTop, Surf)) else CardGradient,
                     CardShape
                 )
                 .then(
@@ -121,12 +124,14 @@ fun AppCard(
                 ),
             shape = CardShape,
             colors = CardDefaults.cardColors(containerColor = Color.Transparent),
-            border = if (style == CardStyle.Outlined) BorderStroke(1.dp, Line) else null,
-            elevation = CardDefaults.cardElevation(defaultElevation = Elevation.flat)
+            border = if (style == CardStyle.Outlined) BorderStroke(1.dp, Line.copy(alpha = if (currentColors.dark) 0.9f else 1f)) else null,
+            elevation = CardDefaults.cardElevation(defaultElevation = if (elevated) Elevation.mid else Elevation.flat)
         ) {
-            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (title != null || trailing != null) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.width(3.dp).height(12.dp).background(accent, RoundedCornerShape(2.dp)))
+                        Spacer(Modifier.width(8.dp))
                         Text(title.orEmpty().uppercase(), Modifier.weight(1f), color = accent, style = MaterialTheme.typography.labelSmall)
                         trailing?.invoke()
                     }
@@ -141,7 +146,7 @@ fun AppCard(
 @Composable
 fun AnimatedNumber(value: Int, size: TextUnit, color: Color = Color.Unspecified, format: (Int) -> String = { "%,d".format(it) }) {
     val v by animateIntAsState(value, tween(800, easing = FastOutSlowInEasing), label = "num")
-    Text(format(v), fontSize = size, fontWeight = FontWeight.Bold, color = color)
+    Text(format(v), fontSize = size, fontWeight = FontWeight.Medium, fontFamily = FontFamily.Serif, color = color)
 }
 
 @Composable
@@ -150,7 +155,7 @@ fun EmptyState(icon: ImageVector, title: String, text: String, actionLabel: Stri
         Modifier.fillMaxWidth().padding(vertical = 32.dp, horizontal = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Box(Modifier.size(64.dp).background(Surf2, CircleShape), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(68.dp).background(Brush.verticalGradient(listOf(Green.copy(alpha = 0.24f), Surf2)), CircleShape), contentAlignment = Alignment.Center) {
             Icon(icon, null, tint = Green, modifier = Modifier.size(30.dp))
         }
         Spacer(Modifier.height(4.dp))

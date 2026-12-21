@@ -85,7 +85,7 @@
     <string name="data_coach_water_logged">💧 Water logged: +%1$d ml</string>
     <string name="data_coach_workout_logged">🏋 Workout logged: %1$s</string>
     <string name="data_coach_workout_minutes">" (%1$d min)"</string>
-    <string name="data_ai_no_key">No AI key configured. Add AI_API_KEY to local.properties and rebuild the app.</string>
+    <string name="data_ai_no_key">No AI key configured. Enter your key in Settings → AI connection (or add AI_API_KEY to local.properties and rebuild).</string>
     <string name="data_ai_rate_limit">The AI is getting too many requests right now. Wait a few seconds and tap Retry.</string>
     <string name="data_ai_bad_key">The AI rejected your API key. Check AI_API_KEY in local.properties.</string>
     <string name="data_ai_service_trouble">The AI service is having trouble. Tap Retry in a moment.</string>
@@ -95,7 +95,7 @@
     <string name="data_ai_rejected">The AI rejected the request: %1$s</string>
     <string name="data_ai_timed_out">The AI timed out. Tap Retry in a moment.</string>
     <string name="data_ai_generic">Something went wrong: %1$s</string>
-    <string name="data_ai_no_key_short">No AI_API_KEY set in local.properties. Add it and rebuild.</string>
+    <string name="data_ai_no_key_short">No AI key yet. Open Settings → AI connection to enter a free key (or set AI_API_KEY in local.properties and rebuild).</string>
 
     <!-- SyncManager / HealthConnectSource -->
     <string name="data_sync_hc_ok">Health Connect ✓ %1$d</string>

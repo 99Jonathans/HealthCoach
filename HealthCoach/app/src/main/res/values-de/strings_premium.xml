@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Weekly plan & shopping list -->
+    <string name="plan_title">Wochenplan</string>
+    <string name="plan_today">Heute</string>
+    <string name="plan_prev_week">Vorige Woche</string>
+    <string name="plan_next_week">Nächste Woche</string>
+    <string name="plan_tab_plan">Plan</string>
+    <string name="plan_tab_shopping">Einkaufsliste</string>
+    <string name="plan_week_autofill">Woche füllen</string>
+    <string name="plan_empty_day">Noch nichts geplant.</string>
+    <string name="plan_add_meal">Mahlzeit hinzufügen</string>
+    <string name="plan_delete">Löschen</string>
+    <string name="plan_servings">%1$s Portionen</string>
+    <string name="plan_share_title">Einkaufsliste teilen</string>
+    <string name="plan_entry_button">Wochenplan &amp; Einkaufsliste</string>
+    <string name="plan_added">%1$s zum Plan hinzugefügt.</string>
+    <string name="plan_marked_eaten">%1$s ins Tagebuch übernommen.</string>
+    <string name="plan_autofill_done">%1$d Mahlzeiten automatisch geplant.</string>
+    <string name="plan_autofill_none">Alle Mahlzeiten dieser Woche sind schon geplant.</string>
+    <string name="plan_autofill_no_recipes">Speichere zuerst ein Rezept – dann kann die Woche automatisch gefüllt werden.</string>
+    <string name="plan_pick_title">Zu %1$s hinzufügen</string>
+    <string name="plan_pick_recipes">Meine Rezepte</string>
+    <string name="plan_pick_favorites">Meine Lebensmittel</string>
+    <string name="plan_pick_manual">Schnelleingabe</string>
+    <string name="plan_pick_name">Name</string>
+    <string name="plan_pick_kcal">kcal</string>
+    <string name="plan_pick_add">Hinzufügen</string>
+    <string name="plan_pick_empty">Noch keine Rezepte oder gespeicherten Lebensmittel. Nutze die Schnelleingabe unten.</string>
+    <string name="shop_title">Einkaufsliste</string>
+    <string name="shop_empty">Noch nichts auf der Liste. Plane Mahlzeiten mit Rezepten oder füge Dinge von Hand hinzu.</string>
+    <string name="shop_item_name">Artikel (z. B. Tomaten)</string>
+    <string name="shop_item_amount">Menge</string>
+    <string name="shop_add">Hinzufügen</string>
+    <string name="shop_fill_from_plan">Zutaten aus dem Plan übernehmen</string>
+    <string name="shop_clear_done">Erledigte entfernen</string>
+    <string name="shop_share">Liste teilen</string>
+    <string name="shop_share_empty">Die Einkaufsliste ist leer.</string>
+    <string name="shop_share_header">Einkaufsliste – Health Coach</string>
+    <string name="shop_filled_from_plan">Einkaufsliste aus dem Plan ergänzt.</string>
+
+    <!-- AI item confirmation -->
+    <string name="ai_items_logged">%1$d Produkte eingetragen.</string>
+    <string name="ai_items_planned">%1$d Produkte geplant.</string>
+    <string name="data_coach_items_ready">%1$d Produkte nachgeschlagen – bestätige sie in der Karte.</string>
+    <string name="items_dialog_title">Produkte bestätigen</string>
+    <string name="items_dialog_note">Aus Verlauf, Läden und Web nachgeschlagen. Prüfe die Portion und trage sie ein.</string>
+    <string name="items_confirm">%1$d eintragen</string>
+    <string name="items_grams">Portion (g)</string>
+    <string name="items_other">Anderes Produkt</string>
+    <string name="items_macros">%1$d kcal · P %2$d g · K %3$d g · F %4$d g</string>
+    <string name="items_source_history">Dein Verlauf</string>
+    <string name="items_source_cache">Schon bestätigt</string>
+    <string name="items_source_off">Open Food Facts</string>
+    <string name="items_source_web">Webseite</string>
+    <string name="items_source_estimate">KI-Schätzung</string>
+    <string name="items_estimate_hint">Kein Produkt gefunden – das ist eine Schätzung. Prüfe sie wenn möglich auf der Packung.</string>
+
+    <!-- Dashboard cards -->
+    <string name="dash_plan_title">Wochenplan</string>
+    <string name="dash_plan_text">Plane Mahlzeiten für die Woche und erstelle eine Einkaufsliste.</string>
+    <string name="dash_backup_stale_title">Backup</string>
+    <string name="dash_backup_never">Noch kein Backup. Sichere deine Daten, damit bei einem Handywechsel nichts verloren geht.</string>
+    <string name="dash_backup_stale">Letztes Backup vor %1$d Tagen. Tippe, um jetzt zu sichern.</string>
+
+    <!-- AI key help -->
+    <string name="ai_get_key">Kostenlosen Schlüssel holen (Google AI Studio)</string>
+    <string name="onb_ai_open_settings">Du kannst den Schlüssel auch später unter Einstellungen → KI-Verbindung eintragen.</string>
+
+    <!-- Shortcuts -->
+    <string name="shortcut_plan">Wochenplan</string>
+    <string name="shortcut_plan_long">Mahlzeiten für die Woche planen</string>
+</resources>

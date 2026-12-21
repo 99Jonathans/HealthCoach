@@ -102,6 +102,26 @@ class RemindersTest {
     }
 
     @Test
+    fun tomorrowDelayPointsToTomorrowAtTargetMinute() {
+        val target = 600
+        val d = Reminders.tomorrowDelay(target)
+        // At most 24 h + one minute (right after the target minute), at least one minute in the future.
+        assertTrue("delay=$d", d in 60_000L..(24 * 3600_000L + 61_000L))
+        val landed = LocalTime.now().plusNanos(d * 1_000_000L).let { it.hour * 60 + it.minute }
+        assertTrue("landed=$landed", landed == target || Math.floorMod(landed - target, 1440) <= 1 || Math.floorMod(target - landed, 1440) <= 1)
+    }
+
+    @Test
+    fun notificationIdsAreStablePerKind() {
+        assertEquals(77, Reminders.notificationId("water", "rem_water"))
+        assertEquals(78, Reminders.notificationId("evening", "rem_evening"))
+        assertEquals(79, Reminders.notificationId("planned", "rem_planned"))
+        assertEquals(80, Reminders.notificationId("workout", "rem_workout"))
+        assertEquals("rem_m1".hashCode(), Reminders.notificationId("meal", "rem_m1"))
+        assertEquals("rem_m2".hashCode(), Reminders.notificationId("meal", "rem_m2"))
+    }
+
+    @Test
     fun intOrFallsBackForMissingOrZero() {
         val t = Tokens(ctx)
         assertEquals(1020, t.intOr("rem_pt", 1020))

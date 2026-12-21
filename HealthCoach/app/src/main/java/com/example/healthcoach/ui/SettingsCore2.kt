@@ -34,6 +34,13 @@ fun AiSettingsCard(vm: MainViewModel) {
 
     AppCard(stringResource(R.string.set_ai_title), Purple) {
         Text(stringResource(R.string.set_ai_note), color = Muted, fontSize = 12.sp)
+        OutlinedButton(onClick = {
+            runCatching {
+                ctx.startActivity(
+                    android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://aistudio.google.com/app/apikey"))
+                )
+            }
+        }) { Text(stringResource(R.string.ai_get_key), fontSize = 12.sp) }
         Text(
             stringResource(if (ai.isCustom) R.string.set_ai_custom else R.string.set_ai_build),
             color = if (ai.isCustom) Blue else Muted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold

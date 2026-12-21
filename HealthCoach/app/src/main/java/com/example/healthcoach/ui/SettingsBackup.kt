@@ -7,38 +7,54 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.healthcoach.MainViewModel
 import com.example.healthcoach.R
 import com.example.healthcoach.data.AutoBackup
-import kotlinx.coroutines.delay
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
-import java.time.LocalDate
 
-/** Settings card: JSON backup, daily auto backup, restore (merge or replace) and CSV export. */
+/**
+ * Settings card: backup folder (e.g. Google Drive / folder on the phone), optional backup password,
+ * manual backup (.hcb archive with photos), daily auto backup, restore (merge or replace, encrypted files
+ * ask for the password), stale-backup hint and CSV/recipe export.
+ */
 @Composable
 fun BackupCard(vm: MainViewModel) {
     val ctx = LocalContext.current
     var confirm by remember { mutableStateOf<Uri?>(null) }
     val stamp = remember { LocalDate.now().toString() }
     val auto by vm.autoBackup.collectAsStateWithLifecycle()
-    var last by remember { mutableStateOf(AutoBackup.latest(ctx)?.lastModified()) }
-    var refresh by remember { mutableStateOf(0) }
-    LaunchedEffect(refresh) {
-        if (refresh > 0) { delay(1500); last = AutoBackup.latest(ctx)?.lastModified() }
-    }
-    val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+    val folder by vm.backupFolder.collectAsStateWithLifecycle()
+    val pwSet by vm.backupPasswordSet.collectAsStateWithLifecycle()
+    val lastMs by vm.lastBackupMs.collectAsStateWithLifecycle()
+    val needsPw by vm.restoreNeedsPassword.collectAsStateWithLifecycle()
+    var pwInput by remember { mutableStateOf("") }
+    var restorePw by remember { mutableStateOf("") }
+    var showPwDialog by remember { mutableStateOf(false) }
+    LaunchedEffect(needsPw) { if (needsPw) { restorePw = ""; showPwDialog = true } }
+    val folderLabel = folder?.takeIf { it.isNotBlank() }?.let { AutoBackup.folderName(ctx) ?: it }
+    val stale = lastMs == 0L || System.currentTimeMillis() - lastMs > 7L * 86_400_000L
+
+    val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         if (uri != null) vm.exportBackup(uri)
+    }
+    val tree = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) vm.setBackupFolder(uri)
     }
     val csv = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
         if (uri != null) vm.exportFoodCsv(uri)
@@ -56,37 +72,81 @@ fun BackupCard(vm: MainViewModel) {
         if (uri != null) vm.importRecipes(uri)
     }
     AppCard(stringResource(R.string.set_backup_title), Green) {
+        Text(stringResource(R.string.set_backup_note), color = Muted, fontSize = 12.sp)
+
+        // ---- folder that survives a phone change (SAF folder / cloud drive) ----
+        Text(stringResource(R.string.set_backup_folder_title), fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
         Text(
-            stringResource(R.string.set_backup_note),
-            color = Muted, fontSize = 12.sp
+            folderLabel?.let { stringResource(R.string.set_backup_folder_current, it) }
+                ?: stringResource(R.string.set_backup_folder_none),
+            color = if (folderLabel != null) Green else Muted, fontSize = 12.sp
         )
-        Button(onClick = { export.launch("healthcoach-backup-$stamp.json") }, Modifier.fillMaxWidth()) { Text(stringResource(R.string.set_backup_now)) }
+        OutlinedButton(onClick = { tree.launch(null) }, Modifier.fillMaxWidth()) {
+            Text(stringResource(R.string.set_backup_folder_choose))
+        }
+        if (folderLabel != null) {
+            TextButton(onClick = { vm.clearBackupFolder() }) { Text(stringResource(R.string.set_backup_folder_remove)) }
+        }
+        Text(stringResource(R.string.set_backup_folder_note), color = Muted, fontSize = 11.sp)
+
+        HorizontalDivider()
+
+        // ---- optional backup password ----
+        Text(stringResource(R.string.set_backup_pw_title), fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+        Text(
+            stringResource(if (pwSet) R.string.set_backup_pw_set else R.string.set_backup_pw_none),
+            color = if (pwSet) Green else Muted, fontSize = 12.sp
+        )
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(
+                pwInput, { pwInput = it.take(80) }, Modifier.weight(1f), singleLine = true,
+                label = { Text(stringResource(R.string.set_backup_pw_label), maxLines = 1) },
+                visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password)
+            )
+            TextButton(onClick = { vm.saveBackupPassword(pwInput); pwInput = "" }, enabled = pwInput.isNotBlank()) {
+                Text(stringResource(R.string.common_save))
+            }
+        }
+        if (pwSet) TextButton(onClick = { vm.saveBackupPassword("") }) { Text(stringResource(R.string.set_backup_pw_remove)) }
+        Text(stringResource(R.string.set_backup_pw_note), color = Muted, fontSize = 11.sp)
+
+        HorizontalDivider()
+
+        // ---- manual backup / restore ----
+        Button(onClick = { export.launch("healthcoach-backup-$stamp.hcb") }, Modifier.fillMaxWidth()) {
+            Text(stringResource(R.string.set_backup_now_zip))
+        }
         OutlinedButton(
-            onClick = { restore.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) },
+            onClick = { restore.launch(arrayOf("application/zip", "application/json", "application/octet-stream", "text/plain")) },
             Modifier.fillMaxWidth()
         ) { Text(stringResource(R.string.set_restore_from)) }
+
         HorizontalDivider()
+
+        // ---- daily automatic backup ----
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Column(Modifier.weight(1f)) {
                 Text(stringResource(R.string.set_auto_backup), fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                Text(stringResource(R.string.set_auto_backup_note), color = Muted, fontSize = 11.sp)
+                Text(stringResource(R.string.set_auto_backup_note_folder), color = Muted, fontSize = 11.sp)
             }
             Switch(auto, { vm.saveAutoBackup(it) })
         }
         Text(
-            last?.let {
-                stringResource(
-                    R.string.set_auto_backup_last,
-                    DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm").withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(it))
-                )
-            } ?: stringResource(R.string.set_auto_backup_never),
+            if (lastMs > 0L) stringResource(
+                R.string.set_auto_backup_last,
+                DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm").withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(lastMs))
+            ) else stringResource(R.string.set_auto_backup_never),
             color = Muted, fontSize = 11.sp
         )
-        OutlinedButton(
-            onClick = { vm.runAutoBackupNow(); refresh++ },
-            Modifier.fillMaxWidth(), enabled = auto
-        ) { Text(stringResource(R.string.set_auto_backup_now)) }
+        if (stale) Text(stringResource(R.string.set_backup_stale), color = Orange, fontSize = 11.sp)
+        OutlinedButton(onClick = { vm.runAutoBackupNow() }, Modifier.fillMaxWidth()) {
+            Text(stringResource(R.string.set_auto_backup_now))
+        }
+
         HorizontalDivider()
+
+        // ---- CSV / recipe export ----
         OutlinedButton(onClick = { csv.launch("healthcoach-food-$stamp.csv") }, Modifier.fillMaxWidth()) { Text(stringResource(R.string.set_export_food)) }
         OutlinedButton(onClick = { wcsv.launch("healthcoach-workouts-$stamp.csv") }, Modifier.fillMaxWidth()) { Text(stringResource(R.string.set_export_workouts)) }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -113,6 +173,38 @@ fun BackupCard(vm: MainViewModel) {
                     TextButton(onClick = { vm.restoreBackup(uri, replace = false); confirm = null }) {
                         Text(stringResource(R.string.set_restore_merge))
                     }
+                }
+            }
+        )
+    }
+    if (showPwDialog) {
+        AlertDialog(
+            onDismissRequest = { showPwDialog = false; restorePw = ""; vm.cancelRestorePassword() },
+            title = { Text(stringResource(R.string.set_backup_pw_dialog_title)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(stringResource(R.string.set_backup_pw_dialog_note), fontSize = 13.sp)
+                    OutlinedTextField(
+                        restorePw, { restorePw = it.take(80) }, Modifier.fillMaxWidth(), singleLine = true,
+                        label = { Text(stringResource(R.string.set_backup_pw_label), maxLines = 1) },
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password)
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val p = restorePw
+                        showPwDialog = false; restorePw = ""
+                        vm.submitRestorePassword(p)
+                    },
+                    enabled = restorePw.isNotBlank()
+                ) { Text(stringResource(R.string.common_ok)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showPwDialog = false; restorePw = ""; vm.cancelRestorePassword() }) {
+                    Text(stringResource(R.string.common_cancel))
                 }
             }
         )

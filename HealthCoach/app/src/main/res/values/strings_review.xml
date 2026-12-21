@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="review_title">Weekly review</string>
+    <string name="review_headline_strong">A strong week — keep the rhythm.</string>
+    <string name="review_headline_good">A solid base. A few small steps will make it better.</string>
+    <string name="review_headline_partial">Some days were tracked — consistency is the next win.</string>
+    <string name="review_headline_start">Your first week starts with one meal logged.</string>
+    <string name="review_empty_title">No data for the last 7 days yet.</string>
+    <string name="review_empty_text">Log food, training or sleep and your weekly review appears here.</string>
+    <string name="review_on_track">Everything is on track. Keep going.</string>
+    <string name="review_metric_logged">Days logged</string>
+    <string name="review_metric_kcal">Avg kcal</string>
+    <string name="review_metric_protein">Protein goal</string>
+    <string name="review_metric_workouts">Workouts</string>
+    <string name="review_metric_sleep">Avg sleep</string>
+    <string name="review_metric_weight">Weight</string>
+    <string name="review_value_days">%1$d / %2$d</string>
+    <string name="review_value_protein">%1$d / %2$d days</string>
+    <string name="review_value_workout">%1$d / %2$d</string>
+    <string name="review_value_weight">%1$s kg</string>
+    <string name="review_action_targets">Review targets</string>
+    <string name="review_action_plan">Plan the week</string>
+    <string name="review_action_train">Plan a workout</string>
+    <string name="review_action_sleep">Check bedtime</string>
+    <string name="review_action_protein">Plan protein meals</string>
+    <string name="review_action_hydrate">Check water goal</string>
+</resources>

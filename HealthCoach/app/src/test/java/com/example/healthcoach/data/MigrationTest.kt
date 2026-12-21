@@ -34,6 +34,13 @@ class MigrationTest {
                             "text TEXT NOT NULL, kcal INTEGER NOT NULL, protein INTEGER NOT NULL, carbs INTEGER NOT NULL, " +
                             "fat INTEGER NOT NULL, meal TEXT NOT NULL, fiber INTEGER NOT NULL, hcId TEXT)"
                     )
+                    db.execSQL(
+                        "CREATE TABLE daily (date TEXT NOT NULL, steps INTEGER NOT NULL, kcalBurned REAL NOT NULL, " +
+                            "avgHr INTEGER NOT NULL, minHr INTEGER NOT NULL, maxHr INTEGER NOT NULL, sleepMin INTEGER NOT NULL, " +
+                            "deepMin INTEGER NOT NULL, remMin INTEGER NOT NULL, lightMin INTEGER NOT NULL, awakeMin INTEGER NOT NULL, " +
+                            "PRIMARY KEY(date))"
+                    )
+                    db.execSQL("INSERT INTO daily VALUES ('2026-12-15', 5000, 2100.0, 62, 48, 120, 450, 90, 100, 260, 10)")
                     db.execSQL("INSERT INTO report (weekStart, createdTs, text) VALUES ('2026-12-01', 1, 'Old report')")
                     db.execSQL(
                         "INSERT INTO food (date, text, kcal, protein, carbs, fat, meal, fiber) " +
@@ -53,6 +60,7 @@ class MigrationTest {
                 MIGRATION_7_8.migrate(db)
                 MIGRATION_8_9.migrate(db)
                 MIGRATION_9_10.migrate(db)
+                MIGRATION_10_11.migrate(db)
                 db.setTransactionSuccessful()
             } finally {
                 db.endTransaction()
@@ -104,6 +112,29 @@ class MigrationTest {
                 assertEquals("1 bowl", c.getString(0))
                 assertEquals(60, c.getInt(1))
             }
+
+            // v11: new Health Connect metric columns default to 0, existing daily data stays.
+            db.query("SELECT steps, hrvMs, spo2, respRate, restingHr FROM daily WHERE date = '2026-12-15'").use { c ->
+                assertEquals(true, c.moveToFirst())
+                assertEquals(5000, c.getInt(0))
+                assertEquals(0.0, c.getDouble(1), 0.001)
+                assertEquals(0.0, c.getDouble(2), 0.001)
+                assertEquals(0.0, c.getDouble(3), 0.001)
+                assertEquals(0, c.getInt(4))
+            }
+            // v11 meal plan, shopping list and product cache tables work.
+            db.execSQL(
+                "INSERT INTO meal_plan (date, meal, name, servingsX100, kcal, protein, carbs, fat, fiber, grams, recipe, ingredients) " +
+                    "VALUES ('2026-12-21', 'lunch', 'Lentil soup', 100, 420, 24, 55, 9, 12, 0, '', '')"
+            )
+            db.execSQL("INSERT INTO shopping_item (name, amount, done, createdTs, fromPlan) VALUES ('Lentils', '200 g', 0, 1, 1)")
+            db.execSQL(
+                "INSERT INTO product_cache (name, brand, store, source, kcal100, protein100, carbs100, fat100, fiber100, sugar100, " +
+                    "sodium100, servingG, lastUsedTs) VALUES ('Bio Joghurt', 'Migros', 'Migros', 'web', 63, 4, 5, 3.5, 0, 5, 50, 150, 1)"
+            )
+            db.query("SELECT COUNT(*) FROM meal_plan").use { c -> assertEquals(true, c.moveToFirst()); assertEquals(1, c.getInt(0)) }
+            db.query("SELECT COUNT(*) FROM shopping_item").use { c -> assertEquals(true, c.moveToFirst()); assertEquals(1, c.getInt(0)) }
+            db.query("SELECT COUNT(*) FROM product_cache").use { c -> assertEquals(true, c.moveToFirst()); assertEquals(1, c.getInt(0)) }
         } finally {
             helper.close()
             ctx.deleteDatabase(name)

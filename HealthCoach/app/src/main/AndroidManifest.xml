@@ -4,6 +4,8 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Exact reminder times (meal, water, workout, evening check, rest timer, fasting goal) -->
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <!-- Lets the user exempt the app from battery optimization (needed on HyperOS/MIUI for the hourly sync) -->
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="android.permission.CAMERA" />
@@ -15,6 +17,10 @@
     <uses-permission android:name="android.permission.health.READ_EXERCISE" />
     <uses-permission android:name="android.permission.health.READ_WEIGHT" />
     <uses-permission android:name="android.permission.health.READ_BODY_FAT" />
+    <uses-permission android:name="android.permission.health.READ_HEART_RATE_VARIABILITY" />
+    <uses-permission android:name="android.permission.health.READ_OXYGEN_SATURATION" />
+    <uses-permission android:name="android.permission.health.READ_RESPIRATORY_RATE" />
+    <uses-permission android:name="android.permission.health.READ_RESTING_HEART_RATE" />
     <uses-permission android:name="android.permission.health.READ_HEALTH_DATA_IN_BACKGROUND" />
     <uses-permission android:name="android.permission.health.WRITE_NUTRITION" />
     <uses-permission android:name="android.permission.health.WRITE_HYDRATION" />
@@ -82,11 +88,27 @@
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/file_paths" />
         </provider>
 
-        <!-- rest timer notification: Skip action -->
+        <!-- rest timer notification: Skip action and exact end alarm -->
         <receiver android:name=".notify.RestTimerReceiver" android:exported="false" />
 
-        <!-- evening check actions: one-tap snack logging and snooze -->
+        <!-- exact reminder alarms (meal, water, planned meal, workout, evening check) -->
+        <receiver android:name=".notify.ReminderAlarmReceiver" android:exported="false" />
+
+        <!-- evening check / reminder actions: one-tap snack logging, snooze, skip -->
         <receiver android:name=".notify.ReminderActionReceiver" android:exported="false" />
+
+        <!-- exact alarm when the fasting goal is reached -->
+        <receiver android:name=".notify.FastGoalReceiver" android:exported="false" />
+
+        <!-- restores all alarms after reboot, app update or time zone change -->
+        <receiver android:name=".notify.BootReceiver" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+            </intent-filter>
+        </receiver>
 
         <!-- home-screen widget -->
         <receiver android:name=".widget.HealthWidgetReceiver" android:exported="true" android:label="@string/widget_label">

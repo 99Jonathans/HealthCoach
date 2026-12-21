@@ -6,9 +6,11 @@ import android.net.Uri
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -273,6 +275,96 @@ class BackupTest {
         assertTrue(!img.exists() && !f.exists() && !p.exists())
         val t = Tokens(ctx)
         assertTrue(t.str("profile") == null && t.str("ai_key") == null && t.long("t_kcal") == 0L)
+    }
+
+    @Test
+    fun archiveBackupRoundTripIncludesPhotosAndIsDetectedAsZip() = runBlocking {
+        seed()
+        val bytes = byteArrayOf(1, 2, 3, 4, 5, 6, 7, 42)
+        val photo = File(ctx.filesDir, "chat_images/meal-photo.jpg").apply { parentFile?.mkdirs(); writeBytes(bytes) }
+        val threadId = dao.allThreads().single().id
+        dao.addChat(Chat(role = "user", content = "Lunch photo", ts = 1700000008000L, context = "nutrition", threadId = threadId, imagePath = photo.absolutePath))
+        val file = File(ctx.cacheDir, "backup-archive.hcb")
+        file.delete()
+
+        val msg = Backup.exportAny(ctx, Uri.fromFile(file))
+        assertTrue(msg.isNotBlank())
+        assertTrue(file.exists() && file.length() > 0)
+        val raw = file.readBytes()
+        assertTrue(BackupArchive.isZip(raw))
+        // Deleting the photo and wiping everything must not lose data or the photo.
+        photo.delete()
+        runBlocking(Dispatchers.IO) { AppDb.get(ctx).clearAllTables() }
+        clearPrefs()
+
+        Backup.restoreAny(ctx, Uri.fromFile(file), replace = true, password = null)
+
+        assertEquals(3, dao.allFood().size)
+        val restoredPath = dao.allChats().first { it.content == "Lunch photo" }.imagePath
+        assertNotNull(restoredPath)
+        val restored = File(restoredPath!!)
+        assertTrue(restored.exists())
+        assertArrayEquals(bytes, restored.readBytes())
+    }
+
+    @Test
+    fun encryptedArchiveAsksForPasswordAndRejectsWrongOne() = runBlocking {
+        seed()
+        Tokens(ctx).put("backup_pw", "s3cret!")
+        val file = File(ctx.cacheDir, "backup-locked.hcb")
+        file.delete()
+        Backup.exportAny(ctx, Uri.fromFile(file))
+        val (json, _) = BackupArchive.readZip(file.readBytes())!!
+        assertTrue(BackupCrypto.isEncrypted(json))
+        assertTrue(!json.contains("Oats"))
+
+        runBlocking(Dispatchers.IO) { AppDb.get(ctx).clearAllTables() }
+        Tokens(ctx).put("backup_pw", "")
+        try {
+            Backup.restoreAny(ctx, Uri.fromFile(file), replace = true, password = null)
+            fail("expected BackupPasswordRequired")
+        } catch (e: BackupPasswordRequired) { /* ask the user for the password */ }
+        try {
+            Backup.restoreAny(ctx, Uri.fromFile(file), replace = true, password = "wrong")
+            fail("expected wrong password error")
+        } catch (e: BackupPasswordRequired) {
+            fail("a wrong password must not trigger another password prompt")
+        } catch (e: IllegalArgumentException) {
+            assertTrue(e.message!!.isNotBlank())
+        }
+
+        Backup.restoreAny(ctx, Uri.fromFile(file), replace = true, password = "s3cret!")
+        assertEquals(3, dao.allFood().size)
+        assertEquals(8000L, dao.allDaily().single().steps)
+    }
+
+    @Test
+    fun encryptedPlainJsonBackupUsesEnvelopeAndRoundTrips() = runBlocking {
+        seed()
+        Tokens(ctx).put("backup_pw", "pw-123")
+        val file = File(ctx.cacheDir, "backup-locked.json")
+        file.delete()
+        Backup.exportAny(ctx, Uri.fromFile(file))
+        val text = file.readText()
+        assertTrue(BackupCrypto.isEncrypted(text))
+        assertTrue(!text.contains("Oats"))
+        runBlocking(Dispatchers.IO) { AppDb.get(ctx).clearAllTables() }
+        Backup.restoreAny(ctx, Uri.fromFile(file), replace = false, password = "pw-123")
+        assertEquals(3, dao.allFood().size)
+    }
+
+    @Test
+    fun replaceRestoreKeepsBackupFolderAndPassword() = runBlocking {
+        seed()
+        Tokens(ctx).put("backup_tree", "content://tree/test-backups")
+        Tokens(ctx).put("backup_pw", "pw-123")
+        val file = File(ctx.cacheDir, "backup-keep.json")
+        file.delete()
+        Backup.exportAny(ctx, Uri.fromFile(file))
+        Backup.restoreAny(ctx, Uri.fromFile(file), replace = true, password = "pw-123")
+        val t = Tokens(ctx)
+        assertEquals("content://tree/test-backups", t.str("backup_tree"))
+        assertEquals("pw-123", t.str("backup_pw"))
     }
 
     @Test

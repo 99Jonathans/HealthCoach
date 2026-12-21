@@ -1,6 +1,7 @@
 package com.example.healthcoach.notify
 
 import android.Manifest
+import android.app.AlarmManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -13,11 +14,6 @@ import android.media.RingtoneManager
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
-import androidx.work.CoroutineWorker
-import androidx.work.ExistingWorkPolicy
-import androidx.work.OneTimeWorkRequestBuilder
-import androidx.work.WorkManager
-import androidx.work.WorkerParameters
 import com.example.healthcoach.R
 import com.example.healthcoach.ui.MainActivity
 import kotlinx.coroutines.CoroutineScope
@@ -31,7 +27,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import java.util.concurrent.TimeUnit
 import kotlin.math.ceil
 import kotlin.math.max
 
@@ -97,7 +92,7 @@ object RestTimer {
                 val left = ceil((endAtMs - System.currentTimeMillis()) / 1000.0).toInt().coerceAtLeast(0)
                 if (left <= 0) {
                     _state.value = null
-                    // The end worker replaces the countdown with the "rest finished" notification.
+                    // The exact end alarm replaces the countdown with the "rest finished" notification.
                     _done.tryEmit(Unit)
                     return@launch
                 }
@@ -108,13 +103,14 @@ object RestTimer {
     }
 }
 
-/** Notification with a live countdown and a Skip action. */
+/** Notification with a live countdown and a Skip action, plus an exact alarm for the end. */
 object RestTimerNotifier {
     const val CHANNEL = "rest_timer"
     const val CHANNEL_DONE = "rest_timer_done"
     const val NOTIF_ID = 88
-    private const val WORK = "rest_timer_end"
     const val ACTION_SKIP = "com.example.healthcoach.action.REST_TIMER_SKIP"
+    const val ACTION_END = "com.example.healthcoach.action.REST_TIMER_END"
+    private const val REQ_END = 4
 
     fun canNotify(ctx: Context): Boolean =
         Build.VERSION.SDK_INT < 33 ||
@@ -200,33 +196,50 @@ object RestTimerNotifier {
             .addAction(0, ctx.getString(R.string.notify_rest_skip), skip)
             .build()
         nm.notify(NOTIF_ID, notification)
-        scheduleEndCancel(ctx, endAtMs)
+        scheduleEnd(ctx, endAtMs)
     }
 
     fun cancel(ctx: Context) {
         ctx.getSystemService(NotificationManager::class.java)?.cancel(NOTIF_ID)
-        WorkManager.getInstance(ctx).cancelUniqueWork(WORK)
+        cancelEnd(ctx)
     }
 
-    /** Clears the notification at the end even if the app process was killed in the meantime. */
-    private fun scheduleEndCancel(ctx: Context, endAtMs: Long) {
-        val delayMs = max(0L, endAtMs - System.currentTimeMillis())
-        val req = OneTimeWorkRequestBuilder<RestTimerEndWorker>()
-            .setInitialDelay(delayMs, TimeUnit.MILLISECONDS)
-            .build()
-        WorkManager.getInstance(ctx).enqueueUniqueWork(WORK, ExistingWorkPolicy.REPLACE, req)
+    private fun endIntent(ctx: Context): Intent =
+        Intent(ctx, RestTimerReceiver::class.java).setAction(ACTION_END)
+
+    /** Fires at the end even if the app process was killed in the meantime (exact alarm, inexact fallback). */
+    private fun scheduleEnd(ctx: Context, endAtMs: Long) {
+        val am = ctx.getSystemService(AlarmManager::class.java) ?: return
+        val pi = PendingIntent.getBroadcast(
+            ctx, REQ_END, endIntent(ctx), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val at = max(System.currentTimeMillis() + 50, endAtMs)
+        try {
+            if (Build.VERSION.SDK_INT >= 31 && !am.canScheduleExactAlarms()) am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
+            else am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
+        } catch (e: SecurityException) {
+            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
+        }
+    }
+
+    private fun cancelEnd(ctx: Context) {
+        val am = ctx.getSystemService(AlarmManager::class.java) ?: return
+        val pi = PendingIntent.getBroadcast(
+            ctx, REQ_END, endIntent(ctx), PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
+        ) ?: return
+        am.cancel(pi)
+        pi.cancel()
     }
 }
 
 class RestTimerReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action == RestTimerNotifier.ACTION_SKIP) RestTimer.skip(context)
-    }
-}
-
-class RestTimerEndWorker(ctx: Context, p: WorkerParameters) : CoroutineWorker(ctx, p) {
-    override suspend fun doWork(): Result {
-        RestTimerNotifier.showDone(applicationContext)
-        return Result.success()
+        when (intent.action) {
+            RestTimerNotifier.ACTION_SKIP -> RestTimer.skip(context)
+            RestTimerNotifier.ACTION_END -> {
+                // If the app is still alive the ticker already finished; the notification must ring either way.
+                RestTimerNotifier.showDone(context.applicationContext)
+            }
+        }
     }
 }

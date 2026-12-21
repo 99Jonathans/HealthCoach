@@ -20,8 +20,8 @@ android {
         applicationId = "com.example.healthcoach"
         minSdk = 28
         targetSdk = 35
-        versionCode = 2
-        versionName = "1.1"
+        versionCode = 3
+        versionName = "1.2"
         buildConfigField("String", "STRAVA_CLIENT_ID", "\"${p("STRAVA_CLIENT_ID")}\"")
         buildConfigField("String", "STRAVA_CLIENT_SECRET", "\"${p("STRAVA_CLIENT_SECRET")}\"")
         buildConfigField("String", "WITHINGS_CLIENT_ID", "\"${p("WITHINGS_CLIENT_ID")}\"")
@@ -35,10 +35,30 @@ android {
     kotlinOptions { jvmTarget = "17" }
     packaging { resources.excludes += "/META-INF/{AL2.0,LGPL2.1}" }
     testOptions { unitTests.isIncludeAndroidResources = true }
+
+    // Release signing: set HC_KEYSTORE, HC_KEYSTORE_PASSWORD, HC_KEY_ALIAS, HC_KEY_PASSWORD
+    // (never commit the keystore). Without them a release build stays unsigned.
+    val ksPath = System.getenv("HC_KEYSTORE").orEmpty()
+    signingConfigs {
+        if (ksPath.isNotBlank()) create("release") {
+            storeFile = file(ksPath)
+            storePassword = System.getenv("HC_KEYSTORE_PASSWORD")
+            keyAlias = System.getenv("HC_KEY_ALIAS")
+            keyPassword = System.getenv("HC_KEY_PASSWORD")
+        }
+    }
+    buildTypes {
+        getByName("release") {
+            isMinifyEnabled = false
+            signingConfig = signingConfigs.findByName("release")
+        }
+    }
 }
 
 dependencies {
     implementation("androidx.core:core-ktx:1.15.0")
+    // SAF folder access for backups that survive a phone change (user-chosen folder / cloud drive)
+    implementation("androidx.documentfile:documentfile:1.0.1")
     implementation("androidx.activity:activity-compose:1.9.3")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")

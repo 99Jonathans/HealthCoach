@@ -12,7 +12,9 @@ data class Product(
     val name: String, val kcal100: Double, val protein100: Double, val carbs100: Double, val fat100: Double,
     val servingG: Int?, val fiber100: Double = 0.0,
     /** optional secondary nutrients per 100 g: sugar in g, sodium in mg */
-    val sugar100: Double = 0.0, val sodium100: Double = 0.0
+    val sugar100: Double = 0.0, val sodium100: Double = 0.0,
+    /** brand without the "(brand)" suffix of [name], empty when unknown */
+    val brand: String = ""
 )
 
 object OpenFoodFacts {
@@ -40,7 +42,8 @@ object OpenFoodFacts {
             n["proteins_100g"].dbl() ?: 0.0, n["carbohydrates_100g"].dbl() ?: 0.0, n["fat_100g"].dbl() ?: 0.0,
             p["serving_quantity"].dbl()?.roundToInt()?.takeIf { it > 0 },
             fiber100 = n["fiber_100g"].dbl() ?: 0.0,
-            sugar100 = n["sugars_100g"].dbl() ?: 0.0, sodium100 = sodiumMg(n)
+            sugar100 = n["sugars_100g"].dbl() ?: 0.0, sodium100 = sodiumMg(n),
+            brand = brand.orEmpty()
         )
     }
 
@@ -61,7 +64,8 @@ object OpenFoodFacts {
                 n["proteins_100g"].dbl() ?: 0.0, n["carbohydrates_100g"].dbl() ?: 0.0, n["fat_100g"].dbl() ?: 0.0,
                 p["serving_quantity"].dbl()?.roundToInt()?.takeIf { it > 0 },
                 fiber100 = n["fiber_100g"].dbl() ?: 0.0,
-                sugar100 = n["sugars_100g"].dbl() ?: 0.0, sodium100 = sodiumMg(n)
+                sugar100 = n["sugars_100g"].dbl() ?: 0.0, sodium100 = sodiumMg(n),
+                brand = brand.orEmpty()
             )
         } ?: emptyList()
     }

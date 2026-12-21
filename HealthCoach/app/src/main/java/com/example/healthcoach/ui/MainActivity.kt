@@ -50,10 +50,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // The app is always dark, so keep light status/navigation icons even when the phone uses a light theme.
+        // Follow the system light/dark mode: dark background -> light icons, light background -> dark icons.
         enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
-            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+            statusBarStyle = SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
         )
         handleIntent(intent)
         setContent { AppTheme { Root(vm) } }
@@ -84,7 +84,7 @@ class MainActivity : ComponentActivity() {
                     vm.requestPhoto()
                     vm.requestTab(1)
                 }
-                intent.getStringExtra("action")?.let { vm.requestAction(it) }
+                intent.getStringExtra("action")?.let { if (it == "plan") vm.openPlan() else vm.requestAction(it) }
                 if (intent.hasExtra("tab")) vm.requestTab(intent.getIntExtra("tab", 0))
                 intent.getStringExtra("persona")?.let { vm.setCoachContext(it) }
             }
@@ -122,6 +122,8 @@ fun Root(vm: MainViewModel) {
     val persona by vm.coachContext.collectAsStateWithLifecycle()
     val onboarded by vm.onboarded.collectAsStateWithLifecycle()
     val pendingTab by vm.pendingTab.collectAsStateWithLifecycle()
+    val planOpen by vm.planOpen.collectAsStateWithLifecycle()
+    val pendingItems by vm.pendingItems.collectAsStateWithLifecycle()
     LaunchedEffect(pendingTab) { pendingTab?.let { tab = it; showSettings = false; vm.consumeTab() } }
     // After a wipe or a replayed intro, finish on the Today tab, not on the old Settings screen.
     LaunchedEffect(onboarded) { if (!onboarded) { showSettings = false; tab = 0 } }
@@ -150,13 +152,22 @@ fun Root(vm: MainViewModel) {
         return
     }
 
+    // Full-screen weekly meal plan & shopping list (opened from Today, Nutrition or the app shortcut).
+    if (planOpen) {
+        Box(Modifier.fillMaxSize().background(AppGradient)) {
+            MealPlanScreen(vm, onBack = { vm.closePlan() })
+            pendingItems?.let { PendingItemsDialog(vm) }
+        }
+        return
+    }
+
     /** "Ask Coach" buttons: open the Coach tab with the matching persona. */
     fun askCoach(context: String) { vm.setCoachContext(context); showSettings = false; tab = TAB_COACH }
 
     Box(Modifier.fillMaxSize().background(AppGradient)) {
     Scaffold(
         containerColor = Color.Transparent,
-        contentColor = TextPrimary,
+        contentColor = MaterialTheme.colorScheme.onBackground,
         snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
             Column {
@@ -208,5 +219,6 @@ fun Root(vm: MainViewModel) {
             }
         }
     }
+    pendingItems?.let { PendingItemsDialog(vm) }
     }
 }

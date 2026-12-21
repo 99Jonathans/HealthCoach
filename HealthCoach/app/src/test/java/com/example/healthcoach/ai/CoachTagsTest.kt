@@ -102,8 +102,10 @@ class CoachTagsTest {
     fun promptRequiresGramsAndAllMacrosForFood() = runBlocking {
         val p = coach.buildSystemPrompt("nutrition", null, actions = true)
         assertTrue(p.contains("\"grams\""))
-        assertTrue(p.contains("ALWAYS include \"grams\", \"protein\", \"carbs\" and \"fat\""))
-        assertTrue(p.contains("Never log only calories"))
+        assertTrue(p.contains("<item>"))
+        assertTrue(p.contains("\"estKcal\"") && p.contains("\"estProtein\"") && p.contains("\"estCarbs\"") && p.contains("\"estFat\""))
+        assertTrue(p.contains("Never emit <food> tags"))
+        assertTrue(p.contains("Do NOT log guessed calories directly"))
     }
 
     @Test

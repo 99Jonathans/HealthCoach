@@ -1,0 +1,140 @@
+package com.example.healthcoach.data
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class FoodLookupTest {
+    private fun candidate(
+        name: String, brand: String = "", store: String = "", source: String = LOOKUP_SOURCE_OFF,
+        kcal: Double = 100.0, protein: Double = 10.0, carbs: Double = 10.0, fat: Double = 3.0
+    ) = LookupCandidate(
+        name = name, brand = brand, store = store, source = source, kcal100 = kcal,
+        protein100 = protein, carbs100 = carbs, fat100 = fat
+    )
+
+    @Test
+    fun canonicalStoreRecognisesSwissRetailers() {
+        assertEquals("Migros", FoodLookup.canonicalStore("Migros Bio Joghurt Natur"))
+        assertEquals("Coop", FoodLookup.canonicalStore("COOP Prix Garantie Reis"))
+        assertEquals("Denner", FoodLookup.canonicalStore("denner.ch"))
+        assertEquals("", FoodLookup.canonicalStore("Bio Joghurt Natur"))
+        assertEquals("Migros", FoodLookup.canonicalStore("migros.ch"))
+        assertEquals("migros.ch", FoodLookup.retailerDomain("Migros"))
+    }
+
+    @Test
+    fun nameScoreRewardsExactAndCompoundMatches() {
+        val exact = FoodLookup.nameScore("Bio Joghurt Natur", "Bio Joghurt Natur")
+        val compound = FoodLookup.nameScore("Joghurt", "Biojoghurt Natur 3.5%")
+        val unrelated = FoodLookup.nameScore("Bio Joghurt Natur", "Vollkornbrot")
+        assertTrue(exact > 0.85)
+        assertTrue("compound=$compound", compound > 0.4)
+        assertTrue(unrelated < 0.05)
+    }
+
+    @Test
+    fun rankingPrefersHistoryAndBrandMatchOverEstimate() {
+        val q = LookupQuery("Bio Joghurt Natur", brand = "Migros", grams = 150, estKcal = 110, estProtein = 7, estCarbs = 8, estFat = 4)
+        val history = candidate("Bio Joghurt Natur", source = LOOKUP_SOURCE_HISTORY, kcal = 63.0, protein = 4.0, carbs = 5.0, fat = 3.5)
+        val offOther = candidate("Joghurt Natur", brand = "Andere Marke", kcal = 60.0)
+        val offMigros = candidate("Bio Joghurt Natur 3.5%", brand = "Migros", store = "Migros", kcal = 64.0)
+        val est = FoodLookup.estimateCandidate(q)!!
+        val ranked = FoodLookup.rankCandidates(q, listOf(offOther, est, offMigros, history))
+        assertTrue(ranked.first().name.startsWith("Bio Joghurt Natur"))
+        assertTrue(ranked.first().source == LOOKUP_SOURCE_HISTORY || ranked.first().source == LOOKUP_SOURCE_OFF)
+        assertTrue(ranked.drop(1).any { it.source == LOOKUP_SOURCE_HISTORY && it.name == "Bio Joghurt Natur" })
+        assertTrue(ranked.last().source == LOOKUP_SOURCE_ESTIMATE)
+        // A real product always outranks the estimate.
+        assertEquals(LOOKUP_SOURCE_ESTIMATE, ranked.last().source)
+    }
+
+    @Test
+    fun estimateIsOnlyReturnedWhenNothingRealExists() {
+        val q = LookupQuery("Mystery Bar", grams = 50, estKcal = 200, estProtein = 10, estCarbs = 20, estFat = 8)
+        val ranked = FoodLookup.rankCandidates(q, listOf(FoodLookup.estimateCandidate(q)!!))
+        assertEquals(1, ranked.size)
+        assertEquals(LOOKUP_SOURCE_ESTIMATE, ranked.first().source)
+        assertEquals(400.0, ranked.first().kcal100, 0.01)
+    }
+
+    @Test
+    fun historyConvertsToPer100g() {
+        val f = Food(date = "2026-12-20", text = "Oats", kcal = 150, protein = 5, carbs = 27, fat = 3, grams = 50)
+        val c = FoodLookup.fromHistory(f)!!
+        assertEquals(300.0, c.kcal100, 0.01)
+        assertEquals(10.0, c.protein100, 0.01)
+        assertEquals(54.0, c.carbs100, 0.01)
+        assertEquals(6.0, c.fat100, 0.01)
+        // Unknown weight cannot be scaled -> no candidate.
+        assertNull(FoodLookup.fromHistory(f.copy(grams = 0)))
+        assertNull(FoodLookup.fromHistory(f.copy(planned = true)))
+    }
+
+    @Test
+    fun recalcScalesToPortionAndKeepsAlternatives() {
+        val a = candidate("A", kcal = 200.0, protein = 20.0, carbs = 10.0, fat = 8.0)
+        val b = candidate("B", brand = "Coop")
+        val q = LookupQuery("A", grams = 100)
+        val base = FoodMatch(query = q, date = "2026-12-20", meal = "lunch", planned = false, chosen = a, alternatives = listOf(b), grams = 150, kcal = 0, protein = 0, carbs = 0, fat = 0)
+        assertEquals(0, base.chosenIndex)
+        assertEquals(2, base.all.size)
+        // Switch to the alternative: it becomes the chosen product, the old one moves to the alternatives.
+        val m = FoodLookup.select(base, b)
+        assertEquals(150, m.grams)
+        assertEquals("B (Coop)", m.displayName)
+        assertEquals(150, m.kcal)
+        assertEquals(15, m.protein)
+        assertEquals(0, m.chosenIndex)
+        assertEquals(2, m.all.size)
+        // Switching back works and keeps both products selectable.
+        val back = FoodLookup.select(m, a)
+        assertEquals("A", back.displayName)
+        assertEquals(300, back.kcal)
+        assertEquals(2, back.all.size)
+    }
+
+    @Test
+    fun parseNutritionFromGermanPage() {
+        val text = """
+            Migros Bio Joghurt Natur
+            Nährwerte pro 100 g
+            Brennwert 260 kJ / 62 kcal
+            Fett 3.5 g
+            davon gesättigte Fettsäuren 2.3 g
+            Kohlenhydrate 4.8 g
+            davon Zucker 4.8 g
+            Ballaststoffe 0 g
+            Eiweiss 3.4 g
+            Salz 0.14 g
+        """.trimIndent()
+        val n = FoodLookup.parseNutritionFromText(text)
+        assertNotNull(n)
+        assertEquals(62.0, n!!.kcal100, 0.01)
+        assertEquals(3.5, n.fat100, 0.01)
+        assertEquals(4.8, n.carbs100, 0.01)
+        assertEquals(3.4, n.protein100, 0.01)
+        assertEquals(4.8, n.sugar100, 0.01)
+        assertEquals(56.0, n.sodium100, 0.5)
+    }
+
+    @Test
+    fun parseNutritionRejectsMissingOrImplausibleData() {
+        assertNull(FoodLookup.parseNutritionFromText("Kein Produkt, nur Text."))
+        // 900 kcal but only 1 g fat/carbs/protein is not plausible.
+        assertNull(FoodLookup.parseNutritionFromText("Energie 900 kcal Fett 1 g Kohlenhydrate 1 g Eiweiss 1 g"))
+        // kJ only is converted.
+        val n = FoodLookup.parseNutritionFromText("Energy 1046 kJ Fat 10 g Carbohydrates 20 g Protein 15 g")
+        assertNotNull(n)
+        assertEquals(250.0, n!!.kcal100, 1.0)
+    }
+
+    @Test
+    fun isEncryptedSanityForLookupConstants() {
+        assertFalse(LOOKUP_SOURCE_CACHE == LOOKUP_SOURCE_OFF)
+        assertEquals("Migros", FoodLookup.canonicalStore("Bio Joghurt Migros"))
+    }
+}

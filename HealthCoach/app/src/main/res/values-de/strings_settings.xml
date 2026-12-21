@@ -94,4 +94,23 @@
     <string name="set_evening_reminders">Abend-Check</string>
     <string name="set_evening_reminders_note">Tagesstand mit Snack-Vorschlag aus deiner Vergangenheit und was noch offen ist</string>
     <string name="set_evening_time">Uhrzeit Abend-Check</string>
+    <string name="set_backup_folder_title">Backup-Ordner</string>
+    <string name="set_backup_folder_none">Nicht gewählt – Sicherungen bleiben in Android/data und gehen beim Deinstallieren verloren.</string>
+    <string name="set_backup_folder_current">✓ Ordner: %1$s</string>
+    <string name="set_backup_folder_choose">Backup-Ordner wählen (z. B. Google Drive)</string>
+    <string name="set_backup_folder_remove">Ordner entfernen</string>
+    <string name="set_backup_folder_note">Sicherungen landen in diesem Ordner (auch Cloud-Ordner wie Google Drive oder ein Ordner auf dem Handy). Chat-Fotos sind enthalten, damit sie einen Handywechsel oder eine Deinstallation überstehen.</string>
+    <string name="set_backup_pw_title">Backup-Passwort (optional)</string>
+    <string name="set_backup_pw_none">Kein Passwort gesetzt – Sicherungen sind nicht verschlüsselt.</string>
+    <string name="set_backup_pw_set">✓ Passwort gesetzt (verborgen)</string>
+    <string name="set_backup_pw_label">Passwort</string>
+    <string name="set_backup_pw_note">Das Passwort wird verschlüsselt auf diesem Handy gespeichert und nie in eine Sicherung geschrieben. Du brauchst es, um eine verschlüsselte Sicherung auf einem neuen Handy wiederherzustellen.</string>
+    <string name="set_backup_pw_remove">Passwort entfernen</string>
+    <string name="set_backup_now_zip">Jetzt sichern (.hcb, inkl. Fotos)</string>
+    <string name="set_backup_stale">Deine letzte Sicherung fehlt oder ist älter als 7 Tage. Sichere jetzt, damit ein Handywechsel keine Daten verliert.</string>
+    <string name="set_backup_pw_dialog_title">Backup-Passwort eingeben</string>
+    <string name="set_backup_pw_dialog_note">Diese Sicherung ist verschlüsselt. Gib das Passwort ein, das du beim Erstellen gesetzt hast.</string>
+    <string name="set_backup_saved_archive">Sicherung im gewählten Ordner gespeichert (mit Fotos).</string>
+    <string name="data_backup_wrong_password">Falsches Backup-Passwort. Bitte erneut versuchen.</string>
+    <string name="set_auto_backup_note_folder">Speichert täglich eine Sicherung: in deinen gewählten Ordner (.hcb mit Fotos) oder in Android/data/com.example.healthcoach/files/backups. Die neuesten 7 Dateien bleiben erhalten.</string>
 </resources>

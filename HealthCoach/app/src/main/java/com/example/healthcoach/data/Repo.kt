@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.glance.appwidget.updateAll
 import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.permission.HealthPermission
+import androidx.health.connect.client.records.ExerciseSessionRecord
 import androidx.health.connect.client.records.HydrationRecord
 import androidx.health.connect.client.records.MealType
 import androidx.health.connect.client.records.NutritionRecord
@@ -92,6 +93,58 @@ object HcExport {
             val id = w.hcId ?: return
             client(ctx)?.deleteRecords(HydrationRecord::class, listOf(id), emptyList())
         } catch (ex: CancellationException) { throw ex } catch (ex: Exception) { }
+    }
+
+    // ---- optional: write manually logged workouts back to Health Connect ----
+    val WRITE_WORKOUTS = setOf(HealthPermission.getWritePermission(ExerciseSessionRecord::class))
+
+    /** Maps a workout type/name to a Health Connect exercise type (pure helper). */
+    fun exerciseTypeFor(w: Workout): Int {
+        val key = (w.type + " " + w.name).lowercase()
+        return when {
+            listOf("weight", "strength", "kraft", "push", "pull", "legs", "gym", "bench", "squat", "deadlift").any { it in key } ->
+                ExerciseSessionRecord.EXERCISE_TYPE_STRENGTH_TRAINING
+            listOf("run", "lauf", "jog").any { it in key } -> ExerciseSessionRecord.EXERCISE_TYPE_RUNNING
+            listOf("walk", "spazier", "gehen").any { it in key } -> ExerciseSessionRecord.EXERCISE_TYPE_WALKING
+            listOf("ride", "bike", "rad", "velo").any { it in key } -> ExerciseSessionRecord.EXERCISE_TYPE_BIKING
+            listOf("hike", "wander").any { it in key } -> ExerciseSessionRecord.EXERCISE_TYPE_HIKING
+            listOf("hiit", "interval").any { it in key } -> ExerciseSessionRecord.EXERCISE_TYPE_HIGH_INTENSITY_INTERVAL_TRAINING
+            listOf("yoga").any { it in key } -> ExerciseSessionRecord.EXERCISE_TYPE_YOGA
+            listOf("swim", "schwimm").any { it in key } -> ExerciseSessionRecord.EXERCISE_TYPE_SWIMMING_POOL
+            else -> ExerciseSessionRecord.EXERCISE_TYPE_OTHER_WORKOUT
+        }
+    }
+
+    /**
+     * Writes manual workouts (source "manual", duration > 0) to Health Connect once.
+     * Returns the number of written sessions, or null when Health Connect or the permission is missing.
+     */
+    suspend fun pushWorkouts(ctx: Context): Int? {
+        return try {
+            if (HealthConnectClient.getSdkStatus(ctx) != HealthConnectClient.SDK_AVAILABLE) return null
+            val c = HealthConnectClient.getOrCreate(ctx)
+            if (!c.permissionController.getGrantedPermissions().containsAll(WRITE_WORKOUTS)) return null
+            val dao = AppDb.get(ctx).dao()
+            val t = Tokens(ctx)
+            val done = t.str("hc_exported_workouts").orEmpty().split(',').mapNotNull { it.trim().toLongOrNull() }.toMutableSet()
+            val zone = ZoneId.systemDefault()
+            var count = 0
+            for (w in dao.allWorkoutsList()) {
+                if (w.source != "manual" || w.durationMin <= 0 || w.id in done) continue
+                val start = Instant.ofEpochMilli(w.startTs)
+                val end = start.plusSeconds(w.durationMin * 60L)
+                val rec = ExerciseSessionRecord(
+                    startTime = start, startZoneOffset = zone.rules.getOffset(start),
+                    endTime = end, endZoneOffset = zone.rules.getOffset(end),
+                    exerciseType = exerciseTypeFor(w), title = w.name.take(80), notes = w.description.take(500)
+                )
+                c.insertRecords(listOf(rec))
+                done += w.id
+                count++
+            }
+            if (count > 0) t.put("hc_exported_workouts", done.joinToString(","))
+            count
+        } catch (ex: CancellationException) { throw ex } catch (ex: Exception) { null }
     }
 }
 

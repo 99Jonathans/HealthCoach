@@ -9,6 +9,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.DirectionsWalk
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.MonitorWeight
@@ -45,6 +48,8 @@ import com.example.healthcoach.Targets
 import com.example.healthcoach.data.TargetAdjustment
 import com.example.healthcoach.data.TargetAdjustmentReason
 import com.example.healthcoach.data.Tokens
+import com.example.healthcoach.data.ReviewActionType
+import com.example.healthcoach.data.buildWeeklyReview
 import com.example.healthcoach.data.parseWorkout
 import com.example.healthcoach.data.suggestTargetAdjustment
 import com.example.healthcoach.data.weeklyRecap
@@ -86,6 +91,8 @@ fun DashboardScreen(vm: MainViewModel, onNavigate: (Int) -> Unit, onOpenSettings
     val weekWater by vm.weekWater.collectAsStateWithLifecycle()
     val waterGoal by vm.waterGoal.collectAsStateWithLifecycle()
     val sleepGoal by vm.sleepGoal.collectAsStateWithLifecycle()
+    val workoutGoal by vm.workoutGoal.collectAsStateWithLifecycle()
+    val lastBackup by vm.lastBackupMs.collectAsStateWithLifecycle()
     var showReports by remember { mutableStateOf(false) }
 
     val ctx = LocalContext.current
@@ -142,6 +149,14 @@ fun DashboardScreen(vm: MainViewModel, onNavigate: (Int) -> Unit, onOpenSettings
     val recap = remember(weekFood, weekWater, workouts, daily, targets, waterGoal, todayStr) {
         weeklyRecap(today, weekFood, weekWater, workouts, daily, targets.protein, waterGoal)
     }
+    val review = remember(weekFood, weekWater, workouts, daily, body, targets, waterGoal, workoutGoal, sleepGoal, todayStr) {
+        buildWeeklyReview(
+            today, weekFood, weekWater, workouts, daily, body, targets.kcal, targets.protein,
+            waterGoal, workoutGoal, sleepGoal.toLong()
+        )
+    }
+    val backupDays = if (lastBackup > 0L) ((System.currentTimeMillis() - lastBackup) / 86_400_000L).toInt() else null
+    val hasAnyData = food.isNotEmpty() || workouts.isNotEmpty() || reports.isNotEmpty()
 
     PullToRefreshBox(isRefreshing = syncing, onRefresh = { vm.sync() }, modifier = Modifier.fillMaxSize()) {
         LazyColumn(
@@ -174,6 +189,21 @@ fun DashboardScreen(vm: MainViewModel, onNavigate: (Int) -> Unit, onOpenSettings
                     Row(Modifier.padding(start = 14.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(stringResource(R.string.dash_bg_warning), Modifier.weight(1f), fontSize = 13.sp, color = Warn)
                         TextButton(onClick = onOpenSettings) { Text(stringResource(R.string.dash_fix)) }
+                    }
+                }
+            }
+
+            // Stale-backup hint: reminds the user when the last backup is too old or missing altogether.
+            if (hasAnyData && (backupDays == null || backupDays >= 7)) item {
+                AppCard(stringResource(R.string.dash_backup_stale_title), Gold, onClick = onOpenSettings) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Icon(Icons.Filled.CloudUpload, null, tint = Gold, modifier = Modifier.size(20.dp))
+                        Text(
+                            if (backupDays == null) stringResource(R.string.dash_backup_never)
+                            else stringResource(R.string.dash_backup_stale, backupDays),
+                            fontSize = 13.sp, modifier = Modifier.weight(1f)
+                        )
+                        Icon(Icons.Filled.ChevronRight, null, tint = Muted, modifier = Modifier.size(18.dp))
                     }
                 }
             }
@@ -272,6 +302,29 @@ fun DashboardScreen(vm: MainViewModel, onNavigate: (Int) -> Unit, onOpenSettings
                         if (reports.isNotEmpty()) TextButton(onClick = { showReports = true }) { Text(stringResource(R.string.dash_all_reports, reports.size)) }
                     }
                 }
+            }
+
+            // Weekly plan & shopping list entry
+            item {
+                AppCard(stringResource(R.string.dash_plan_title), Gold, onClick = { vm.openPlan() }, enterIndex = 2) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Icon(Icons.Filled.CalendarMonth, null, tint = Gold, modifier = Modifier.size(22.dp))
+                        Text(stringResource(R.string.dash_plan_text), fontSize = 13.sp, modifier = Modifier.weight(1f))
+                        Icon(Icons.Filled.ChevronRight, null, tint = Muted, modifier = Modifier.size(18.dp))
+                    }
+                }
+            }
+
+            // Offline weekly review with concrete one-tap actions
+            item {
+                WeeklyReviewCard(review, onAction = { type ->
+                    when (type) {
+                        ReviewActionType.ADJUST_TARGETS -> onOpenSettings()
+                        ReviewActionType.PLAN_MEALS, ReviewActionType.PROTEIN -> vm.openPlan()
+                        ReviewActionType.TRAIN -> onNavigate(2)
+                        ReviewActionType.SLEEP, ReviewActionType.HYDRATE -> onNavigate(3)
+                    }
+                })
             }
 
             // Week at a glance (offline, no AI)

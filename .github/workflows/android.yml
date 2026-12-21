@@ -22,3 +22,5 @@ jobs:
           gradle-version: '8.9'
       - name: Unit tests and debug build
         run: gradle :app:test :app:assembleDebug --no-daemon --console=plain
+      - name: Release build (unsigned unless signing secrets are set)
+        run: gradle :app:assembleRelease --no-daemon --console=plain

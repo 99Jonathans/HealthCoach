@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="review_title">Wochenrückblick</string>
+    <string name="review_headline_strong">Starke Woche — bleib im Rhythmus.</string>
+    <string name="review_headline_good">Solide Basis. Mit kleinen Schritten wird es noch besser.</string>
+    <string name="review_headline_partial">Einige Tage erfasst — Beständigkeit ist der nächste Gewinn.</string>
+    <string name="review_headline_start">Deine erste Woche beginnt mit einer erfassten Mahlzeit.</string>
+    <string name="review_empty_title">Noch keine Daten für die letzten 7 Tage.</string>
+    <string name="review_empty_text">Erfasse Essen, Training oder Schlaf, dann erscheint hier dein Wochenrückblick.</string>
+    <string name="review_on_track">Alles im Plan. Weiter so.</string>
+    <string name="review_metric_logged">Tage erfasst</string>
+    <string name="review_metric_kcal">Ø kcal</string>
+    <string name="review_metric_protein">Proteinziel</string>
+    <string name="review_metric_workouts">Trainings</string>
+    <string name="review_metric_sleep">Ø Schlaf</string>
+    <string name="review_metric_weight">Gewicht</string>
+    <string name="review_value_days">%1$d / %2$d</string>
+    <string name="review_value_protein">%1$d / %2$d Tage</string>
+    <string name="review_value_workout">%1$d / %2$d</string>
+    <string name="review_value_weight">%1$s kg</string>
+    <string name="review_action_targets">Ziele prüfen</string>
+    <string name="review_action_plan">Woche planen</string>
+    <string name="review_action_train">Training planen</string>
+    <string name="review_action_sleep">Schlafenszeit prüfen</string>
+    <string name="review_action_protein">Proteinreiche Mahlzeiten planen</string>
+    <string name="review_action_hydrate">Wasserziel prüfen</string>
+</resources>

@@ -85,7 +85,7 @@
     <string name="data_coach_water_logged">💧 Wasser eingetragen: +%1$d ml</string>
     <string name="data_coach_workout_logged">🏋 Training eingetragen: %1$s</string>
     <string name="data_coach_workout_minutes">" (%1$d min)"</string>
-    <string name="data_ai_no_key">Kein KI-Schlüssel konfiguriert. Füge AI_API_KEY in local.properties hinzu und baue die App neu.</string>
+    <string name="data_ai_no_key">Kein KI-Schlüssel konfiguriert. Trage ihn in den Einstellungen → KI-Verbindung ein (oder AI_API_KEY in local.properties setzen und neu bauen).</string>
     <string name="data_ai_rate_limit">Die KI bekommt gerade zu viele Anfragen. Warte ein paar Sekunden und tippe auf Erneut versuchen.</string>
     <string name="data_ai_bad_key">Die KI hat deinen API-Schlüssel abgelehnt. Prüfe AI_API_KEY in local.properties.</string>
     <string name="data_ai_service_trouble">Der KI-Dienst hat gerade Probleme. Tippe gleich auf Erneut versuchen.</string>
@@ -95,7 +95,7 @@
     <string name="data_ai_rejected">Die KI hat die Anfrage abgelehnt: %1$s</string>
     <string name="data_ai_timed_out">Zeitüberschreitung bei der KI. Tippe gleich auf Erneut versuchen.</string>
     <string name="data_ai_generic">Etwas ist schiefgelaufen: %1$s</string>
-    <string name="data_ai_no_key_short">Kein AI_API_KEY in local.properties gesetzt. Füge ihn hinzu und baue die App neu.</string>
+    <string name="data_ai_no_key_short">Noch kein KI-Schlüssel. Öffne Einstellungen → KI-Verbindung für einen kostenlosen Schlüssel (oder AI_API_KEY in local.properties setzen und neu bauen).</string>
 
     <!-- SyncManager / HealthConnectSource -->
     <string name="data_sync_hc_ok">Health Connect ✓ %1$d</string>

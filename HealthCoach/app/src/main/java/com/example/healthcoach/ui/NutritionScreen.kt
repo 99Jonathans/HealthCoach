@@ -27,6 +27,7 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.QrCodeScanner
@@ -128,6 +129,7 @@ fun NutritionScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: 
         when (pendingAction) {
             "label" -> { labelMenu = true; vm.consumeAction() }
             "water" -> { vm.addWaterToday(250); vm.consumeAction() }
+            "add_food" -> { fabSheet = true; vm.consumeAction() }
         }
     }
 
@@ -238,6 +240,16 @@ fun NutritionScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: 
         ) {
             item { DateBar(date, today, { vm.shiftDay(-1) }, { vm.shiftDay(1) }, { vm.goToToday() }) }
             item { WeekStrip(date, today, kcalByDay) { vm.selectDate(it) } }
+            item {
+                OutlinedButton(
+                    onClick = { vm.openPlan() }, Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)
+                ) {
+                    Icon(Icons.Filled.CalendarMonth, null, tint = Gold, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(stringResource(R.string.plan_entry_button), fontSize = 13.sp)
+                }
+            }
             item {
                 Surface(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable { showSearch = true },

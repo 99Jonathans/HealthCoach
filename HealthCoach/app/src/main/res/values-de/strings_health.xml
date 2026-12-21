@@ -81,4 +81,19 @@
         <item quantity="one">Bei diesem Tempo: Ziel in ca. %1$d Woche</item>
         <item quantity="other">Bei diesem Tempo: Ziel in ca. %1$d Wochen</item>
     </plurals>
+    <string name="health_vitals">ERHOLUNGSWERTE</string>
+    <string name="health_vitals_sub">Neueste Werte aus Health Connect</string>
+    <string name="health_vitals_ms">%1$d ms</string>
+    <string name="health_vitals_spo2">Sauerstoff</string>
+    <string name="health_vitals_percent">%1$d %%</string>
+    <string name="health_vitals_resp">Atmung</string>
+    <string name="health_vitals_per_min">%1$d /min</string>
+    <string name="health_vitals_rhr">Ruhepuls</string>
+    <string name="health_vitals_bpm">%1$d bpm</string>
+    <string name="health_vitals_hint">Noch keine Werte. Erlaube HRV, Sauerstoff, Atemfrequenz und Ruhepuls bei den Health-Connect-Quellen und synchronisiere mit deiner Uhr.</string>
+    <string name="health_hc_workout_title">Trainings nach Health Connect schreiben</string>
+    <string name="health_hc_workout_note">%1$d manuell erfasste Trainings bereit.</string>
+    <string name="health_hc_workout_button">Schreiben</string>
+    <string name="health_hc_workout_done">%1$d Trainings nach Health Connect geschrieben.</string>
+    <string name="health_hc_workout_no_perm">Die Schreibberechtigung für Health Connect fehlt.</string>
 </resources>

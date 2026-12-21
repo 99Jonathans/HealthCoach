@@ -23,6 +23,7 @@ import java.io.File
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
+import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 
 data class Connections(
@@ -93,6 +94,20 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val openPhoto = MutableStateFlow(false)
     /** One-off action requests from shortcuts/notifications: "label" opens the label sheet, "water" logs 250 ml. */
     val pendingAction = MutableStateFlow<String?>(null)
+
+    // ---- meal plan, shopping list, backup folder, AI item confirmation ----
+    val planOpen = MutableStateFlow(false)
+    val planWeekStart = MutableStateFlow(weekStart(LocalDate.now()))
+    val planEntries = planWeekStart.flatMapLatest { ws -> dao.planBetween(ws.toString(), ws.plusDays(6).toString()) }.state(emptyList())
+    val shopping = dao.shopping().state(emptyList())
+    /** Food items the AI resolved; the user confirms them before anything is logged. */
+    val pendingItems = MutableStateFlow<List<FoodMatch>?>(null)
+    val backupFolder = MutableStateFlow(tokens.str("backup_tree"))
+    val backupPasswordSet = MutableStateFlow(!tokens.str("backup_pw").isNullOrBlank())
+    val lastBackupMs = MutableStateFlow(AutoBackup.lastMs(ctx))
+    /** True after a restore tried to open an encrypted backup without the right password. */
+    val restoreNeedsPassword = MutableStateFlow(false)
+    private var pendingRestore: Pair<Uri, Boolean>? = null
 
     // ---- coach ----
     val coachContext = MutableStateFlow("general")
@@ -354,12 +369,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         sendJob = viewModelScope.launch {
             thinking.value = true
             streaming.value = null
+            pendingItems.value = null
             var threadId = 0L
             try {
                 threadId = resolveThread()
                 if (threadId == 0L) return@launch
                 if (!prepare(threadId)) return@launch
-                coach.reply(threadId, ctxId, meal, styleOf(ctxId), { partial -> streaming.value = coach.stripTags(partial) }, dateOverride)
+                coach.reply(
+                    threadId, ctxId, meal, styleOf(ctxId), { partial -> streaming.value = coach.stripTags(partial) }, dateOverride,
+                    onItems = { items -> pendingItems.value = items }
+                )
                 targets.value = readTargets() // the coach may have changed targets
             } catch (e: CancellationException) {
                 val partial = streaming.value
@@ -602,9 +621,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private fun viewedDateOverride(): String? =
         selectedDate.value.takeIf { it != LocalDate.now() }?.toString()
 
-    // AI photo logging: the <food> tags in the reply do the actual logging (answer lives in the Dietitian thread)
+    // AI photo logging: the AI names <item> products, the app looks them up and shows the confirmation card.
     fun logPhoto(uri: Uri, meal: String? = null) = viewModelScope.launch {
         busy.value = ctx.getString(R.string.data_analysing_meal)
+        pendingItems.value = null
         try {
             val path = withContext(Dispatchers.IO) { ImageUtil.saveJpeg(ctx, uri) }
             if (path == null) { messages.tryEmit(ctx.getString(R.string.data_could_not_read_photo)); return@launch }
@@ -612,11 +632,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             autoTitle(thread, ctx.getString(R.string.data_meal_photo_title))
             val reply = coach.ask(
                 "\uD83D\uDCF7 " + ctx.getString(R.string.data_photo_of_meal), "nutrition", thread, meal, imagePath = path,
-                style = styleOf("nutrition"), dateOverride = viewedDateOverride()
+                style = styleOf("nutrition"), dateOverride = viewedDateOverride(),
+                onItems = { items -> pendingItems.value = items }
             )
             val logged = reply?.lines()?.filter { it.startsWith("\u2705") }.orEmpty()
+            val pending = pendingItems.value
             messages.tryEmit(
                 when {
+                    pending != null && pending.isNotEmpty() -> ctx.getString(R.string.data_coach_items_ready, pending.size)
                     logged.isNotEmpty() -> logged.joinToString(" \u00B7 ")
                     reply != null -> ctx.getString(R.string.data_photo_analysed_see_chat)
                     else -> ctx.getString(R.string.data_photo_analysis_failed)
@@ -747,6 +770,159 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         )
     }
 
+    // ---- weekly meal plan + shopping list ----
+    fun openPlan() { planOpen.value = true }
+    fun closePlan() { planOpen.value = false }
+    fun shiftPlanWeek(delta: Int) { planWeekStart.value = planWeekStart.value.plusWeeks(delta.toLong()) }
+    fun planWeekToday() { planWeekStart.value = weekStart(LocalDate.now()) }
+
+    private suspend fun addShoppingFromRecipe(text: String) {
+        val parsed = parseRecipeIngredients(text)
+        if (parsed.isEmpty()) return
+        val existing = dao.allShopping().filter { !it.done }.map { it.name.lowercase() }.toSet()
+        val now = System.currentTimeMillis()
+        parsed.forEach { ing ->
+            if (ing.name.lowercase() !in existing) dao.addShopping(ShoppingItem(name = ing.name, amount = ing.amount, createdTs = now, fromPlan = true))
+        }
+    }
+
+    /** Adds [portions] servings of a saved recipe to the plan and its ingredients to the shopping list. */
+    fun addPlanFromRecipe(r: SavedRecipe, date: LocalDate, meal: String, portions: Double = 1.0) = viewModelScope.launch {
+        val s = r.scaled(portions)
+        dao.addPlan(
+            PlanEntry(
+                date = date.toString(), meal = normalizeMeal(meal) ?: meal, name = r.name,
+                servingsX100 = (portions * 100).roundToInt(), kcal = s.kcal, protein = s.protein, carbs = s.carbs,
+                fat = s.fat, fiber = s.fiber, recipe = r.name, ingredients = r.text
+            )
+        )
+        addShoppingFromRecipe(r.text)
+        messages.tryEmit(ctx.getString(R.string.plan_added, r.name))
+    }
+
+    /** Adds a food (favorite, recipe or custom entry) to the plan on [date] for [meal]. */
+    fun addPlanEntry(
+        name: String, kcal: Int, protein: Int, carbs: Int, fat: Int, fiber: Int = 0, grams: Int = 0,
+        date: LocalDate, meal: String
+    ) = viewModelScope.launch {
+        val n = name.trim().take(80)
+        if (n.isBlank() || kcal <= 0 && protein <= 0) return@launch
+        dao.addPlan(
+            PlanEntry(
+                date = date.toString(), meal = normalizeMeal(meal) ?: meal, name = n, kcal = kcal.coerceAtLeast(0),
+                protein = protein.coerceAtLeast(0), carbs = carbs.coerceAtLeast(0), fat = fat.coerceAtLeast(0),
+                fiber = fiber.coerceAtLeast(0), grams = grams.coerceIn(0, 5000)
+            )
+        )
+    }
+
+    fun deletePlanEntry(p: PlanEntry) = viewModelScope.launch { dao.deletePlan(p.id) }
+
+    /** Moves a planned entry into the diary as eaten on the same date and meal. */
+    fun planEntryEaten(p: PlanEntry) = viewModelScope.launch {
+        Repo.addFood(
+            ctx,
+            Food(
+                date = p.date, text = p.name, kcal = p.kcal, protein = p.protein, carbs = p.carbs, fat = p.fat,
+                fiber = p.fiber, meal = p.meal, grams = p.grams, planned = false
+            )
+        )
+        dao.deletePlan(p.id)
+        messages.tryEmit(ctx.getString(R.string.plan_marked_eaten, p.name))
+    }
+
+    /** Changes the servings of a plan entry (0.5, 1, 2 ...) and rescales its values. */
+    fun updatePlanServings(p: PlanEntry, servings: Double) = viewModelScope.launch {
+        val base = p.servingsX100.coerceAtLeast(1)
+        val factor = servings / (base / 100.0)
+        fun s(v: Int) = (v * factor).roundToInt()
+        dao.restorePlan(
+            listOf(
+                p.copy(
+                    servingsX100 = (servings * 100).roundToInt(), kcal = s(p.kcal), protein = s(p.protein),
+                    carbs = s(p.carbs), fat = s(p.fat), fiber = s(p.fiber), grams = s(p.grams)
+                )
+            )
+        )
+    }
+
+    /** Fills empty lunch and dinner slots of the shown week with recipes (or stops when none exist). */
+    fun autoFillPlanWeek() = viewModelScope.launch {
+        val ws = planWeekStart.value
+        val existing = dao.planBetween(ws.toString(), ws.plusDays(6).toString()).first()
+        val today = LocalDate.now()
+        val list = recipes.value
+        if (list.isEmpty()) { messages.tryEmit(ctx.getString(R.string.plan_autofill_no_recipes)); return@launch }
+        var added = 0
+        for (i in 0..6) {
+            val d = ws.plusDays(i.toLong())
+            if (d.isBefore(today)) continue
+            val dayEntries = existing.filter { it.date == d.toString() }
+            for (meal in listOf("lunch", "dinner")) {
+                if (dayEntries.any { it.meal == normalizeMeal(meal) }) continue
+                val pick = list[Math.floorMod(d.dayOfYear * 2 + meal.hashCode(), list.size)]
+                val s = pick.scaled(1.0)
+                dao.addPlan(
+                    PlanEntry(
+                        date = d.toString(), meal = meal, name = pick.name, servingsX100 = 100, kcal = s.kcal,
+                        protein = s.protein, carbs = s.carbs, fat = s.fat, fiber = s.fiber, recipe = pick.name, ingredients = pick.text
+                    )
+                )
+                addShoppingFromRecipe(pick.text)
+                added++
+            }
+        }
+        messages.tryEmit(if (added > 0) ctx.getString(R.string.plan_autofill_done, added) else ctx.getString(R.string.plan_autofill_none))
+    }
+
+    fun toggleShopping(s: ShoppingItem) = viewModelScope.launch { dao.setShoppingDone(s.id, !s.done) }
+    fun addShoppingItem(name: String, amount: String = "") = viewModelScope.launch {
+        val n = name.trim().take(60)
+        if (n.isBlank()) return@launch
+        dao.addShopping(ShoppingItem(name = n, amount = amount.trim().take(20), createdTs = System.currentTimeMillis()))
+    }
+    fun deleteShoppingItem(s: ShoppingItem) = viewModelScope.launch { dao.deleteShopping(s.id) }
+    fun clearDoneShopping() = viewModelScope.launch { dao.clearDoneShopping() }
+    /** Adds the ingredients of every planned recipe of the shown week to the shopping list. */
+    fun fillShoppingFromPlan() = viewModelScope.launch {
+        val ws = planWeekStart.value
+        val entries = dao.planBetween(ws.toString(), ws.plusDays(6).toString()).first()
+        entries.forEach { if (it.ingredients.isNotBlank()) addShoppingFromRecipe(it.ingredients) }
+        messages.tryEmit(ctx.getString(R.string.shop_filled_from_plan))
+    }
+
+    // ---- AI item confirmation (looked-up products, not guessed calories) ----
+    fun pendingItemGrams(index: Int, grams: Int) {
+        val list = pendingItems.value ?: return
+        val m = list.getOrNull(index) ?: return
+        pendingItems.value = list.toMutableList().also { it[index] = FoodLookup.recalc(m, grams.coerceIn(1, 5000), m.chosen) }
+    }
+    fun pendingItemChoose(index: Int, candidate: LookupCandidate) {
+        val list = pendingItems.value ?: return
+        val m = list.getOrNull(index) ?: return
+        pendingItems.value = list.toMutableList().also { it[index] = FoodLookup.select(m, candidate) }
+    }
+    fun confirmPendingItems() = viewModelScope.launch {
+        val list = pendingItems.value ?: return@launch
+        pendingItems.value = null
+        if (list.isEmpty()) return@launch
+        var planned = 0
+        list.forEach { m ->
+            Repo.addFood(
+                ctx,
+                Food(
+                    date = m.date, text = m.displayName, kcal = m.kcal, protein = m.protein, carbs = m.carbs, fat = m.fat,
+                    fiber = m.fiber, sugar = m.sugar, sodium = m.sodium, meal = normalizeMeal(m.meal) ?: m.meal,
+                    grams = m.grams, planned = m.planned
+                )
+            )
+            if (m.planned) planned++
+            FoodLookup.remember(ctx, dao, m.chosen)
+        }
+        messages.tryEmit(ctx.getString(if (planned == list.size) R.string.ai_items_planned else R.string.ai_items_logged, list.size))
+    }
+    fun dismissPendingItems() { pendingItems.value = null }
+
     // ---- training ----
     fun logWorkout(name: String, minutes: Int, kcal: Int, notes: String, daysAgo: Int) = viewModelScope.launch {
         val nowMs = System.currentTimeMillis()
@@ -802,13 +978,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun voiceLog(text: String) = viewModelScope.launch {
         busy.value = ctx.getString(R.string.data_voice_logging, text.take(40))
+        pendingItems.value = null
         try {
             val thread = ensureThread("nutrition")
             autoTitle(thread, text)
-            val reply = coach.ask(text, "nutrition", thread, null, style = styleOf("nutrition"), dateOverride = viewedDateOverride())
+            val reply = coach.ask(
+                text, "nutrition", thread, null, style = styleOf("nutrition"), dateOverride = viewedDateOverride(),
+                onItems = { items -> pendingItems.value = items }
+            )
             val logged = reply?.lines()?.filter { it.startsWith("\u2705") }.orEmpty()
+            val pending = pendingItems.value
             messages.tryEmit(
                 when {
+                    pending != null && pending.isNotEmpty() -> ctx.getString(R.string.data_coach_items_ready, pending.size)
                     logged.isNotEmpty() -> logged.joinToString(" \u00B7 ")
                     reply != null -> ctx.getString(R.string.data_voice_heard, text.take(40))
                     else -> ctx.getString(R.string.data_voice_ai_unreachable)
@@ -819,9 +1001,42 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Writes a backup (ZIP with photos when the target ends in .hcb/.zip, encrypted when a backup password is set). */
     fun exportBackup(uri: Uri) = viewModelScope.launch {
-        messages.tryEmit(try { Backup.exportJson(ctx, uri) } catch (e: Exception) { ctx.getString(R.string.data_backup_failed, e.message?.take(100).orEmpty()) })
+        val msg = try {
+            Backup.exportAny(ctx, uri).also {
+                // A manual export counts as a backup: clears the "no backup yet" hint on Today and Settings.
+                tokens.put("auto_backup_last", System.currentTimeMillis())
+                lastBackupMs.value = AutoBackup.lastMs(ctx)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            ctx.getString(R.string.data_backup_failed, e.message?.take(100).orEmpty())
+        }
+        messages.tryEmit(msg)
+        lastBackupMs.value = AutoBackup.lastMs(ctx)
     }
+    fun setBackupFolder(uri: Uri) {
+        try { AutoBackup.setFolder(ctx, uri) } catch (e: Exception) { messages.tryEmit(ctx.getString(R.string.data_backup_failed, e.message?.take(100).orEmpty())) }
+        backupFolder.value = tokens.str("backup_tree")
+    }
+    fun clearBackupFolder() {
+        AutoBackup.clearFolder(ctx)
+        backupFolder.value = tokens.str("backup_tree")
+    }
+    fun saveBackupPassword(pw: String) {
+        val p = pw.trim()
+        tokens.put("backup_pw", p)
+        backupPasswordSet.value = p.isNotEmpty()
+    }
+    /** Called from the restore dialog when the picker selected an encrypted backup. */
+    fun submitRestorePassword(pw: String) {
+        val p = pendingRestore ?: return
+        restoreNeedsPassword.value = false
+        restoreBackup(p.first, p.second, pw)
+    }
+    fun cancelRestorePassword() { pendingRestore = null; restoreNeedsPassword.value = false }
     fun exportFoodCsv(uri: Uri) = viewModelScope.launch {
         messages.tryEmit(try { Backup.exportFoodCsv(ctx, uri) } catch (e: Exception) { ctx.getString(R.string.data_export_failed, e.message?.take(100).orEmpty()) })
     }
@@ -834,9 +1049,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun importRecipes(uri: Uri) = viewModelScope.launch {
         messages.tryEmit(try { Backup.importRecipesJson(ctx, uri) } catch (e: Exception) { ctx.getString(R.string.data_recipe_import_failed, e.message?.take(100).orEmpty()) })
     }
-    fun restoreBackup(uri: Uri, replace: Boolean = false) = viewModelScope.launch {
+    fun restoreBackup(uri: Uri, replace: Boolean = false, password: String? = null) = viewModelScope.launch {
+        var askPassword = false
         val msg = try {
-            val result = Backup.restoreJson(ctx, uri, replace)
+            val pw = password?.takeIf { it.isNotBlank() } ?: tokens.str("backup_pw")?.takeIf { it.isNotBlank() }
+            val result = Backup.restoreAny(ctx, uri, replace, pw)
+            pendingRestore = null
             reloadFromTokens()
             if (replace) {
                 activeThread.value = 0
@@ -849,8 +1067,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             dao.activeFastNow()?.let { FastReminder.schedule(ctx, it) }
             dataEpoch.value += 1
             result
-        } catch (e: Exception) { ctx.getString(R.string.data_restore_failed, e.message?.take(100).orEmpty()) }
-        messages.tryEmit(msg)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: BackupPasswordRequired) {
+            pendingRestore = uri to replace
+            restoreNeedsPassword.value = true
+            askPassword = true
+            ""
+        } catch (e: Exception) {
+            ctx.getString(R.string.data_restore_failed, e.message?.take(100).orEmpty())
+        }
+        if (!askPassword) messages.tryEmit(msg)
     }
 
     /** Deletes every table, setting and local file and shows the onboarding again. */
@@ -887,6 +1114,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         autoBackup.value = AutoBackup.enabled(ctx)
         recipes.value = recipesGet(tokens.str("recipes_json"))
         chatStyles.value = listOf("general", "nutrition", "training", "health").associateWith { tokens.str("style_$it") ?: "normal" }
+        backupFolder.value = tokens.str("backup_tree")?.takeIf { it.isNotBlank() }
+        backupPasswordSet.value = !tokens.str("backup_pw").isNullOrBlank()
+        lastBackupMs.value = AutoBackup.lastMs(ctx)
     }
 
     fun saveAutoBackup(on: Boolean) {
@@ -895,7 +1125,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         AutoBackup.schedule(ctx)
     }
     fun runAutoBackupNow() = viewModelScope.launch {
-        messages.tryEmit(try { AutoBackup.run(ctx) } catch (e: Exception) { ctx.getString(R.string.data_backup_failed, e.message?.take(100).orEmpty()) })
+        messages.tryEmit(
+            try {
+                AutoBackup.run(ctx).also { lastBackupMs.value = AutoBackup.lastMs(ctx) }
+            } catch (e: Exception) {
+                ctx.getString(R.string.data_backup_failed, e.message?.take(100).orEmpty())
+            }
+        )
+        lastBackupMs.value = AutoBackup.lastMs(ctx)
     }
 
     // ---- body ----

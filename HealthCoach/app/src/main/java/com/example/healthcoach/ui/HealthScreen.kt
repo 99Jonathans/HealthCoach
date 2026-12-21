@@ -1,6 +1,7 @@
 package com.example.healthcoach.ui
 
 import android.content.Context
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -22,9 +23,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.health.connect.client.PermissionController
 import com.example.healthcoach.MainViewModel
 import com.example.healthcoach.R
 import com.example.healthcoach.data.BmiCategory
+import com.example.healthcoach.data.Daily
+import com.example.healthcoach.data.HcExport
+import kotlinx.coroutines.launch
 import com.example.healthcoach.data.bmi
 import com.example.healthcoach.data.bmiCategory
 import com.example.healthcoach.data.healthyWeightRange
@@ -69,6 +74,62 @@ private fun ScoreBar(label: String, value: Int, max: Int, color: Color, trailing
             modifier = Modifier.fillMaxWidth().height(5.dp), color = color, trackColor = color.copy(alpha = 0.16f),
             strokeCap = StrokeCap.Round, drawStopIndicator = {}
         )
+    }
+}
+
+@Composable
+private fun VitalCell(label: String, value: String, modifier: Modifier = Modifier) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(label, color = Muted, fontSize = 11.sp, maxLines = 1)
+        Text(value, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+    }
+}
+
+/** Newest HRV, oxygen, respiratory rate and resting heart rate from Health Connect, plus optional workout write-back. */
+@Composable
+private fun VitalsCard(vm: MainViewModel, daily: List<Daily>) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val c by vm.connections.collectAsStateWithLifecycle()
+    val workouts by vm.allWorkouts.collectAsStateWithLifecycle()
+    val hrvDay = daily.firstOrNull { it.hrvMs > 0.0 }
+    val spo2Day = daily.firstOrNull { it.spo2 > 0.0 }
+    val respDay = daily.firstOrNull { it.respRate > 0.0 }
+    val rhrDay = daily.firstOrNull { it.restingHr > 0L }
+    val any = hrvDay != null || spo2Day != null || respDay != null || rhrDay != null
+    val manual = workouts.count { it.source == "manual" && it.durationMin > 0 }
+    val push: suspend () -> Unit = {
+        val n = HcExport.pushWorkouts(ctx)
+        vm.say(if (n == null) ctx.getString(R.string.health_hc_workout_no_perm) else ctx.getString(R.string.health_hc_workout_done, n))
+    }
+    val permLauncher = rememberLauncherForActivityResult(PermissionController.createRequestPermissionResultContract()) { res ->
+        if (res.containsAll(HcExport.WRITE_WORKOUTS)) scope.launch { push() }
+        else vm.say(ctx.getString(R.string.health_hc_workout_no_perm))
+    }
+    AppCard(stringResource(R.string.health_vitals), Gold) {
+        Text(stringResource(R.string.health_vitals_sub), color = Muted, fontSize = 11.sp)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            VitalCell("HRV", hrvDay?.let { stringResource(R.string.health_vitals_ms, it.hrvMs.roundToInt()) } ?: "\u2014", Modifier.weight(1f))
+            VitalCell(stringResource(R.string.health_vitals_spo2), spo2Day?.let { stringResource(R.string.health_vitals_percent, it.spo2.roundToInt()) } ?: "\u2014", Modifier.weight(1f))
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            VitalCell(stringResource(R.string.health_vitals_resp), respDay?.let { stringResource(R.string.health_vitals_per_min, it.respRate.roundToInt()) } ?: "\u2014", Modifier.weight(1f))
+            VitalCell(stringResource(R.string.health_vitals_rhr), rhrDay?.let { stringResource(R.string.health_vitals_bpm, it.restingHr) } ?: "\u2014", Modifier.weight(1f))
+        }
+        if (!any) Text(stringResource(R.string.health_vitals_hint), color = Muted, fontSize = 11.sp)
+        if (c.hcAvailable) {
+            HorizontalDivider()
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.weight(1f)) {
+                    Text(stringResource(R.string.health_hc_workout_title), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    Text(stringResource(R.string.health_hc_workout_note, manual), color = Muted, fontSize = 11.sp)
+                }
+                OutlinedButton(
+                    onClick = { permLauncher.launch(HcExport.WRITE_WORKOUTS) },
+                    enabled = manual > 0
+                ) { Text(stringResource(R.string.health_hc_workout_button), fontSize = 12.sp) }
+            }
+        }
     }
 }
 
@@ -125,6 +186,8 @@ fun HealthScreen(vm: MainViewModel, onAskCoach: () -> Unit, onOpenSettings: () -
             }
         }
         item { InlineCoach(vm, "health", Purple, onOpenFull = onAskCoach) }
+        // ---- Recovery vitals from Health Connect: HRV, SpO2, breathing rate, resting heart rate ----
+        item { VitalsCard(vm, daily) }
         // ---- Today: eaten vs. burned ----
         item {
             AppCard(stringResource(R.string.en_balance_title), Orange) {

@@ -12,7 +12,7 @@ class HealthApp : Application() {
         super.onCreate()
         SyncManager.schedule(this)   // hourly Health Connect sync
         HealthWidget.schedule(this)  // hourly widget refresh
-        Reminders.reschedule(this)   // re-arm meal / water reminders (also survives reboot via WorkManager)
+        Reminders.reschedule(this)   // re-arm exact reminder alarms (BootReceiver restores them after reboot)
         if (!Tokens(this).str("watch_folder").isNullOrBlank()) WatchFolder.schedule(this)
     }
 }

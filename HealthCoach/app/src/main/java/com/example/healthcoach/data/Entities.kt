@@ -9,7 +9,15 @@ data class Daily(
     val steps: Long = 0, val kcalBurned: Double = 0.0,
     val avgHr: Long = 0, val minHr: Long = 0, val maxHr: Long = 0,
     val sleepMin: Long = 0, val deepMin: Long = 0, val remMin: Long = 0,
-    val lightMin: Long = 0, val awakeMin: Long = 0
+    val lightMin: Long = 0, val awakeMin: Long = 0,
+    /** overnight HRV (RMSSD) in ms from Health Connect, 0 = not available */
+    val hrvMs: Double = 0.0,
+    /** blood oxygen in percent, 0 = not available */
+    val spo2: Double = 0.0,
+    /** breathing rate per minute, 0 = not available */
+    val respRate: Double = 0.0,
+    /** resting heart rate in bpm, 0 = not available */
+    val restingHr: Long = 0
 )
 
 @Entity(tableName = "body")
@@ -98,6 +106,39 @@ data class Portion(
     val foodKey: String,
     val label: String,
     val grams: Int
+)
+
+/** One entry of the weekly meal plan: a planned meal on a date, optionally copied from a saved recipe. */
+@Entity(tableName = "meal_plan")
+data class PlanEntry(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val date: String, val meal: String, val name: String,
+    /** servings x 100 (100 = 1 portion, 50 = ½ portion) */
+    val servingsX100: Int = 100,
+    val kcal: Int, val protein: Int, val carbs: Int, val fat: Int, val fiber: Int = 0,
+    val grams: Int = 0,
+    /** saved recipe this entry came from, "" for other foods */
+    val recipe: String = "",
+    /** recipe ingredient text used to build the shopping list */
+    val ingredients: String = ""
+)
+
+/** Checkable shopping list item, built from the meal plan or added by hand. */
+@Entity(tableName = "shopping_item")
+data class ShoppingItem(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String, val amount: String = "", val done: Boolean = false,
+    val createdTs: Long = 0, val fromPlan: Boolean = false
+)
+
+/** Remembered product from a confirmed AI food item (brand, store, per-100 g values) for future lookups. */
+@Entity(tableName = "product_cache")
+data class CachedProduct(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String, val brand: String = "", val store: String = "", val source: String = "",
+    val kcal100: Double, val protein100: Double, val carbs100: Double, val fat100: Double,
+    val fiber100: Double = 0.0, val sugar100: Double = 0.0, val sodium100: Double = 0.0,
+    val servingG: Int = 0, val lastUsedTs: Long = 0
 )
 
 /** One intermittent fasting session. [endTs] is null while the fast is running. */

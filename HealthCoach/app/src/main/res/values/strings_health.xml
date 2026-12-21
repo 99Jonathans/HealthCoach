@@ -81,4 +81,19 @@
         <item quantity="one">At this pace: goal in about %1$d week</item>
         <item quantity="other">At this pace: goal in about %1$d weeks</item>
     </plurals>
+    <string name="health_vitals">RECOVERY VITALS</string>
+    <string name="health_vitals_sub">Newest values from Health Connect</string>
+    <string name="health_vitals_ms">%1$d ms</string>
+    <string name="health_vitals_spo2">Oxygen</string>
+    <string name="health_vitals_percent">%1$d %%</string>
+    <string name="health_vitals_resp">Breathing</string>
+    <string name="health_vitals_per_min">%1$d /min</string>
+    <string name="health_vitals_rhr">Resting pulse</string>
+    <string name="health_vitals_bpm">%1$d bpm</string>
+    <string name="health_vitals_hint">No values yet. Allow HRV, oxygen, breathing rate and resting pulse in Health Connect sources and sync with your watch.</string>
+    <string name="health_hc_workout_title">Write workouts to Health Connect</string>
+    <string name="health_hc_workout_note">%1$d manually logged workouts ready.</string>
+    <string name="health_hc_workout_button">Write</string>
+    <string name="health_hc_workout_done">%1$d workouts written to Health Connect.</string>
+    <string name="health_hc_workout_no_perm">Health Connect write permission is missing.</string>
 </resources>

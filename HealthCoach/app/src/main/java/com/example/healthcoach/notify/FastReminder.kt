@@ -1,44 +1,60 @@
 package com.example.healthcoach.notify
 
 import android.Manifest
+import android.app.AlarmManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
-import androidx.work.CoroutineWorker
-import androidx.work.ExistingWorkPolicy
-import androidx.work.OneTimeWorkRequestBuilder
-import androidx.work.WorkManager
-import androidx.work.WorkerParameters
 import com.example.healthcoach.R
 import com.example.healthcoach.data.AppDb
 import com.example.healthcoach.data.Fast
 import com.example.healthcoach.ui.MainActivity
-import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
-/** Schedules one notification for the moment the active intermittent fast reaches its goal. */
+/** Schedules one exact alarm for the moment the active intermittent fast reaches its goal. */
 object FastReminder {
     private const val CHANNEL = "fast_goal"
     private const val NOTIF_ID = 87
-    private const val WORK = "fast_goal"
+    private const val REQ = 8701
+    const val ACTION_FAST_GOAL = "com.example.healthcoach.FAST_GOAL"
+
+    private fun alarmIntent(ctx: Context): Intent =
+        Intent(ctx, FastGoalReceiver::class.java).setAction(ACTION_FAST_GOAL)
 
     fun schedule(ctx: Context, fast: Fast) {
         if (fast.endTs != null) return
-        val delay = fast.startTs + fast.goalMin * 60_000L - System.currentTimeMillis()
-        if (delay <= 0L) return
-        val req = OneTimeWorkRequestBuilder<FastGoalWorker>()
-            .setInitialDelay(delay, TimeUnit.MILLISECONDS)
-            .build()
-        WorkManager.getInstance(ctx).enqueueUniqueWork(WORK, ExistingWorkPolicy.REPLACE, req)
+        val at = fast.startTs + fast.goalMin * 60_000L
+        if (at <= System.currentTimeMillis()) return
+        val am = ctx.getSystemService(AlarmManager::class.java) ?: return
+        val pi = PendingIntent.getBroadcast(
+            ctx, REQ, alarmIntent(ctx), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        try {
+            if (Build.VERSION.SDK_INT >= 31 && !am.canScheduleExactAlarms()) am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
+            else am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
+        } catch (e: SecurityException) {
+            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
+        }
     }
 
     fun cancel(ctx: Context) {
-        WorkManager.getInstance(ctx).cancelUniqueWork(WORK)
+        val am = ctx.getSystemService(AlarmManager::class.java)
+        val pi = PendingIntent.getBroadcast(
+            ctx, REQ, alarmIntent(ctx), PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
+        )
+        if (pi != null) {
+            am?.cancel(pi)
+            pi.cancel()
+        }
         ctx.getSystemService(NotificationManager::class.java)?.cancel(NOTIF_ID)
     }
 
@@ -70,11 +86,19 @@ object FastReminder {
     }
 }
 
-class FastGoalWorker(ctx: Context, p: WorkerParameters) : CoroutineWorker(ctx, p) {
-    override suspend fun doWork(): Result {
-        val c = applicationContext
-        val active = AppDb.get(c).dao().activeFastNow() ?: return Result.success()
-        FastReminder.show(c, active.goalMin)
-        return Result.success()
+/** Fired by the exact alarm when the active fast reaches its goal. */
+class FastGoalReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val c = context.applicationContext
+        val pending = goAsync()
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                val active = AppDb.get(c).dao().activeFastNow() ?: return@launch
+                if (active.endTs == null) FastReminder.show(c, active.goalMin)
+            } catch (_: Exception) {
+            } finally {
+                pending.finish()
+            }
+        }
     }
 }

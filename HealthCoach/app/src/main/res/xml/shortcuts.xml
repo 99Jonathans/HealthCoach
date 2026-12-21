@@ -11,6 +11,21 @@
             android:targetPackage="com.example.healthcoach"
             android:targetClass="com.example.healthcoach.ui.MainActivity">
             <extra android:name="tab" android:value="1" />
+            <extra android:name="action" android:value="add_food" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:shortcutId="weekly_plan"
+        android:enabled="true"
+        android:icon="@drawable/ic_tile_water"
+        android:shortcutShortLabel="@string/shortcut_plan"
+        android:shortcutLongLabel="@string/shortcut_plan_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.example.healthcoach"
+            android:targetClass="com.example.healthcoach.ui.MainActivity">
+            <extra android:name="tab" android:value="1" />
+            <extra android:name="action" android:value="plan" />
         </intent>
     </shortcut>
     <shortcut

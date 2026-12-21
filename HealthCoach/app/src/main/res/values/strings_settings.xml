@@ -94,4 +94,23 @@
     <string name="set_evening_reminders">Evening check</string>
     <string name="set_evening_reminders_note">Summary of the day with a snack idea from your history and what is still open</string>
     <string name="set_evening_time">Evening check time</string>
+    <string name="set_backup_folder_title">Backup folder</string>
+    <string name="set_backup_folder_none">Not chosen – backups stay in Android/data and are lost when you uninstall the app.</string>
+    <string name="set_backup_folder_current">✓ Folder: %1$s</string>
+    <string name="set_backup_folder_choose">Choose backup folder (e.g. Google Drive)</string>
+    <string name="set_backup_folder_remove">Remove folder</string>
+    <string name="set_backup_folder_note">Backups go into this folder (also cloud folders like Google Drive or a folder on your phone). They include your chat photos, so they survive a phone change or uninstall.</string>
+    <string name="set_backup_pw_title">Backup password (optional)</string>
+    <string name="set_backup_pw_none">No password set – backups are not encrypted.</string>
+    <string name="set_backup_pw_set">✓ Password set (hidden)</string>
+    <string name="set_backup_pw_label">Password</string>
+    <string name="set_backup_pw_note">The password is stored encrypted on this phone and never written into a backup. You need it to restore an encrypted backup on a new phone.</string>
+    <string name="set_backup_pw_remove">Remove password</string>
+    <string name="set_backup_now_zip">Backup now (.hcb, incl. photos)</string>
+    <string name="set_backup_stale">Your last backup is missing or older than 7 days. Back up now so a phone change does not lose your data.</string>
+    <string name="set_backup_pw_dialog_title">Enter backup password</string>
+    <string name="set_backup_pw_dialog_note">This backup is encrypted. Enter the password you set when you created it.</string>
+    <string name="set_backup_saved_archive">Backup saved to the chosen folder (with photos).</string>
+    <string name="data_backup_wrong_password">Wrong backup password. Please try again.</string>
+    <string name="set_auto_backup_note_folder">Saves a backup every day: into your chosen folder (.hcb with photos) or into Android/data/com.example.healthcoach/files/backups. Keeps the newest 7 files.</string>
 </resources>

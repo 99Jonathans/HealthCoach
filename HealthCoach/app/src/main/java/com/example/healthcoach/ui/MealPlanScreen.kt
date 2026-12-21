@@ -1,0 +1,405 @@
+package com.example.healthcoach.ui
+
+import android.content.Intent
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.ChevronLeft
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Restaurant
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.ShoppingCart
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.healthcoach.MainViewModel
+import com.example.healthcoach.R
+import com.example.healthcoach.data.PlanEntry
+import com.example.healthcoach.data.SavedRecipe
+import com.example.healthcoach.data.ShoppingItem
+import com.example.healthcoach.data.mealLabel
+import com.example.healthcoach.data.normalizeMeal
+import com.example.healthcoach.data.shoppingText
+import com.example.healthcoach.data.weekStart
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+/** Full-screen weekly meal plan (Mon-Sun) with recipe/food picker, auto-fill and a checkable shopping list. */
+@Composable
+fun MealPlanScreen(vm: MainViewModel, onBack: () -> Unit) {
+    val weekStart by vm.planWeekStart.collectAsStateWithLifecycle()
+    val entries by vm.planEntries.collectAsStateWithLifecycle()
+    val shopping by vm.shopping.collectAsStateWithLifecycle()
+    val recipes by vm.recipes.collectAsStateWithLifecycle()
+    val custom by vm.customFoods.collectAsStateWithLifecycle()
+    val ctx = LocalContext.current
+    var tab by rememberSaveable { mutableStateOf(0) }
+    var selectedDay by rememberSaveable { mutableStateOf(LocalDate.now().toString()) }
+    var addFor by remember { mutableStateOf<Pair<String, String>?>(null) }
+    val today = LocalDate.now()
+    val weekDays = remember(weekStart) { (0..6).map { weekStart.plusDays(it.toLong()) } }
+    // When switching weeks keep a day inside the shown week selected.
+    LaunchedEffect(weekStart) {
+        if (selectedDay < weekStart.toString() || selectedDay > weekStart.plusDays(6).toString()) {
+            selectedDay = if (today in weekDays) today.toString() else weekStart.toString()
+        }
+    }
+    BackHandler(enabled = true, onBack = onBack)
+
+    Surface(Modifier.fillMaxSize(), color = Color.Transparent, contentColor = TextPrimary) {
+    Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.ui_back)) }
+            Column(Modifier.weight(1f)) {
+                Text(stringResource(R.string.plan_title), style = MaterialTheme.typography.titleLarge)
+                val fmt = DateTimeFormatter.ofPattern("d. MMM", Locale.getDefault())
+                Text(
+                    "${weekDays.first().format(fmt)} – ${weekDays.last().format(fmt)}",
+                    color = Muted, fontSize = 12.sp
+                )
+            }
+            IconButton(onClick = { vm.planWeekToday(); selectedDay = today.toString() }) {
+                Icon(Icons.Filled.CalendarMonth, stringResource(R.string.plan_today), tint = Gold)
+            }
+        }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = { vm.shiftPlanWeek(-1) }) { Icon(Icons.Filled.ChevronLeft, stringResource(R.string.plan_prev_week)) }
+            Spacer(Modifier.weight(1f))
+            TextButton(onClick = { vm.planWeekToday(); selectedDay = today.toString() }) { Text(stringResource(R.string.plan_today)) }
+            Spacer(Modifier.weight(1f))
+            IconButton(onClick = { vm.shiftPlanWeek(1) }) { Icon(Icons.Filled.ChevronRight, stringResource(R.string.plan_next_week)) }
+        }
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+            SegmentedButton(
+                selected = tab == 0, onClick = { tab = 0 },
+                shape = SegmentedButtonDefaults.itemShape(0, 2)
+            ) { Text(stringResource(R.string.plan_tab_plan), fontSize = 13.sp) }
+            SegmentedButton(
+                selected = tab == 1, onClick = { tab = 1 },
+                shape = SegmentedButtonDefaults.itemShape(1, 2)
+            ) { Text(stringResource(R.string.plan_tab_shopping) + if (shopping.isNotEmpty()) " (${shopping.count { !it.done }})" else "", fontSize = 13.sp) }
+        }
+
+        if (tab == 0) {
+            LazyColumn(
+                Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                item {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        weekDays.forEach { d ->
+                            val sel = d.toString() == selectedDay
+                            val planned = entries.filter { it.date == d.toString() }.sumOf { it.kcal }
+                            val accent = if (d == today) Gold else Green
+                            Surface(
+                                modifier = Modifier.weight(1f).clickable { selectedDay = d.toString() },
+                                shape = RoundedCornerShape(14.dp),
+                                color = if (sel) accent.copy(alpha = 0.2f) else Surf,
+                                border = BorderStroke(1.dp, if (sel) accent else Line)
+                            ) {
+                                Column(Modifier.padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Text(
+                                        d.format(DateTimeFormatter.ofPattern("EE", Locale.getDefault())).take(2),
+                                        color = if (sel) accent else Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold
+                                    )
+                                    Text("${d.dayOfMonth}", fontSize = 16.sp, fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal)
+                                    Text(
+                                        if (planned > 0) "$planned" else "·",
+                                        color = Muted, fontSize = 9.sp, maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                item {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = { vm.autoFillPlanWeek() }, Modifier.weight(1f)) {
+                            Icon(Icons.Filled.AutoAwesome, null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(stringResource(R.string.plan_week_autofill), fontSize = 12.sp, maxLines = 1)
+                        }
+                        OutlinedButton(onClick = { vm.openPlan(); tab = 1 }, Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 8.dp)) {
+                            Icon(Icons.Filled.ShoppingCart, null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(stringResource(R.string.plan_tab_shopping), fontSize = 12.sp, maxLines = 1)
+                        }
+                    }
+                }
+                val day = LocalDate.parse(selectedDay)
+                val dayEntries = entries.filter { it.date == selectedDay }
+                if (dayEntries.isEmpty()) item {
+                    AppCard(stringResource(R.string.plan_title), Gold) {
+                        Text(stringResource(R.string.plan_empty_day), color = Muted, fontSize = 13.sp)
+                    }
+                }
+                items(listOf("breakfast", "lunch", "dinner", "snack")) { meal ->
+                    MealSection(
+                        vm = vm, date = day, meal = meal, entries = dayEntries.filter { it.meal == meal },
+                        onAdd = { addFor = selectedDay to meal }
+                    )
+                }
+                item { Spacer(Modifier.height(24.dp)) }
+            }
+        } else {
+            ShoppingTab(
+                vm = vm, shopping = shopping,
+                onShare = {
+                    val text = shoppingText(shopping)
+                    if (text.isBlank()) android.widget.Toast.makeText(ctx, ctx.getString(R.string.shop_share_empty), android.widget.Toast.LENGTH_SHORT).show()
+                    else runCatching {
+                        ctx.startActivity(
+                            Intent.createChooser(
+                                Intent(Intent.ACTION_SEND).apply {
+                                    type = "text/plain"
+                                    putExtra(Intent.EXTRA_SUBJECT, ctx.getString(R.string.shop_share_header))
+                                    putExtra(Intent.EXTRA_TEXT, ctx.getString(R.string.shop_share_header) + "\n\n" + text)
+                                }, ctx.getString(R.string.plan_share_title)
+                            )
+                        )
+                    }
+                }
+            )
+        }
+    }
+
+    addFor?.let { (dateStr, meal) ->
+        AddPlanDialog(vm, LocalDate.parse(dateStr), meal, recipes, custom) { addFor = null }
+    }
+    }
+}
+
+@Composable
+private fun MealSection(vm: MainViewModel, date: LocalDate, meal: String, entries: List<PlanEntry>, onAdd: () -> Unit) {
+    val accent = when (meal) {
+        "breakfast" -> Orange
+        "lunch" -> Green
+        "dinner" -> Blue
+        else -> Pink
+    }
+    AppCard(mealLabel(LocalContext.current, meal), accent) {
+        if (entries.isEmpty()) {
+            Text(stringResource(R.string.plan_empty_day), color = Muted, fontSize = 12.sp)
+        }
+        entries.forEach { p ->
+            Row(
+                Modifier.fillMaxWidth().background(Surf2.copy(alpha = 0.5f), RoundedCornerShape(14.dp)).padding(10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(p.name, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        "${p.kcal} kcal · P ${p.protein} · C ${p.carbs} · F ${p.fat}",
+                        color = Muted, fontSize = 11.sp
+                    )
+                    if (p.servingsX100 != 100) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                stringResource(R.string.plan_servings, com.example.healthcoach.data.servingsLabel(p.servingsX100)),
+                                color = accent, fontSize = 11.sp, fontWeight = FontWeight.Medium
+                            )
+                        }
+                    }
+                }
+                IconButton(onClick = { vm.planEntryEaten(p) }, modifier = Modifier.size(36.dp)) {
+                    Icon(Icons.Filled.Check, stringResource(R.string.plan_eaten_action), tint = Green)
+                }
+                IconButton(onClick = { vm.deletePlanEntry(p) }, modifier = Modifier.size(36.dp)) {
+                    Icon(Icons.Filled.DeleteOutline, stringResource(R.string.plan_delete), tint = Muted)
+                }
+            }
+        }
+        TextButton(onClick = onAdd, contentPadding = PaddingValues(horizontal = 4.dp)) {
+            Icon(Icons.Filled.Add, null, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(4.dp))
+            Text(stringResource(R.string.plan_add_meal), fontSize = 13.sp)
+        }
+    }
+}
+
+@Composable
+private fun ShoppingTab(vm: MainViewModel, shopping: List<ShoppingItem>, onShare: () -> Unit) {
+    var name by remember { mutableStateOf("") }
+    var amount by remember { mutableStateOf("") }
+    LazyColumn(
+        Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        item {
+            AppCard(stringResource(R.string.shop_title), Gold) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = name, { name = it.take(60) }, Modifier.weight(1.4f),
+                        placeholder = { Text(stringResource(R.string.shop_item_name), fontSize = 12.sp, maxLines = 1) },
+                        singleLine = true
+                    )
+                    OutlinedTextField(
+                        value = amount, { amount = it.take(20) }, Modifier.weight(0.7f),
+                        placeholder = { Text(stringResource(R.string.shop_item_amount), fontSize = 12.sp, maxLines = 1) },
+                        singleLine = true
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = { vm.addShoppingItem(name, amount); name = ""; amount = "" },
+                        modifier = Modifier.weight(1f), enabled = name.isNotBlank()
+                    ) { Text(stringResource(R.string.shop_add), fontSize = 12.sp) }
+                    OutlinedButton(onClick = { vm.fillShoppingFromPlan() }, modifier = Modifier.weight(1.5f), contentPadding = PaddingValues(horizontal = 8.dp)) {
+                        Text(stringResource(R.string.shop_fill_from_plan), fontSize = 11.sp, maxLines = 2)
+                    }
+                }
+            }
+        }
+        if (shopping.isEmpty()) item {
+            Text(
+                stringResource(R.string.shop_empty), color = Muted, fontSize = 13.sp,
+                modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp)
+            )
+        }
+        items(shopping, key = { it.id }) { s ->
+            Row(
+                Modifier.fillMaxWidth().background(Surf, RoundedCornerShape(14.dp))
+                    .clickable { vm.toggleShopping(s) }.padding(horizontal = 8.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Checkbox(
+                    checked = s.done,
+                    onCheckedChange = { vm.toggleShopping(s) },
+                    colors = CheckboxDefaults.colors(checkedColor = Green, uncheckedColor = Muted)
+                )
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        s.name,
+                        fontSize = 14.sp, fontWeight = FontWeight.Medium,
+                        textDecoration = if (s.done) androidx.compose.ui.text.style.TextDecoration.LineThrough else null,
+                        color = if (s.done) Muted else TextPrimary
+                    )
+                    if (s.amount.isNotBlank()) Text(s.amount, color = Muted, fontSize = 11.sp)
+                }
+                IconButton(onClick = { vm.deleteShoppingItem(s) }, modifier = Modifier.size(36.dp)) {
+                    Icon(Icons.Filled.DeleteOutline, stringResource(R.string.plan_delete), tint = Muted, modifier = Modifier.size(18.dp))
+                }
+            }
+        }
+        if (shopping.isNotEmpty()) item {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (shopping.any { it.done }) {
+                    TextButton(onClick = { vm.clearDoneShopping() }, Modifier.weight(1f)) {
+                        Text(stringResource(R.string.shop_clear_done), fontSize = 12.sp, maxLines = 1)
+                    }
+                }
+                Button(onClick = onShare, Modifier.weight(1f)) {
+                    Icon(Icons.Filled.Share, null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(stringResource(R.string.shop_share), fontSize = 12.sp, maxLines = 1)
+                }
+            }
+        }
+        item { Spacer(Modifier.height(24.dp)) }
+    }
+}
+
+@Composable
+private fun AddPlanDialog(
+    vm: MainViewModel, date: LocalDate, meal: String, recipes: List<SavedRecipe>,
+    custom: List<com.example.healthcoach.data.CustomFood>, onDismiss: () -> Unit
+) {
+    val ctx = LocalContext.current
+    var name by remember { mutableStateOf("") }
+    var kcal by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.plan_pick_title, mealLabel(ctx, meal))) },
+        text = {
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (recipes.isNotEmpty()) {
+                    Text(stringResource(R.string.plan_pick_recipes).uppercase(), color = Gold, style = MaterialTheme.typography.labelSmall)
+                    recipes.forEach { r ->
+                        Row(
+                            Modifier.fillMaxWidth().background(Surf2.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
+                                .clickable { vm.addPlanFromRecipe(r, date, meal, 1.0); onDismiss() }
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Filled.Restaurant, null, tint = Green, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(r.name, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                Text("${r.kcal} kcal · P ${r.protein} · C ${r.carbs} · F ${r.fat}", color = Muted, fontSize = 11.sp)
+                            }
+                            TextButton(onClick = { vm.addPlanFromRecipe(r, date, meal, 0.5); onDismiss() }, contentPadding = PaddingValues(horizontal = 6.dp)) {
+                                Text(stringResource(R.string.plan_half), fontSize = 10.sp, maxLines = 1)
+                            }
+                        }
+                    }
+                }
+                if (custom.isNotEmpty()) {
+                    Text(stringResource(R.string.plan_pick_favorites).uppercase(), color = Gold, style = MaterialTheme.typography.labelSmall)
+                    custom.take(12).forEach { c ->
+                        Row(
+                            Modifier.fillMaxWidth().clickable { vm.addPlanEntry(c.name, c.kcal, c.protein, c.carbs, c.fat, fiber = c.fiber, date = date, meal = meal); onDismiss() }
+                                .padding(horizontal = 4.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(c.name, Modifier.weight(1f), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text("${c.kcal} kcal", color = Muted, fontSize = 11.sp)
+                        }
+                    }
+                }
+                if (recipes.isEmpty() && custom.isEmpty()) {
+                    Text(stringResource(R.string.plan_pick_empty), color = Muted, fontSize = 12.sp)
+                }
+                HorizontalDivider(color = Line)
+                Text(stringResource(R.string.plan_pick_manual).uppercase(), color = Gold, style = MaterialTheme.typography.labelSmall)
+                OutlinedTextField(
+                    value = name, { name = it.take(60) }, Modifier.fillMaxWidth(),
+                    label = { Text(stringResource(R.string.plan_pick_name), fontSize = 12.sp) }, singleLine = true
+                )
+                OutlinedTextField(
+                    value = kcal, { kcal = it.filter(Char::isDigit).take(4) }, Modifier.fillMaxWidth(),
+                    label = { Text(stringResource(R.string.plan_pick_kcal), fontSize = 12.sp) }, singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    vm.addPlanEntry(name, kcal.toIntOrNull() ?: 0, 0, 0, 0, date = date, meal = meal)
+                    onDismiss()
+                },
+                enabled = name.isNotBlank() && (kcal.toIntOrNull() ?: 0) > 0
+            ) { Text(stringResource(R.string.plan_pick_add)) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_cancel)) } }
+    )
+}

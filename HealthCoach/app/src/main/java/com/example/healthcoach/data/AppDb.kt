@@ -98,12 +98,40 @@ val MIGRATION_9_10 = object : Migration(9, 10) {
     }
 }
 
+/** v10 -> v11: weekly meal plan, shopping list, cached products, extra Health Connect metrics. Keeps all data. */
+val MIGRATION_10_11 = object : Migration(10, 11) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE daily ADD COLUMN hrvMs REAL NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE daily ADD COLUMN spo2 REAL NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE daily ADD COLUMN respRate REAL NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE daily ADD COLUMN restingHr INTEGER NOT NULL DEFAULT 0")
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS meal_plan (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                "date TEXT NOT NULL, meal TEXT NOT NULL, name TEXT NOT NULL, servingsX100 INTEGER NOT NULL, " +
+                "kcal INTEGER NOT NULL, protein INTEGER NOT NULL, carbs INTEGER NOT NULL, fat INTEGER NOT NULL, " +
+                "fiber INTEGER NOT NULL, grams INTEGER NOT NULL, recipe TEXT NOT NULL, ingredients TEXT NOT NULL)"
+        )
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS shopping_item (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                "name TEXT NOT NULL, amount TEXT NOT NULL, done INTEGER NOT NULL, createdTs INTEGER NOT NULL, fromPlan INTEGER NOT NULL)"
+        )
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS product_cache (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                "name TEXT NOT NULL, brand TEXT NOT NULL, store TEXT NOT NULL, source TEXT NOT NULL, " +
+                "kcal100 REAL NOT NULL, protein100 REAL NOT NULL, carbs100 REAL NOT NULL, fat100 REAL NOT NULL, " +
+                "fiber100 REAL NOT NULL, sugar100 REAL NOT NULL, sodium100 REAL NOT NULL, servingG INTEGER NOT NULL, " +
+                "lastUsedTs INTEGER NOT NULL)"
+        )
+    }
+}
+
 @Database(
     entities = [
         Daily::class, Body::class, Workout::class, Food::class, Chat::class, WaterEntry::class, Report::class,
-        CustomFood::class, MealTemplate::class, ChatThread::class, Routine::class, Fast::class, Portion::class
+        CustomFood::class, MealTemplate::class, ChatThread::class, Routine::class, Fast::class, Portion::class,
+        PlanEntry::class, ShoppingItem::class, CachedProduct::class
     ],
-    version = 10,
+    version = 11,
     exportSchema = false
 )
 abstract class AppDb : RoomDatabase() {
@@ -113,7 +141,7 @@ abstract class AppDb : RoomDatabase() {
         @Volatile private var inst: AppDb? = null
         fun get(c: Context): AppDb = inst ?: synchronized(this) {
             inst ?: Room.databaseBuilder(c.applicationContext, AppDb::class.java, "health.db")
-                .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10)
+                .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11)
                 .fallbackToDestructiveMigration()
                 .build().also { inst = it }
         }

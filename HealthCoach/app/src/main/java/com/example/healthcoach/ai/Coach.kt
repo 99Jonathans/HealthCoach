@@ -38,6 +38,7 @@ class Coach(private val ctx: Context) {
 
     private fun tag(name: String) = Regex("<$name>(.*?)</$name>", RegexOption.DOT_MATCHES_ALL)
     private val addTag = tag("food")
+    private val itemTag = tag("item")
     private val editTag = tag("edit_food")
     private val delTag = tag("delete_food")
     private val targetTag = tag("set_targets")
@@ -122,9 +123,9 @@ class Coach(private val ctx: Context) {
 ACTIONS - you can change the app data by appending tags on their own lines at the very END of your reply.
 This includes PAST days: if the user talks about yesterday, a weekday or a date, set "date" to that ISO date (YYYY-MM-DD).
 Never explain or show the tag syntax to the user; describe the change in plain words instead.
-1) Add food the user ATE. Log EVERY product separately with its portion weight in grams and its macros for exactly that weight. State assumptions briefly. "date" is optional (default today):
-   <food>{"desc":"product name only","grams":0,"date":"YYYY-MM-DD","meal":"breakfast|lunch|dinner|snack","planned":false,"kcal":0,"protein":0,"carbs":0,"fat":0,"fiber":0,"sugar":0,"sodium":0}</food>
-   RULES for <food>: "desc" is the product name ONLY (no weight inside, e.g. "Chicken breast", "Whole-grain bread"); "grams" is the eaten amount in grams (drinks in ml); ALWAYS include "grams", "protein", "carbs" and "fat" (each in grams for that portion). kcal, protein, carbs and fat must all belong to the same portion. Never log only calories, never merge several products into one entry, and use 0 for a macro only when the food truly contains none. If the user only PLANS a meal or food for later (not eaten yet), set "planned":true; planned food has its own date (e.g. tomorrow) and does not count as eaten today.
+1) Add food the user ATE (or PLANS to eat). Emit ONE <item> tag per product — never <food>. Do NOT log guessed calories directly: the app looks each product up online (Open Food Facts, Swiss retailers such as Coop or Migros and their websites), in the user's own food history and in earlier confirmed products, then shows a confirmation card and saves only what the user confirms.
+   <item>{"desc":"product name only","brand":"brand if known","store":"store if mentioned (Coop, Migros, ...)","grams":0,"date":"YYYY-MM-DD","meal":"breakfast|lunch|dinner|snack","planned":false,"estKcal":0,"estProtein":0,"estCarbs":0,"estFat":0}</item>
+   RULES for <item>: "desc" is the specific product name WITHOUT weight, brand and store (e.g. "Bio Joghurt Natur", "Vollkornbrot"); put a brand in "brand" and a shop in "store" when the user names one (e.g. "Migros", "Coop", "Denner"); "grams" is the eaten amount in grams (drinks in ml) — always include it; "estKcal", "estProtein", "estCarbs", "estFat" are your rough estimate for exactly that portion and are used ONLY as fallback when no product is found online or in the history (always include them); never merge several products into one entry; if the user only PLANS a meal or food for later (not eaten yet), set "planned":true (planned food has its own date, e.g. tomorrow, and does not count as eaten today). Tell the user in one short sentence that the products were looked up and need a quick confirmation. Never emit <food> tags.
 2) Edit an existing food entry (use its #id from the FOOD LOG; include only fields that change; "date" moves it to another day; "grams" changes the weight; "planned":false marks a planned entry as eaten):
    <edit_food>{"id":12,"date":"YYYY-MM-DD","desc":"...","grams":200,"planned":false,"meal":"lunch","kcal":0,"protein":0,"carbs":0,"fat":0,"fiber":0}</edit_food>
 3) Delete a food entry the user wants removed:
@@ -141,9 +142,9 @@ Never explain or show the tag syntax to the user; describe the change in plain w
 9) Set daily targets (include only fields that change; fiber/sugar/sodium are optional):
    <set_targets>{"kcal":2600,"protein":160,"carbs":280,"fat":80,"fiber":30,"sugar":50,"sodium":2300}</set_targets>
 $mealRule
-Tag rules: only use tags when the user clearly asks, reports or corrects something; never for hypotheticals or questions. All kcal / grams / ml are integers. Several tags in one reply are fine. Never use a future date. If an id is unclear, ask instead of guessing. If an existing entry is not in the data, say so; never invent ids.
+Tag rules: only use tags when the user clearly asks, reports or corrects something; never for hypotheticals or questions. All kcal / grams / ml are integers. Several tags in one reply are fine. Never use a future date. If an id is unclear, ask instead of guessing. If an existing entry is not in the data, say so; never invent ids. Never output <food> tags: new food always goes through <item>.
 """.trimIndent() else
-            "No data-changing actions exist in this reply: never output <food>, <edit_food>, <delete_food>, <set_targets>, <water>, <workout>, <edit_workout>, <delete_workout> or <weight> tags."
+            "No data-changing actions exist in this reply: never output <item>, <food>, <edit_food>, <delete_food>, <set_targets>, <water>, <workout>, <edit_workout>, <delete_workout> or <weight> tags."
 
         val sb = StringBuilder()
         sb.append("""
@@ -231,7 +232,8 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
      * [defaultDate] is used when a tag has no date (e.g. the day the user is viewing); [today] clamps future dates.
      */
     internal suspend fun applyActions(
-        raw: String, userText: String, mealOverride: String?, defaultDate: LocalDate = LocalDate.now(), today: LocalDate = LocalDate.now()
+        raw: String, userText: String, mealOverride: String?, defaultDate: LocalDate = LocalDate.now(), today: LocalDate = LocalDate.now(),
+        onItems: ((List<FoodMatch>) -> Unit)? = null
     ): String {
         var reply = raw
         val notes = mutableListOf<String>()
@@ -255,6 +257,52 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
         }
         fun noteText(f: Food) = if (f.grams > 0) "${f.text} (${f.grams} g)" else f.text
 
+        // New-style food logging: the AI only names products (<item>); the app looks them up and the user confirms.
+        val resolvedItems = mutableListOf<FoodMatch>()
+        for (m in itemTag.findAll(raw)) {
+            obj(m.groupValues[1])?.let { j ->
+                val date = j.date()
+                val rawName = (j["desc"].str() ?: j["text"].str() ?: j["name"].str() ?: "").trim()
+                if (rawName.isNotBlank()) {
+                    val taggedGrams = j.num("grams", "weight", "weight_g", "amount_g", "portion_g", "quantity_g") ?: 0
+                    val fromName = if (taggedGrams <= 0) weightEnd(rawName) else null
+                    val q = LookupQuery(
+                        desc = (fromName?.first ?: rawName).take(80),
+                        brand = j["brand"].str()?.trim().orEmpty().take(40),
+                        store = j["store"].str()?.trim().orEmpty().take(30),
+                        grams = (if (taggedGrams > 0) taggedGrams else fromName?.second ?: 0).coerceIn(0, 5000),
+                        estKcal = j.num("estKcal", "kcal", "calories") ?: 0,
+                        estProtein = j.num("estProtein", "protein") ?: 0,
+                        estCarbs = j.num("estCarbs", "carbs") ?: 0,
+                        estFat = j.num("estFat", "fat") ?: 0
+                    )
+                    val meal = mealOverride ?: normalizeMeal(j["meal"].str()) ?: suggestedMeal()
+                    val planned = (j["planned"] as? JsonPrimitive)?.booleanOrNull ?: false
+                    val match = FoodLookup.resolve(ctx, dao, q, date.toString(), meal, planned)
+                    resolvedItems += match
+                }
+            }
+            reply = reply.replace(m.value, "")
+        }
+        if (resolvedItems.isNotEmpty()) {
+            if (onItems != null) {
+                onItems(resolvedItems)
+                notes += ctx.getString(R.string.data_coach_items_ready, resolvedItems.size)
+            } else {
+                // No confirmation UI attached (e.g. background voice log): save the best match directly.
+                resolvedItems.forEach { it ->
+                    val f = Food(
+                        date = it.date, text = it.displayName, kcal = it.kcal, protein = it.protein, carbs = it.carbs,
+                        fat = it.fat, fiber = it.fiber, sugar = it.sugar, sodium = it.sodium, meal = it.meal,
+                        grams = it.grams, planned = it.planned
+                    )
+                    Repo.addFood(ctx, f)
+                    FoodLookup.remember(ctx, dao, it.chosen)
+                    notes += if (it.date == today.toString()) ctx.getString(R.string.data_coach_logged_food, mealLabel(ctx, f.meal), noteText(f), f.kcal)
+                    else ctx.getString(R.string.data_coach_logged_food_on, mealLabel(ctx, f.meal), f.date, noteText(f), f.kcal)
+                }
+            }
+        }
         for (m in addTag.findAll(raw)) {
             obj(m.groupValues[1])?.let { j ->
                 val date = j.date()
@@ -433,7 +481,7 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
     /** Removes action tags (also an unfinished one at the end) so they never show up while streaming. */
     fun stripTags(s: String): String =
         s.replace(
-            Regex("<(food|edit_food|delete_food|set_targets|water|workout|edit_workout|delete_workout|weight)>.*?(</\\1>|$)", RegexOption.DOT_MATCHES_ALL),
+            Regex("<(item|food|edit_food|delete_food|set_targets|water|workout|edit_workout|delete_workout|weight)>.*?(</\\1>|$)", RegexOption.DOT_MATCHES_ALL),
             ""
         ).trimEnd()
 
@@ -502,7 +550,7 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
      */
     suspend fun reply(
         threadId: Long, context: String, meal: String?, style: String, onDelta: ((String) -> Unit)? = null,
-        dateOverride: String? = null
+        dateOverride: String? = null, onItems: ((List<FoodMatch>) -> Unit)? = null
     ): String? {
         if (AiConfig.read(ctx).apiKey.isBlank()) {
             storeError(threadId, context, ctx.getString(R.string.data_ai_no_key_short))
@@ -539,7 +587,7 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
                             val caption = if (fileName != null) Attachments.caption(m.content)
                             else if (m.content.startsWith("\uD83D\uDCF7")) "" else m.content
                             val ask = caption.ifBlank {
-                                if (context == "nutrition") "Identify every food and drink in this photo separately. Estimate the weight of each portion in grams, then log each product with its own <food> tag: desc = product name (no weight), grams = portion weight, kcal/protein/carbs/fat (and fiber if visible) for exactly that weight. Never merge the meal into one entry and never log only calories."
+                                if (context == "nutrition") "Identify every food and drink in this photo separately. Estimate the weight of each portion in grams, then emit ONE <item> tag per product (never <food>): desc = product name without weight/brand, brand and store if visible on the packaging, grams = portion weight, estKcal/estProtein/estCarbs/estFat = rough fallback estimate for exactly that weight. The app looks the products up and asks the user to confirm. Never merge the meal into one entry and never log only calories."
                                 else "Look at this attached image and tell me what is relevant for my health goals."
                             }
                             add(buildJsonObject {
@@ -581,7 +629,7 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
                 completion(payload) // endpoint without SSE support
             }
             val defaultDate = runCatching { LocalDate.parse(overrideDate.orEmpty()) }.getOrNull() ?: LocalDate.now()
-            val text = applyActions(raw, last?.content.orEmpty(), meal, defaultDate = defaultDate)
+            val text = applyActions(raw, last?.content.orEmpty(), meal, defaultDate = defaultDate, onItems = onItems)
             dao.addChat(Chat(role = "assistant", content = text, ts = System.currentTimeMillis(), context = context, threadId = threadId))
             text
         } catch (e: CancellationException) {
@@ -595,10 +643,11 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
     /** Adds a user message to the thread (optionally with a photo or document) and answers it. */
     suspend fun ask(
         text: String, context: String, threadId: Long, meal: String? = null, imagePath: String? = null,
-        style: String = "normal", onDelta: ((String) -> Unit)? = null, dateOverride: String? = null
+        style: String = "normal", onDelta: ((String) -> Unit)? = null, dateOverride: String? = null,
+        onItems: ((List<FoodMatch>) -> Unit)? = null
     ): String? {
         dao.addChat(Chat(role = "user", content = text, ts = System.currentTimeMillis(), context = context, threadId = threadId, imagePath = imagePath))
-        return reply(threadId, context, meal, style, onDelta, dateOverride)
+        return reply(threadId, context, meal, style, onDelta, dateOverride, onItems)
     }
 
     /** Short "daily briefing" for the Today tab. Not stored in any chat thread. */
