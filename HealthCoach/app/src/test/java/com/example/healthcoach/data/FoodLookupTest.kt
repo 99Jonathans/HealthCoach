@@ -189,6 +189,27 @@ class FoodLookupTest {
     }
 
     @Test
+    fun webFallbackDropsShopAndRejectsOtherShopPages() {
+        val coop = LookupQuery("Magerquark", brand = "Coop", store = "Coop", grams = 150, estPer100 = Per100Estimate(66.0, 12.0, 4.0, 0.2))
+        assertEquals("Magerquark Coop", FoodLookup.webSearchTerms(coop))
+        assertEquals("Magerquark", FoodLookup.webFallbackTerms(coop))
+        val brandOnly = LookupQuery("Activia Natur", brand = "Danone", store = "Migros", grams = 150)
+        assertEquals("Activia Natur Danone Migros", FoodLookup.webSearchTerms(brandOnly))
+        assertEquals("Activia Natur Danone", FoodLookup.webFallbackTerms(brandOnly))
+        // Independent nutrition pages without a shop are fine for a shop query ...
+        val generic = candidate("Magerquark Nährwerte", source = LOOKUP_SOURCE_WEB, kcal = 66.0)
+        assertTrue(FoodLookup.isStrongMatch(coop, generic))
+        // ... but a page that names another known shop is not.
+        val otherShop = candidate("Magerquark Migros", source = LOOKUP_SOURCE_WEB, kcal = 65.0)
+        assertFalse(FoodLookup.isStrongMatch(coop, otherShop))
+        assertTrue(FoodLookup.isStrongMatch(coop, candidate("Coop Magerquark", source = LOOKUP_SOURCE_WEB, kcal = 62.0)))
+        // A brand-only query for a retailer brand must not accept another retailer's page either.
+        val coopBrand = LookupQuery("Magerquark", brand = "Coop", grams = 150)
+        assertFalse(FoodLookup.isStrongMatch(coopBrand, otherShop))
+        assertTrue(FoodLookup.isStrongMatch(coopBrand, generic))
+    }
+
+    @Test
     fun parseNutritionIgnoresPer100KcalColumnHeader() {
         // naehrwertrechner.de lists "je 100 g" and "je 100 kcal" columns side by side.
         val text = """

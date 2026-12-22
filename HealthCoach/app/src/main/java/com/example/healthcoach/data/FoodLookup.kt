@@ -277,6 +277,14 @@ object FoodLookup {
         if (brandQ.isNotBlank() && !brandHit && (c.store.isNotBlank() || (!isWeb && c.brand.isNotBlank()))) return false
         // A named shop that the candidate contradicts (another shop or another retailer brand) is not it.
         if (storeQ.isNotBlank() && !storeHit && (c.store.isNotBlank() || (!isWeb && canonicalStore(c.brand).isNotBlank()))) return false
+        // A web page whose title names another known shop than the query is a different product/source.
+        if (isWeb) {
+            val namedStore = canonicalStore(c.name)
+            if (namedStore.isNotBlank()) {
+                if (storeQ.isNotBlank() && !storeHit && namedStore != storeQ) return false
+                if (storeQ.isBlank() && brandQ.isNotBlank() && !brandHit && namedStore != canonicalStore(q.brand)) return false
+            }
+        }
         return true
     }
 
@@ -462,21 +470,32 @@ object FoodLookup {
         return WebNutrition(kcal, protein, carbs, fat, fiber, sugar, sodiumMg)
     }
 
+    /** Search terms for the full web query: product, brand and shop (when not already in the product). */
+    internal fun webSearchTerms(q: LookupQuery): String = listOfNotNull(
+        q.desc.takeIf { it.isNotBlank() },
+        q.brand.takeIf { it.isNotBlank() && !q.desc.contains(it, ignoreCase = true) },
+        q.store.takeIf { it.isNotBlank() && !q.desc.contains(it, ignoreCase = true) && !q.brand.contains(it, ignoreCase = true) }
+    ).joinToString(" ")
+
+    /**
+     * Search terms for the general web fallback. The shop name and retailer brands are dropped so blocked
+     * or missing retailer pages still find independent nutrition pages for the product.
+     */
+    internal fun webFallbackTerms(q: LookupQuery): String = listOfNotNull(
+        q.desc.takeIf { it.isNotBlank() },
+        q.brand.takeIf { it.isNotBlank() && !q.desc.contains(it, ignoreCase = true) && canonicalStore(it).isBlank() }
+    ).joinToString(" ")
+
     private suspend fun webCandidates(q: LookupQuery): List<LookupCandidate> = withContext(Dispatchers.IO) {
         val store = canonicalStore(q.store).ifBlank { canonicalStore(q.brand) }
         val domain = retailerDomain(store)
-        val terms = listOfNotNull(
-            q.desc.takeIf { it.isNotBlank() },
-            q.brand.takeIf { it.isNotBlank() && !q.desc.contains(it, ignoreCase = true) },
-            q.store.takeIf { it.isNotBlank() && !q.desc.contains(it, ignoreCase = true) && !q.brand.contains(it, ignoreCase = true) }
-        ).joinToString(" ")
-        suspend fun run(site: String): List<LookupCandidate> {
+        suspend fun run(terms: String, site: String, onlyStore: Boolean, maxLinks: Int): List<LookupCandidate> {
             val query = "$terms nährwerte 100 g$site"
-            val links = webResultLinks(query, 3)
+            val links = webResultLinks(query, maxLinks)
             val out = mutableListOf<LookupCandidate>()
             for (url in links) {
                 val host = runCatching { URI(url).host.orEmpty().removePrefix("www.") }.getOrDefault("")
-                if (domain != null && host.isNotEmpty() && !host.endsWith(domain)) continue
+                if (onlyStore && domain != null && host.isNotEmpty() && !host.endsWith(domain)) continue
                 val html = getText(url) ?: continue
                 val title = Regex("(?is)<title[^>]*>(.*?)</title>").find(html)?.groupValues?.get(1)
                     ?.let { htmlToText(it, 120) }?.trim().orEmpty()
@@ -496,8 +515,14 @@ object FoodLookup {
             return out
         }
         runCatching {
-            val first = if (domain != null) run(" site:$domain") else run("")
-            if (first.isNotEmpty()) first else if (domain != null) run("") else first
+            if (domain != null) {
+                val retailer = run(webSearchTerms(q), " site:$domain", onlyStore = true, maxLinks = 3)
+                if (retailer.isNotEmpty()) return@runCatching retailer
+                // Retailer pages often block automated requests (HTTP 403): use independent nutrition pages.
+                run(webFallbackTerms(q), "", onlyStore = false, maxLinks = 4)
+            } else {
+                run(webSearchTerms(q), "", onlyStore = false, maxLinks = 3)
+            }
         }.getOrDefault(emptyList())
     }
 
@@ -515,7 +540,6 @@ object FoodLookup {
                 .forEach { list -> list.maxByOrNull { it.id }?.let { f -> fromHistory(f)?.let { pool += it } } }
         }
         val online = runCatching { Net.isOnline(ctx) }.getOrDefault(false)
-        val storeKnown = canonicalStore(q.store).isNotBlank() || canonicalStore(q.brand).isNotBlank()
         if (online && normalize(q.desc).isNotBlank()) {
             val search = listOfNotNull(
                 q.desc,
@@ -525,7 +549,7 @@ object FoodLookup {
             runCatching { OpenFoodFacts.search(search) }.getOrDefault(emptyList()).forEach { pool += fromProduct(it) }
         }
         // Search the web unless a local product (cache, history, Open Food Facts) already matches well.
-        val needWeb = online && (storeKnown || pool.none { isStrongMatch(q, it) })
+        val needWeb = online && pool.none { isStrongMatch(q, it) }
         val web = if (needWeb) runCatching { webCandidates(q) }.getOrDefault(emptyList()) else emptyList()
         estimateCandidate(q)?.let { pool += it }
         pool += web

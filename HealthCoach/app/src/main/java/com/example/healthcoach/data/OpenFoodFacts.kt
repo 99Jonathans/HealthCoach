@@ -1,5 +1,6 @@
 package com.example.healthcoach.data
 
+import kotlinx.coroutines.delay
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -47,12 +48,27 @@ object OpenFoodFacts {
         )
     }
 
-    /** Name search; returns products that have an energy value (per 100 g). */
+    /** Name search; returns products that have an energy value (per 100 g). Retries 429/5xx briefly. */
     suspend fun search(query: String): List<Product> {
         val q = java.net.URLEncoder.encode(query.trim(), "UTF-8")
         val url = "https://world.openfoodfacts.org/cgi/search.pl?search_terms=$q&search_simple=1&action=process&json=1" +
             "&page_size=15&fields=product_name,brands,serving_quantity,nutriments"
-        val j = Http.json(Request.Builder().url(url).header("User-Agent", "HealthCoach/1.0 (Android personal app)").build()).jsonObject
+        val req = Request.Builder().url(url).header("User-Agent", "HealthCoach/1.0 (Android personal app)").build()
+        var root: JsonObject? = null
+        var lastError: IOException? = null
+        for (attempt in 0 until 3) {
+            try {
+                root = Http.json(req).jsonObject
+                break
+            } catch (e: IOException) {
+                lastError = e
+                // Open Food Facts answers with 429/5xx under load; a short pause usually recovers.
+                val transient = e.message?.let { Regex("HTTP (429|5\\d\\d)").containsMatchIn(it) } == true
+                if (!transient || attempt == 2) throw e
+                delay(700L * (attempt + 1))
+            }
+        }
+        val j = root ?: throw (lastError ?: IOException("Open Food Facts search failed"))
         return j["products"]?.jsonArray?.mapNotNull { e ->
             val p = e.jsonObject
             val n = p["nutriments"]?.jsonObject ?: return@mapNotNull null
