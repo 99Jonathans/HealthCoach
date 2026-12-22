@@ -1,0 +1,963 @@
+# PROJECT_STATE — HealthCoach (Android)
+
+Stand: 22.12.2026. Dieses Dokument beschreibt den aktuellen Code-Zustand (Branch `feature/daily-companion-v2`, Code-Commit `3e2c5cc`) so vollständig, dass ein Reviewer ohne Codezugriff Bugs und Patches ableiten kann. Pfade sind relativ zum Android-Projektroot `HealthCoach/` (dort liegen `settings.gradle.kts`, `README.md`, `app/`); `app/src/main/...` ist jeweils gemeint, wo nichts anderes steht.
+
+Pflege-Regel: Bei jeder Änderung am Code wird diese Datei im selben Arbeitsschritt aktualisiert (META mit Commit/Build-Status, betroffene Fachabschnitte sowie Test- und Risikoangaben).
+
+---
+
+## 1) META
+
+| Feld | Wert |
+|---|---|
+| Branch | `feature/daily-companion-v2` |
+| Letzter Code-Commit | `3e2c5cc` — "Use plural messages for single AI products" (2026-12-22); dieses Dokument folgt im Doku-Commit |
+| Working Tree | clean (`git status --short` leer nach dem Doku-Commit) |
+| Package / Namespace | `com.example.healthcoach` |
+| Application-ID | `com.example.healthcoach` (auch Release; lt. README unverändert) |
+| App-Version | `versionName "1.4"`, `versionCode 5` |
+| Room | Version 13, 18 Entities, `exportSchema = false` (README-Kopf sagt noch „Room (v12)" — veraltet) |
+| minSdk / targetSdk / compileSdk | 28 / 35 / 35 |
+| Kotlin / Compose / AGP / KSP / Gradle | Kotlin 2.0.21, Compose-Plugin 2.0.21, Compose BOM 2024.10.01, AGP 8.7.3, KSP 2.0.21-1.0.28, Gradle Wrapper 8.9 |
+| Java | 17 (CompileOptions/JavaVersion.VERSION_17) |
+| Build-Status (letzter verifizierter Lauf) | `:app:assembleDebug` grün; gezielt grün: `FoodLookupTest` (21), `CoachTagsTest` (31), `CoachFixesTest` (9) = 40 Tests, 0 Fehler; letzter voller `:app:test`-Lauf auf Basis `c8cd4c0`: 260 Tests grün (Debug + Release); aktuell 262 `@Test`-Methoden in 43 Klassen; Emulator-Tests mit lokalem Mock-KI-Server bestanden, keine Debug-Hooks im Repo |
+| Test-Framework | JUnit 4.13.2, Robolectric 4.14.1, androidx.test:core 1.6.1, room-testing 2.6.1, coroutines-test 1.9.0 |
+| Sprache | App-UI Englisch (`values/`) + Deutsch (`values-de/`), folgt Systemsprache; KI-Prompts fest englisch, Antwortsprache = App-Sprache (Sprachcode `de` → Deutsch, sonst Englisch), unabhängig von Nutzernachricht/Historie, Mischsprachen verboten |
+
+---
+
+## 2) DATEIBAUM
+
+### Projektroot / Gradle / Doku
+- `settings.gradle.kts` — Projektname `HealthCoach`, Repositories Google/MavenCentral, Modul `:app`.
+- `build.gradle.kts` — Plugin-Deklarationen (Android Application 8.7.3, Kotlin Android 2.0.21, Compose-Plugin 2.0.21, KSP 2.0.21-1.0.28, `apply false`).
+- `gradle.properties` — AndroidX/JVM-Flags (u. a. `android.useAndroidX=true`, `org.gradle.jvmargs`).
+- `local.properties.example` — Vorlage der Build-Keys (nur Namen in Abschnitt 4).
+- `README.md` — Nutzer-/Entwicklerdoku (Features 1.2–1.4, Real-Device-Checkliste, bekannte Grenzen).
+- `PRIVACY.md` — Datenschutzhinweise (lokale Daten, Health Connect, KI-Provider, Backups).
+- `app/build.gradle.kts` — App-Modul: SDK-Versionen, BuildConfig-Felder aus `local.properties`, Dependencies, Release-Signing aus Env-Variablen.
+- `app/proguard-rules.pro` — ProGuard-Regeln (Release).
+- `app/src/main/AndroidManifest.xml` — Permissions, Activity/Alias, Provider, Receiver, Service, Share-Filter, Shortcuts.
+
+### data/ (Kernlogik, Persistenz, Import/Export)
+- `Entities.kt` — 18 Room-@Entity-Dataclasses (alle Tabellen).
+- `AppDb.kt` — Room-Datenbank (v13), 11 Migrationen 2→13, `fallbackToDestructiveMigration`.
+- `HealthDao.kt` — ein DAO mit allen SQL-Queries/Inserts/Deletes.
+- `Tokens.kt` — verschlüsselter Key-Value-Store (`EncryptedSharedPreferences` „secure_prefs", Fallback `secure_prefs_fallback`).
+- `Repo.kt` — zentraler Schreibpfad für Food/Water (DB + Health-Connect-Export + Widget-Refresh), `syncDish`, `addMatches`; Default-Goals (`DEFAULT_*`), Goal-Reader; `HcExport` (Nutrition/Hydration/Exercise-Write-Back).
+- `AiConfig.kt` — liest/speichert AI-Key/Base-URL/Modell in Tokens, BuildConfig-Fallbacks, URL-Normalisierung.
+- `HealthCalc.kt` — BMI/BMI-Kategorie/gesunder Gewichtsbereich, `sleepScore` (55/30/15), Score-Label, `hm()`, `suggestedMeal()` (Tageszeit).
+- `Insights`-Logik liegt in `ui/Insights.kt` (Schlafschuld, Konsistenz, Readiness, Trainings-Insight).
+- `WeightTrend.kt` — Gewichtsveränderung kg/Woche und Tage bis Zielgewicht (30-Tage-Fenster).
+- `AdaptiveTargets.kt` — adaptive Ziel-Anpassungslogik (im ViewModel nicht verdrahtet; `adapt_until` nirgends verwendet — offene Frage).
+- `EnergyProfile.kt` — Mifflin-St-Jeor-BMR/TDEE, Aktivitätslevel, Energieziel, Alters-/Geburtsjahr-Helfer.
+- `Meals.kt` — `MEALS`, `normalizeMeal`, `mealLabel`, Meal-Konstanten.
+- `MealPlan.kt` — `weekStart`, `servingsLabel`, `shoppingText`, Plan-Helfer.
+- `Dishes.kt` — `dishTotals`, `splitAmount`, Rezept-/Dish-Helfer.
+- `Portions.kt` — `foodKey`, `scaledTo`, `per100`, `portionScales`, `lastGramsGet/Put`.
+- `FoodLookup.kt` — Produkt-Auflösung für KI-Items: Historie, `product_cache`, Open Food Facts, Web-Suche/Fallback (Coop/Migros/…), Estimate-Fallback, `recalc`, `remember` (erhält beim Re-Bestätigen die Originalquelle), `sourceLabel`.
+- `FoodSuggestions.kt` — `Suggestion`, `buildFoodOptions`, `suggestFoods` (Fit-/Snack-Vorschläge).
+- `NutritionEstimate.kt` — Schätz-/Reparaturregeln (4/4/9-Check, `fixKcal`), Referenztabelle, Per-100-g-Logik.
+- `OpenFoodFacts.kt` — OFF-Suche/Barcode-Lookup mit Retry bei 429/5xx.
+- `FoodLookup`-Webpfad (in `FoodLookup.kt`) — HTML-Scraping von Händler-/Nährwertseiten; `parseNutritionFromText` liest Makros zeilenweise in beiden Reihenfolgen („Label Wert“ / „Wert Label“), wählt kcal nahe der Makro-Position mit Atwater-Abgleich und liefert `WebNutrition`.
+- `Recipes.kt` — `SavedRecipe`, `RecipeDraft`, JSON-Serialisierung `recipes_json`, `recipesGet`.
+- `RecipeText.kt` — Laden von Rezept-URLs, HTML→Text, Mindestlänge 80 Zeichen.
+- `CsvImporter.kt` — CSV-Workout-Importer (Header-Synonyme, Datumsformate, Per-Set-Gruppierung, stabile IDs).
+- `SharedImport.kt` — Share-Import (JSON/CSV/Text) + `WatchFolder`/`WatchFolderWorker` (SAF, 15 min).
+- `WorkoutParse.kt` — Parsen von Übungs-/Satztexten („Bench Press: 80x8, 80x8") und Progressions-/PR-Helfer.
+- `ExerciseStats.kt` — PR-Berechnung (e1RM, bestes Volumen), Übungsstatistik.
+- `WorkoutStats.kt` — Wochenvolumen/-minuten, Streak, meistfrequentierte Einheit, Volumen aus Sätzen (lb→kg).
+- `FastingStats.kt` — 30-Tage-Fastenstatistik (Ø, längster, Zieltreffer).
+- `NutrientBalance.kt` — Nährstoffbilanz über 7/14/30 Tage (Vorperiode, Zieltreffer).
+- `NutritionStats.kt` — Ø kcal/Makros/Wasser, Streak, High/Low-Tage, Top-Mahlzeit.
+- `WeeklyReview.kt` — Offline-Wochenrückblick (6 Metriken, bis 3 Aktionen, `ReviewActionType`).
+- `Recap.kt` — Offline-„This week"-Recap (Logged Days, Ø kcal/Schlaf, Training, Protein-/Wasser-Ziele).
+- `ReportFilter.kt` — Filter/Sortierung der Reportliste.
+- `Backup.kt` — JSON-Export/-Restore, Settings-Listen, Schema 12, CSV-Export Food/Workouts, Rezept-JSON (Schema 2), `.hcb`/Envelope-Erkennung, Limits (128 MB).
+- `AutoBackup.kt` — täglicher Auto-Backup-Worker (lokal JSON, 7 Dateien; SAF `.hcb`), Folder-Picker-State.
+- `BackupArchive.kt` — ZIP `.hcb` mit `backup.json` + `photos/`, Größenlimits (25 MB/Entry, 250 MB gesamt).
+- `BackupCrypto.kt` — Envelope `HealthCoachVault` v1, PBKDF2-SHA256 120k, AES-256-GCM.
+- `ImageUtil.kt` — EXIF-Rotation, Downscale (max. 1024 px), JPEG 80, Base64 `NO_WRAP`, Speichern in `filesDir/chat_images`, Thumbnails.
+- `FileUtil.kt` — Bild-/Dokument-Erkennung, PDF (PDFBox-Android) / DOCX (XML) / Text-Extraktion, Längenlimit, `saveText`.
+- `Http.kt` — gemeinsamer OkHttpClient (`callTimeout 90 s`), JSON-Helfer, `str()/dbl()/lng()`.
+- `Net.kt` — Online-Prüfung (`ConnectivityManager`).
+
+### ai/
+- `Coach.kt` — Personas, System-Prompt-Bau inkl. `appLanguage()`/`LANGUAGE`-Regel aus der App-Sprache, SSE-Streaming, Completion-Fallback, Memory, `applyActions` (alle Tags, lokalisierte Plural-Bestätigungen), `stripTags`, `sanitizeReport`, `briefing()`, `weeklyReport()`, `monthlyReport()`, `readLabel()`, `recipeFromText()`, `testConnection()`, `friendly()`, `refineEstimates()`.
+- `AiActions.kt` — Datumsauflösung (`resolveDate`), Tag-Regexe, Gramm-Skalierung, Validierungen (Zukunftsgrenzen, Zielbereiche).
+- `NutritionPrompts.kt` — `ESTIMATION_RULES`, `VISION_ASK`, `RECIPE_SYSTEM` (engl. Prompt-Bausteine).
+
+### sync/
+- `HealthConnectSource.kt` — liest Health-Connect-Daten (Schlaf, Schritte, Kalorien, HF, Workouts, Gewicht/Körperfett, HRV/SpO2/Atemfrequenz/Ruhepuls), `mergeDaily`, `DayPatch`, Best-Effort-Isolation.
+- `SyncManager.kt` — `syncAll`, Worker `SyncWorker`, stündlicher WorkManager-Job „auto_sync" (ohne Netzwerkzwang), Backfill-Flags/Status-Tokens.
+
+### notify/
+- `Reminders.kt` — exakte AlarmManager-Erinnerungen (Mahlzeiten, Wasser, Abendcheck, geplante Mahlzeit, Training), Snooze/Skip-Actions, Notification-Channels, `reschedule/fire/nextWaterDelay`.
+- `RestTimer.kt` — Pausen-Timer: Live-Countdown-Notification (Low-Channel), Skip-Action, exakter End-Alarm, High-Channel „Rest finished" (Ringtone/Vibration).
+- `FastReminder.kt` — Fastenziel-Alarm + Notification (Channel `fast_goal`).
+
+### tile/ und widget/
+- `tile/WaterTileService.kt` — Quick-Settings-Tile: +250 ml Wasser, Toast, Label/Subtitle (lokalisiert).
+- `widget/HealthWidget.kt` — Glance-Widget (Kalorienring als Bitmap, Protein, Wasser, geplante kcal, „+250 ml", „Log food", übliches Lebensmittel), `WidgetUpdateWorker` stündlich, ActionCallback.
+
+### ui/ (Compose)
+- `MainActivity.kt` — Single-Activity-Host, Intent-Handling (Tab-Extra, Shortcuts-Actions, SEND), Onboarding-Gate, 5 Bottom-Tabs, Settings-Overlay, Plan-Fullscreen, globale Snackbar/PendingItemsDialog.
+- `Theme.kt` — Designsystem „Ink & Jade": Dark/Light-Palette, Typografie, `Space`, `Radius`, `Elevation`, Farb-Aliase (`Gold`, `Pink`, `Blue`, `Green`, `Orange`, `Purple`, `Surf`, `Muted`, `Line`, …).
+- `Components.kt` — `AppCard`, `ScreenHeader`, `SectionTitle`, `Stat`, `Ring`, `EmptyState`, `NumField`, `AppSheet`, `InlineCoach`-Basis, globale Kleinbausteine.
+- `Sheets.kt` — `FoodEditorDialog`, `TargetsDialog`, `PortionDialog`? (PortionDialog in `NutritionExtras.kt`), `AppSheet`-basierte Editoren, `ConfirmDialog`e u. a. (Editor für Lebensmittel, Ziele, Gewicht s. eigene Dateien).
+- `WeightDialog.kt` — Gewicht/Körperfett-Dialog + Zielgewicht-Dialog (`WeightGoalDialog`).
+- `Dashboard.kt` — Today-Tab: Begrüßung, KI-Briefing, Berichtskarten, Wochenrückblick, Kalorienring, heutiges Training, Schlaf, Quick Stats, Recap, Abend-Snack-Vorschlag, Backup-Hinweis.
+- `GoalsCard.kt` — Tagesziel-Karte (Kalorien/Makros) + Fortschritt.
+- `NutritionScreen.kt` — Nutrition-Tab: Datum/Woche, Suche, Zusammenfassung, Fit-Karte, InlineCoach, Mahlzeitenkarten, Üblich/Quick-Add, Wasser, Fasten, FAB-Sheet, alle Food-Dialoge, Foto-/Label-/Voice-Launcher, Barcode-Scanner.
+- `NutritionExtras.kt` — `WaterCard`, `PortionDialog` (Mahlzeit, Per-100-g-Werte editierbar, gespeicherte Portionen, Live-Summen).
+- `NutritionSuggest.kt` — `SuggestionList`, `NutritionFitCard`, `EveningSnackCard`.
+- `NutritionSearch.kt` — `FoodSearchDialog` (My foods, Recent mit Favoriten-Stern, OFF-Suche ab 3 Zeichen, 500 ms Debounce).
+- `NutritionLibrary.kt` — `MyFoodsDialog` (Rezepte, Meal-Templates, Favoriten-Suche, Inline-Undo), `NameDialog`, `RecipeDialog`, `RecipeAiDialog`.
+- `NutritionStatsUi.kt` — `NutritionStatsDialog` (7/14/30 Tage, Balken-/Makro-Chart, Kennzahlen, Nährstoffbilanz).
+- `NutritionGap.kt` — Lücken-/Defizit-Hinweise auf dem Nutrition-Tab (Was fehlt noch?).
+- `DishBuilder.kt` — `DishBuilderDialog` (Zutaten-Suche/Manuell/Quick-Add, Rescale, volle Makro-Bearbeitung, planned).
+- `FoodDetail.kt` — `FoodDetailDialog` (Portion live skalieren, Per-100-g, Mahlzeit, geplant, Edit/Delete) und `DishDetailDialog` (Zutaten, Kalorienanteil, „Nochmal", „Als Rezept", Löschen mit Bestätigung).
+- `TrainingScreen.kt` — Training-Tab: Wochenziel, Live-Workout-Start, Routinen, PR-Board, Diagramme, Verlauf mit Filter/Sortierung, manuelles Training, Import.
+- `LiveWorkout.kt` — Live-Workout-Screen (Sätze, Rest-Timer, Übungsvorschläge/Bibliothek, „Last time", Snapshot in SharedPreferences `live_workout`, Discard-Bestätigung).
+- `ExerciseUi.kt` — Übungs-/Routinen-/Workout-Edit-Dialoge, Satz- und Kraft-/Cardio-Felder, PR-Badges.
+- `HealthScreen.kt` — Health-Tab: Vitals, Eaten-vs-Burned, 7/14/30/90-Chips, Readiness, Trend-Insight, Schlaf, Aktivität, HF, Körper, Messungen, Zielrechner; Dialoge für Gewicht/Ziel/Größe/Messung.
+- `HealthExtras.kt` — `TargetCalculatorCard` (Mifflin-St Jeor, speichert `sex`, `birth_year`, `activity_level`, `energy_goal`).
+- `Insights.kt` — `sleepPoints`, `sleepParts`, `sleepDebtMin`, `sleepConsistency`, `sleepTrainingInsight`, `readiness`, `isFreshSleep`, `hasSleepStages`.
+- `Charts.kt` — `Sparkline`, `LineChart`, `BarChart`, `Donut`, `StackedBar`, `StackedMacroChart`, `Ring`, `scrubX` (Tap/Drag, Haptik), `stageSlices`, `weeklyBuckets` (in HealthScreen).
+- `ChatScreen.kt` — Coach-Tab: Persona-Umschalter, Thread-Liste (Neu/Suchen/Umbenennen/Löschen), Nachrichten mit RichText, Bearbeiten/Löschen/Kopieren/Regenerate, Foto-/Dokument-Anhang, Voice, Style-Toggle, Streaming/Stop, Share.
+- `InlineCoach.kt` — kompakter Coach-Eingriff auf Today/Nutrition/Health (Frage stellen, zur Vollansicht).
+- `RichText.kt` — Parsing von **fett**, *kursiv*, Links (klickbar), Zeilenumbrüche; Link-Handling.
+- `PendingItemsDialog.kt` — Bestätigungskarte für KI-Lebensmittel/Dishes (Gramm ändern, Kandidat wählen/„Anderes Produkt", entfernen, Quelle-Badge, speichern).
+- `ReportsDialog.kt` — Reportliste mit Filter (daily/weekly/monthly), Sortierung, Kopieren/Teilen, Löschen.
+- `WeeklyReviewCard.kt` — Offline-Wochenrückblick-Karte auf Today.
+- `FastingCard.kt` — Fasten-Timer (Presets 12:12/14:10/16:8/18:6/20:4, Custom 10:00–23:00, Historie, Statistik).
+- `BarcodeScannerScreen.kt` — CameraX-Preview + ML Kit Barcode (EAN-13/8, UPC-A/E), Permission-Flow.
+- `SettingsScreen.kt` — Settings-Overlay/Rahmen: Header, Diagnose-Karte, Navigation zu Unterkarten, Batterie-/HyperOS-Hinweise, „Alles löschen", „Chats löschen".
+- `SettingsCore2.kt` — AI-Verbindung (Key/Base/Modell, Presets, Test, Reset), Darstellung (System/Hell/Dunkel), Datenschutz-Zusammenfassung, Hilfe/Über, persönliche Ziele, Erinnerungen-Zeiten/Planer.
+- `SettingsExtras.kt` — LiftOff/Watched Folder, Health-Connect-Export-Schalter, Erinnerungen-Karte (Zeiten, Wasserintervall, geplante Mahlzeit, Training-Wochentage).
+- `SettingsBackup.kt` — Backup/Restore-Karten (JSON, `.hcb`, Passwort, Auto-Backup, Backup jetzt), CSV-/Rezept-Export/Import, Restore-Dialoge (Merge/Replace, Passwortabfrage).
+- `Onboarding.kt` — Intro, Health-Connect-Verbindung, AI-Key-Status/Helfer, Profil/Wasserziel, HyperOS-/Akku-Hinweis, „Los geht's".
+- `GoalsCard.kt`, `Theme.kt`, `Components.kt` — s. o.
+
+### res/
+- `res/xml/shortcuts.xml` — 5 App-Shortcuts (`log_food`, `weekly_plan`, `log_water`, `log_label`, `ask_coach`).
+- `res/xml/health_widget_info.xml` — AppWidget-Provider-Info (Mindestgröße, Preview, Update-Periode).
+- `res/xml/file_paths.xml` — FileProvider-Pfad `cache-path` für `photos/` (Kamera-Temp-Dateien).
+- `res/values/strings*.xml` (18 Dateien, Englisch) — siehe Abschnitt 14.
+- `res/values-de/strings*.xml` (18 Dateien, Deutsch) — identische Keys.
+- `res/values/colors.xml`, `res/values/styles.xml` — nur Englisch-Basis (Farben, Theme `Theme.HealthCoach`); in `values-de` nicht vorhanden.
+- `res/drawable/ic_shortcut_{coach,food,plan,scan}.xml`, `ic_tile_water.xml`, `ic_launcher_foreground.xml`, `mipmap-anydpi-v26/ic_launcher*.xml` — Icons.
+
+### Test (`app/src/test/java/com/example/healthcoach/`)
+43 Testklassen (Details in Abschnitt 15): `ai/`: AiActionsFutureTest, AiActionsTest, AiEstimateTest, CoachEstimateTest, CoachFixesTest, CoachTagsTest; `data/`: AdaptiveTargetsTest, AiConfigTest, AutoBackupTest, BackupCryptoTest, BackupTest, BackupV13Test, CsvImporterTest, DishesTest, EnergyProfileTest, ExerciseStatsTest, FastingStatsTest, FileUtilTest, FoodLookupTest, FoodSuggestionsTest, HealthCalcTest, LiveWorkoutLogicTest, MealPlanTest, MealsTest, MigrationTest, NutrientBalanceTest, NutritionEstimateTest, NutritionStatsTest, PortionsTest, RecipeTextTest, ReportFilterTest, WeeklyRecapTest, WeeklyReviewTest, WeightTrendTest, WorkoutParseTest, WorkoutStatsTest; `notify/RemindersTest`; `sync/HealthSyncMergeTest`; `ui/`: InsightsGoalTest, NutritionMathTest, RichTextLinksTest, RichTextTest, SleepFreshnessTest.
+
+---
+
+## 3) ARCHITEKTUR & DATENFLUSS
+
+- **Muster:** Single-Activity-Compose-App (MVVM, ohne Hilt/DI, ohne Navigation-Bibliothek). `MainActivity` hält `MainViewModel` (AndroidViewModel). Navigation = Integer-Tab-Index (0 Today, 1 Nutrition, 2 Training, 3 Health, 4 Coach), Settings = Overlay-Seite, MealPlan = Vollbild-Overlay (`planOpen`), Chat-Threads/Untertabs intern per State.
+- **UI → ViewModel → Repo/DAO:** Screens collecten `StateFlow`s (`.collectAsStateWithLifecycle()`) und rufen ViewModel-Funktionen. `MainViewModel` hält Room-Flows (`dao.*Flow(...).state(...)`) und Tokens-Zustände.
+- **Schreibpfad:** Food/Water laufen über `Repo.addFood/updateFood/deleteFood/addWater/undoWater` → Room + optional Health-Connect-Export (`HcExport`) + `HealthWidget.updateAll`. KI-Food läuft über `Repo.addMatches` (Dish-Gruppierung, `FoodLookup.remember`, HC-Export je Zutat). Andere Entitäten (Gewicht, Training, Fasten, Plan, Einstellungen) schreibt das ViewModel direkt via DAO/Tokens.
+- **Datenquellen:**
+  - **Room** (lokal, einzige Wahrheit für App-Daten).
+  - **Health Connect** (`HealthConnectSource`, lesend; `HcExport`, schreibend für Nutrition/Hydration/Exercise-Workouts).
+  - **Open Food Facts** (Barcode + Namenssuche, `OpenFoodFacts`), **Händler-/Webseiten** (Scraping in `FoodLookup`), **Produkt-Cache** (`product_cache`), lokale Historie.
+  - **AI-Provider** (OpenAI-kompatible Chat-Completions-API; Default Gemini-Endpoint `https://generativelanguage.googleapis.com/v1beta/openai`, Modell `gemini-2.5-flash`; Key/URL/Modell aus `local.properties` oder in-app Settings).
+  - **LiftOff-Import** über Share-Target, CSV-Datei oder SAF-Watched-Folder; kein LiftOff-API-Sync.
+  - **Widget (Glance)**, **Quick-Settings-Tile**, **AlarmManager-Reminders**, **WorkManager** (Sync stündlich, WatchFolder 15 min, AutoBackup täglich, Widget-Update stündlich).
+  - Keine eigene Cloud, kein Strava-/Withings-OAuth (nur Legacy-Reste, s. Abschnitt 16).
+- **Hintergrund:** `HealthApp.onCreate` plant stündlichen Sync (`SyncManager.schedule`), Widget-Update, `Reminders.reschedule` und (falls `watch_folder` gesetzt) `WatchFolder.schedule`. `BootReceiver` plant nach Boot/Update/Zeit-/Zeitzonenänderung neu.
+- **Threading:** Room-Suspend-Calls über `viewModelScope`/`Dispatchers.IO`; Health-Connect-Reads parallel via `coroutineScope { async … }` mit Semaphore(6); Netzwerk via OkHttp (blockierend in `runInterruptible`/IO).
+
+---
+
+## 4) BUILD & MANIFEST
+
+### Plugins
+- `com.android.application` 8.7.3
+- `org.jetbrains.kotlin.android` 2.0.21
+- `org.jetbrains.kotlin.plugin.compose` 2.0.21
+- `com.google.devtools.ksp` 2.0.21-1.0.28
+- Kotlinx-Serialization-JSON wird als Library genutzt (kein eigenes Serialization-Plugin in `plugins`).
+
+### Dependencies (`app/build.gradle.kts`)
+| Artefakt | Version |
+|---|---|
+| androidx.core:core-ktx | 1.15.0 |
+| androidx.documentfile:documentfile | 1.0.1 |
+| androidx.activity:activity-compose | 1.9.3 |
+| androidx.lifecycle:lifecycle-runtime-compose | 2.8.7 |
+| androidx.lifecycle:lifecycle-viewmodel-compose | 2.8.7 |
+| androidx.compose:compose-bom | 2024.10.01 (platform) |
+| androidx.compose.ui:ui, material3, material-icons-extended | BOM-verwaltet |
+| androidx.room:room-runtime / room-ktx / room-compiler (ksp) | 2.6.1 |
+| androidx.work:work-runtime-ktx | 2.9.1 |
+| androidx.health.connect:connect-client | 1.1.0-alpha10 |
+| androidx.security:security-crypto | 1.1.0-alpha06 |
+| com.squareup.okhttp3:okhttp | 4.12.0 |
+| org.jetbrains.kotlinx:kotlinx-serialization-json | 1.7.3 |
+| org.jetbrains.kotlinx:kotlinx-coroutines-android | 1.9.0 |
+| com.tom-roush:pdfbox-android | 2.0.27.0 |
+| androidx.glance:glance-appwidget | 1.1.1 |
+| androidx.camera:camera-core / camera-camera2 / camera-lifecycle / camera-view | 1.4.1 |
+| com.google.guava:guava | 31.1-android |
+| com.google.mlkit:barcode-scanning | 17.3.0 |
+| Tests: junit / robolectric / androidx.test:core / room-testing / coroutines-test | 4.13.2 / 4.14.1 / 1.6.1 / 2.6.1 / 1.9.0 |
+
+Weitere Build-Details: `buildFeatures { buildConfig = true; compose = true }`, Java 17, Packaging-Excludes für META-INF; Release-Signing optional aus Env `HC_KEYSTORE`, `HC_KEYSTORE_PASSWORD`, `HC_KEY_ALIAS`, `HC_KEY_PASSWORD` (sonst unsigned).
+
+### `local.properties`-Keys (nur Namen)
+`AI_API_KEY` (erforderlich für KI), `AI_BASE_URL` (Default Gemini-OpenAI-Endpoint), `AI_MODEL` (Default `gemini-2.5-flash`), `STRAVA_CLIENT_ID`, `STRAVA_CLIENT_SECRET`, `WITHINGS_CLIENT_ID`, `WITHINGS_CLIENT_SECRET` (Legacy, in BuildConfig geschrieben, aber im aktuellen Code nicht verwendet), sowie `sdk.dir` (Android Studio). `local.properties` wird in `app/build.gradle.kts` gelesen und als `BuildConfig.*` eingebettet.
+
+### Manifest (`AndroidManifest.xml`)
+- **Permissions:** `INTERNET`, `ACCESS_NETWORK_STATE`, `RECEIVE_BOOT_COMPLETED`, `SCHEDULE_EXACT_ALARM`, `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`, `CAMERA`, `POST_NOTIFICATIONS`; Health Connect: `READ_SLEEP`, `READ_HEART_RATE`, `READ_STEPS`, `READ_TOTAL_CALORIES_BURNED`, `READ_EXERCISE`, `READ_WEIGHT`, `READ_BODY_FAT`, `READ_HEART_RATE_VARIABILITY`, `READ_OXYGEN_SATURATION`, `READ_RESPIRATORY_RATE`, `READ_RESTING_HEART_RATE`, `READ_DISTANCE`, `READ_HEALTH_DATA_IN_BACKGROUND`, `WRITE_NUTRITION`, `WRITE_HYDRATION`, `WRITE_EXERCISE` (jeweils `android.permission.health.*`).
+- **Application:** `.HealthApp`, `allowBackup=false`, `usesCleartextTraffic=false`, Theme `@style/Theme.HealthCoach`, `android:label` etc.; `<queries>` für Speech-Recognition (`android.speech.action.RECOGNIZE_SPEECH`) und Health-Connect-Paket `com.google.android.apps.healthdata`.
+- **MainActivity** (`exported=true`, launcher): MAIN/LAUNCHER; `androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE`; SEND mit `text/plain`, `text/*`, `application/json`, `text/csv`, `application/csv`, `application/vnd.ms-excel`, `application/octet-stream`; Meta-Data `android.app.shortcuts` → `@xml/shortcuts`; `launchMode`/Orientation aus Manifest (Standard).
+- **Activity-Alias** `ViewPermissionUsageActivity` (Health-Connect-Berechtigungsbegründung), `VIEW_PERMISSION_USAGE`.
+- **FileProvider** `${applicationId}.fileprovider`, `file_paths.xml` (`cache-path` `photos/`).
+- **Receiver:** `.notify.RestTimerReceiver` (Skip/End), `.notify.ReminderAlarmReceiver` (Alarm-Fire), `.notify.ReminderActionReceiver` (Snooze/Skip/Log-Snack), `.notify.FastGoalReceiver`, `.notify.BootReceiver` (`BOOT_COMPLETED`, `MY_PACKAGE_REPLACED`, `TIME_SET`, `TIMEZONE_CHANGED`), `.widget.HealthWidgetReceiver` (`APPWIDGET_UPDATE`, Meta-Data `health_widget_info`).
+- **Service:** `.tile.WaterTileService`, Permission `BIND_QUICK_SETTINGS_TILE`, Intent-Filter `android.service.quicksettings.action.QS_TILE`.
+- **Shortcuts (`res/xml/shortcuts.xml`):** `log_food` (Tab 1, Action `add_food`), `weekly_plan` (Tab 1, Action `plan`), `log_water` (Tab 1, Action `water`), `log_label` (Tab 1, Action `label`), `ask_coach` (Tab 4, Persona `general`).
+- Kein Foreground-Service, kein `SEND_MULTIPLE`, kein `READ_MEDIA_IMAGES` (Galerie über `PickVisualMedia`).
+
+---
+
+## 5) DATENBANK (Room)
+
+**Version 13**, 18 Entities, `exportSchema = false`. Alle Felder außer explizit `?`-Nullable sind `NOT NULL`. Migrationsliste: **2→3, 3→4, 4→5, 5→6, 6→7, 7→8, 8→9, 9→10, 10→11, 11→12, 12→13**; **MIGRATION_1_2 fehlt**, zusätzlich `.fallbackToDestructiveMigration()`.
+
+### Entities (Tabelle: Felder)
+- **daily** (PK `date` String): `steps` Long=0, `kcalBurned` Double=0.0, `avgHr` Long=0, `minHr` Long=0, `maxHr` Long=0, `sleepMin` Long=0, `deepMin` Long=0, `remMin` Long=0, `lightMin` Long=0, `awakeMin` Long=0, `hrvMs` Double=0.0, `spo2` Double=0.0, `respRate` Double=0.0, `restingHr` Long=0.
+- **body** (PK `ts` Long): `weightKg` Double?, `fatPct` Double?, `muscleKg` Double? (alle nullable).
+- **workout** (PK `id` Long, keine AutoGenerate): `date` String, `startTs` Long, `name` String, `type` String, `durationMin` Int, `distanceKm` Double, `kcal` Double, `avgHr` Double, `description` String, `source` String="strava".
+- **food** (PK `id` Long autoGenerate=0): `date` String, `text` String, `kcal` Int, `protein` Int, `carbs` Int, `fat` Int, `meal` String="snack", `fiber` Int=0, `sugar` Int=0, `sodium` Int=0, `hcId` String? (nullable), `grams` Int=0, `planned` Boolean=false, `dishId` Long=0.
+- **dish** (PK `id` Long autoGenerate=0): `date` String, `meal` String, `name` String, `grams` Int=0, `createdTs` Long=0, `recipe` String="".
+- **chat** (PK `id` Long autoGenerate=0): `role` String, `content` String, `ts` Long, `context` String="general", `threadId` Long=0, `imagePath` String?.
+- **chat_thread** (PK `id` Long autoGenerate=0): `title` String, `createdTs` Long, `context` String.
+- **water** (PK `id` Long autoGenerate=0): `date` String, `amountMl` Int, `ts` Long, `hcId` String?.
+- **report** (PK `id` Long autoGenerate=0): `weekStart` String, `createdTs` Long, `text` String, `kind` String="weekly".
+- **routine** (PK `id` Long autoGenerate=0): `name` String, `createdTs` Long, `items` String.
+- **custom_food** (PK `id` Long autoGenerate=0): `name` String, `kcal` Int, `protein` Int, `carbs` Int, `fat` Int, `fiber` Int=0, `favorite` Boolean=true.
+- **meal_template** (PK `id` Long autoGenerate=0): `name` String, `meal` String, `items` String (Zeilen `name|kcal|protein|carbs|fat|fiber`).
+- **portion** (PK `id` Long autoGenerate=0): `foodKey` String, `label` String, `grams` Int.
+- **meal_plan** (PK `id` Long autoGenerate=0): `date` String, `meal` String, `name` String, `servingsX100` Int=100, `kcal` Int, `protein` Int, `carbs` Int, `fat` Int, `fiber` Int=0, `grams` Int=0, `recipe` String="", `ingredients` String="".
+- **shopping_item** (PK `id` Long autoGenerate=0): `name` String, `amount` String="", `done` Boolean=false, `createdTs` Long=0, `fromPlan` Boolean=false.
+- **product_cache** (PK `id` Long autoGenerate=0): `name` String, `brand` String="", `store` String="", `source` String="", `kcal100` Double, `protein100` Double, `carbs100` Double, `fat100` Double, `fiber100` Double=0.0, `sugar100` Double=0.0, `sodium100` Double=0.0, `servingG` Int=0, `lastUsedTs` Long=0.
+- **measurement** (PK `id` Long autoGenerate=0): `date` String, `ts` Long, `waistCm` Double=0.0, `hipCm` Double=0.0, `chestCm` Double=0.0, `neckCm` Double=0.0, `armCm` Double=0.0.
+- **fast** (PK `id` Long autoGenerate=0): `startTs` Long, `endTs` Long? (nullable), `goalMin` Int=960.
+
+### Migrationen (SQL-Kurzfassung)
+- **2→3:** `food ADD COLUMN meal TEXT NOT NULL DEFAULT 'snack'`; `chat ADD COLUMN context TEXT NOT NULL DEFAULT 'general'`.
+- **3→4:** `food ADD COLUMN hcId TEXT`; Tabellen `water` und `report` neu.
+- **4→5:** `food ADD COLUMN fiber INTEGER NOT NULL DEFAULT 0`; Tabellen `custom_food`, `meal_template` neu.
+- **5→6:** Tabelle `chat_thread` neu; `chat` + `threadId INTEGER NOT NULL DEFAULT 0`, + `imagePath TEXT`; pro vorhandenem `context` Thread `'Earlier chat'` anlegen und `chat.threadId` zuordnen.
+- **6→7:** `report ADD COLUMN kind TEXT NOT NULL DEFAULT 'weekly'`; Tabelle `routine` neu.
+- **7→8:** `food ADD COLUMN sugar INTEGER NOT NULL DEFAULT 0`, `sodium INTEGER NOT NULL DEFAULT 0`.
+- **8→9:** Tabelle `fast` neu.
+- **9→10:** `food ADD COLUMN grams INTEGER NOT NULL DEFAULT 0`, `planned INTEGER NOT NULL DEFAULT 0`; Tabelle `portion` neu.
+- **10→11:** `daily` + `hrvMs REAL`, `spo2 REAL`, `respRate REAL` (je DEFAULT 0), `restingHr INTEGER NOT NULL DEFAULT 0`; Tabellen `meal_plan`, `shopping_item`, `product_cache` neu.
+- **11→12:** Tabelle `dish` neu; `food ADD COLUMN dishId INTEGER NOT NULL DEFAULT 0`.
+- **12→13:** Tabelle `measurement` neu.
+- Kein `CREATE INDEX`; keine 1→2-Migration. `AppDb.get()` nutzt Singleton mit `Room.databaseBuilder(...).addMigrations(2→3 … 12→13).fallbackToDestructiveMigration()`.
+
+### DAO-Methoden (`HealthDao`, Signatur + Zweck)
+```kotlin
+// Daily/Body/Workout
+suspend fun upsertDaily(d: Daily)                      // REPLACE
+suspend fun upsertBody(l: List<Body>)                  // REPLACE
+suspend fun upsertWorkouts(l: List<Workout>)           // REPLACE
+suspend fun addFood(f: Food): Long
+suspend fun addFoods(l: List<Food>)
+suspend fun addChat(c: Chat): Long
+suspend fun updateFood(f: Food)
+suspend fun foodById(id: Long): Food?
+suspend fun deleteFood(id: Long)
+suspend fun setFoodHcId(id: Long, hc: String?)
+suspend fun deleteWorkout(id: Long)
+suspend fun workoutById(id: Long): Workout?
+fun recentFoods(): Flow<List<Food>>                    // letzte 8, ungeplant, DISTINCT nach text
+fun foodDays(from: String): Flow<List<String>>         // Tage mit ungeplantem Food (Streak)
+suspend fun dedupeWorkouts()                           // löscht health_connect-Workouts mit strava-Workout ±15 min (Legacy, scheinbar ungenutzt)
+fun dailyFlow(from: String): Flow<List<Daily>>         // DESC
+suspend fun dailySince(from: String): List<Daily>      // ASC
+fun dailyWindow(from: String): Flow<List<Daily>>       // DESC
+fun bodyFlow(): Flow<List<Body>>                       // DESC LIMIT 200
+suspend fun bodySince(from: Long): List<Body>          // ASC
+fun workoutsFlow(from: String): Flow<List<Workout>>    // DESC
+suspend fun workoutsSince(from: String): List<Workout> // ASC
+// Messungen
+suspend fun addMeasurement(m: Measurement): Long
+fun measurements(): Flow<List<Measurement>>            // DESC
+suspend fun allMeasurements(): List<Measurement>
+suspend fun deleteMeasurement(id: Long)
+suspend fun restoreMeasurements(l: List<Measurement>)  // REPLACE
+// Dishes
+suspend fun addDish(d: Dish): Long
+suspend fun updateDish(d: Dish)
+suspend fun dishById(id: Long): Dish?
+fun dishesOn(d: String): Flow<List<Dish>>
+suspend fun deleteDish(id: Long)
+suspend fun allDishes(): List<Dish>
+suspend fun restoreDishes(l: List<Dish>)               // REPLACE
+suspend fun foodsOfDish(id: Long): List<Food>
+// Food/Water-Flows
+fun foodOn(d: String): Flow<List<Food>>
+suspend fun foodOnList(d: String): List<Food>
+suspend fun foodSince(from: String): List<Food>
+fun foodSinceFlow(from: String): Flow<List<Food>>
+fun waterSinceFlow(from: String): Flow<List<WaterEntry>>
+fun addWater(w: WaterEntry): Long
+suspend fun setWaterHcId(id: Long, hc: String?)
+fun waterTotal(d: String): Flow<Int>
+suspend fun waterTotalNow(d: String): Int
+suspend fun waterSince(from: String): List<WaterEntry>
+suspend fun lastWater(d: String): WaterEntry?
+suspend fun deleteWater(id: Long)
+// Reports
+suspend fun addReport(r: Report)
+fun reports(): Flow<List<Report>>                      // createdTs DESC
+suspend fun deleteReport(id: Long)
+suspend fun deleteReportByDay(kind: String, start: String)
+// Chat/Threads
+fun chatFlow(thread: Long): Flow<List<Chat>>
+suspend fun recentChat(thread: Long, n: Int): List<Chat>
+suspend fun setChatText(id: Long, text: String)
+suspend fun deleteChatsFrom(thread: Long, fromId: Long)
+suspend fun deleteChatsAfter(thread: Long, afterId: Long)
+suspend fun deleteChatsOf(thread: Long)
+suspend fun imagePathsOf(thread: Long): List<String>
+suspend fun addThread(t: ChatThread): Long
+fun threads(ctx: String): Flow<List<ChatThread>>
+suspend fun threadsNow(ctx: String): List<ChatThread>
+suspend fun threadById(id: Long): ChatThread?
+suspend fun renameThread(id: Long, title: String)
+suspend fun deleteThread(id: Long)
+suspend fun clearThreads()
+suspend fun deleteChat(id: Long)
+suspend fun clearChat()
+// Custom Foods / Templates
+suspend fun addCustom(c: CustomFood): Long
+suspend fun restoreCustom(l: List<CustomFood>)
+fun customFoods(): Flow<List<CustomFood>>
+suspend fun customFoodsNow(): List<CustomFood>
+suspend fun deleteCustom(id: Long)
+suspend fun setCustomFavorite(id: Long, fav: Boolean)
+suspend fun addTemplate(t: MealTemplate): Long
+suspend fun restoreTemplates(l: List<MealTemplate>)
+fun templates(): Flow<List<MealTemplate>>
+suspend fun deleteTemplate(id: Long)
+// Routinen
+suspend fun csvWorkoutIds(): List<Long>
+suspend fun addRoutine(r: Routine): Long
+suspend fun restoreRoutines(l: List<Routine>)
+fun routines(): Flow<List<Routine>>
+suspend fun allRoutines(): List<Routine>
+suspend fun deleteRoutine(id: Long)
+suspend fun updateRoutine(id: Long, name: String, items: String)
+// Fasten
+suspend fun addFast(f: Fast): Long
+fun activeFast(): Flow<Fast?>
+suspend fun activeFastNow(): Fast?
+fun fastHistory(): Flow<List<Fast>>                    // beendete, LIMIT 100
+suspend fun endFast(id: Long, endTs: Long)
+suspend fun deleteFast(id: Long)
+suspend fun allFasts(): List<Fast>
+suspend fun restoreFasts(l: List<Fast>)
+// Portionen
+suspend fun addPortion(p: Portion): Long
+suspend fun restorePortions(l: List<Portion>)
+fun portions(): Flow<List<Portion>>
+suspend fun allPortions(): List<Portion>
+suspend fun deletePortion(id: Long)
+// Meal Plan / Shopping
+suspend fun addPlan(p: PlanEntry): Long
+fun planBetween(from: String, to: String): Flow<List<PlanEntry>>
+suspend fun allPlan(): List<PlanEntry>
+suspend fun deletePlan(id: Long)
+suspend fun deletePlanBetween(from: String, to: String)
+suspend fun restorePlan(l: List<PlanEntry>)
+suspend fun addShopping(s: ShoppingItem): Long
+suspend fun upsertShopping(s: ShoppingItem)
+fun shopping(): Flow<List<ShoppingItem>>
+suspend fun allShopping(): List<ShoppingItem>
+suspend fun setShoppingDone(id: Long, done: Boolean)
+suspend fun deleteShopping(id: Long)
+suspend fun clearDoneShopping()
+suspend fun clearPlanShopping()
+suspend fun restoreShopping(l: List<ShoppingItem>)
+// Product Cache
+suspend fun addCachedProduct(p: CachedProduct): Long
+suspend fun restoreCachedProducts(l: List<CachedProduct>)
+suspend fun allCachedProducts(): List<CachedProduct>   // lastUsedTs DESC
+fun cachedProducts(): Flow<List<CachedProduct>>
+// Backup-All-Abfragen + Restores (REPLACE)
+suspend fun allDaily/allBody/allWorkoutsList/allFood/allWater/allReports/allCustom/allTemplates/
+    allChats/allThreads(): List<…>
+suspend fun restoreThreads/restoreChats/restoreDaily/restoreFood/restoreWater/restoreReports(l)
+```
+**Risiken:** `fallbackToDestructiveMigration()` löscht bei jedem nicht abgedeckten Sprung (z. B. Version 1 → 13) die gesamte DB ohne Fehlermeldung; `exportSchema=false` verhindert Migrations-Tests gegen echte Schemas (nur `MigrationTest` mit manuell definiertem 1→13-Pfad? siehe Tests); `dedupeWorkouts()` Legacy; `Food.hcId`/`WaterEntry.hcId` werden exportiert, aber nicht in Backups geschrieben.
+
+---
+
+## 6) VIEWMODEL (`MainViewModel`, 1504 Zeilen)
+
+Konstruktor: `AndroidViewModel(application)`; hält `dao = AppDb.get(ctx).dao()`, `tokens = Tokens(ctx)`, `hc = HealthConnectSource(ctx, dao)`, `coach = Coach(ctx)`.
+
+### StateFlows / States (öffentlich)
+- **Daten-Flows aus Room:** `daily` (ab heute−89 Tage, DESC), `body` (letzte 200), `allWorkouts` (alle, DESC), `measurements`, `food` (heutiger Tag, wechselt mit `todayKey`), `weekFood`/`weekWater` (ab heute−6), `todayWater`, `statsFood`/`statsWater` (ab heute−29), `selectedDate: MutableStateFlow<LocalDate>` (Default heute, clamp auf ≤ heute), `dayFood`/`dayDishes`/`water` (bezogen auf `selectedDate`), `recentFoods`, `streak` (Streak aus 60 Tagen Food-Tagen), `reports`, `customFoods`, `templates`, `portions`, `routines`, `activeFast`, `fastHistory`.
+- **Ziele/Settings:** `targets: StateFlow<Targets>` (t_kcal/P/C/F; fiber 30, sugar 50, sodium 2300 als Defaults), `targetsToday` (Protein-Ziel an Trainingstagen erhöht via `Targets.forTrainingDay`), `waterGoal` (Default 3000, 500–10000), `stepGoal` (10000, 1000–50000), `sleepGoal` (480 min, 300–720), `heightCm` (100–250, nullable), `workoutGoal` (3/Woche, 1–14), `weightGoal` (Dezitonnen-intern: Tokens `weight_goal` /10, 300–4000), `fastGoalMin` (960, 600–1380), `lastMeal` (Tokens `last_meal`, sonst tageszeitbasiert), `themeMode` (`system|light|dark`), `onboarded` (Bool aus Long).
+- **UI-Steuerung:** `dataEpoch` (Reload-Trigger), `pendingTab: Int?`, `openPhoto` (Widget/Shortcut öffnet Foto-Auswahl), `pendingAction: String?` (`label|water|add_food|plan`), `planOpen`, `planWeekStart` (Montag), `planEntries` (Woche), `shopping`, `pendingItems: List<FoodMatch>?` (KI-Bestätigungskarte), `messages: MutableSharedFlow<String>` (Snackbar, buffer 8), `busy: String?` (Overlay-Text), `scanned: Product?`, `restoreNeedsPassword`, `backupFolder`, `backupPasswordSet`, `lastBackupMs`, `autoBackup`.
+- **Sync:** `syncing`, `syncStep`, `status` (String aus `last_sync`), `lastSyncMs`, `connections: Connections` (`hcAvailable, hc, hcExercise, hcBody, hcBg, error`), `hcAvailable` etc.
+- **Coach/Chat:** `coachContext` (`general|nutrition|training|health`), `activeThread: Long`, `threads` (Flow je Persona), `chat` (Flow je Thread), `streaming: String?` (Partieller Text), `chatStyles: Map<Persona,String>`, `thinking: Bool`, `briefing` (nur wenn `briefing_date == heute`), `briefingLoading`, `reportLoading`, `briefingError`.
+- **AI/Rezepte:** `aiSettings: StateFlow<AiSettings>`, `aiTesting`, `aiTestResult`, `recipeDraft`, `recipeLoading`, `recipeError`, `recipeInput`, `recipes: MutableStateFlow<List<SavedRecipe>>`.
+- **Profil:** `profile: String` (Tokens `profile`).
+
+### Öffentliche Funktionen (Name — Zweck/Seiteneffekte)
+- **UI/Steuerung:** `say(m)` (Snackbar), `saveThemeMode`, `rememberMeal`, `completeOnboarding`/`resetOnboarding` (Tokens `onboarded`), `requestTab`/`consumeTab`, `requestPhoto`/`consumePhoto`, `requestAction`/`consumeAction`, `onResumed()` (setzt `todayKey` auf heute zur Refresh-Zeit), `saveProfile`.
+- **AI-Settings:** `saveAiSettings(key, baseUrl, model)`, `resetAiSettings()`, `testAi(key, baseUrl, model)` (Test mit Draft-Werten, Ergebnis in `aiTestResult`).
+- **Ziele:** `saveWaterGoal`, `saveStepGoal`, `saveSleepGoal`, `saveHeight`, `saveWorkoutGoal`, `saveWeightGoal`, `saveTargets(kcal, protein, carbs, fat, fiber, sugar, sodium)`.
+- **Sync:** `refreshConnections()` (Health-Connect-Status/Permissions), `syncIfStale()`, `sync()` (manueller Sync, setzt `syncing`/`status`; `SyncManager.syncAll`), implizit stündlicher Worker.
+- **Training-Import:** `importWorkoutsCsv(uri)`, `importSharedText(text)`, `importSharedUri(uri)` (Share-Target; MIME/Ext-basiert).
+- **Coach-Chat:** `setCoachContext(c)`, `selectThread(id)`, `newChat()`, `renameThread`, `deleteThread` (löscht Thread + Chats + Memory-Key; Foto-Dateien über `imagePathsOf`), `setStyle(ctxId, style)`, `send(text, meal?, image?, file?, dateOverride?)` (speichert User-Nachricht + Foto/Dokument-Extraktion, startet Job, streamt, führt Tags aus; bei `onItems==null` in `Coach.applyActions` direkter Save), `stopReply()` (cancelt Job), `retry(...)`, `editMessage(m, newText)` (kürzt alles ab Nachricht, löscht Memory), `regenerate(m)`, `deleteMessage(m)` (löscht ab Nachricht), `clearChat()`.
+- **Briefing/Reports:** `loadBriefing()` (nur general, speichert `briefing_text`/`briefing_date`), `generateReport(monthly=false)` (weekly/monthly via Coach, speichert `Report` mit kind, löscht ggf. Tagesreport via `deleteReportByDay`), `deleteReport(id)`.
+- **Nutrition:** `shiftDay(delta)`, `selectDate(d)`, `goToToday()`, `addFood(...)`, `quickAdd(f)`, `updateFood(f)`, `setFoodPlanned(f, planned)`, `deleteFood(f)`, `restoreFood(f)` (Undo), `copyMeal(entries, toMeal)`, `copyYesterday()`, `copyMeal`-Kopien mit Dishes, `logPhoto(uri, meal?)` (ImageUtil.saveJpeg → Coach.ask mit Bild → pendingItems), `lookupBarcode(code)` (OFF), `dismissScan()`, `isOnline()`, `searchFoods(q)`, `readLabel(uri)` (Foto → `scanned`), `lastGrams(key)`/`rememberGrams(key, g)`, `savePortion`/`deletePortion`, `voiceLog(text)` (Dietitian-Prompt, Tags ohne Bestätigungskarte), `importRecipe(input)` (URL/Text → Coach.recipeFromText), `saveRecipeDraft(d)`, `clearRecipeDraft()`, `saveRecipeFull(...)`, `logRecipe(r, portions, meal, planned)`, `deleteRecipe(r)`, `askCoachIdea(date)` (setzt Prompt-Idee in Nutrition-Chat).
+- **Fasten:** `startFast()` (legt Fast an + FastReminder), `endFast()` (endTs + Cancel), `setFastGoal(min)`, `deleteFast(f)`.
+- **Wasser:** `addWater(ml)` (auf `selectedDate`), `addWaterToday(ml)`, `undoWater()` (letzten Eintrag des Tages via `Repo.undoWater`).
+- **Wochenplan:** `openPlan()`, `closePlan()`, `shiftPlanWeek(delta)`, `planWeekToday()`, `addPlanFromRecipe`, `addPlanEntry`, `deletePlanEntry`, `clearPlanWeek`, `copyPreviousPlanWeek`, `planEntryEaten` (verschiebt geplanten Eintrag als gegessen in Food), `updatePlanServings`, `autoFillPlanWeek` (aus Rezepten), `toggleShopping`, `addShoppingItem`, `deleteShoppingItem`, `clearDoneShopping`, `clearPlanShopping`, `fillShoppingFromPlan`.
+- **KI-Bestätigung:** `pendingItemGrams(index, grams)` (skaliert Nährwerte via `FoodLookup.recalc`), `pendingItemChoose(index, candidate)`, `pendingItemRemove(index)`, `confirmPendingItems()` (`Repo.addMatches`; Rückmeldung über plurale Ressourcen `ai_items_logged*`/`ai_items_planned*`, auch für 1 Produkt/Gericht/Eintrag), `dismissPendingItems()`. `pendingReadyText()` nutzt `dish_ingredients_count` kombiniert mit `data_coach_dishes_ready` bzw. `data_coach_items_ready`.
+- **Dishes:** `saveDish`, `updateDish`, `deleteDish`, `setDishPlanned`, `logDishAgain(dish, date, meal, portions)`, `saveDishAsRecipe`, `lookupIngredient(text, grams, onResult)`.
+- **Training:** `logWorkout(name, minutes, kcal, notes, daysAgo, distanceKm?)`, `updateWorkout(w)`, `deleteWorkout(w)`, `restoreWorkout(w)`, `saveRoutine(name, items)`, `deleteRoutine`/`restoreRoutine`, `updateRoutine`, `duplicateRoutine`.
+- **Bibliothek:** `saveFavorite(name, kcal, protein, carbs, fat, fiber)`, `deleteCustom`/`restoreCustom`, `setCustomFavorite`, `logCustom(c, meal)`, `saveTemplate(name, meal, entries)`, `applyTemplate(t)`, `deleteTemplate`/`restoreTemplate`.
+- **Backup/Export:** `exportBackup(uri)` (JSON oder `.hcb` je Endung; setzt `auto_backup_last`), `setBackupFolder(uri)`, `clearBackupFolder`, `saveBackupPassword(pw)`, `submitRestorePassword(pw)`, `cancelRestorePassword`, `exportFoodCsv(uri)`, `exportWorkoutsCsv(uri)`, `exportRecipes(uri)`, `importRecipes(uri)`, `restoreBackup(uri, replace=false, password?)` (PasswordRequired/WrongPassword → Dialog; danach `reloadFromTokens`, `Reminders.reschedule`, `AutoBackup.schedule`, Widget-Refresh, FastReminder, `dataEpoch++`), `wipeAllData()` (DB/Tokens/Files inkl. lokaler Auto-Backups, onboarded=false, alles neu planen), `saveAutoBackup(on)`, `runAutoBackupNow()`.
+- **Körper:** `addWeight(kg, fatPct?)`, `addMeasurement(waist, hip, chest, neck, arm)`, `deleteMeasurement(m)`.
+
+### Trigger
+- **Sync:** manuell (`sync()`), beim App-Start/Resume (`syncIfStale`/`onResumed`), stündlich via WorkManager `auto_sync`.
+- **Briefing:** `loadBriefing()` vom Today-Tab (nur wenn KI-Key vorhanden/online); Reports via `generateReport()` aus ReportsDialog.
+- **Foto:** Kamera/Galerie in Nutrition (`logPhoto`), Label-Foto (`readLabel`), Chat-Foto (Anhang), Widget „Log food" → `openPhoto` → Foto-Sheet.
+- **Barcode:** `BarcodeScannerScreen` → `lookupBarcode`.
+- **Wasser:** UI `addWater`/`addWaterToday`, Widget/Tile (`Repo.addWater(250)` direkt), KI-Tag, Undo.
+- **Backups:** Settings manuell (SAF-Picker), AutoBackup-Worker täglich, Restore mit/ohne Replace.
+- **Reminders:** Settings speichern in Tokens und rufen `Reminders.reschedule`; BootReceiver/Zeitänderung; Worker nicht mehr (Legacy-WorkManager wird gecancelt).
+
+---
+
+## 7) SYNC & HEALTH CONNECT
+
+**Lesen (`HealthConnectSource.sync`):**
+- Pflicht-Permissions (`REQUIRED`): `SleepSessionRecord`, `HeartRateRecord`, `StepsRecord`, `TotalCaloriesBurnedRecord`; optional `EXERCISE` (`ExerciseSessionRecord`, `DistanceRecord`), `BODY` (`WeightRecord`, `BodyFatRecord`), `METRICS` (`HeartRateVariabilityRmssdRecord`, `OxygenSaturationRecord`, `RespiratoryRateRecord`, `RestingHeartRateRecord`), `BACKGROUND` (nur Permission, kein Code-Pfad).
+- Zeiträume: erster Sync (`hc_backfill == 0`) 90 Tage, sonst 30 Tage; Body erster Sync (`hc_body_backfill == 0`) 365 Tage, sonst 30 Tage (Aufruf `sync(days, bodyDays)`); Default-Parameter der Funktion selbst: 14 Tage.
+- Schritte: `StepsRecord` ab `first` bis jetzt, **gruppiert nach Datum und `dataOrigin.packageName`**, pro Tag wird nur der Origin mit der höchsten Summe genommen (kein Doppelzählen Phone+Watch). Pagination 5000/Seite.
+- Schlaf: `SleepSessionRecord` ab `first−1 Tag`, gruppiert nach lokalem Enddatum (Aufwachtag); ohne Stages = Gesamtdauer als asleep; mit Stages Summen deep/rem/light/awake (deep/rem/light zählen auch zu asleep, awake nicht). Schlafwerte pro Tag werden als Patch geschrieben (auch 0, wenn keine Session).
+- Tages-Aggregate: `TotalCaloriesBurned.ENERGY_TOTAL`, `HeartRate.BPM_AVG/MIN/MAX` je lokalem Tag (`TimeRangeFilter` Tag-Grenzen), max. 6 parallele Aggregate via `Semaphore(6)`.
+- Vitals: HRV (RMSSD), SpO2, Atemfrequenz, Ruhepuls werden je Tag gemittelt (nur positive/finite Werte; 0 wenn leer); Fehler pro Typ isoliert (`*Ok`-Flags), fehlende Permission = kein Read.
+- Workouts: `ExerciseSessionRecord` ab `first`; Sessions, deren Startzeit < 2 min von einem manuellen Workout (`source=="manual"`) abweicht, werden übersprungen. ID = `-abs(record.metadata.id.hashCode()) - 1` (negativ), Typ-Mapping auf `WeightTraining`, `Run`, `Walk`, `Ride`, `Hike`, `HIIT`, `Yoga`, `Swim`, sonst `Workout`; pro Session Aggregat für Kalorien, Ø-HF, Distanz (wenn `READ_DISTANCE`); `source="health_connect"`.
+- Body: `WeightRecord`/`BodyFatRecord` der letzten `days`; Fettwert innerhalb 15 min um ein Gewicht wird in dieselbe `Body`-Zeile gemerged; übrige Fettwerte als eigene Zeile mit `weightKg=null`. `muscleKg` bleibt null (HC liefert keine Muskelmasse).
+- Parallelisierung/Fehlertoleranz: `coroutineScope` mit `async` für Schlaf, Schritte, Tages-Aggregate, Workouts, Body, Vitals; jeder Quell-Read in `runCatching`; `null`-Felder im `DayPatch` bedeuten „Quelle fehlgeschlagen" und **überschreiben bestehende Werte nicht** (`mergeDaily`). Workout-/Body-Fehler werden nach dem Speichern der Daily-Werte erneut geworfen (Sync-Status zeigt Fehler, Daily bleibt erhalten). Tagesdaten werden per `upsertDaily` geschrieben.
+- Background: WorkManager `auto_sync` stündlich, `NetworkType.NOT_REQUIRED`; zusätzlich `READ_HEALTH_DATA_IN_BACKGROUND` beantragt. Flags `hc_backfill`, `hc_body_backfill`; Status in `err_hc`, `last_sync` (`HH:mm — …`), `last_sync_ms`.
+
+**Schreiben (`HcExport` in `Repo.kt`):**
+- Nur wenn Setting `hc_export == 1` **und** SDK verfügbar **und** `WRITE_NUTRITION` + `WRITE_HYDRATION` erteilt.
+- `pushFood`: löscht bei bestehender `food.hcId` zuerst den alten `NutritionRecord` (`deleteRecords`), schreibt dann neu (außer `planned=true`); Felder: `energy` kcal, `protein` g, `totalCarbohydrate` g, `totalFat` g, `dietaryFiber` g, `sugar` g, `sodium` mg, `name` (f.text), `mealType` (breakfast/lunch/dinner/snack); Zeitfenster: heute = 1 Minute bis jetzt, Vergangenheit = 1 Minute um 12:00 lokal; speichert neue Record-ID in `food.hcId`.
+- `pushWater`: `HydrationRecord` mit `volume` ml, Fenster wie Food (heute `ts`, sonst 12:00), speichert `water.hcId`; `removeWater` löscht bei Undo/Delete.
+- `removeFood` löscht `NutritionRecord` bei `food.hcId` (Delete in UI/KI); Update schreibt neu. Alles Best-Effort (Exceptions werden geschluckt, außer Cancellation).
+- **Workout-Write-Back:** optional `WRITE_EXERCISE`; `pushWorkouts` schreibt manuelle Workouts (`source=="manual"`, `durationMin>0`) einmalig als `ExerciseSessionRecord` (Start `startTs`, Ende +Dauer, Typ-Mapping über Typ+Name-Schlüsselwörter, Titel ≤80, Notes ≤500), merkt IDs in Tokens `hc_exported_workouts` (CSV-String); Rückgabe = Anzahl oder null (kein HC/Permission). Kein Update/Delete bereits exportierter Sessions, kein Write-Back für CSV/LiftOff/Health-Connect-Workouts.
+- Widget-Refresh nach jedem Food/Water-Schreibvorgang (`Repo.refreshWidget`).
+
+**Bekannte Grenzen:**
+- Kein Löschen von Health-Connect-Workouts, wenn ein importiertes Workout in der App gelöscht/geändert wird; keine Verknüpfung `workout.hcId`.
+- Alte HC-Workouts/Schlaf/Body, die in HC gelöscht werden, verschwinden nicht aus Room (nur Upserts).
+- Kein Hintergrund-Read als eigenständiger Worker-Typ außer WorkManager; kein `READ_HEALTH_DATA_HISTORY`.
+- Health-Connect-`NutritionRecord` unterstützt je nach Geräteversion evtl. kein `sugar`/`sodium` (nur auf Gerät prüfbar, im README als Risiko).
+- Der 2-Minuten-Filter für manuelle Workouts gilt nur beim Sync; bei doppelten HC-Quellen (z. B. zwei Uhren-Apps) entstehen ggf. doppelte Sessions.
+- `HcExport.WRITE` enthält nur Nutrition+Hydration; Settings prüft zusätzlich `WRITE_WORKOUTS` für Workout-Export.
+
+---
+
+## 8) AI COACH
+
+### Personas (`coachContext`)
+- `general` — allgemeiner Gesundheitscoach, beantwortet alles, kann Aktionen ausführen.
+- `nutrition` — Ernährungsberater: Mahlzeiten, Kalorien/Makros vs. Ziele, الطعام-Logging, Vorschläge.
+- `training` — Personal Trainer: Sätze/Wdh./Laststeigerung, Erholung, Trainingsplan.
+- `health` — Schlaf-/Recovery-Spezialist: Schlafdauer/-stadien, HRV, Readiness, Regeneration.
+- Jede Persona hat eigene Threads (mehrere pro Persona), eigenen Style (`normal|short|detailed`) und eigene System-Prompt-Basis; `general` wird für Briefing/Reports genutzt.
+
+### System-Prompt (`Coach.buildSystemPrompt(context, meal, actions=true, style, memory, dateOverride, today)`)
+Reihenfolge/Blöcke:
+1. `PERSONA` (englischer Text je Persona) + `LANGUAGE`: `appLanguage()` liest `ctx.resources.configuration.locales[0].language` (`de` → German, sonst English) und setzt eine feste Regel: vollständige Antwort nur in der App-Sprache, unabhängig von Nutzernachricht, Daten oder früheren Antworten; keine Sprachmischung; Überschriften/Labels/Sektionsnamen aus dem Prompt in die App-Sprache übersetzen; Deutsch mit „du" außer der Nutzer schreibt „Sie".
+2. `EARLIER CONVERSATION MEMORY` (nur wenn Memory-String nicht leer).
+3. `Today is <date> (<weekday>), the time is <time>` + Style-Regel (`STYLE: NATURAL/SHORT max 4 Zeilen/DETAILED`).
+4. `HOW TO UNDERSTAND THE USER` (Frage/Log/Korrektur/Smalltalk; eine Rückfrage bei Unklarheit; Datumsbezüge; Korrekturen statt Duplikate; keine erfundenen Zahlen/IDs; Format ohne Codeblöcke/Tabellen/Markdown-Headings).
+5. `TRAINING`- und `WEEKLY REVIEW`-Regeln (Wochenrückblick-Sektionen Sleep/Training/Weight trend/Nutrition/Verdict + 3 Aktionen; Workout-Details nur letzte 3 Tage).
+6. `ACTIONS`-Block (nur wenn `actions=true`) mit allen Tag-Schemata + Regeln + `NutritionPrompts.ESTIMATION_RULES`; bei `actions=false`: explizites Verbot aller Tags.
+7. `Not a doctor`-Hinweis.
+8. `DATE CONTEXT` für relative Tage (−7/+7 Tage, ISO).
+9. `USER PROFILE / GOALS: <profile>`, `DAILY TARGETS`, `TODAY SO FAR` (gegessen, Makros, Ballaststoffe, Wasser heute/Ziel; `REMAINING` nur bei `t_kcal>0`).
+10. Datenblöcke (Limits):
+   - `DAILY METRICS`: max. **14 Tage** (Schlaf inkl. deep/rem/light/awake, Schritte, kcal burned, HF avg/min/max; HRV/SpO2 nicht im Prompt? nur Daily-Felder die gelistet werden — HRV/SpO2/Atem/Ruhepuls stehen nicht in der Daily-Zeile).
+   - `BODY`: bis **45 Tage**, älteste zuerst (Gewicht/Körperfett).
+   - `WORKOUTS`: **14 Tage** Übersichtszeilen; Detailbeschreibungen nur für die **letzten 3 Tage**.
+   - `FOOD LOG`: **14 Tage** mit `#id`, Datum, Mahlzeit, Name, Gramm, kcal/Makros (inkl. Fiber/Sugar/Sodium soweit vorhanden), geplant-Kennzeichnung.
+   - `WATER`: **14 Tage** Tageswerte.
+   - `mealOverride` (falls in UI Mahlzeit gewählt) und `dateOverride` (wenn Nutrition einen anderen Tag anzeigt) werden injiziert.
+- Karussell-Chats: System-Prompt wird pro Anfrage neu gebaut (frische DB-Daten). Report-Prompts nutzen `actions=false` und denselben Datenbestand.
+
+### Action-Tags (exakte Formate, aus `Coach.kt`/`AiActions.kt`)
+Alle Tags stehen am Ende der Antwort in eigenen Zeilen; `applyActions` entfernt sie aus dem Text und hängt Bestätigungszeilen an. Datumsregeln: `defaultDate` = `dateOverride` (betrachteter Tag) sonst heute; `today` = heute; nicht-geplante Tags dürfen nicht in der Zukunft liegen (`maxFutureDays=0`), geplante Food-Tags bis **30 Tage** voraus. `item`-Felder: `desc`, optional `brand`, `store`, `grams`, `date`, `meal`, `planned`, `kcal100`, `protein100`, `carbs100`, `fat100` (Schätzwerte pro 100 g, App skaliert auf `grams`).
+
+```json
+<item>{"desc":"Bio Joghurt Natur","brand":"","store":"Migros","grams":150,"date":"2026-12-22","meal":"breakfast","planned":false,"kcal100":63,"protein100":3.5,"carbs100":4.7,"fat100":3.5}</item>
+<dish>{"name":"Spaghetti Bolognese","meal":"lunch","planned":false,"ingredients":[{"desc":"Spaghetti (cooked)","grams":220,"kcal100":158,"protein100":6,"carbs100":31,"fat100":1},{"desc":"Rinderhackfleisch (cooked)","store":"Coop","grams":100,"kcal100":250,"protein100":26,"carbs100":0,"fat100":17},{"desc":"Tomatensauce","grams":120,"kcal100":50,"protein100":1.6,"carbs100":6,"fat100":2.4}]}</dish>
+<food>{"desc":"Apfel","grams":150,"kcal":78,"protein":0,"carbs":17,"fat":0,"date":"2026-12-22","meal":"snack","planned":false}</food>
+<edit_food>{"id":12,"date":"2026-12-22","desc":"...","grams":200,"planned":false,"meal":"lunch","kcal":0,"protein":0,"carbs":0,"fat":0,"fiber":0}</edit_food>
+<delete_food>{"id":12}</delete_food>
+<set_targets>{"kcal":2600,"protein":160,"carbs":280,"fat":80,"fiber":30,"sugar":50,"sodium":2300}</set_targets>
+<water>{"ml":250,"date":"2026-12-22"}</water>
+<workout>{"name":"Push day","date":"2026-12-22","durationMin":45,"kcal":0,"description":"Bench Press: 80x8, 80x8; RPE 8"}</workout>
+<edit_workout>{"id":123,"name":"...","date":"2026-12-22","durationMin":45,"kcal":0,"description":"..."}</edit_workout>
+<delete_workout>{"id":123}</delete_workout>
+<weight>{"kg":82.5,"fat":18.0,"date":"2026-12-22"}</weight>
+```
+Hinweis: Jedes Tag ist ein einzelnes Element `<tag>{JSON}</tag>`; die Beispiele zeigen den JSON-Inhalt. `desc`/`name` werden als Produktname ohne Gewicht interpretiert; Gewichtsangaben wie `(200 g)` oder `200 g` am Namensende werden erkannt und abgetrennt. `<food>` ist ein Legacy-Tag, wird noch geparst/ausgeführt, der Prompt verbietet es aber ausdrücklich (offener Widerspruch).
+
+**Ausführung (`applyActions`):**
+- `<dish>`: Ingredients werden zu `FoodMatch` aufgelöst (`FoodLookup`), optionale Gesamtgramm (`grams` am Dish) skalieren die Zutaten; Dish-Name als Fallback-Produkt, falls keine Zutat auflösbar. `dishKey` gruppiert Zutaten zu einem `Dish` (`Repo.addMatches`).
+- `<item>`/`<dish>`: Auflösung über Historie → Product-Cache → Open Food Facts → Web (Händlerseiten, Fallback) → Estimate; danach zweite Schätzrunde `refineEstimates` nur für Items ohne echten Produkttreffer. Mit `onItems`-Callback landet alles in `pendingItems` (Bestätigungskarte); die Bestätigungsnotiz ist lokalisiert und pluralisiert (`dish_ingredients_count` + `data_coach_dishes_ready` für Gerichte, `data_coach_items_ready` für Produkte). **Ohne Callback** (z. B. `voiceLog`) werden die Treffer direkt gespeichert (`Repo.addMatches`) — ohne Bestätigung.
+- `<food>`: direkte `Repo.addFood`-Anlage ohne Lookup; Felder tolerant (`desc/text/name`, `weight/weight_g/amount_g/…`, `calories/energy_kcal/…` usw.), Mengen auf 0–5000 begrenzt, `mealOverride` gewinnt.
+- `<edit_food>`: lädt `#id`; nur mitgegebene Felder ändern; Gramm-Änderung skaliert kcal/P/C/F/Fiber/Sugar/Sodium proportional, explizite Werte gewinnen; `planned:false` macht geplant → gegessen; Datum verschiebt.
+- `<delete_food>`: löscht per ID (inkl. HC-Delete via Repo).
+- `<set_targets>`: validiert Bereiche (kcal 0 oder 800–6000, Protein 0–400, Carbs 0–800, Fat 0–300, Fiber 1–300, Sugar 1–500, Sodium 500–10000), schreibt Tokens, Widget-Refresh.
+- `<water>`: `ml` 1–2000, Datum optional (default `defaultDate`), `Repo.addWater`.
+- `<workout>`: Name default `"Workout"`, Datum via `AiActions.resolveDate(j["date"], today)` **ohne `defaultDate`** (ohne Datum immer heute, nicht der betrachtete Tag), Dauer 0–600, kcal 0–5000, Beschreibung ≤2000, Start = heute/aktuelles Datum + aktuelle Uhrzeit (Sekunden genullt), ID = `(1L shl 42) + start + (name.hashCode() & 0xFF)`, bei Kollision `+1` in Schleife (keine Idempotenz bei identischer Nachricht), `source="manual"`, `type` default `"Workout"`.
+- `<edit_workout>`: nur mit ID; Datum/Name/Typ/Dauer/kcal/Beschreibung; `startTs` bleibt bei gleichem Datum, sonst aktuelle Uhrzeit des neuen Datums.
+- `<delete_workout>`: per ID.
+- `<weight>`: `kg` 20–400, `fat` 1–80 optional, Datum optional (`defaultDate`), heute = jetzt, sonst 12:00; `Body(ts, kg, fat, null)`.
+- `stripTags` entfernt danach auch unvollständige Tags am Textende; `sanitizeReport` entfernt komplette `<tag>…</tag>`-Blöcke.
+
+### Reports/Briefings
+- `briefing()`: `temperature 0.5`, System-Prompt `general` mit `actions=false`, User-Prompt „max. 80 Wörter, in der App-Sprache laut `LANGUAGE`-Regel, genau 3 Zeilen Recovery:/Training:/Nutrition:", `sanitizeReport`.
+- `weeklyReport()`: `temperature 0.4`, `actions=false`, verlangt die App-Sprache laut `LANGUAGE`-Regel, Sektionen Overview/Sleep/Training/Nutrition & water/Achievements/Goals for next week, 3 numbered actions, `sanitizeReport`; im ViewModel als `Report(kind="weekly")` gespeichert.
+- `monthlyReport()`: `temperature 0.4`, `actions=false`, verlangt die App-Sprache laut `LANGUAGE`-Regel, fordert **30 Tage** + Vergleich zur Vorperiode, Sektionen Overview/Sleep/Training/Nutrition & water/Trends/Goals for next month; `sanitizeReport`; gespeichert als `kind="monthly"`.
+- Reports/Briefings schreiben nie in die DB; `sanitizeReport` entfernt Tags nur mit Regex `<[a-z_]+>.*?</[a-z_]+>` (DOT_MATCHES_ALL), unvollständige Tags werden nicht entfernt.
+
+### Streaming, Stop, Fallback, Timeouts
+- `completion(payload)` = non-streaming POST `/chat/completions` (OpenAI-kompatibel) via `Http.json`, `temperature` je Aufruf, `Authorization: Bearer <key>`; Timeout `callTimeout 90 s` (OkHttp-Client, keine separaten Connect/Read-Timeouts gesetzt). Antworttext aus `choices[0].message.content`; leerer Text wirft `"The AI returned an empty answer (... Tap Retry.)"`.
+- `completionStream(payload, onDelta)`: `stream:true`, Header `Accept: text/event-stream`, liest Zeilen `data: …`, parst `choices[0].delta.content`, beendet bei `[DONE]`; leere Antwort → `IOException("empty stream")`. Ein `launch { awaitCancellation() }`-Watcher cancelt den OkHttp-Call bei Stop/Cancellation.
+- `reply()`: nutzt Stream nur wenn `onDelta != null`; fängt `IOException` und fällt auf `completion(payload)` zurück, **außer** HTTP 401/403/429, `SocketTimeoutException`, `InterruptedIOException` oder wenn der Job gecancelt wurde (Stop → kein Fallback).
+- Fehler werden als Assistant-Nachricht `"⚠️ <friendly(e)>"` im Thread gespeichert (nicht bei Cancellation); `retry`/`Regenerate` nutzen die letzte User-Nachricht erneut.
+- Kein `max_tokens`, kein Retry bei 429/5xx für KI, kein Streaming für Briefing/Reports/Label/Rezept/Test.
+
+### Memory
+- Thread-Historie: `recentChat(threadId, 100)` (aufsteigend, Fehler-Nachrichten `⚠️` gefiltert).
+- Wenn `all.size > 24`: ältere Nachrichten `all.dropLast(16)` werden zu `memory` zusammengefasst (max. letzte 40 Nachrichten, je `User:`/`Coach:` + 160 Zeichen, Gesamtstring auf letzte **2200 Zeichen** gekürzt); Memory wird in Tokens `thread_mem_<threadId>` gespeichert; die letzten 16 Nachrichten gehen voll in den Prompt.
+- Wenn `all.size <= 24`: vollständige Historie, `thread_mem_<id>` wird auf `""` gesetzt (entfernt veraltete Erinnerung).
+- Gelöscht/geleert: `newChat`/Thread-Wechsel setzen ggf. Key auf `""`, `deleteThread` löscht Thread/Chats und Memory-Key (über VM-Logik), `editMessage`/`regenerate`/`deleteMessage`/`send`-Fehlerpfade leeren `thread_mem_<id>`. Kein LLM-generiertes Memory, keine separate Zusammenfassung.
+
+### Fehlerbehandlung `friendly(e)`
+Mappt Fehlermeldungen auf lokalisierte Strings: `AI_API_KEY` → kein Key; `HTTP 429` → Rate-Limit; `HTTP 401/403` → ungültiger Key; `HTTP 5xx` → Dienststörung; `UnknownHost/SocketTimeout/Connect` → keine Verbindung; `InterruptedIOException`/`timeout` → Zeitüberschreitung; `empty answer/no answer` → leere Antwort; `Could not read the photo` → Foto nicht lesbar; `nutrition values`/`label has no calories` → keine Nährwerte; `returned no recipe` → kein Rezept; `HTTP 400` → Anfrage abgelehnt; `HTTP 408` → Timeout; sonst generisch mit `m.take(160)`. Internet-Fehler werden vor dem Call in `completionStream` als `UnknownHostException("offline")` erzeugt.
+
+### Foto/Vision-Pfad
+- `NutritionScreen` startet Kamera (`FileProvider`-URI in `cacheDir/photos/meal_*.jpg`) oder Galerie (`PickVisualMedia`), ruft `vm.logPhoto(uri, meal)`.
+- `ImageUtil.saveJpeg`: dekodiert URI, korrigiert EXIF-Rotation, skaliert auf max. **1024 px** (JPEG-Qualität **80**, `Base64.NO_WRAP`), speichert unter `filesDir/chat_images/img_<timestamp>.jpg`; Pfad wird an `Chat.imagePath` der User-Nachricht gebunden.
+- `Coach.reply` erkennt Bildpfad der letzten User-Nachricht, kodiert Datei erneut als Base64 (`ImageUtil.fileBase64`) und sendet OpenAI-Vision-Format: Content-Array `[{"type":"text","text":<Caption oder NutritionPrompts.VISION_ASK bzw. Standard>}, {"type":"image_url","image_url":{"url":"data:image/jpeg;base64,<b64>"}}]`. Bei Nicht-Bild-Anhang wird extrahierter Text (`Attachments`/`FileUtil`) als `[ATTACHED FILE: name]` in die User-Nachricht eingefügt; ältere Anhänge erhalten nur Text-Hinweise.
+- Label-Foto: `ImageUtil.saveJpeg` → `Coach.readLabel` (temperature 0.0, JSON-only, per 100 g; Fallback-Name `"Label product"`, Salz→Natrium ×400, Plausibilitätsgrenzen) → `vm.scanned` → `PortionDialog`.
+- Rezept-URL/-Text: `RecipeText` lädt/extrahiert (max. 14 000 Zeichen Input) → `Coach.recipeFromText` (temperature 0.2, JSON, `fixKcal`).
+- **Lücken:** Foto-Logging ohne Bestätigungskarte möglich, wenn `onItems` fehlt; Chat-Fotos werden bei Einzel-Löschung/„Clear chats" evtl. nicht von der Platte entfernt (offene Frage); keine Bildkompression vor dem Base64-Versand über 1024 px hinaus; keine Retry-Logik bei Bild-API-Fehlern.
+
+---
+
+## 9) UI-SCREENS
+
+### Navigation & Struktur (`MainActivity`)
+- Bottom-Navigation mit 5 Tabs: **Today (0), Nutrition (1), Training (2), Health (3), Coach (4)**; Settings ist Overlay-Seite (`-1`), wird über Zahnrad in Today/Health/Settings-Header geöffnet; MealPlan ist Vollbild-Overlay (`planOpen`), `BackHandler` schließt.
+- `AnimatedContent`-Übergänge zwischen Tabs, globale `SnackbarHost` (Messages-Flow des ViewModels), globaler `PendingItemsDialog` (KI-Bestätigung), Onboarding-Bildschirm wenn `!onboarded`.
+- Intents: `EXTRA "tab"` (Reminder/Widget/Tile öffnen Tab), Share-Target (`ACTION_SEND` text/JSON/CSV/Excel/Octet-Stream → `importSharedUri`/`importSharedText`), Shortcut-Actions (`add_food`, `plan`, `water`, `label`, `ask_coach` → `pendingAction`/`pendingTab`/`coachContext`). `pendingTab`/`pendingAction` werden nach Verarbeitung konsumiert.
+- Deep-Links: keine eigenen https/App-Links; nur Shortcuts, Share, Widget/Tile/Notifications.
+
+### Today (Dashboard)
+- Hauptfunktionen: Begrüßung/Header mit Settings-Zugang, KI-Briefing-Karte (Laden/Fehler/Text, „Berichte"), Wochenrückblick (`WeeklyReviewCard`), Kalorienring + Makros gegen `targetsToday`, heutiges Training, letzte Nacht Schlaf, Quick Stats (Streak, Wasser, Schritte, Gewicht), Offline-„This week"-Recap, `InlineCoach("general")`, `EveningSnackCard` (abends, Vorschlag aus Historie/offenen Zielen), Backup-Hinweis (wenn kein Backup/zu alt), ggf. Akku-Optimierungs-Banner.
+- Dialoge: `ReportsDialog` (Filter/Sortierung/Kopieren/Teilen/Löschen), Bestätigungen für „Backup?" etc.
+- Empty/Loading/Error: Skeleton/Platzhalter bei leerem Briefing (`briefingLoading`), Fehlertext + Retry; leere Kacheln mit „—"/Hinweistexten.
+
+### Nutrition
+- Hauptfunktionen (`NutritionScreen`): `DateBar` (◀ Datum ▶, Heute), `WeekStrip` (7 Tage mit kcal-Punkten, geplante Einträge zählen nicht), Plan-Button, Suchleiste + Barcode-Icon, `DailySummaryCard` (kcal/Makros/Fiber/Sugar/Sodium, Rest, geplante kcal, Trainings-Proteinbonus), `NutritionFitCard` (Vorschläge aus Favoriten/Recent/Historie, „Nächster Vorschlag", „Ask AI"), `InlineCoach("nutrition", dateOverride bei Vergangenheitstag)`, Empty-State mit 4 Schnellaktionen (Suche, Scan, Foto, Manuell) + Dish + „Copy previous day", Mahlzeitenkarten (`MEALS` breakfast/lunch/dinner/snack) mit Einträgen/Dishes, Swipe links = löschen (mit Snackbar-Undo), Swipe rechts = editieren, DropdownMenu je Eintrag, „Üblich" (`habitFoods`, letzte 30 Tage), Quick-Add (Favoriten max. 4, Recent max. 6), `WaterCard`, `FastingCard` (kompakt/aufgeklappt), Swipe-Hinweis.
+- FAB → `ModalBottomSheet` mit 8 Aktionen (Suche, Scan, Foto, Label, Sprache, Bibliothek, Dish, Manuell) + „Frage die Ernährungsberatung"; separate Sheets für Fotoquelle (Kamera/Galerie) und Labelquelle.
+- Dialoge/Sheets: `FoodEditorDialog` (Neu/Edit, inkl. Fiber/Sugar/Sodium, planned, Favorit speichern), `TargetsDialog`, `NutritionStatsDialog`, `PortionDialog` (nach Scan/Label/Suche), `FoodSearchDialog`, `MyFoodsDialog` (Rezepte/Templates/Favoriten mit Inline-Undo), `NameDialog` (Template speichern), `RecipeDialog`, `RecipeAiDialog`, `DishBuilderDialog`, `FoodDetailDialog`, `DishDetailDialog` (inkl. Löschbestätigung, „Nochmal" mit Datum/Mahlzeit/Portion), Kopier-Mahlzeit-Dialog (FilterChips Ziel-Mahlzeit), Barcode-Scanner-Vollbild.
+- States: Busy-Overlay oben (Text + Spinner), Online/Offline-Hinweis in Suche, keine Daten → Empty-Card; `scanned` → Portion-Dialog; `pendingItems` → globaler Bestätigungsdialog.
+- Besonderheiten: geplante Einträge zählen nicht zu Tageswerten/Streak/Copy; Datum wirkt auf Food/Water/Dishes und `dateOverride` für Coach; Trainings-Proteinbonus nur wenn `selectedDate == heute` und heutiges Workout existiert; Portionen werden pro `foodKey` gemerkt (`last_grams`).
+
+### Training
+- Hauptfunktionen (`TrainingScreen` + `LiveWorkout` + `ExerciseUi`): Header, Wochenziel-Karte (`workoutGoal`), „Live-Workout" (leer oder aus Routine, Play-Button), Routinen (anlegen/bearbeiten/duplizieren/löschen mit Undo, Start), Personal-Records-Board (e1RM/bestes Volumen/Rep-PRs), Übungs-Charts (Volumen/Wiederholungen), Verlauf mit Source-Filter + Sortierung (neueste, älteste, längste, kcal, Name), Suche/Filter, „Training hinzufügen" (manuell: Name, Minuten, kcal, Notizen, Tage zurück, optionale Distanz; RPE im Edit), Import (CSV/Share/Watched Folder via Settings), „Last time"-Hinweise, Progressionsvorschlag.
+- Live-Workout: Sätze mit Gewicht×Wdh., Done-Toggle startet Rest-Timer (60/90/120/180 s, zuletzt gewählte Dauer in Prefs `live_workout.rest`), laufender Timer, Übungsvorschläge aus Historie + eingebaute Übungsbibliothek nach Muskelgruppe, „Letztes Mal"-Hinweis, Satz löschen, Snapshot in SharedPreferences `live_workout.state` (überlebt Rotation/Prozess-Tod), Beenden speichert Workout (Name/Dauer/Beschreibung), Verwerfen mit Bestätigung.
+- Dialoge: Workout-Editor, Routine-Editor, Übungs-Auswahl/Bibliothek, Satz-Edit, Discard-Bestätigung; Snackbar mit Undo nach Löschen.
+- Empty State: keine Workouts → Hinweis + Import/Manuell/Live-CTAs.
+
+### Health
+- Hauptfunktionen (`HealthScreen`): Header + Coach-Icon, `InlineCoach("health")`, `VitalsCard` (HRV, SpO2, Atemfrequenz, Ruhepuls mit Datum + Sparkline + Workout-Write-Back-Button/Permission-Flow), Eaten-vs-Burned-Karte, Range-Chips **7/14/30/90**, Readiness-Karte (nur bei frischem Schlaf; Ring, 4 Score-Balken, Details, Disclaimer), Schlaf-Trend-Insight, Schlafkarte (Donut mit Stages/„Asleep"-Fallback, antippbare Legende, Score-Balken, Schlafschuld, Konsistenz, Interpretation, Liniendiagramm 7/14/30 Tage bzw. Wochenmittel bei 30/90, Durchschnitt, Stale-Hinweis bei altem Schlaf), Aktivität (Schritte-Ring, kcal burned, HF avg/min/max, Schritte-Chart), niedrigste HF (Chart), Körper (Gewicht/Fett/Muskel, BMI + gesunder Bereich bei Größe, Gewichts-Chart, Veränderung, Trend kg/Woche, Fettänderung, Zielgewicht-Fortschritt + ETA, Buttons Gewicht/Ziel/Größe), `MeasurementsCard` (Taille/Hüfte/Brust/Nacken/Arm mit Chart/Historie/Löschbestätigung), `TargetCalculatorCard` (Mifflin-St Jeor).
+- Dialoge/Sheets: `WeightDialog`, `WeightGoalDialog`, `AppSheet` Größe, `MeasurementSheet`.
+- Empty States: keine HC-/Body-Daten → `EmptyState` + „Quellen öffnen" + manuelles Gewicht; keine Schlafdaten → Text; keine Stages → Hinweis.
+- Charts: `LineChart`/`BarChart` mit Tap/Drag-Scrub, Haptik, Tooltip-Zeile oben („Tippen für Details"), gestrichelte Gold-Ziellinie, Gridlines, Max-Referenzlabel, vertikaler Scroll bleibt möglich; `Donut` mit Slice-Auswahl; `Sparkline` ohne Interaktion.
+
+### Coach (ChatScreen)
+- Persona-Chips (General, Dietitian, Trainer, Sleep Coach) mit eigenen Threads; Thread-Drawer/Liste: neuer Chat, Suche, Umbenennen, Löschen (Bestätigung), Wechsel cancelt laufende Antwort.
+- Nachrichten: User/Assistant-Bubbles, RichText (bold/italic/Links/Zeilenumbrüche), Zeitstempel; Aktionen je Nachricht: Bearbeiten (User), Löschen, Kopieren, Regenerate (Assistant), bei Fotos Thumbnail; Fehlerbubbles `⚠️`.
+- Eingabe: Multiline-Textfeld, Senden, Stop während Streaming (cancel + Teiltext als Nachricht gespeichert mit „… stopped"-Suffix falls leer), Style-Toggle Short/Detailed/Normal je Persona, Foto (Kamera/Galerie) und Datei-Anhang (PDF/DOCX/TXT), Voice-Eingabe, Share-Thread als Text.
+- Slash-/Inline-Coach: `InlineCoach` auf Today/Nutrition/Health sendet eine vorformulierte Frage in den jeweiligen Persona-Thread und öffnet die Vollansicht.
+- Empty/Loading: leerer Thread zeigt Vorschlags-Prompts; `thinking`-Indikator; Streaming-Text live; Fehler als Bubble mit Retry.
+
+### Settings & Diagnostics
+- Einstieg über Zahnrad (Today/Health/Tab-Header) als Overlay mit Zurück.
+- Karten: **AI-Verbindung** (Key anzeigen/verbergen, Base-URL validieren, Modell, Provider-Presets Gemini/OpenAI/OpenRouter/Groq/Ollama, „Test connection" mit Draft-Werten, „Auf Build-Defaults zurücksetzen" mit Bestätigung), **Darstellung** (System/Hell/Dunkel), **Datenschutz** (In-App-Zusammenfassung), **Hilfe & Über** (FAQ, Version, Privacy, Open-Source-Hinweis, „Einführung erneut anzeigen"), **Persönliche Ziele** (Schritte, Schlaf, Größe, Training/Woche), **Erinnerungen** (Mahlzeiten 1/2, Wasser an/aus + Von/Bis + Intervall, Abendcheck, geplante Mahlzeit, Training + Wochentage), **LiftOff-Integration** (Watched Folder wählen/entfernen, letzter Import), **Health-Connect-Export** (Switch + Permission-Flow), **Backup** (Auto-Backup an/aus + „Backup now", Ordner wählen/entfernen, Passwort setzen/entfernen, JSON-Export/-Import, `.hcb`-Export, Restore-Dialog mit Merge/Replace + Passwort, CSV-Export Food/Workouts, Rezept-Export/-Import), **Diagnostics** (read-only: HC-Status, letzter Sync/Fehler, AI-Key konfiguriert ja/nein, Widget platziert, Tile, Notification-Permission, Watched Folder + letzter Import), **„Chats löschen"** (Bestätigung), **„Alle Daten löschen"** (Bestätigung; löscht DB, Tokens, lokale Dateien, Auto-Backups), **Akku-Optimierung/Autostart** (HyperOS-Hinweise + System-Settings-Intents).
+
+### Onboarding
+- Seiten/Steps: Intro, Health-Connect-Verbindung (Permission-Request), AI-Key-Status mit Helfer (BuildConfig oder in-app Key), Profil (Name/Profiltext), Tagesziele (Wasserziel etc.), HyperOS-Hinweis, „Los geht's" → `completeOnboarding` (Tokens `onboarded=1`). Danach Today. `resetOnboarding` über Settings zeigt es erneut.
+
+### Designsystem (`Theme.kt`, `Components.kt`)
+- **Farben „Ink & Jade":** dunkle und helle Palette (`DarkPalette`, `LightPalette`); Akzente `Gold` (Champagner), `Pink`, `Blue`, `Green` (Jade), `Orange`, `Purple`; Flächen `Surf`, `Surf2`, Linien `Line`, Text `TextPrimary`, `Muted`, `AccentRule`, `Warn`; Schlaf-Farben `DeepColor` (#6C5CE7), `RemColor` (=Blue), `LightColor` (#B9A7FF), `AwakeColor` (=Orange).
+- **Typografie:** Serif-Display/Headings (z. B. `titleLarge`), Sans-Body; `labelSmall` 10.5 sp, bold, letterSpacing 1.8 (Uppercase-Labels); kleine 9–11.5-sp-Metadaten.
+- **Abstände:** `Space.xs=4`, `s=8`, `m=12`, `l=16`, `xl=24` dp; Screen-Padding typ. 16 dp, vertikale Listen-Abstände 12 dp, Bottom-Padding 120 dp (FAB-Bereich) bzw. 24 dp.
+- **Radien:** `Radius.s=12`, `m=16`, `l=22`, `xl=30` dp; Karten/Pills nutzen 14–22 dp; Buttons 14–16 dp.
+- **Elevation:** 0/1/3/8 dp; `AppCard` mit 20 dp Innenabstand, farbigem Akzentbalken/Titel; `AppSheet` = `ModalBottomSheet` mit `Surf`-Hintergrund; Snackbars/Haptik (`LongPress`, `TextHandleMove`) vielfach.
+- Diagramme sind eigene Canvas-Composables (kein MPAndroidChart o. ä.); Widget nutzt dunkles Fix-Theme (`#11161D`, Ring als Bitmap).
+
+---
+
+## 10) TRAINING & LIFTOFF
+
+### CSV-Importer (`CsvImporter`)
+- Quelle: `ContentResolver`-URI (SAF) oder Text; BOM-Entfernung; Delimiter = `,`, `;` oder Tab (häufigstes in Zeile 1); eigener RFC-4180-ähnlicher Parser mit Quotes.
+- Header: erste Zeile als Header erkannt, falls Buchstaben und keine Datumswerte; normalisiert (lowercase, Sonderzeichen→Space); sonst Default-Spalten `date,name,duration,description`. Spalten werden zuerst exakt, dann per `contains`, dann per Inhalt gesucht:
+  - Exercise: `exercise name`, `exercise`, `movement`, `lift`.
+  - Datum: `workout date`, `date`, `datum`, `start time`, `start`, `timestamp`, `performed`, `created`, `day` (sonst Inhaltssuche nach Datum).
+  - Dauer: `duration`, `dauer`, `elapsed`, `total time`, `length`, `minutes`, `mins`, `time spent`.
+  - Beschreibung: `description`, `notes`, `note`, `notiz`, `notizen`, `comments`, `comment`, `details`, `summary`, `beschreibung` (sonst längste Textspalte).
+  - Kalorien: `calories`, `kcal`, `kalorien`, `energy`, `energie`.
+  - Sätze: `reps`, `repetitions`; `weight`, `load`, `kg`, `lbs`; Einheit `lb` wenn Header `lb` enthält.
+  - Workout-Name: `workout name`, `workout`, `name`, `title`, `routine`, `session`, `program` (sonst Inhaltssuche).
+- Datumsformate (strict, Locale ENGLISH, optional `H:mm[:ss]`, ISO `T`/Millis/Zone werden bereinigt): `uuuu-M-d`, `uuuu/M/d`, `d.M.uuuu`, `d/M/uuuu`, `M/d/uuuu`, `d-M-uuuu`, `d MMM uuuu`, `d MMMM uuuu`, `MMM d, uuuu`, `MMMM d, uuuu`, `MMM d uuuu`; mind. 90 % der Datumswerte müssen passen, sonst Fehler.
+- Dauer-Parsing: `45`, `45 min`, `1h 5m`, `01:05:00`, `1:05`, Sekunden/Minuten je Header (`sec`/`min`), nackte Zahl = Minuten (bzw. Sekunden wenn Header `sec`); 0–600 min.
+- Per-Set-Export: wenn `exercise`-Spalte und (`reps` oder `weight`) vorhanden → Gruppierung nach (Datum, Workout-Name); Übungen als `Name: w x r, w x r` (bzw. `r reps` ohne Gewicht) in Beschreibung, Dauer = Summe/übernommen, `type="WeightTraining"`, `source="csv"`. Ohne Per-Set: eine Zeile = ein Workout.
+- IDs: deterministisch `hash("csv|$dt|$name")`, bei mehreren Workouts mit gleichem Datum+Name Suffix `#1`, `#2` …; `startTs` aus Datum/Uhrzeit; Re-Import derselben Datei überschreibt gleiche IDs (idempotent), Zähler added/updated/skipped in `CsvResult`.
+- `parse` liefert `CsvResult(workouts, note, skipped)`; UI/Settings zeigt Hinweis (lokalisiert).
+
+### Shared Import (`SharedImport`) & JSON/Text
+- JSON-Erkennung: Text beginnt mit `{`/`[`; rekursives Sammeln von Objekten mit `name|title|workout|workoutName|routine` und (`date|startTime|startedAt|start|timestamp|createdAt` oder `duration|durationMin|minutes`); verschachtelte `exercises` (Name/`exercise`, `sets` mit `weight|kg|load` + `reps|repetitions`) werden als `Name: wxr, …` in die Beschreibung übernommen; weitere Felder: `description|notes|comment`, `kcal|calories|energy`, `type|sport`, `avgHr|averageHeartRate`, `durationMin|duration|minutes` (0–600); Datum via ISO-Format oder `yyyy-M-d H:mm[:ss]`/`d.M.yyyy H:mm`, sonst heute; Start 12:00 lokal; `source="liftoff"`.
+- Stabile IDs: `(1L shl 41) + (tag.hashCode().toLong() and 0xFFFFFFFFL)` mit `tag = "json|$date|$name"` (Text: `"text|${text.take(500)}"`).
+- CSV-Erkennung im Shared Import: ≥2 Zeilen, Delimiter mit ≥2 Vorkommen, Header enthält `date|datum|exercise|workout` oder Zeile 2 enthält Datum → `CsvImporter.parseText`; sonst Plaintext.
+- Plaintext: erste nichtleere Zeile = Name (≤60), Datum heute, Dauer 0, kcal 0, `type="WeightTraining"`, Beschreibung = Text (≤2000), `source="liftoff"`.
+- Import: `upsertWorkouts` (REPLACE), Zähler `added`/`updated` über vorhandene IDs; Meldung lokalisiert (`data_liftoff_import`); keine Duplikate bei erneutem Share derselben Daten (gleiche IDs), außer Text ändert sich.
+- Share-Target in `MainActivity`: eingehender Text/Stream → `importSharedText/importSharedUri`; MIME-Filter s. Manifest.
+
+### Watched Folder (`WatchFolder`, `WatchFolderWorker`)
+- SAF-Tree-URI in Tokens `watch_folder`; Worker `liftoff_watch` periodisch **15 min**, `NetworkType.NOT_REQUIRED`, `ExistingPeriodicWorkPolicy.UPDATE`; gescannt werden Root und **eine** Unterordnerebene.
+- Dateiendungen: `.csv`, `.json`, `.txt` (case-insensitiv); nur lesbare, nicht-leere UTF-8-Dateien; Aufnahme über `SharedImport.importSummary`.
+- Seen-Tracking: Key `"$docUri:$lastModified"` in Tokens `wf_seen` (zeilengetrennt); wenn >500 Einträge werden nur die letzten 300 behalten. `wf_last` speichert die letzte Importmeldung (Diagnostics/Settings).
+- Geplanter Start in `HealthApp` bei gesetztem `watch_folder`; `BootReceiver`/Reconnect plant neu (`WatchFolder.schedule`).
+
+### Routinen, Live-Workout, Rest-Timer, PRs, Progression
+- **Routinen (`Routine`):** Name + `items` (serialisierte Übungsliste), ein Tap startet Live-Workout; anlegen, bearbeiten, duplizieren, löschen mit Undo; `createdTs`.
+- **Live-Workout (`ui/LiveWorkout.kt`, `LiveWorkoutLogic`):** Start leer oder aus Routine; Sätze (Gewicht, Wdh., Done), Rest-Timer, laufende Zeit; Satz-Done startet Timer; „Last time"-Hinweis + Ein-Tap-Übernahme; Übungsvorschläge (Historie + eingebaute Bibliothek nach Muskelgruppe); Satz löschen; Restdauer in `live_workout` SharedPreferences (`rest`, erlaubt 60/90/120/180); aktiver Zustand als JSON-Snapshot in `live_workout.state`; Finish erstellt Workout (Name, Dauer, Beschreibung aus Sätzen), Discard mit Bestätigung.
+- **Rest-Timer (`notify/RestTimer.kt`):** Live-Countdown-Notification (Channel `rest_timer`, IMPORTANCE_LOW, ID 88), Skip-Action (`ACTION_SKIP`), exakter Alarm für Ende; bei Ende High-Channel `rest_timer_done` (IMPORTANCE_HIGH, Vibration, Kategorie ALARM) + In-App-Haptic/Snackbar wenn Prozess läuft; `RestTimerReceiver`/`ACTION_END`.
+- **PRs (`ExerciseStats.kt`, `WorkoutParse.kt`):** e1RM pro Übung, bestes Satzvolumen (Gewicht×Wdh.), Best-Session-Volumen; Körpergewichtsübungen mit Wiederholungs-PRs; WorkoutParse liest Sätze aus Beschreibung (`Bench Press: 80x8, 80x8`), `lb`→kg.
+- **Progressionsvorschlag:** aus letztem Training/„Last time" + PR-/Volumenlogik (UI-Hinweis im Training/Live-Workout; keine Automatik, nur Vorschlag).
+- **Quellen-Labels:** `manual` (manuell), `csv`, `liftoff`, `health_connect`, Legacy `strava` (nur Label-Altlast; kein Strava-Sync). Quelle wird in Trainingliste und Filter angezeigt/sortiert.
+
+---
+
+## 11) NUTRITION
+
+- **Suche:** `FoodSearchDialog` — lokale Treffer (My Foods + Recent mit Favoriten-Stern, case-insensitiv), Open-Food-Facts-Namenssuche erst ab **3 Zeichen**, **500 ms Debounce**, nur online; Offline-/Mindestlängen-/Kein-Treffer-Hinweise; Treffer sind Per-100-g-Produkte → `PortionDialog`.
+- **Barcode:** `BarcodeScannerScreen` (CameraX Preview + ML Kit, Formate EAN-13, EAN-8, UPC-A, UPC-E; Permission-Flow mit „Erneut fragen"/App-Settings; Schließen-Button) → `vm.lookupBarcode` → `OpenFoodFacts.fetch(code)` (offline Hinweis, nicht gefunden Hinweis, Fehler mit Meldung) → `scanned` → `PortionDialog`.
+- **Portion/Dialog:** Mahlzeit-Chips zuerst, Per-100-g-Anzeige, optionale Korrektur aller 7 Werte, Gramm-Feld, Quick-Chips (servingG, 50/100/150/200 g), gespeicherte Portionen (`portion`: foodKey, Label, Gramm; anlegen/löschen), Live-Summen, „letzte Grammzahl" (`last_grams`).
+- **Foto:** Kamera/Galerie → `logPhoto` (siehe 8) → KI extrahiert `<dish>`/`<item>` → Bestätigungskarte (`PendingItemsDialog`, mit Gramm-Anpassung, Kandidatenwechsel, Entfernen, Quelle-Badge, „Speichern") oder bei Voice-/Hintergrund-Calls Direktsave.
+- **Label-Foto:** Kamera/Galerie → `readLabel` → `scanned` → PortionDialog (Werte editierbar).
+- **Voice:** System-Speech-Recognizer (`RecognizerIntent`, EXTRA_LANGUAGE_MODEL free_form, lokalisierter Prompt), Ergebnis → `voiceLog` an Dietitian-Persona; Tags werden ohne Bestätigungskarte gespeichert; Fehler bei fehlendem Recognizer.
+- **Manueller Editor (`FoodEditorDialog`):** Name, kcal/P/C/F/Fiber/Sugar/Sodium, Gramm, Mahlzeit, planned, optional als Favorit speichern; beim Editieren werden Werte bei Grammänderung proportional skaliert (außer geplante/Standalone? siehe Code: `scaledTo`/Rescale), Löschen mit Undo.
+- **Copy:** „Copy previous day" (geplante Einträge werden nicht als gegessen kopiert), Meal-Kopie in andere Mahlzeit (Dishes bleiben zusammen), Meal-Templates (`meal_template`: Zeilen `name|kcal|protein|carbs|fat|fiber`) anwenden/löschen (Inline-Undo).
+- **Custom Foods / Favoriten:** `custom_food` mit `favorite`-Flag, Stern-Toggle in My Foods und Suche, max. 4 Favoriten + 6 Recent als Quick-Add.
+- **Rezepte:** `RecipeDialog` (manuell: Zeilen `name, kcal, protein, carbs, fat[, fiber]`, Division durch Portionen), `RecipeAiDialog` (URL/Text, mind. 20 Zeichen, `RecipeText` + `Coach.recipeFromText`, Ergebnis-Draft, speichern), `SavedRecipe` in Tokens `recipes_json` (JSON, Schema 2 `HealthCoachRecipes` für Export/Import), Portionen ½/1/2 loggen, Rezepttext einklappbar, Löschen; Dishes als Rezept speichern (`saveDishAsRecipe`).
+- **Dishes:** AI oder `DishBuilderDialog`; Zutaten per Lookup (Text + Gramm, online/Historie/Cache), Quick-Add aus Favoriten/Recent, manuell; Gramm-Rescale; vollständige Makros editierbar; geplant-Flag; Detailkarte mit Zutaten, Kalorienanteil, „Nochmal" (Datum heute/gestern, Mahlzeit, ½/1/2), „Als Rezept", Löschen mit Bestätigung; alle Zutaten sind normale `food`-Zeilen mit `dishId`; `Repo.syncDish` pflegt Kopfzeile (Gramm, Mahlzeit, löscht Dish bei leer).
+- **Wasser:** Ziel in Tokens `water_goal` (Default **3000 ml**, Bereich 500–10000, `Repo.DEFAULT_WATER_GOAL`/`waterGoalMl`; `Reminders.WATER_GOAL=3000` ungenutzt); `WaterCard` mit +250/+500 ml, Undo (letzter Eintrag des Tages), eigenem Betrag 1–2000 ml, Ziel ändern; Wasser wird pro `selectedDate` gebucht; KI/Widget/Tile nutzen 250 ml (KI 1–2000 ml); Export als `HydrationRecord`.
+- **Wochenplan (`MealPlanScreen`):** Vollbild Mo–So, Wochenwechsel/„Heute", Tageschips mit geplanten kcal, Segmented Tabs „Plan"/„Einkauf", „Woche füllen" (Rezepte), „Vorwoche kopieren", „Woche leeren" (Bestätigung), Tages-/Wochen-Makros, 4 Mahlzeiten-Sektionen mit Einträgen (Portion ändern 0.5/1/1.5/2/3, „Gegessen" verschiebt in Food, löschen, hinzufügen aus Rezept (½/1) / Favorit / manuell), Einkaufsliste (Name/Menge, „Aus Plan füllen", Checkbox, löschen, erledigt/Plan-Einträge leeren, als Text teilen).
+- **Web-Nährwerte & Cache (`FoodLookup`):** `parseNutritionFromText` liest Makros nur innerhalb derselben Zeile, zuerst „Fett 7,5 g“ (Label vor Wert), sonst „7,5 g Fett“ (Wert vor Label); dadurch keine Nachbarwerte aus Prosa wie „7,5 g Fett und 59,5 g Kohlenhydrate“. Makros müssen 0–100 g sein; „je/pro/per/each 100 kcal“ wird als Referenzspalte übersprungen; kcal-Kandidaten werden nach Abstand zu den Makro-Positionen plus Atwater-Abweichung (Protein×4 + Carbs×4 + Fett×9) gewählt, damit Portions- und Vergleichswerte außerhalb der Tabelle nicht gewinnen. Rückgabe `WebNutrition(kcal, protein, carbs, fat, fiber, sugar, sodium)`. `remember()` überschreibt bei erneutem Bestätigen eines Cache-Kandidaten die Quelle nicht mit `cache`, sondern behält `sourceLabel` der Originalquelle (`web`/`estimate`/…).
+- **Felder:** kcal, Protein, Carbs, Fat, Fiber, Sugar, Sodium (alle `Int` in `food`; `Food`-Werte pro Portion, nicht pro 100 g); gespeichert in Room, exportiert in Health Connect (`NutritionRecord` inkl. Fiber/Sugar/Sodium), JSON-Backup (Food inkl. aller Felder), CSV-Export Food (Header/Spalten in `Backup.exportFoodCsv`), nicht im KI-Datenblock als Einzelwerte für Fiber/Sugar/Sodium? doch: `FOOD LOG` listet sie soweit vorhanden (laut README/Coach-Prompt-Template).
+
+---
+
+## 12) HEALTH & INSIGHTS
+
+- **Schlaf-Score (`Insights.sleepPoints`/`sleepParts`/`HealthCalc.sleepScore`):** max. 100 = Dauer 55 (Anteil `sleepMin/sleepGoalMin`, gedeckelt bei 1) + Regeneration 30 (Anteil `(deepMin+remMin)/sleepMin` gegen 40 %, gedeckelt; ohne Stages fest 15) + Effizienz 15 (`sleepMin/(sleepMin+awakeMin)` gegen 90 %, gedeckelt); 0 wenn `sleepMin<=0`; `scoreLabel`-Text (lokalisiert); `SleepPart`-Balken zeigen Punkte/Max.
+- **Frische:** `sleepAgeDays(date, today)` = Tage zwischen Schlafdatum und heute; `isFreshSleep` = 0 oder 1 (letzte Nacht); älterer Schlaf wird mit Datum und „stale"-Hinweis angezeigt, Readiness nur mit frischem Schlaf.
+- **Schlafschuld (`sleepDebtMin`):** Summe `max(0, need - sleepMin)` über die letzten **7 geloggten Nächte** (Default `need=480` min); Anzeige „keine Schuld" oder `hm(debt)` + Text mit Anzahl Nächte/Ziel.
+- **Konsistenz (`sleepConsistency`):** letzte **14** Nächte mit Schlaf, mind. 4 Nächte sonst `null`; `100 - 0.8 * Standardabweichung(Minuten)`, clamped 0–100; Interpretation ≥80 regelmäßig, ≥60 schwankend, sonst unregelmäßig.
+- **Readiness (`readiness`):** nur App-Schätzung, kein medizinischer Wert (Disclaimer). Gewichte: Schlafscore 40 %, Schlafschuld 20 % (Score = 100 − (debt/(geloggte Nächte×Ziel))/0.25×100, clamp 0–100), niedrigster Ruhepuls letzte Nacht vs. eigenes **14-Tage**-Baseline (Score = 80 − Differenz×6, clamp 20–100; ohne Historie 70, Detail-Text), Trainingslast letzte **2 Tage** (Summe Minuten; Score = 100 − Minuten×0.4, clamp 30–100). Gesamtwert = gewichtete Summe/100; `parts` mit Label/Score/Gewicht/Detail. Anzeige nur bei `freshSleep != null`.
+- **Trend-Insight (`sleepTrainingInsight`):** letzte **30 Tage**; Trainingsminuten je Tag nach Nächten mit ≥7 h vs. <7 h Schlaf; mind. 5 „gute" und 3 „schlechte" Tage; Differenz <5 min = „gleich", sonst mehr/weniger Minuten; sonst `null`.
+- **Charts:** 7/14/30/90-Tage-Chips gelten auf Health einheitlich für Schlaf, Schritte, HF, Gewicht und Messungen; bei 30/90 Tagen werden Schlaf/Schritte/HF zu **Wochenmitteln** (Montag-basiert, `weeklyBuckets`), Gewicht/Messungen bleiben Tageswerte. `LineChart`/`BarChart` mit Tap/Drag-Scrub, Haptik, Tooltip-Zeile oben, Gridlines, gestrichelter Gold-Ziel-Linie, Max-Label unten rechts, Animation (600–900 ms); Empty States `chart_no_data`; `Donut` für Schlafstadien (Fallback „Asleep"-Slice); `StackedMacroChart` für Makros; `StackedBar`/`Ring`/`Sparkline`.
+- **Gewicht/Körperfett:** HC-Sync (Erst-Backfill 365 Tage, danach 30) + manueller Eintrag (`WeightDialog`: kg, optional Körperfett; `Body(ts, kg, fat, null)`); Anzeige letzter Wert, BMI + Kategorie + gesunder Bereich (Größe nötig), Gewichts-Chart (nicht null-basiert), Veränderung erster→letzter Wert im Range, Körperfett-Änderung ab ≥2 Werten; Muskelmasse nur wenn vorhanden (HC liefert keine, manuell auch nicht).
+- **Gewichtsziel & Trend (`weightTrend`):** Ziel in 0.1 kg in Tokens `weight_goal`; Fortschritt vom ältesten bis neuesten Gewicht (Richtung beachtet), erreicht bei <0.05 kg Abstand, ETA aus `WeightTrend` (30-Tage-Fenster, ≥2 Punkte, ≥3 Tage Abstand; `perWeekKg`, `daysToGoal` nur bei Bewegung Richtung Ziel; Anzeige Tage <14 sonst Wochen).
+- **Körpermaße (`Measurement`):** Taille, Hüfte, Brust, Nacken, Arm in cm (0 = nicht gemessen), `MeasurementSheet`, Karte mit Chips, Trend-Chart, Historie, Löschen mit Bestätigung; Backup inkl. `measurements`.
+- **Vitals:** HRV, SpO2, Atemfrequenz, Ruhepuls (letzter Wert, Datum, Mini-Trend 14 Werte, Ø-Anzeigen in Karten); Workout-Write-Back-Button („noch nicht exportierte manuelle Workouts").
+- **Zielrechner (`TargetCalculatorCard`):** Mifflin-St Jeor aus Geschlecht (`m`/`f`), Alter/Geburtsjahr, Größe, Gewicht, Aktivitätslevel (5 Stufen), Ziel (abnehmen/halten/zunehmen); zeigt BMR/TDEE + Vorschlag (kcal/P/C/F/Fiber), „Übernehmen" speichert Targets + Größe + `sex`/`birth_year`/`activity_level`/`energy_goal` in Tokens (nur `sex`/`birth_year`/`activity_level` im Backup; `energy_goal` nicht in Backup-Settings).
+
+---
+
+## 13) AUTOMATION & ECOSYSTEM
+
+### Widget (`widget/HealthWidget.kt`, Glance)
+- Inhalt: fester dunkler Hintergrund (`#11161D`), Kalorienring (als Bitmap, Farbe normal rosa / über Ziel rot), kcal-Zeile + Ziel-Zeile („X kcal übrig" bzw. „X über Ziel"), geplante kcal (wenn >0), Protein-Zeile + Fortschrittsbalken (Protein-Ziel an Trainingstagen angepasst), Wasser-Zeile, Zusatzziel-Zeile für übliches Lebensmittel (Quick-Log-Button), „+250 ml"-Button, „Log food"-Button.
+- Aktionen: „Log food" startet MainActivity (Nutrition-Tab + Foto-Sheet via `openPhoto`), „+250 ml" `ActionCallback` → `Repo.addWater(250)`, „übliches Lebensmittel" loggt den Vorschlag (food-Row/Repo).
+- Update: stündlicher WorkManager-Job `widget_update` (1 h, KEEP) + Refresh nach jedem Food/Water-Schreibvorgang (`Repo.refreshWidget`) + Restore. Alle Labels über `R.string` außer dem hartcodierten `"+250 ml"`.
+
+### Quick Settings Tile (`tile/WaterTileService.kt`)
+- Ein Tap = +250 ml Wasser über `Repo.addWater(appContext, 250)`, Toast mit lokalisiertem Text und aktuellem Tagesstand (`tile_toast`), Tile aktiv (`STATE_ACTIVE`), Label `tile_label`, ab API 29 Subtitle `tile_subtitle` mit ml (lokalisiert). Aktualisierung im `onStartCommand`/Tile-Listener; kein Öffnen der App.
+
+### Reminders (`notify/Reminders.kt`)
+- Exakte Alarme via `AlarmManager.setExactAndAllowWhileIdle` (RTC_WAKEUP), Fallback `setAndAllowWhileIdle` ohne Exact-Permission; `reschedule` cancelt alle alten Alarme + Legacy-WorkManager-Jobs und plant neu aus Tokens; BootReceiver/Zeit-/Zeitzonenänderung plant neu.
+- Tokens: `rem_meals`, `rem_water`, `rem_evening`, `rem_planned`, `rem_workout` (0/1); Zeiten in Minuten nach Mitternacht: `rem_m1` (Default 720 = 12:00), `rem_m2` (1080 = 18:00), `rem_ws` (540 = 09:00), `rem_we` (1260 = 21:00), `rem_et` (1230 = 20:30), `rem_pt` (1020 = 17:00), `rem_wt` (1020 = 17:00); `rem_wi` Intervall in Stunden (Default 2, 1–12); `rem_wd` Wochentags-Bitmaske (Montag Bit 0, Default 0x1F = alle Tage).
+- Slots/Kinds: `meal` (zwei Slots), `water` (festes Raster ab Fensterstart + n×Intervall, auch über Mitternacht), `evening`, `planned`, `workout`. Jeder Slot plant beim Feuern seinen nächsten Lauf (`delayTo`/`nextWaterDelay`). Wasser zeigt nur innerhalb Fenster und wenn Tagesmenge < Ziel; geplante Mahlzeit nur wenn heute geplante Einträge existieren; Training nur an passenden Wochentagen; Abendcheck berechnet Rest-kcal/Protein, schlägt Snack aus Historie vor.
+- Notification-Aktionen: Standard `Snooze 10 min` + `Skip today`; Abendcheck `Log snack` (loggt Vorschlag), `Later (30 min)`, `Skip today`; Notification-Texte/Channels/Titel/Aktionen über `R.string` (lokalisiert). Notification-IDs: Wasser 77, Abend 78, geplant 79, Training 80, Fasten 87, Rest 88; Channels `reminders`, `rest_timer`, `rest_timer_done`, `fast_goal`.
+- Fasten: `FastReminder.schedule` exakter Alarm zum Zielzeitpunkt, Notification bei Erreichen (öffnet Nutrition), `cancel` beim Beenden.
+
+### Shortcuts & Share-Targets
+- Shortcuts s. Manifest/Abschnitt 4; Aktionen landen als `pendingTab`/`pendingAction` im MainViewModel (Nutrition: `add_food` öffnet FAB-Sheet, `label` öffnet Label-Sheet, `water` bucht 250 ml, `plan` öffnet MealPlan, `ask_coach` öffnet Coach mit Persona general).
+- Share-Target: `ACTION_SEND` für Text/JSON/CSV/Excel/Octet-Stream → `importSharedUri/text` → `SharedImport` → Workouts-Tabelle (Meldung mit added/updated); kein Share-Target für Bilder/Dokumente ins Chat.
+
+### Backup/Restore (`data/Backup.kt`, `AutoBackup.kt`, `BackupArchive.kt`, `BackupCrypto.kt`)
+- **JSON:** `app="HealthCoach"`, `schema=12`, `exportedAt`; enthält `settings` (LONG_SETTINGS + STRING_SETTINGS), `daily`, `body`, `measurements`, `workouts`, `dishes`, `food`, `water`, `reports`, `customFoods`, `templates`, `threads`, `chats`, `routines`, `fasts`, `portions`, `mealPlan`, `shopping`, `productCache`, optional `photoFiles`; komprimiert? nein, reines JSON (UTF-8).
+- **LONG_SETTINGS:** `t_kcal, t_protein, t_carbs, t_fat, t_fiber, t_sugar, t_sodium, water_goal, weight_goal, fast_goal, step_goal, sleep_goal, height_cm, workout_goal, rem_meals, rem_water, rem_m1, rem_m2, rem_ws, rem_we, rem_wi, rem_evening, rem_et, rem_planned, rem_pt, rem_workout, rem_wt, rem_wd, auto_backup, birth_year, activity_level`. **STRING_SETTINGS:** `profile, style_general, style_nutrition, style_training, style_health, sex, activity, recipes_json`. Nullen werden mit exportiert, damit Restore Erinnerungen/Ziele auch abschalten kann. **`ai_key` wird nie exportiert.**
+- **Nicht im JSON:** `food.hcId`, `water.hcId` (HC-Verknüpfung wird beim Restore nicht gesetzt), `chat.imagePath` wird für `.hcb` über `photoFiles`-Mapping ersetzt; `last_grams`, `briefing_*`, `thread_*`/`thread_mem_*`, `hc_*` Flags, `theme_mode`, `onboarded`, `last_meal`, `watch_folder`/`wf_*`, `energy_goal`, `auto_backup_last` sind nicht Teil der Settings.
+- **`.hcb`/ZIP (`BackupArchive`):** ZIP mit `backup.json` + `photos/` (Chat-Fotos); Max-Eintrag 25 MB, Gesamt 250 MB, Backup-Leselimit 128 MB. Ohne Passwort normales ZIP; mit Passwort Verschlüsselung der **gesamten** Archiv-Bytes in Envelope `{"app":"HealthCoachVault","v":1,"kdf":"pbkdf2-sha256","iter":120000,"salt":…,"data":…}` (AES-256-GCM; ZIP-Prefix `HCZIP:`), Passwort min. nicht-leer.
+- **Restore:** akzeptiert altes JSON, verschlüsselte Datei, `.hcb`; falsches/fehlendes Passwort → `BackupWrongPassword`/`BackupPasswordRequired` → Passwortdialog (erneut fragen). Modi: **Merge** (vorhandene Zeilen mit gleicher ID werden via REPLACE überschrieben, Rest bleibt) und **Replace** (`wipeAll` vorher, danach Geräte-Settings wiederherstellen). **Device-local (nicht aus Datei):** `ai_key`, `ai_base`, `ai_model`, `backup_tree`, `backup_pw`, `onboarded`, `hc_export`, `watch_folder`, `theme_mode`, `last_meal`. Nach Restore: `Reminders.reschedule`, `AutoBackup.schedule`, `Repo.refreshWidget`, FastReminder, `reloadFromTokens`, `dataEpoch++`.
+- **Auto-Backup:** täglicher WorkManager `auto_backup_work` (1 Tag); ohne SAF-Ordner lokales JSON `healthcoach-auto-YYYY-MM-DD.json` in `Android/data/com.example.healthcoach/files/backups` (max. 7 Dateien, Löschung überzähliger); mit SAF-Ordner (`backup_tree`) `.hcb`-Archive `healthcoach-auto-YYYY-MM-DD.hcb`, ebenfalls max. 7; Passwort aus `backup_pw`; `auto_backup_last` wird auch bei manuellem Export gesetzt; `AutoBackup.lastMs` liest diesen Wert.
+- **Weitere Exporte:** `exportFoodCsv`, `exportWorkoutsCsv`, `exportRecipesJson`/`importRecipesJson` (`app="HealthCoachRecipes"`, `schema=2`, `exportedAt`, customFoods + templates); Datei-Limits/Fehlerbehandlung mit lokalisierten Fehlermeldungen (außer internen `error(...)`-Texten in AutoBackup/BackupCrypto/RecipeText, die via Wrapper teilweise roh durchgereicht werden).
+- **Diagnostics-Karte:** Health-Connect verfügbar/verbunden/Permissions, letzter Sync-Text + Fehler (`err_hc`/`last_sync`), AI-Key konfiguriert ja/nein, Widget platziert, Tile, Notification-Permission, Watched Folder gesetzt + `wf_last`, ggf. Workout-Export-Status. (Konkrete Kartenwerte aus `SettingsScreen.kt`, read-only.)
+
+---
+
+## 14) LOKALISIERUNG
+
+- **Struktur:** `res/values/` (Englisch) und `res/values-de/` (Deutsch) enthalten **je 18 `strings*.xml`** mit identischen Key-Sets (per Diff geprüft, keine fehlenden/überzähligen Keys):
+  | Datei | Strings | Plurals | Datei | Strings | Plurals |
+  |---|---|---|---|---|---|
+  | strings.xml | 23 | 0 | strings_plan.xml | 29 | 0 |
+  | strings_chat.xml | 76 | 2 | strings_premium.xml | 58 | 3 |
+  | strings_core2.xml | 80 | 0 | strings_recipe2.xml | 2 | 0 |
+  | strings_data.xml | 112 | 0 | strings_review.xml | 24 | 0 |
+  | strings_dish.xml | 62 | 4 | strings_settings.xml | 135 | 0 |
+  | strings_energy.xml | 32 | 0 | strings_share.xml | 12 | 0 |
+  | strings_health.xml | 110 | 2 | strings_training.xml | 98 | 4 |
+  | strings_live.xml | 39 | 0 | strings_ui.xml | 165 | 1 |
+  | strings_notify.xml | 35 | 0 | strings_nutrition.xml | 219 | 1 |
+  - Summe **1.311 Strings + 17 Plurals** je Sprache (identische Key-Sets EN/DE). `values/` enthält zusätzlich `colors.xml` und `styles.xml`; `values-de/` nur Strings (Farben/Theme sind sprachneutral).
+- **Verhalten:** App folgt der Systemsprache (Android-Ressourcenqualifier), **kein In-App-Sprachumschalter**. Theme (System/Hell/Dunkel) ist separat wählbar (`theme_mode`). Widget, Tile, Notifications, Shortcuts, Reminder-Texte, Fehlermeldungen aus `friendly()` und Datums-/Zahlenformatierungen sind lokalisiert (soweit `R.string`/Locale).
+- **KI:** Prompts, System-Personas, Schätzregeln und Tool-/Tag-Anweisungen sind fest englisch. Die Antwortsprache wird aus der App-Sprache abgeleitet (`Coach.appLanguage()` aus `resources.configuration.locales[0]`: `de` → Deutsch, sonst Englisch), nicht aus der Nutzernachricht oder Historie. Die `LANGUAGE`-Regel verlangt eine vollständige Antwort nur in dieser Sprache, verbietet Mischung und verlangt die Übersetzung von Prompt-Überschriften/-Labels; Deutsch mit „du" außer der Nutzer schreibt „Sie". Gleiches gilt für Briefing und Wochen-/Monatsreport.
+- **Plurals (KI-Bestätigung):** `pending_dish_header`, `data_coach_dishes_ready` (kombiniert mit `dish_ingredients_count` als `%2$s`), `data_coach_items_ready`, `ai_items_planned`, `ai_items_planned_one_dish`, `ai_items_logged` und `ai_items_logged_one_dish` sind in EN/DE als `<plurals>` gepflegt (Gericht, Zutat, Eintrag, Produkt; auch 1 Gericht mit 1 Zutat bzw. 1 Eintrag). `ai_items_planned_dishes`/`ai_items_logged_dishes` gelten nur noch für ≥2 Gerichte.
+- **Hartcodierte Strings / Stellen (nicht über Ressourcen):**
+  - `widget/HealthWidget.kt`: Button-Label `"+250 ml"` (fest); restliche Widget-Texte über `R.string`.
+  - `data/FoodLookup.kt`: `sourceLabel = "Verlauf"`, `"Estimate"`, `"Open Food Facts"` (im UI als Quellen-Badge; nur „Verlauf"/„Estimate" sind nicht lokalisiert; „Open Food Facts" Markenname).
+  - `MainViewModel.kt`: Thread-Titel `"New chat"` beim Anlegen (Anzeige in ChatScreen über `chat_new_chat` lokalisiert? Titel wird in DB als `"New chat"` gespeichert; Migration legt `'Earlier chat'` fest an — englisch in der Threadliste, sofern nicht umbenannt/übersetzt).
+  - `ai/Coach.kt`: Fehler-/Fallbacktexte (`"No AI_API_KEY set in local.properties"`, `"The AI returned no answer"`, `"The AI returned an empty answer (... Tap Retry.)"`, `"Could not read the photo"`, `"The AI returned no nutrition values"`, `"The label has no calories"`, `"The AI returned no recipe"`, `"AI_API_KEY is not set"`, `"Workout"`, `"Label product"`, `"Reply with the single word OK."`, `"offline"`, `"empty stream"`, HTTP-Texte) — werden über `friendly()` größtenteils gemappt; einige (z. B. `"Label product"`, `"Workout"`, Rezept-Fallbacks) können als Daten/Text sichtbar werden.
+  - `data/SharedImport.kt`/`CsvImporter.kt`: Fallback-Namen `"Workout"`, `type="WeightTraining"`, `source`-Werte (technische Strings, UI mappt Quelle auf lokalisierte Labels); `FileUtil`: `"(file shortened)"` im extrahierten Dokumenttext; `RecipeText`: `"Not a link"`, `"The page has no readable recipe text"` (werden über Fehler-Wrapper englisch angezeigt).
+  - `data/Backup.kt`/`AutoBackup.kt`/`BackupCrypto.kt`: interne `error("File too large")`, `"Backup folder is not available"`, `"Not writable"`, `"Could not create the backup file"`, `"Empty backup password"` — teilweise via `data_backup_failed`/`data_restore_failed` mit englischem Detailtext angezeigt.
+  - `data/FoodLookup.kt`-Web-/Estimate-Labels sowie diverse Fallback-Workout-Namen in KI/Import.
+  - Zahlenformatierung nutzt teilweise `"%,d".format(...)`/`String.format` ohne explizite Locale (meist Default-Locale, aber Tausender-/Dezimaltrennung kann in `%,d` je nach Locale abweichen; `"%.1f"` ohne Locale in einigen Stellen → uneinheitlich).
+
+---
+
+## 15) TESTS
+
+**Start:** Im Projektroot `gradle :app:test` (JVM, JUnit 4 + Robolectric) bzw. `gradle :app:testDebugUnitTest`/`:app:testReleaseUnitTest`. Letzter voller Lauf auf Basis `c8cd4c0`: **260 Tests, alle grün** (Debug + Release); aktueller Stand: **262 `@Test`-Methoden in 43 Klassen**. Zuletzt gezielt grün (nach den Änderungen): `FoodLookupTest` 21, `CoachTagsTest` 31, `CoachFixesTest` 9 (0 Fehler) sowie `:app:assembleDebug`. Emulator-Prüfung mit lokalem Mock-KI-Server: Web-Nährwertseiten, Bestätigungskarte (Zutat entfernen, Gramm ändern, Verlauf/Cache), Pluraltexte und App-Sprachregel DE/EN (Prompt-Regel + Anzeige).
+
+| Bereich | Testklasse (Anzahl @Test) — Abdeckung |
+|---|---|
+| ai | AiActionsFutureTest (4) — Zukunfts-/Datumsgrenzen der Tags; AiActionsTest (5) — Tag-Ausführung, IDs, Zielvalidierung; AiEstimateTest (10) — Schätzregeln/Per-100-g/4-4-9-Reparatur; CoachEstimateTest (3) — zweite Schätzrunde; CoachFixesTest (9) — Fehlerfälle/Report-Sanitizing/Memory/Stream-Fixes, Prompt-App-Sprache (de/en); CoachTagsTest (31) — Parsing/Ausführung aller Tags, Dish/Item, Edit-Rescale, planned, Future. |
+| data | AdaptiveTargetsTest (7); AiConfigTest (4) — Key/URL/Modell-Normalisierung; AutoBackupTest (4) — lokale Rotation/SAF-Namen; BackupCryptoTest (5) — Envelope/KDF/AES; BackupTest (14) — JSON Export/Restore/Merge/Replace/Settings; BackupV13Test (2) — Messungen/Dishes im Backup; CsvImporterTest (7) — Spalten/Datumsformate/Per-Set/IDs; DishesTest (8) — Dish-Totals/Gruppierung; EnergyProfileTest (7); ExerciseStatsTest (5) — PR/e1RM; FastingStatsTest (3); FileUtilTest (4) — Text-/PDF-/DOCX-Extraktion; FoodLookupTest (21) — Produkt-/Shopsuche, Web-Fallback inkl. Tabellenlayout Wert-vor-Label, Kandidaten, Remember/Recalc; FoodSuggestionsTest (6); HealthCalcTest (4) — BMI/Schlafscore; LiveWorkoutLogicTest (6) — Snapshot/Set-Logik; MealPlanTest (6) — Wochenstart/Portionen/Einkaufstext; MealsTest (3); MigrationTest (1) — DB-Migrationen (ohne 1→2? manuell); NutrientBalanceTest (3); NutritionEstimateTest (7); NutritionStatsTest (4); PortionsTest (3); RecipeTextTest (3); ReportFilterTest (3); WeeklyRecapTest (3); WeeklyReviewTest (12); WeightTrendTest (5); WorkoutParseTest (7); WorkoutStatsTest (5). |
+| notify | RemindersTest (8) — Wasserfenster/Raster, Morgen-/Abendzeiten, Wochentagsbits, Skip/Snooze. |
+| sync | HealthSyncMergeTest (4) — `mergeDaily`/Patches (Null überschreibt nicht). |
+| ui | InsightsGoalTest (3) — Readiness/Schlafziele; NutritionMathTest (4) — Nährwert-Mathematik; RichTextLinksTest (3) — Link-Parsing; RichTextTest (3) — Format-Parsing; SleepFreshnessTest (3) — `isFreshSleep`/Alter. |
+
+**Nicht durch Tests abgedeckt:** echte Health-Connect-Geräte/SDK-Integration (nur Merge-/Helferlogik), echte KI-/Netzwerk-Calls und SSE-Streaming gegen Provider (inkl. echter Modellbefolgung der App-Sprachregel; nur Prompt-Inhalt + Mock-Server getestet), Open-Food-Facts-/Web-Live-Antworten (nur Fixtures/Mocks), CameraX/ML-Kit-Scanning, Compose-UI-/Instrumentation-Tests (kein `androidTest`), echte AlarmManager-/WorkManager-Ausführung, Widget-/Tile-Rendering, Keystore/EncryptedSharedPreferences auf Gerät (Robolectric-Fallback), SAF-Backup-Roundtrip auf echtem Gerät, HyperOS-Doze/Background-Verhalten, echte Migration älterer installierter DBs (v. a. 1→2) und Performance/Netzwerk-Timeouts unter realen Bedingungen.
+
+---
+
+## 16) BEKANNTE PROBLEME / TODOS / RISIKEN
+
+1. **`AppDb.kt` — Datenverlust-Risiko:** keine `MIGRATION_1_2`; `fallbackToDestructiveMigration()` löscht die DB bei fehlendem Pfad oder Schemaabweichung still. `exportSchema=false` erschwert Regressionstests. Offene Frage: Gibt es Installationen auf v1?
+2. **`Backup.kt` vs. Room:** Backup-Schema ist **12**, Raum ist **13** (Messungen sind enthalten, Nummer nicht erhöht). README-Kopf nennt „Room (v12)" → Doku-Drift. Restore setzt `food.hcId`/`water.hcId` nicht; nach Restore können Health-Connect-Duplikate entstehen, weil Updates alte HC-Records nicht finden.
+3. **Monatsreport (`Coach.monthlyReport`):** Prompt fordert „letzte 30 Tage" + Vorperiodenvergleich, aber `buildSystemPrompt` liefert nur **14 Tage** Daily/Food/Water/Workouts (Body 45) → Bericht kann 30 Tage nicht korrekt abdecken; Vergleich zur Vorperiode fehlt ebenfalls.
+4. **Monats-/Wochenreports & Briefing:** nutzen `buildSystemPrompt("general")` mit vollen 14-Tage-Daten (Token-/Kostenlast, Prompt enthält alle Food-Einträge inkl. Makros); `sanitizeReport` entfernt nur Tags mit Kleinbuchstaben `<[a-z_]+>…</[a-z_]+>`, unvollständige/andere Tags bleiben sichtbar.
+5. **KI-Bestätigung umgehbar:** `<item>`/`<dish>` werden bei `onItems == null` direkt gespeichert (`Coach.applyActions`); betrifft mind. `voiceLog` (und andere Aufrufer ohne Callback). README verspricht Bestätigungskarte; offene Frage: gewollt für Voice?
+6. **Workout-Tag-Datum:** `<workout>` nutzt `AiActions.resolveDate(j["date"], today)` statt `defaultDate`/`dateOverride`; ohne Datum landet ein auf einem Vergangenheitstag geloggtes Workout heute. Food/Wasser/Gewicht nutzen `defaultDate`.
+7. **Workout-Tag ohne Idempotenz/Dedupe:** ID wird bei Kollision hochgezählt (`while (workoutById != null) id += 1`); erneutes Senden derselben Nachricht erzeugt ein weiteres Workout. Kein Abgleich mit Health Connect/CSV; `dedupeWorkouts()` ist Legacy (`strava`) und ungenutzt.
+8. **Legacy `<food>`:** wird weiter geparst und schreibt direkt (`Repo.addFood`), obwohl der Prompt es verbietet und README nur `<dish>`/`<item>` beschreibt. Kann bei Modellfehlern ungeprüfte kcal/Makros ohne Lookup speichern.
+9. **Tag-Entfernung:** `applyActions` entfernt Tags per `reply.replace(m.value, "")`; enthalten mehrere identische Tags denselben Text (z. B. doppeltes `<delete_food>{"id":12}</delete_food>`), wird die Aktion pro Regex-Match ausgeführt, aber der Text aller identischen Vorkommen auf einmal entfernt. Bei gleichen IDs/Items ist das Verhalten (doppelte Ausführung vs. einmalige Wirkung) zu prüfen — offene Frage.
+10. **Health-Connect-Grenzen:** gelöschte HC-Daten verschwinden nicht aus Room; Workout-Write-Back kann nur anlegen, nicht aktualisieren/löschen (kein `hcId` für Workouts, kein Delete-Hook in `deleteWorkout`/`updateWorkout`); `hc_exported_workouts` wächst als CSV-String; keine Muskelmasse; Background-Permission wird angefragt, aber kein eigener Background-Read-Code; `sugar`/`sodium` im `NutritionRecord` geräteabhängig.
+11. **Nutrition-/Stats-Zeitfenster:** `statsFood`/`statsWater` sind an `todayKey` gebunden (letzte 30 Tage ab heute), nicht an `selectedDate`; auf einem Vergangenheitstag zeigen `NutritionStatsDialog`/Fit-/Habit-Karten trotzdem Fenster relativ zu heute. `daily` lädt nur 89 Tage → 90-Tage-Ansicht kann den ältesten Tag verlieren. Offene Frage: gewollt oder Bug?
+12. **Trainings-Proteinbonus:** `targetsToday`/`isTrainingDay` berücksichtigen nur `selectedDate == heute`; auf Vergangenheitstagen wird der Bonus nicht angewandt/angezeigt.
+13. **Tote/legacy Codepfade:** `STRAVA_CLIENT_ID/SECRET`, `WITHINGS_CLIENT_ID/SECRET` in BuildConfig und Manifest-Queries? (nur BuildConfig) ohne Nutzung; `Workout.source`-Default `"strava"`; `dedupeWorkouts()`; `Reminders.WATER_GOAL=3000` ungenutzt (Duplikat zu `Repo.DEFAULT_WATER_GOAL` und Coach-Fallback 3000); `Strings` `strings_premium.xml` (58 Strings + 3 Plurals = 61 Keys; die KI-Bestätigungs-/Produktmeldungen sind aktiv genutzt); Token `activity` wird exportiert/restauriert, aber nirgends geschrieben; `AdaptiveTargets.kt`/`adapt_until` ohne Verdrahtung; offene Frage zu geplanter Entfernung.
+14. **Duplizierte Defaults:** Reminder-Zeiten/Defaults stehen doppelt in `Reminders.kt` und `SettingsExtras.kt` (720/1080/540/1260/2/1230/1020/0x1F); Wasserziel 3000 an drei Stellen; Zielbereiche (Ziele, Mengen, Portionen) in Prompt, `applyActions`, UI und Settings teils unterschiedlich definiert (Drift-Risiko).
+15. **Backup-Settings-Lücken:** `energy_goal` (Zielrechner) wird nicht gesichert/restauriert; `theme_mode`/`last_meal` bewusst geräte-lokal; `style_*` und `recipes_json` im Backup, aber nicht `thread_*`/`thread_mem_*`; Chat-Fotos nur in `.hcb`, nicht in JSON; Restore eines JSON mit `imagePath` verweist auf alte absolute Pfade (offene Frage). `Backup.importRecipesJson`-Schema 2 vs. ältere Formatversionen tolerant? (Code prüft `app`-Namen, offene Frage zu Schema-Checks).
+16. **Auto-Backup-Rotation:** Lokal werden `.json` geschrieben, aber beim Aufräumen auch `.hcb` gelöscht; `AutoBackup.kt` `latest()`/`lastMs` prüfen evtl. nur `.json` → nach SAF-Umstellung kann „letztes Backup" falsch/leer wirken (offene Frage; im Code nicht in diesem Durchgang vollständig geprüft).
+17. **Fehlertexte:** Interne `error(...)`-Strings (Backup, AutoBackup, RecipeText, FileUtil `"(file shortened)"`) sind englisch und werden teils roh an den Nutzer durchgereicht; `friendly()` deckt nur AI-Fälle ab. Inkonsistente Locale-Nutzung bei `"%,d"`/`"%.1f"`.
+18. **Dokument-/Foto-Handling:** `ImageUtil` speichert jedes Chat-/Label-/Mahlzeitenfoto dauerhaft unter `filesDir/chat_images` (Label-/Mahlzeitenfotos werden nicht gelöscht, nur Chat-Fotos bei Thread-Löschung via `imagePathsOf`); Speicherwachstum möglich. Kein Cleanup für `cacheDir/photos`-Temp-Dateien der Kamera (offene Frage).
+19. **Netzwerk/API:** `FoodLookup` führt pro Item/Zutat nacheinander mehrere HTTP-Aufrufe aus (Cache → OFF → Web-Suche → Seiten-Fetch); bei Dishes mit vielen Zutaten lange Latenz und Rate-Limit-Risiko. KI: kein Retry bei 429/5xx, kein `max_tokens`, `callTimeout` 90 s global (auch für kleine OFF-/Test-Calls). Web-Scraping (Händlerseiten/DuckDuckGo) ist fragil bei Layout-/Bot-Änderungen (bereits 403-Fix nötig).
+20. **Sicherheit/Policy:** Fallback auf unverschlüsselte SharedPreferences (`secure_prefs_fallback`), wenn Keystore fehlschlägt; `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` und `SCHEDULE_EXACT_ALARM` können Play-Store-Prüfungen/Richtlinien betreffen; Release unsigned ohne Env-Keys; `allowBackup=false` (gut), aber Auto-Backups im App-spezifischen External-Files-Verzeichnis liegen außerhalb der normalen App-Sandbox (lesbar für ADB/Backup-Tools).
+21. **Widget/Tile:** Widget-Button `"+250 ml"` hartcodiert; Widget-Action nutzt `Repo.addWater` ohne UI-Feedback (Toast nur Tile); Widget-Texte dunkel fixiert (kein Light-Mode); Tile-Tagesstand wird nur bei `onStartCommand`/Tile-Update aktualisiert.
+22. **Reminder-Robustheit:** exakte Alarme können ohne Permission verspätet sein; `fire` plant nächsten Slot innerhalb des Broadcast-Receivers (`goAsync` + IO-Coroutine) — bei Prozess-Kill während Ausführung kann der nächste Slot fehlen (Risiko, offene Frage); `WaterSkips`/Snooze-Interaktionen (Skip setzt nächsten Lauf auf morgen? Code: `skipToday` → `tomorrowDelay(start)`) nicht durch UI-Tests abgedeckt.
+23. **Daten-/Logikdetails:** `HealthDao.dedupeWorkouts` nutzt Legacy-Logik; `workoutStats` (Volumen aus Sätzen) und `ExerciseStats` parsen nur das Textformat aus Beschreibungen (keine strukturierten Sätze in DB) → Sätze mit anderen Schreibweisen werden nicht erkannt; `CSV`-Per-Set-Erkennung verlangt `exercise`-Spalte; `startTs` bei JSON-Import ist immer 12:00 (Uhrzeit geht verloren, wenn kein Datetime-Feld).
+24. **Chat-Memory:** `summarize` nimmt nur die letzten 40 älteren Nachrichten (je 160 Zeichen) und schneidet auf 2200 Zeichen; sehr lange Threads verlieren frühe Fakten. Memory-Key wird bei `deleteThread` gelöscht? (VM prüft `tokens.put("thread_mem_$id","")`, kein `remove` — leerer String bleibt als Key; funktional ok, aber sammelt Keys gelöschter Threads an.)
+25. **Onboarding-Key-Erkennung:** README erwähnt „AI key helper recognises in-app key"; Onboarding-Status hängt an BuildConfig/in-app Key (nicht im Detail geprüft); offene Frage, ob Onboarding nach `wipeAll` (AI-Key bleibt device-local? `wipeAllData` löscht alle Tokens inkl. `ai_key`? Backup.wipeAll löscht Tokens komplett außer? — Code prüfen: `wipeAllData` → `Backup.wipeAll(includeBackups=true)` löscht Tokens vollständig, d. h. **auch in-app AI-Key/Backup-Passwort/Ordner**; Device-Keep gilt nur beim Restore-Replace, nicht beim Wipe — im Einklang mit „Delete all data", aber prüfen ob gewünscht).
+26. **Wasser-/Food-Zeitstempel:** Für vergangene Tage wird `ts` auf 12:00 gesetzt (Water/Food/Snack-Export); Reihenfolge/Undo innerhalb des Tages basiert auf `ts`/`id` — bei nachgetragenen Einträgen kann „letzter Eintrag" (Undo) nicht der zuletzt eingegebene sein (Water Undo nutzt `ORDER BY ts DESC LIMIT 1`). Offene Frage/UX-Risiko.
+27. **Health-Connect-Schlaf:** Sessions ohne Stages liefern `deep/rem/light=0`; Score gibt dann 15 Regenerationspunkte fix, „keine Stages"-Hinweis. Sessions, die über Mitternacht gehen, werden korrekt dem Enddatum zugeordnet; fehlerhafte `date`-Werte werden in `sleepAgeDays` auf 99 geklemmt. Kein Umgang mit mehreren Schlaf-Sessions am selben Morgen außer Summierung.
+28. **Locale-/Formatierungsdetails:** Datumsanzeigen teils mit festen Patterns `"d/M"`, `"EEE d MMM"` und `Locale.getDefault()` gemischt; Zahlen in Prompts englisch (beabsichtigt). Plural-Handling der KI-Bestätigungsmeldungen ist für Gericht/Zutat/Eintrag/Produkt in EN/DE konsistent pluralisiert; einzelne übrige Formatstrings (z. B. `data_coach_logged_food`) können bei Einzahl grammatisch unsauber sein.
+29. **KI-Sprachregel nur per Prompt:** Die App prüft die Modellantwort nicht nachträglich auf die App-Sprache; ein Modell kann trotz `LANGUAGE`-Regel mischen. Bestätigungs-/Action-Notizen werden dagegen lokal aus Ressourcen in der App-Sprache angehängt. Geprüft ist nur ein Mock-Server, der die Prompt-Regel befolgt; echte Modell-Compliance steht aus.
+
+**Offene Fragen (explizit):** (a) Soll `MIGRATION_1_2` ergänzt oder Mindestversion erzwungen werden? (b) Soll das Backup-Schema auf 13 erhöht und `hcId`s mitgesichert werden? (c) Ist der Direktsave bei Voice/KI ohne Bestätigung gewollt? (d) Soll `<workout>` `defaultDate` respektieren und dedupliziert werden? (e) Sind `AdaptiveTargets`/`adapt_until`, `dedupeWorkouts`, Strava/Withings-Config und `strings_premium` tot und entfernbar? (f) Wie soll mit Foto-Cleanup und `cacheDir/photos` umgegangen werden? (g) Sollen Monatsreports echte 30-Tage-Daten erhalten?
+
+---
+
+## 17) KURZE CODE-REFERENZEN
+
+### 17.1 Exakte AI-Action-Tag-JSONs
+Die Tags sind jeweils `<tag>…</tag>`; unten der JSON-Inhalt in Tag-Reihenfolge `<item>`, `<dish>`, `<food>` (Legacy), `<edit_food>`, `<delete_food>`, `<set_targets>`, `<water>`, `<workout>`, `<edit_workout>`, `<delete_workout>`, `<weight>`:
+```json
+{"desc":"Bio Joghurt Natur","brand":"","store":"Migros","grams":150,"date":"2026-12-22","meal":"breakfast","planned":false,"kcal100":63,"protein100":3.5,"carbs100":4.7,"fat100":3.5}
+
+{"name":"Spaghetti Bolognese","meal":"lunch","planned":false,"ingredients":[{"desc":"Spaghetti (cooked)","grams":220,"kcal100":158,"protein100":6,"carbs100":31,"fat100":1},{"desc":"Rinderhackfleisch (cooked)","store":"Coop","grams":100,"kcal100":250,"protein100":26,"carbs100":0,"fat100":17},{"desc":"Tomatensauce","grams":120,"kcal100":50,"protein100":1.6,"carbs100":6,"fat100":2.4}]}
+
+{"desc":"Apfel","grams":150,"kcal":78,"protein":0,"carbs":17,"fat":0,"date":"2026-12-22","meal":"snack","planned":false}
+
+{"id":12,"date":"2026-12-22","desc":"...","grams":200,"planned":false,"meal":"lunch","kcal":0,"protein":0,"carbs":0,"fat":0,"fiber":0}
+
+{"id":12}
+
+{"kcal":2600,"protein":160,"carbs":280,"fat":80,"fiber":30,"sugar":50,"sodium":2300}
+
+{"ml":250,"date":"2026-12-22"}
+
+{"name":"Push day","date":"2026-12-22","durationMin":45,"kcal":0,"description":"Bench Press: 80x8, 80x8; RPE 8"}
+
+{"id":123,"name":"...","date":"2026-12-22","durationMin":45,"kcal":0,"description":"..."}
+
+{"id":123}
+
+{"kg":82.5,"fat":18.0,"date":"2026-12-22"}
+```
+Hinweis: `<item>`-Felder sind `desc` (Pflicht), optional `brand`, `store`, `grams`, `date`, `meal`, `planned`, `kcal100`, `protein100`, `carbs100`, `fat100`; `<dish>` enthält `name`, `meal`, `planned`, optional `grams` und 2–8 `ingredients` mit denselben Feldern wie `<item>`; `<set_targets>` erlaubt nur die o. g. Bereiche; `<edit_food>` braucht nur `id` + geänderte Felder (`grams` skaliert Makros); `<water>` ml 1–2000; `<workout>` durationMin 0–600, kcal 0–5000; `<weight>` kg 20–400, fat 1–80 optional; `<edit_workout>` braucht `id`. `<dish>`/`<item>` können in der App nur mit Bestätigungskarte gespeichert werden, wenn `onItems` übergeben wird; `refineEstimates` und `FoodLookup` liefern die finalen `FoodMatch`-Werte. Für `<food>`, `<edit_food>`, `<delete_food>`, `<workout>`, `<edit_workout>`, `<delete_workout>`, `<weight>`, `<water>`, `<set_targets>` gibt es keine Bestätigungskarte, sie wirken sofort.
+
+### 17.2 Room-Tabellen-DDL-Kurzfassung (SQLite-Namen)
+```
+daily(date TEXT PK NOT NULL, steps INTEGER NOT NULL, kcalBurned REAL NOT NULL, avgHr INTEGER NOT NULL,
+      minHr INTEGER NOT NULL, maxHr INTEGER NOT NULL, sleepMin INTEGER NOT NULL, deepMin INTEGER NOT NULL,
+      remMin INTEGER NOT NULL, lightMin INTEGER NOT NULL, awakeMin INTEGER NOT NULL, hrvMs REAL NOT NULL,
+      spo2 REAL NOT NULL, respRate REAL NOT NULL, restingHr INTEGER NOT NULL)
+body(ts INTEGER PK NOT NULL, weightKg REAL, fatPct REAL, muscleKg REAL)
+workout(id INTEGER PK NOT NULL, date TEXT NOT NULL, startTs INTEGER NOT NULL, name TEXT NOT NULL,
+        type TEXT NOT NULL, durationMin INTEGER NOT NULL, distanceKm REAL NOT NULL, kcal REAL NOT NULL,
+        avgHr REAL NOT NULL, description TEXT NOT NULL, source TEXT NOT NULL)
+food(id INTEGER PK AUTOINCREMENT NOT NULL, date TEXT NOT NULL, text TEXT NOT NULL, kcal INTEGER NOT NULL,
+     protein INTEGER NOT NULL, carbs INTEGER NOT NULL, fat INTEGER NOT NULL, meal TEXT NOT NULL,
+     fiber INTEGER NOT NULL, sugar INTEGER NOT NULL, sodium INTEGER NOT NULL, hcId TEXT, grams INTEGER NOT NULL,
+     planned INTEGER NOT NULL, dishId INTEGER NOT NULL)
+dish(id INTEGER PK AUTOINCREMENT NOT NULL, date TEXT NOT NULL, meal TEXT NOT NULL, name TEXT NOT NULL,
+     grams INTEGER NOT NULL, createdTs INTEGER NOT NULL, recipe TEXT NOT NULL)
+chat(id INTEGER PK AUTOINCREMENT NOT NULL, role TEXT NOT NULL, content TEXT NOT NULL, ts INTEGER NOT NULL,
+     context TEXT NOT NULL, threadId INTEGER NOT NULL, imagePath TEXT)
+chat_thread(id INTEGER PK AUTOINCREMENT NOT NULL, title TEXT NOT NULL, createdTs INTEGER NOT NULL, context TEXT NOT NULL)
+water(id INTEGER PK AUTOINCREMENT NOT NULL, date TEXT NOT NULL, amountMl INTEGER NOT NULL, ts INTEGER NOT NULL, hcId TEXT)
+report(id INTEGER PK AUTOINCREMENT NOT NULL, weekStart TEXT NOT NULL, createdTs INTEGER NOT NULL, text TEXT NOT NULL, kind TEXT NOT NULL)
+routine(id INTEGER PK AUTOINCREMENT NOT NULL, name TEXT NOT NULL, createdTs INTEGER NOT NULL, items TEXT NOT NULL)
+custom_food(id INTEGER PK AUTOINCREMENT NOT NULL, name TEXT NOT NULL, kcal INTEGER NOT NULL, protein INTEGER NOT NULL,
+            carbs INTEGER NOT NULL, fat INTEGER NOT NULL, fiber INTEGER NOT NULL, favorite INTEGER NOT NULL)
+meal_template(id INTEGER PK AUTOINCREMENT NOT NULL, name TEXT NOT NULL, meal TEXT NOT NULL, items TEXT NOT NULL)
+portion(id INTEGER PK AUTOINCREMENT NOT NULL, foodKey TEXT NOT NULL, label TEXT NOT NULL, grams INTEGER NOT NULL)
+meal_plan(id INTEGER PK AUTOINCREMENT NOT NULL, date TEXT NOT NULL, meal TEXT NOT NULL, name TEXT NOT NULL,
+          servingsX100 INTEGER NOT NULL, kcal INTEGER NOT NULL, protein INTEGER NOT NULL, carbs INTEGER NOT NULL,
+          fat INTEGER NOT NULL, fiber INTEGER NOT NULL, grams INTEGER NOT NULL, recipe TEXT NOT NULL, ingredients TEXT NOT NULL)
+shopping_item(id INTEGER PK AUTOINCREMENT NOT NULL, name TEXT NOT NULL, amount TEXT NOT NULL, done INTEGER NOT NULL,
+              createdTs INTEGER NOT NULL, fromPlan INTEGER NOT NULL)
+product_cache(id INTEGER PK AUTOINCREMENT NOT NULL, name TEXT NOT NULL, brand TEXT NOT NULL, store TEXT NOT NULL,
+              source TEXT NOT NULL, kcal100 REAL NOT NULL, protein100 REAL NOT NULL, carbs100 REAL NOT NULL,
+              fat100 REAL NOT NULL, fiber100 REAL NOT NULL, sugar100 REAL NOT NULL, sodium100 REAL NOT NULL,
+              servingG INTEGER NOT NULL, lastUsedTs INTEGER NOT NULL)
+measurement(id INTEGER PK AUTOINCREMENT NOT NULL, date TEXT NOT NULL, ts INTEGER NOT NULL, waistCm REAL NOT NULL,
+            hipCm REAL NOT NULL, chestCm REAL NOT NULL, neckCm REAL NOT NULL, armCm REAL NOT NULL)
+fast(id INTEGER PK AUTOINCREMENT NOT NULL, startTs INTEGER NOT NULL, endTs INTEGER, goalMin INTEGER NOT NULL)
+```
+Booleans sind SQLite `INTEGER` (0/1). Es existieren keine Indizes außer den PKs/AUTOINCREMENT-Interna.
+
+### 17.3 SharedPreferences / Tokens-Keys (`Tokens`: `secure_prefs`, Fallback `secure_prefs_fallback`; Typen `String` = `str`, `Long` = `lng`; alle Long als 0/1-Flags oder Zahlen)
+| Key | Typ | Bedeutung |
+|---|---|---|
+| `onboarded` | Long | 0/1 Onboarding abgeschlossen (device-local, im Backup ausgenommen) |
+| `theme_mode` | String | `system` (Default), `light`, `dark` (device-local) |
+| `profile` | String | Freitext-Profil (Name/Ziele) für KI-Prompt |
+| `t_kcal`,`t_protein`,`t_carbs`,`t_fat` | Long | Tagesziele; kcal 0 = kein Ziel; Protein-Carbs-Fett-Grenzen s. o. |
+| `t_fiber`,`t_sugar`,`t_sodium` | Long | Zusatzziele (Defaults 30 g / 50 g / 2300 mg; Bereiche 1–300 / 1–500 / 500–10000) |
+| `water_goal` | Long | ml/Tag, Default 3000, gültig 500–10000 |
+| `step_goal` | Long | Schritte/Tag, Default 10 000, 1000–50 000 |
+| `sleep_goal` | Long | Schlafziel in Minuten, Default 480, 300–720 |
+| `height_cm` | Long | Körpergröße cm für BMI, gültig 100–250 (0 = nicht gesetzt) |
+| `workout_goal` | Long | Trainingseinheiten/Woche, Default 3, 1–14 |
+| `weight_goal` | Long | Zielgewicht ×10 (z. B. 825 = 82,5 kg), gültig 3000–40 000 |
+| `fast_goal` | Long | Fastenziel in Minuten, Default 960, 600–1380 |
+| `sex` | String | `"m"`/`"f"` für Zielrechner |
+| `birth_year` | Long | Geburtsjahr (Zielrechner) |
+| `activity_level` | Long | 0–4 (Aktivitätsindex im Zielrechner) |
+| `energy_goal` | Long | 0–2 (Lose/Maintain/Gain; **nicht im Backup**) |
+| `activity` | String | Altlast (in Backup-STRING_SETTINGS, wird nirgends geschrieben — offene Frage) |
+| `last_meal` | String | zuletzt gewählte Mahlzeit (`breakfast|lunch|dinner|snack`, device-local) |
+| `last_grams` | String | codierte Map foodKey→letzte Grammzahl (`lastGramsGet/Put`) |
+| `recipes_json` | String | JSON-Liste `SavedRecipe` (Name, Portionen, Makros, Text, etc.) |
+| `style_general`,`style_nutrition`,`style_training`,`style_health` | String | Antwortstil je Persona (`normal`, `short`, `detailed`) |
+| `thread_<context>` | Long | aktive Thread-ID je Persona (`thread_general`, `thread_nutrition`, `thread_training`, `thread_health`) |
+| `thread_mem_<threadId>` | String | kompaktes Memory (max. 2200 Zeichen) oder `""` |
+| `ai_key` | String | API-Key (in-app; hat Vorrang vor BuildConfig; **nie im Backup**) |
+| `ai_base` | String | Base-URL (in-app; leer = BuildConfig/Default-Endpoint) |
+| `ai_model` | String | Modellname (in-app; leer = BuildConfig/Default `gemini-2.5-flash`) |
+| `briefing_date` | String | ISO-Datum des gespeicherten Briefings |
+| `briefing_text` | String | Briefing-Text (nur gültig für `briefing_date == heute`) |
+| `backup_tree` | String | SAF-Tree-URI des Backup-Ordners (device-local) |
+| `backup_pw` | String | Backup-Passwort im Klartext in EncryptedPrefs (device-local) |
+| `auto_backup` | Long | 0/1 tägliches Auto-Backup (im Backup enthalten) |
+| `auto_backup_last` | Long | Zeitstempel ms des letzten manuellen/automatischen Backups |
+| `watch_folder` | String | SAF-Tree-URI Watched Folder (device-local) |
+| `wf_seen` | String | zeilengetrennte Seen-Keys `docUri:lastModified` |
+| `wf_last` | String | Text des letzten Watched-Folder-Imports |
+| `hc_export` | Long | 0/1 Health-Connect-Export (Nutrition/Hydration) (device-local) |
+| `hc_exported_workouts` | String | CSV-Liste der bereits nach HC exportierten manuellen Workout-IDs |
+| `hc_backfill` | Long | 0/1 erster 90-Tage-Backfill erledigt |
+| `hc_body_backfill` | Long | 0/1 erster 365-Tage-Body-Backfill erledigt |
+| `last_sync` | String | formatierter Sync-Status inkl. Uhrzeit |
+| `last_sync_ms` | Long | Zeitstempel ms des letzten Sync-Versuchs |
+| `err_hc` | String | letzter HC-Fehlertext (leer = OK) |
+| `rem_meals`,`rem_water`,`rem_evening`,`rem_planned`,`rem_workout` | Long | 0/1 Schalter der Erinnerungen |
+| `rem_m1`,`rem_m2` | Long | Mahlzeiten-Erinnerungen in Minuten nach Mitternacht (Default 720/1080) |
+| `rem_ws`,`rem_we` | Long | Wasserfenster Start/Ende in Minuten (Default 540/1260) |
+| `rem_wi` | Long | Wasserintervall in Stunden (Default 2, 1–12) |
+| `rem_et` | Long | Abendcheck-Zeit in Minuten (Default 1230) |
+| `rem_pt` | Long | Erinnerung geplante Mahlzeit in Minuten (Default 1020) |
+| `rem_wt` | Long | Trainings-Erinnerung in Minuten (Default 1020) |
+| `rem_wd` | Long | Wochentags-Bitmaske Training (Bit 0 = Montag; Default 0x1F) |
+| `adapt_until` | – | im aktuellen Code **nicht verwendet** (keine Schreib-/Lesestelle gefunden) |
+| `activity_level` | – | s. o. |
+
+**Weitere SharedPreferences-Dateien (nicht `Tokens`):**
+- `live_workout` (MODE_PRIVATE): `state` (String, JSON-Snapshot des aktiven Live-Workouts), `rest` (Int, 60/90/120/180 s).
+- `secure_prefs` / `secure_prefs_fallback`: Inhalt = Tokens; Fallback nur bei Keystore-Fehler (Klartext-Datei im privaten App-Verzeichnis).
+
+---
+
+## Top-10-Prioritäten für den nächsten Fix-Lauf
+
+1. **DB-Sicherheit:** `MIGRATION_1_2` (oder dokumentierter Mindest-Support) und Entfernen/Ersetzen von `fallbackToDestructiveMigration`; `exportSchema=true` + Migrationstests inkl. echtem Schema-Test einführen.
+2. **Backup-Konsistenz:** Backup-Schema auf 13+ anheben, `hcId`s (Food/Water) sichern/wiederherstellen, `energy_goal` in Settings aufnehmen, Schema-Validierung beim Import, Klärung Foto-/JSON-Pfade; Test für Restore→Health-Connect-Update-Duplikate.
+3. **Monatsreport-Daten:** 30-Tage-Datenblock (Daily/Food/Water/Workouts) für `monthlyReport()` ergänzen oder Prompt auf 14 Tage korrigieren; echte Vorperiodenvergleiche ermöglichen; `sanitizeReport` robuster (alle Tags/Teil-Tags).
+4. **KI-Tag-Härtung:** `<workout>` an `defaultDate` binden und deterministisch idempotent machen (Dedupe gegen gleiche Nachricht/Zeitfenster); Legacy-`<food>` entfernen oder absichern; Direktsave bei `onItems==null` (Voice) nur nach expliziter Bestätigung oder klar dokumentieren; Prompt-Tagregeln und Parser-Reihenfolge testen.
+5. **Health-Connect-Write-Back & Sync:** Workout-`hcId`/Update/Delete-Link einführen (oder Export nur einmalig klarstellen), verwaiste HC-Daten-Reste dokumentieren/bereinigen; `dedupeWorkouts`/Legacy-Quellen aufräumen; Background-Sync-Verhalten auf Android 14+ prüfen.
+6. **Nutrition-Zeitfenster:** `statsFood`/`statsWater`, Fit-/Habit-Karten und `NutritionStatsDialog` an `selectedDate` koppeln (oder klar als „ab heute" kennzeichnen); 90-Tage-Datenabdeckung in `daily`/Statistiken sicherstellen; Trainings-Proteinbonus für Vergangenheitstage klären.
+7. **Lokalisierung & Fehlertexte:** Hartcodierte Strings (`"+250 ml"`, `"Verlauf"`, `"Estimate"`, `"Workout"`, `"Label product"`, `"New chat"`/`"Earlier chat"`, interne Backup-/Recipe-/File-Fehler) in `R.string` überführen; Locale-konsistente Zahlenformatierung; `values-de` auf verbleibende englische Texte prüfen.
+8. **Defaults zentralisieren:** Wasserziel 3000, Reminder-Zeiten/-Intervalle, Zielbereiche und Portionsgrenzen nur einmal definieren (z. B. in `Repo`/`Reminders`), von UI/Settings/Prompt/ApplyActions nutzen; tote Konstanten (`Reminders.WATER_GOAL`, `activity`, Strava/Withings, `AdaptiveTargets`/`adapt_until`) entfernen oder verdrahten.
+9. **Robustheit Netzwerk/KI:** Sequenzielle Lookup-Kette für Dishes parallelisieren/abbrechen (Timeouts pro Request), Retry/Backoff für KI-429/5xx, `max_tokens`/REquest-Timeout konfigurieren, Web-Scraping-Fehlerfreundlichkeit; KI-/Foto-Cleanup (Chat-Bilder, `cacheDir/photos`) implementieren.
+10. **Tests & Doku:**Instrumentierte/Compose-Tests für kritische Flows (Nutrition-FAB/Dialoge, Coach-Streaming/Tags, Backup-Restore, Widget/Tile), Geräte-Checkliste erweitern (Health-Connect-Export, Doze, Restore mit `.hcb`), README-Kopf (Room v13, Backup-Schema) aktualisieren und offene Fragen aus Abschnitt 16 entscheiden.
