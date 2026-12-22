@@ -100,11 +100,15 @@ class CoachTagsTest {
     }
 
     @Test
-    fun promptRequiresGramsAndAllMacrosForFood() = runBlocking {
+    fun promptRequiresGramsAndPer100ValuesForFood() = runBlocking {
         val p = coach.buildSystemPrompt("nutrition", null, actions = true)
         assertTrue(p.contains("\"grams\""))
         assertTrue(p.contains("<item>"))
-        assertTrue(p.contains("\"estKcal\"") && p.contains("\"estProtein\"") && p.contains("\"estCarbs\"") && p.contains("\"estFat\""))
+        assertTrue(p.contains("\"kcal100\"") && p.contains("\"protein100\"") && p.contains("\"carbs100\"") && p.contains("\"fat100\""))
+        assertTrue(p.contains("ACCURATE ESTIMATION"))
+        assertTrue(p.contains("REFERENCE VALUES per 100 g"))
+        assertTrue(p.contains("4 x protein100 + 4 x carbs100 + 9 x fat100"))
+        assertTrue(p.contains("DRY weight") && p.contains("COOKED weight"))
         assertTrue(p.contains("Never emit <food> tags"))
         assertTrue(p.contains("Do NOT log guessed calories directly"))
     }

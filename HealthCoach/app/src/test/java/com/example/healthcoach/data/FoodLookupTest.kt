@@ -133,6 +133,39 @@ class FoodLookupTest {
     }
 
     @Test
+    fun per100EstimateIsUsedAndChecked() {
+        // Per-100 g estimate takes priority over legacy portion values and is scaled to the portion.
+        val q = LookupQuery("Apfel", grams = 150, estPer100 = Per100Estimate(52.0, 0.3, 14.0, 0.2))
+        val c = FoodLookup.estimateCandidate(q)!!
+        assertEquals(LOOKUP_SOURCE_ESTIMATE, c.source)
+        assertEquals(52.0, c.kcal100, 0.01)
+        assertEquals(14.0, c.carbs100, 0.01)
+        val ranked = FoodLookup.rankCandidates(q, listOf(c))
+        val base = FoodMatch(query = q, date = "2026-12-20", meal = "snack", planned = false, chosen = ranked.first(), alternatives = emptyList(), grams = 150, kcal = 0, protein = 0, carbs = 0, fat = 0)
+        val scaled = FoodLookup.recalc(base, 150, base.chosen)
+        assertEquals(78, scaled.kcal)
+        assertEquals(21, scaled.carbs)
+        // Broken energy (0 kcal) is repaired from the macros.
+        val broken = LookupQuery("Test", grams = 100, estPer100 = Per100Estimate(0.0, 10.0, 20.0, 5.0))
+        val fixed = FoodLookup.estimateCandidate(broken)!!
+        assertEquals(165.0, fixed.kcal100, 0.01)
+    }
+
+    @Test
+    fun withEstimateReplacesValuesAndRescalesToPortion() {
+        val q = LookupQuery("Hähnchenbrust", grams = 150, estKcal = 200, estProtein = 20, estCarbs = 0, estFat = 5)
+        val chosen = FoodLookup.estimateCandidate(q)!!
+        val m = FoodMatch(query = q, date = "2026-12-20", meal = "dinner", planned = false, chosen = chosen, alternatives = emptyList(), grams = 150, kcal = 0, protein = 0, carbs = 0, fat = 0)
+        val refined = FoodLookup.withEstimate(m, Per100Estimate(165.0, 31.0, 0.0, 3.6))
+        assertEquals(LOOKUP_SOURCE_ESTIMATE, refined.chosen.source)
+        assertEquals(248, refined.kcal)
+        assertEquals(47, refined.protein)
+        assertEquals(0, refined.carbs)
+        assertEquals(5, refined.fat)
+        assertEquals(165.0, refined.chosen.kcal100, 0.01)
+    }
+
+    @Test
     fun isEncryptedSanityForLookupConstants() {
         assertFalse(LOOKUP_SOURCE_CACHE == LOOKUP_SOURCE_OFF)
         assertEquals("Migros", FoodLookup.canonicalStore("Bio Joghurt Migros"))

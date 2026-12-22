@@ -1,7 +1,17 @@
 package com.example.healthcoach.ai
 
+import com.example.healthcoach.data.NutritionEstimate
+import com.example.healthcoach.data.Per100Estimate
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.doubleOrNull
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
+import kotlin.math.roundToInt
 
 /** Pure helpers for the data actions the AI can trigger with tags. */
 object AiActions {
@@ -33,6 +43,106 @@ object AiActions {
             return if (maxFutureDays > 0 && !parsed.isAfter(lastAllowed)) parsed else today
         }
         return parsed
+    }
+
+    private fun JsonElement?.number(): Double? {
+        val p = this as? JsonPrimitive ?: return null
+        return p.doubleOrNull ?: p.contentOrNull?.trim()?.replace(',', '.')?.toDoubleOrNull()
+    }
+
+    private fun JsonObject.num(vararg keys: String): Double? {
+        for (k in keys) this[k].number()?.let { return it }
+        return null
+    }
+
+    private fun JsonObject.declaredPer100(): Per100Estimate? {
+        val k = num("kcal100", "kcal_100", "kcal_100g", "kcal100g", "kcalPer100", "kcal_per_100g", "calories100", "energy100")
+        val p = num("protein100", "protein_100", "protein_100g", "protein100g", "proteinPer100", "protein_per_100g")
+        val c = num("carbs100", "carbs_100", "carbs_100g", "carbs100g", "carbsPer100", "carbs_per_100g", "carbohydrates100")
+        val f = num("fat100", "fat_100", "fat_100g", "fat100g", "fatPer100", "fat_per_100g")
+        if (k == null && p == null && c == null && f == null) return null
+        return NutritionEstimate.sanitizePer100(k ?: 0.0, p ?: 0.0, c ?: 0.0, f ?: 0.0)
+    }
+
+    /**
+     * Nutrition estimate of an AI food tag: per-100 g fields (kcal100, protein100, carbs100, fat100) are
+     * preferred and checked; older portion fields (estKcal, estProtein, ...) are converted with [grams].
+     */
+    fun estimateFromTag(j: JsonObject, grams: Int): Per100Estimate? {
+        val portion = NutritionEstimate.fromPortion(
+            grams,
+            j.num("estKcal", "kcal", "calories")?.roundToInt() ?: 0,
+            j.num("estProtein", "protein")?.roundToInt() ?: 0,
+            j.num("estCarbs", "carbs", "carbohydrates")?.roundToInt() ?: 0,
+            j.num("estFat", "fat")?.roundToInt() ?: 0
+        )
+        return NutritionEstimate.combine(j.declaredPer100(), portion)
+    }
+
+    /**
+     * Scales ingredient grams so they add up to a named dish total (e.g. "400 g Spaghetti Bolognese").
+     * Every ingredient keeps at least 1 g; empty, zero or impossible input is returned unchanged.
+     */
+    fun scaleDishGrams(grams: List<Int>, total: Int): List<Int> {
+        val sum = grams.sum()
+        if (grams.isEmpty() || total !in 1..5000 || sum <= 0 || total < grams.size || sum == total) return grams
+        val out = grams.map { (it.toDouble() * total / sum).roundToInt().coerceAtLeast(1) }.toMutableList()
+        var diff = total - out.sum()
+        var guard = 0
+        while (diff != 0 && guard++ < 10_000) {
+            val i = out.indices.maxByOrNull { out[it] } ?: break
+            if (diff > 0) {
+                out[i]++
+                diff--
+            } else if (out[i] > 1) {
+                out[i]--
+                diff++
+            } else break
+        }
+        return out
+    }
+
+    /**
+     * Parses the answer of the dedicated estimator pass. Returns per-100 g values indexed by input id
+     * (0-based); missing or unusable rows stay null so the caller keeps the previous estimate.
+     */
+    fun parseEstimateResponse(raw: String, count: Int): List<Per100Estimate?> {
+        val out = MutableList<Per100Estimate?>(count) { null }
+        if (count <= 0) return out
+        val text = raw.trim().removePrefix("```json").removePrefix("```").removeSuffix("```").trim()
+        val element = runCatching { Json.parseToJsonElement(text) }.getOrNull() ?: run {
+            val starts = listOf(text.indexOf('{'), text.indexOf('[')).filter { it >= 0 }
+            val ends = listOf(text.lastIndexOf('}'), text.lastIndexOf(']')).filter { it >= 0 }
+            if (starts.isEmpty() || ends.isEmpty()) return out
+            val s = starts.min()
+            val e = ends.max()
+            if (s >= e) return out
+            runCatching { Json.parseToJsonElement(text.substring(s, e + 1)) }.getOrNull()
+        } ?: return out
+        val arr: JsonArray = when (element) {
+            is JsonArray -> element
+            is JsonObject -> listOf("items", "foods", "results", "data")
+                .firstNotNullOfOrNull { element[it] as? JsonArray } ?: return out
+            else -> return out
+        }
+        val objs = arr.mapNotNull { it as? JsonObject }
+        if (objs.isEmpty()) return out
+        val byId = mutableMapOf<Int, JsonObject>()
+        for (o in objs) {
+            val id = o.num("id")?.roundToInt() ?: continue
+            if (id in 0 until count) byId[id] = o
+        }
+        for (n in 0 until count) {
+            val o = byId[n] ?: if (byId.isEmpty()) objs.getOrNull(n) else null
+            if (o == null) continue
+            val k = o.num("kcal100", "kcal_100", "kcal_100g", "kcalPer100", "kcal_per_100g", "kcal", "calories", "energy_kcal")
+            val p = o.num("protein100", "protein_100", "protein_100g", "proteinPer100", "protein_per_100g", "protein") ?: 0.0
+            val c = o.num("carbs100", "carbs_100", "carbs_100g", "carbsPer100", "carbs_per_100g", "carbs", "carbohydrates") ?: 0.0
+            val f = o.num("fat100", "fat_100", "fat_100g", "fatPer100", "fat_per_100g", "fat") ?: 0.0
+            if (k == null && p == 0.0 && c == 0.0 && f == 0.0) continue
+            out[n] = NutritionEstimate.sanitizePer100(k ?: 0.0, p, c, f)
+        }
+        return out
     }
 }
 

@@ -136,11 +136,12 @@ class Coach(private val ctx: Context, private val settingsOverride: AiSettings? 
 ACTIONS - you can change the app data by appending tags on their own lines at the very END of your reply.
 This includes PAST days: if the user talks about yesterday, a weekday or a date, set "date" to that ISO date (YYYY-MM-DD).
 Never explain or show the tag syntax to the user; describe the change in plain words instead.
-1) Add food the user ATE (or PLANS to eat). Never <food>. Do NOT log guessed calories directly: the app looks each product up online (Open Food Facts, Swiss retailers such as Coop or Migros and their websites), in the user's own food history and in earlier confirmed products, then shows a confirmation card and saves only what the user confirms.
-   <item>{"desc":"product name only","brand":"brand if known","store":"store if mentioned (Coop, Migros, ...)","grams":0,"date":"YYYY-MM-DD","meal":"breakfast|lunch|dinner|snack","planned":false,"estKcal":0,"estProtein":0,"estCarbs":0,"estFat":0}</item>
-   RULES for <item>: "desc" is the specific product name WITHOUT weight, brand and store (e.g. "Bio Joghurt Natur", "Vollkornbrot"); put a brand in "brand" and a shop in "store" when the user names one (e.g. "Migros", "Coop", "Denner"); "grams" is the eaten amount in grams (drinks in ml) — always include it; "estKcal", "estProtein", "estCarbs", "estFat" are your rough estimate for exactly that portion and are used ONLY as fallback when no product is found online or in the history (always include them); never merge several products into one entry; if the user only PLANS a meal or food for later (not eaten yet), set "planned":true (planned food has its own date, e.g. tomorrow, and does not count as eaten today). Tell the user in one short sentence that the products were looked up and need a quick confirmation. Never emit <food> tags.
-   DISH RULE (preferred for composed meals): whenever the user names a composed meal or dish (e.g. "Spaghetti Bolognese", "Chicken bowl", "my breakfast with oats and yoghurt") emit ONE <dish> tag instead of separate <item> tags. "name" is the dish name; "ingredients" lists 2-6 ingredients, each an object with the same fields as <item> (desc, brand, store, grams, estKcal, estProtein, estCarbs, estFat) — each ingredient with its own portion and its own rough estimates. The app resolves every ingredient (online, in the history and remembered products) and shows the dish with all ingredients in the confirmation card, so the user can check and edit every part. Example:
-   <dish>{"name":"Spaghetti Bolognese","meal":"lunch","planned":false,"ingredients":[{"desc":"Spaghetti","grams":120,"estKcal":430,"estProtein":14,"estCarbs":85,"estFat":2},{"desc":"Rinderhackfleisch","store":"Coop","grams":100,"estKcal":250,"estProtein":19,"estCarbs":0,"estFat":19},{"desc":"Tomatensauce","grams":150,"estKcal":60,"estProtein":2,"estCarbs":8,"estFat":2}]}</dish>
+1) Add food the user ATE (or PLANS to eat). Never <food>. Do NOT log guessed calories directly: the app looks each product up online (Open Food Facts, Swiss retailers such as Coop or Migros and their websites), in the user's own food history and in earlier confirmed products, then shows a confirmation card and saves only what the user confirms. The nutrition values you send are a fallback estimate used only when no product is found; make them as accurate as possible.
+   <item>{"desc":"product name only","brand":"brand if known","store":"store if mentioned (Coop, Migros, ...)","grams":150,"date":"YYYY-MM-DD","meal":"breakfast|lunch|dinner|snack","planned":false,"kcal100":0,"protein100":0,"carbs100":0,"fat100":0}</item>
+   RULES for <item>: "desc" is the specific product name WITHOUT weight, brand and store (e.g. "Bio Joghurt Natur", "Vollkornbrot") and with the cooking state when it matters (e.g. "Reis (gekocht)"); put a brand in "brand" and a shop in "store" when the user names one (e.g. "Migros", "Coop", "Denner"); "grams" is the eaten amount in grams (drinks in ml) — always include a realistic weight; "kcal100", "protein100", "carbs100", "fat100" are the nutrients per 100 g (drinks per 100 ml), NOT per portion — the app multiplies them by "grams"; never merge several products into one entry; if the user only PLANS a meal or food for later (not eaten yet), set "planned":true (planned food has its own date, e.g. tomorrow, and does not count as eaten today). Tell the user in one short sentence that the products were looked up and need a quick confirmation. Never emit <food> tags.
+   ${NutritionPrompts.ESTIMATION_RULES}
+   DISH RULE (preferred for composed meals): whenever the user names a composed meal or dish (e.g. "Spaghetti Bolognese", "Chicken bowl", "my breakfast with oats and yoghurt") emit ONE <dish> tag instead of separate <item> tags. "name" is the dish name; "ingredients" lists 2-8 ingredients, each an object with the same fields as <item> (desc, brand, store, grams, kcal100, protein100, carbs100, fat100) — each ingredient with its own portion and its own values per 100 g. If the user names a total weight for the dish (e.g. "400 g Spaghetti Bolognese"), put it in the dish's top-level "grams" field and make the ingredient grams add up to that total. The app resolves every ingredient (online, in the history and remembered products) and shows the dish with all ingredients in the confirmation card, so the user can check and edit every part. Example:
+   <dish>{"name":"Spaghetti Bolognese","meal":"lunch","planned":false,"ingredients":[{"desc":"Spaghetti (cooked)","grams":220,"kcal100":158,"protein100":6,"carbs100":31,"fat100":1},{"desc":"Rinderhackfleisch (cooked)","store":"Coop","grams":100,"kcal100":250,"protein100":26,"carbs100":0,"fat100":17},{"desc":"Tomatensauce","grams":120,"kcal100":50,"protein100":1.6,"carbs100":6,"fat100":2.4}]}</dish>
 2) Edit an existing food entry (use its #id from the FOOD LOG; include only fields that change; "date" moves it to another day; "grams" changes the weight and rescales kcal/protein/carbs/fat/fiber/sugar/sodium proportionally unless you send new values for them; "planned":false marks a planned entry as eaten):
    <edit_food>{"id":12,"date":"YYYY-MM-DD","desc":"...","grams":200,"planned":false,"meal":"lunch","kcal":0,"protein":0,"carbs":0,"fat":0,"fiber":0}</edit_food>
 3) Delete a food entry the user wants removed:
@@ -157,7 +158,7 @@ Never explain or show the tag syntax to the user; describe the change in plain w
 9) Set daily targets (include only fields that change; ranges: kcal 800-6000 or 0, protein 0-400, carbs 0-800, fat 0-300, fiber 1-300, sugar 1-500, sodium 500-10000):
    <set_targets>{"kcal":2600,"protein":160,"carbs":280,"fat":80,"fiber":30,"sugar":50,"sodium":2300}</set_targets>
 $mealRule
-Tag rules: only use tags when the user clearly asks, reports or corrects something; never for hypotheticals or questions. All kcal / grams / ml are integers. Several tags in one reply are fine. Never use a future date for eaten food, water, workouts, weight, edits or targets; only planned food (<item> or <dish> with "planned":true) may use a future date up to 30 days ahead. If an id is unclear, ask instead of guessing. If an existing entry is not in the data, say so; never invent ids. Never output <food> tags: new food always goes through <dish> (composed meals) or <item> (single products).
+Tag rules: only use tags when the user clearly asks, reports or corrects something; never for hypotheticals or questions. All portion values (grams, ml, kcal of a portion) are integers; per-100 g values may have one decimal place. Several tags in one reply are fine. Never use a future date for eaten food, water, workouts, weight, edits or targets; only planned food (<item> or <dish> with "planned":true) may use a future date up to 30 days ahead. If an id is unclear, ask instead of guessing. If an existing entry is not in the data, say so; never invent ids. Never output <food> tags: new food always goes through <dish> (composed meals) or <item> (single products).
 """.trimIndent() else
             "No data-changing actions exist in this reply: never output <dish>, <item>, <food>, <edit_food>, <delete_food>, <set_targets>, <water>, <workout>, <edit_workout>, <delete_workout> or <weight> tags."
 
@@ -244,6 +245,47 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
     }
 
     /**
+     * Second, focused estimate pass for items without a real product match: one batched low-temperature
+     * request with strict estimation rules and the reference table. Any error keeps the tag estimate.
+     */
+    internal suspend fun refineEstimates(
+        items: List<FoodMatch>, userText: String, complete: suspend (JsonObject) -> String = { completion(it) }
+    ): List<FoodMatch> {
+        val idx = items.indices.filter { items[it].chosen.source == LOOKUP_SOURCE_ESTIMATE }
+        if (idx.isEmpty() || cfg().apiKey.isBlank()) return items
+        val inputs = buildJsonArray {
+            idx.forEachIndexed { n, i ->
+                val m = items[i]
+                add(buildJsonObject {
+                    put("id", n)
+                    put("food", m.chosen.name.ifBlank { m.query.desc })
+                    if (m.query.brand.isNotBlank()) put("brand", m.query.brand)
+                    if (m.query.store.isNotBlank()) put("store", m.query.store)
+                    if (m.dishName.isNotBlank()) put("dish", m.dishName)
+                    put("grams", m.grams)
+                })
+            }
+        }
+        val payload = buildJsonObject {
+            put("model", cfg().model)
+            put("temperature", 0.1)
+            put("messages", buildJsonArray {
+                add(buildJsonObject { put("role", "system"); put("content", NutritionPrompts.ESTIMATOR_SYSTEM) })
+                add(buildJsonObject {
+                    put("role", "user")
+                    put("content", NutritionPrompts.estimatorUser(userText.trim().take(600), inputs.toString()))
+                })
+            })
+        }
+        val raw = runCatching { complete(payload) }.getOrNull() ?: return items
+        val estimates = AiActions.parseEstimateResponse(raw, idx.size)
+        if (estimates.all { it == null }) return items
+        val out = items.toMutableList()
+        idx.forEachIndexed { n, i -> estimates[n]?.let { per -> out[i] = FoodLookup.withEstimate(out[i], per) } }
+        return out
+    }
+
+    /**
      * Executes action tags, returns the reply with tags stripped plus a confirmation list.
      * [defaultDate] is used when a tag has no date (e.g. the day the user is viewing); [today] clamps future dates.
      */
@@ -284,15 +326,17 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
             if (rawName.isBlank()) return null
             val taggedGrams = j.num("grams", "weight", "weight_g", "amount_g", "portion_g", "quantity_g") ?: 0
             val fromName = if (taggedGrams <= 0) weightEnd(rawName) else null
+            val grams = (if (taggedGrams > 0) taggedGrams else fromName?.second ?: 0).coerceIn(0, 5000)
             val q = LookupQuery(
                 desc = (fromName?.first ?: rawName).take(80),
                 brand = j["brand"].str()?.trim().orEmpty().take(40),
                 store = j["store"].str()?.trim().orEmpty().take(30),
-                grams = (if (taggedGrams > 0) taggedGrams else fromName?.second ?: 0).coerceIn(0, 5000),
+                grams = grams,
                 estKcal = j.num("estKcal", "kcal", "calories") ?: 0,
                 estProtein = j.num("estProtein", "protein") ?: 0,
                 estCarbs = j.num("estCarbs", "carbs") ?: 0,
-                estFat = j.num("estFat", "fat") ?: 0
+                estFat = j.num("estFat", "fat") ?: 0,
+                estPer100 = AiActions.estimateFromTag(j, grams)
             )
             val meal = mealOverride ?: normalizeMeal(j["meal"].str()) ?: suggestedMeal()
             return FoodLookup.resolve(ctx, dao, q, date.toString(), meal, planned).copy(dishName = dishName, dishKey = dishKey)
@@ -306,6 +350,7 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
                 val date = j.date(planned)
                 val ingredients = (j["ingredients"]?.jsonArray ?: j["items"]?.jsonArray)
                     ?.mapNotNull { runCatching { it.jsonObject }.getOrNull() }.orEmpty()
+                val declaredTotal = j.num("grams", "weight", "totalGrams", "total_grams", "amount_g") ?: 0
                 val key = "dish_${dishSeq++}_${date}_$meal"
                 val before = resolvedItems.size
                 ingredients.forEach { ing ->
@@ -317,6 +362,16 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
                     }
                     resolveItem(merged, dishName = name.ifBlank { "Dish" }, dishKey = key)?.let { resolvedItems += it }
                 }
+                // A named total weight wins over the sum of the ingredient estimates.
+                val count = resolvedItems.size - before
+                if (declaredTotal in 1..5000 && count > 0) {
+                    val scaled = AiActions.scaleDishGrams(resolvedItems.subList(before, resolvedItems.size).map { it.grams }, declaredTotal)
+                    for (k in 0 until count) {
+                        val i = before + k
+                        val m = resolvedItems[i]
+                        if (scaled[k] != m.grams) resolvedItems[i] = FoodLookup.recalc(m, scaled[k], m.chosen)
+                    }
+                }
                 // A dish without usable ingredients: look up the dish name itself as one product.
                 if (resolvedItems.size == before && name.isNotBlank()) {
                     val merged = buildJsonObject {
@@ -324,10 +379,9 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
                         j["brand"]?.let { put("brand", it) }
                         j["store"]?.let { put("store", it) }
                         j["grams"]?.let { put("grams", it) }
-                        j["estKcal"]?.let { put("estKcal", it) }
-                        j["estProtein"]?.let { put("estProtein", it) }
-                        j["estCarbs"]?.let { put("estCarbs", it) }
-                        j["estFat"]?.let { put("estFat", it) }
+                        for (k in listOf("estKcal", "estProtein", "estCarbs", "estFat", "kcal100", "protein100", "carbs100", "fat100")) {
+                            j[k]?.let { put(k, it) }
+                        }
                         put("date", date.toString()); put("meal", meal); put("planned", planned)
                     }
                     resolveItem(merged, dishName = name, dishKey = key)?.let { resolvedItems += it }
@@ -340,15 +394,17 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
             reply = reply.replace(m.value, "")
         }
         if (resolvedItems.isNotEmpty()) {
+            // Items without a real product match get a second, focused estimate pass before the user sees them.
+            val finalItems = refineEstimates(resolvedItems, userText)
             if (onItems != null) {
-                onItems(resolvedItems)
-                val dishes = resolvedItems.map { it.dishKey }.filter { it.isNotBlank() }.distinct().size
-                notes += if (dishes > 0) ctx.getString(R.string.data_coach_dishes_ready, dishes, resolvedItems.size)
-                else ctx.getString(R.string.data_coach_items_ready, resolvedItems.size)
+                onItems(finalItems)
+                val dishes = finalItems.map { it.dishKey }.filter { it.isNotBlank() }.distinct().size
+                notes += if (dishes > 0) ctx.getString(R.string.data_coach_dishes_ready, dishes, finalItems.size)
+                else ctx.getString(R.string.data_coach_items_ready, finalItems.size)
             } else {
                 // No confirmation UI attached (e.g. background voice log): save the best match directly.
-                Repo.addMatches(ctx, resolvedItems)
-                resolvedItems.forEach { it ->
+                Repo.addMatches(ctx, finalItems)
+                finalItems.forEach { it ->
                     val f = Food(
                         date = it.date, text = it.displayName, kcal = it.kcal, protein = it.protein, carbs = it.carbs,
                         fat = it.fat, fiber = it.fiber, sugar = it.sugar, sodium = it.sodium, meal = normalizeMeal(it.meal) ?: it.meal,
@@ -660,7 +716,7 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
                             val caption = if (fileName != null) Attachments.caption(m.content)
                             else if (m.content.startsWith("\uD83D\uDCF7")) "" else m.content
                             val ask = caption.ifBlank {
-                                if (context == "nutrition") "Identify the food and drink in this photo. If it shows a composed dish or plate (e.g. spaghetti bolognese, burger with fries, salad bowl), emit ONE <dish> tag: name = the dish, ingredients = the visible components, each with desc, grams, estKcal, estProtein, estCarbs, estFat (and brand/store if visible). For single packaged products or drinks, emit ONE <item> tag each: desc = product name without weight/brand, brand and store if visible on the packaging, grams = portion weight, estKcal/estProtein/estCarbs/estFat = rough fallback estimate. Never emit <food>, never merge several separate products into one entry and never log only calories. The app looks the products up and asks the user to confirm."
+                                if (context == "nutrition") NutritionPrompts.VISION_ASK
                                 else "Look at this attached image and tell me what is relevant for my health goals."
                             }
                             add(buildJsonObject {
@@ -819,8 +875,11 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
                         "You read nutrition tables on food packages. Reply with ONLY one JSON object and nothing else. " +
                             "Fields: name (product name, short), kcal, protein, carbs, fat, fiber, sugar (all in grams per 100 g), " +
                             "sodium (mg per 100 g), serving (typical serving size in grams, 0 if unknown). " +
-                            "All nutrients are PER 100 g, even if the table shows another reference amount. Use numbers only. " +
-                            "If sodium is given as salt, convert: sodium mg = salt g x 400. Missing values are 0."
+                            "Read the reference amount printed on the package carefully (per 100 g, per 100 ml or per serving). " +
+                            "All nutrients are PER 100 g (drinks per 100 ml), even if the table shows another reference amount - convert it using the serving size. " +
+                            "Never guess unreadable numbers; use 0 if a value is missing. " +
+                            "Check that kcal matches 4 x protein + 4 x carbs + 9 x fat (±20%). " +
+                            "Use numbers only. If sodium is given as salt, convert: sodium mg = salt g x 400. Missing values are 0."
                     )
                 })
                 add(buildJsonObject {
@@ -875,10 +934,7 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
                     put("role", "system")
                     put(
                         "content",
-                        "You turn recipe texts or web pages into nutrition values. Reply with ONLY one JSON object and nothing else. " +
-                            "Fields: name (recipe name in the recipe language), servings (number of servings, default 1), " +
-                            "kcal, protein, carbs, fat, fiber, sugar, sodium (mg) - all PER SERVING. Estimate from the ingredients " +
-                            "if the recipe gives no nutrition. Use numbers only, missing values are 0."
+                        NutritionPrompts.RECIPE_SYSTEM
                     )
                 })
                 add(buildJsonObject { put("role", "user"); put("content", src) })
@@ -890,13 +946,16 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
             return 0
         }
         val name = j["name"].str()?.trim()?.takeIf { it.isNotBlank() } ?: error("The AI returned no recipe name")
+        val protein = i("protein", "protein_g", "proteins").coerceIn(0, 300)
+        val carbs = i("carbs", "carbohydrates", "carbohydrate", "carbs_g").coerceIn(0, 500)
+        val fat = i("fat", "fat_g", "fats").coerceIn(0, 300)
         return RecipeDraft(
             name = name.take(60),
             servings = i("servings", "servings_count", "portionen").coerceIn(1, 50).takeIf { it > 0 } ?: 1,
-            kcal = i("kcal", "calories", "energy_kcal").coerceIn(0, 5000),
-            protein = i("protein", "protein_g", "proteins").coerceIn(0, 300),
-            carbs = i("carbs", "carbohydrates", "carbohydrate", "carbs_g").coerceIn(0, 500),
-            fat = i("fat", "fat_g", "fats").coerceIn(0, 300),
+            kcal = NutritionEstimate.fixKcal(i("kcal", "calories", "energy_kcal").coerceIn(0, 5000), protein, carbs, fat).coerceIn(0, 5000),
+            protein = protein,
+            carbs = carbs,
+            fat = fat,
             fiber = i("fiber", "fibre", "fiber_g").coerceIn(0, 100)
         )
     }

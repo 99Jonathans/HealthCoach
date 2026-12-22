@@ -160,7 +160,7 @@ private fun PendingItemRow(vm: MainViewModel, index: Int, m: FoodMatch) {
                 ) { Text(stringResource(R.string.items_other), fontSize = 12.sp, maxLines = 1) }
             }
         }
-        if (c.source == LOOKUP_SOURCE_ESTIMATE && m.all.size > 1) {
+        if (c.source == LOOKUP_SOURCE_ESTIMATE) {
             Text(stringResource(R.string.items_estimate_hint), color = Orange, fontSize = 11.sp)
         }
     }

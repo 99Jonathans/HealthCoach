@@ -54,7 +54,7 @@
     <string name="items_source_off">Open Food Facts</string>
     <string name="items_source_web">Web page</string>
     <string name="items_source_estimate">AI estimate</string>
-    <string name="items_estimate_hint">No product match found – this is an estimate. Check the packaging if possible.</string>
+    <string name="items_estimate_hint">No product match found – this is an AI estimate based on standard food values. Check the packaging if possible.</string>
 
     <!-- Dashboard cards -->
     <string name="dash_plan_title">Weekly plan</string>

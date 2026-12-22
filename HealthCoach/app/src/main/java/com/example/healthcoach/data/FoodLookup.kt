@@ -28,7 +28,9 @@ const val LOOKUP_SOURCE_ESTIMATE = "estimate"
 /** Food item the AI wants to log (no final macros — they come from the lookup). */
 data class LookupQuery(
     val desc: String, val brand: String = "", val store: String = "", val grams: Int = 0,
-    val estKcal: Int = 0, val estProtein: Int = 0, val estCarbs: Int = 0, val estFat: Int = 0
+    val estKcal: Int = 0, val estProtein: Int = 0, val estCarbs: Int = 0, val estFat: Int = 0,
+    /** checked per-100 g estimate from the AI; preferred over the portion values above when present */
+    val estPer100: Per100Estimate? = null
 )
 
 /** One possible product with values per 100 g. */
@@ -204,16 +206,27 @@ object FoodLookup {
         )
     }
 
-    /** Last-resort candidate from the AI's own rough estimate (per 100 g derived from the spoken portion). */
+    /**
+     * Last-resort candidate from the AI's estimate. Per-100 g values are used directly when present,
+     * otherwise the portion values are converted; both are checked and repaired by [NutritionEstimate].
+     */
     fun estimateCandidate(q: LookupQuery): LookupCandidate? {
-        if (q.estKcal <= 0 && q.estProtein <= 0 && q.estCarbs <= 0 && q.estFat <= 0) return null
-        val base = (q.grams.takeIf { it > 0 } ?: 100).toDouble()
-        val k = 100.0 / base
+        val portion = NutritionEstimate.fromPortion(q.grams, q.estKcal, q.estProtein, q.estCarbs, q.estFat)
+        val per = NutritionEstimate.combine(q.estPer100, portion) ?: return null
         return LookupCandidate(
             name = q.desc.ifBlank { q.brand }, brand = q.brand, store = canonicalStore(q.store).ifBlank { canonicalStore(q.brand) },
             source = LOOKUP_SOURCE_ESTIMATE, sourceLabel = "Estimate",
-            kcal100 = q.estKcal * k, protein100 = q.estProtein * k, carbs100 = q.estCarbs * k, fat100 = q.estFat * k
+            kcal100 = per.kcal, protein100 = per.protein, carbs100 = per.carbs, fat100 = per.fat
         )
+    }
+
+    /** Replaces an estimate with refined per-100 g values (from the dedicated estimator pass) and rescales it. */
+    fun withEstimate(m: FoodMatch, per: Per100Estimate): FoodMatch {
+        val c = m.chosen.copy(
+            source = LOOKUP_SOURCE_ESTIMATE, kcal100 = per.kcal, protein100 = per.protein,
+            carbs100 = per.carbs, fat100 = per.fat, fiber100 = 0.0, sugar100 = 0.0, sodium100 = 0.0
+        )
+        return recalc(m, m.grams, c)
     }
 
     /** Scales the chosen candidate to [grams] and returns the updated match. */
