@@ -111,6 +111,51 @@ class FoodLookupTest {
     }
 
     @Test
+    fun compoundNamesMatchSpacedAndJoinedProductNames() {
+        val spelledOut = LookupQuery("Vollkorn Brot", grams = 80, estPer100 = Per100Estimate(230.0, 8.0, 42.0, 1.5))
+        val joined = candidate("Vollkornbrot", brand = "Coop", store = "Coop", kcal = 220.0)
+        assertTrue(FoodLookup.isStrongMatch(spelledOut, joined))
+        val est = FoodLookup.estimateCandidate(spelledOut)!!
+        val ranked = FoodLookup.rankCandidates(spelledOut, listOf(est, joined))
+        assertEquals(LOOKUP_SOURCE_OFF, ranked.first().source)
+        assertEquals("Vollkornbrot", ranked.first().name)
+        // Joined query word and spaced candidate name match as well.
+        assertTrue(FoodLookup.isStrongMatch(LookupQuery("Vollkornbrot", grams = 80), candidate("Vollkorn Brot", kcal = 220.0)))
+
+        val compound = LookupQuery("Biojoghurt", grams = 150, estPer100 = Per100Estimate(64.0, 4.0, 4.7, 3.5))
+        assertTrue(FoodLookup.isStrongMatch(compound, candidate("Joghurt", kcal = 61.0)))
+        assertTrue(FoodLookup.isStrongMatch(compound, candidate("Bio Joghurt Natur", kcal = 63.0)))
+        assertTrue(FoodLookup.isStrongMatch(compound, candidate("Biojoghurt Natur 3.5%", kcal = 64.0)))
+
+        // The other direction stays strict: a simple word must not match a longer compound.
+        assertFalse(FoodLookup.isStrongMatch(LookupQuery("Joghurt", grams = 150), candidate("Biojoghurt", kcal = 64.0)))
+        assertFalse(FoodLookup.isStrongMatch(LookupQuery("Brot", grams = 80), candidate("Vollkornbrot", kcal = 220.0)))
+        // Prefix compounds are not base words: "Hähnchen" is not the head of "Hähnchenbrust".
+        assertFalse(FoodLookup.isStrongMatch(LookupQuery("Hähnchenbrust", grams = 150), candidate("Hähnchen", kcal = 165.0)))
+        // A weak hit still stays behind the AI estimate.
+        val weak = candidate("Brot", brand = "Andere Marke", kcal = 260.0)
+        val weakRanked = FoodLookup.rankCandidates(spelledOut, listOf(est, weak))
+        assertEquals(LOOKUP_SOURCE_ESTIMATE, weakRanked.first().source)
+        assertTrue(weakRanked.drop(1).any { it.name == "Brot" })
+    }
+
+    @Test
+    fun longWebTitlesAreShortenedForDisplay() {
+        val longTitle = "Bio Joghurt Natur 3.5% 150g – Migros Online Shop mit vielen weiteren Produkten und Aktionen"
+        val web = candidate(longTitle, source = LOOKUP_SOURCE_WEB, kcal = 63.0)
+        val shown = web.displayName
+        assertTrue("shown=$shown", shown.length <= 60)
+        assertTrue("shown=$shown", shown.endsWith("…"))
+        assertTrue("shown=$shown", shown.startsWith("Bio Joghurt Natur 3.5%"))
+        // The full title stays on the candidate so matching still sees every word.
+        assertEquals(longTitle, web.name)
+        // Short titles and local products stay unchanged.
+        val short = candidate("Bio Joghurt Natur", source = LOOKUP_SOURCE_WEB, kcal = 63.0)
+        assertEquals("Bio Joghurt Natur", short.displayName)
+        assertEquals(longTitle, candidate(longTitle, source = LOOKUP_SOURCE_OFF, kcal = 63.0).displayName)
+    }
+
+    @Test
     fun estimateIsOnlyReturnedWhenNothingRealExists() {
         val q = LookupQuery("Mystery Bar", grams = 50, estKcal = 200, estProtein = 10, estCarbs = 20, estFat = 8)
         val ranked = FoodLookup.rankCandidates(q, listOf(FoodLookup.estimateCandidate(q)!!))

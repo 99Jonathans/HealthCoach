@@ -41,10 +41,13 @@ data class LookupCandidate(
     val servingG: Int = 0, val score: Double = 0.0, val detail: String = ""
 ) {
     val displayName: String
-        get() = listOf(
-            name.trim(),
-            brand.trim().takeIf { it.isNotBlank() && !name.contains(it, ignoreCase = true) }?.let { "($it)" } ?: ""
-        ).filter { it.isNotBlank() }.joinToString(" ")
+        get() {
+            val title = if (source == LOOKUP_SOURCE_WEB) FoodLookup.shortTitle(name) else name.trim()
+            return listOf(
+                title,
+                brand.trim().takeIf { it.isNotBlank() && !name.contains(it, ignoreCase = true) }?.let { "($it)" } ?: ""
+            ).filter { it.isNotBlank() }.joinToString(" ")
+        }
 }
 
 /** A resolved item waiting for the user's confirmation. Macros already belong to [grams]. */
@@ -168,10 +171,52 @@ object FoodLookup {
     }
 
     /**
-     * True only for a close product match: every meaningful word of the queried product must appear in
-     * the candidate name/brand/store, and the candidate must not name a different brand or store than
-     * the query. Weak search hits (one shared word, another product, a recipe page) and all estimates
-     * return false, so they never replace a good AI estimate.
+     * True when query word [q] is named by candidate word [c]: exact, or [q] is a compound whose base
+     * word at the end is [c] ("biojoghurt" -> "joghurt"). A shorter query never matches a longer compound
+     * ("apfel" must not cover "apfelmus").
+     */
+    private fun wordCoveredBy(q: String, c: String): Boolean {
+        if (q == c) return true
+        if (c.length < 4 || q.length <= c.length) return false
+        return q.endsWith(c) && q.length - c.length >= 2
+    }
+
+    /**
+     * True when every query word is covered by a candidate word (name, brand or store) and at least one
+     * word is covered by the product name itself. Adjacent query words may join to one candidate compound
+     * ("Vollkorn Brot" -> "Vollkornbrot").
+     */
+    private fun coversQuery(qt: List<String>, allTokens: List<String>, nameTokens: List<String>): Boolean {
+        val n = qt.size
+        // dp[i][u]: words before i are covered; u = 1 when the product name covered at least one of them.
+        val dp = Array(n + 1) { BooleanArray(2) }
+        dp[0][0] = true
+        for (i in 0 until n) {
+            for (used in 0..1) {
+                if (!dp[i][used]) continue
+                for (c in allTokens) {
+                    if (!wordCoveredBy(qt[i], c)) continue
+                    val hitName = c in nameTokens
+                    dp[i + 1][if (used == 1 || hitName) 1 else 0] = true
+                }
+                val joined = StringBuilder(qt[i])
+                for (j in i + 1 until minOf(n, i + 4)) {
+                    joined.append(qt[j])
+                    val word = joined.toString()
+                    val hit = allTokens.firstOrNull { it == word } ?: continue
+                    val hitName = hit in nameTokens
+                    dp[j + 1][if (used == 1 || hitName) 1 else 0] = true
+                }
+            }
+        }
+        return dp[n][1]
+    }
+
+    /**
+     * True only for a close product match: every meaningful word of the queried product must be covered
+     * by the candidate name/brand/store (also across compound spellings), and the candidate must not name
+     * a different brand or store than the query. Weak search hits (one shared word, another product, a
+     * recipe page) and all estimates return false, so they never replace a good AI estimate.
      */
     fun isStrongMatch(q: LookupQuery, c: LookupCandidate): Boolean {
         if (c.source == LOOKUP_SOURCE_ESTIMATE) return false
@@ -179,10 +224,7 @@ object FoodLookup {
         val nameTokens = tokens(c.name)
         val allTokens = tokens(listOf(c.name, c.brand, c.store).joinToString(" "))
         if (qt.isEmpty() || nameTokens.isEmpty() || allTokens.isEmpty()) return false
-        // Every queried word must be present (exact word, not just a compound fragment like "apfel" in "apfelmus").
-        if (qt.any { it !in allTokens }) return false
-        // The product name itself must contribute at least one queried word (a brand or shop alone is not enough).
-        if (qt.none { it in nameTokens }) return false
+        if (!coversQuery(qt, allTokens, nameTokens)) return false
         val isWeb = c.source == LOOKUP_SOURCE_WEB
         val brandQ = queryKey(q.brand)
         val storeQ = queryKey(q.store)
@@ -293,6 +335,16 @@ object FoodLookup {
     fun select(m: FoodMatch, candidate: LookupCandidate): FoodMatch = recalc(
         m.copy(alternatives = (listOf(m.chosen) + m.alternatives).filter { it != candidate }.distinct()), m.grams, candidate
     )
+
+    /** Shortens a long web page title for the confirmation card and diary (cut at a word boundary). */
+    fun shortTitle(title: String, max: Int = 60): String {
+        val clean = title.replace(Regex("\\s+"), " ").trim()
+        if (clean.length <= max) return clean
+        val cut = clean.take((max - 1).coerceAtLeast(1)).trimEnd()
+        val boundary = cut.lastIndexOf(' ').takeIf { it >= max / 2 } ?: cut.length
+        val head = cut.take(boundary).trimEnd(' ', '-', '–', '—', '|', '·', ',', ';', ':', '.')
+        return (head.ifBlank { cut }).trimEnd() + "…"
+    }
 
     private fun decodeEntities(s: String): String = s.replace("&amp;", "&").replace("&#39;", "'").replace("&quot;", "\"")
 
