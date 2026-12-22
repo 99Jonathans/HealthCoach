@@ -153,6 +153,67 @@ class FoodLookupTest {
         val short = candidate("Bio Joghurt Natur", source = LOOKUP_SOURCE_WEB, kcal = 63.0)
         assertEquals("Bio Joghurt Natur", short.displayName)
         assertEquals(longTitle, candidate(longTitle, source = LOOKUP_SOURCE_OFF, kcal = 63.0).displayName)
+        // A remembered web product also keeps its title shortened in the card.
+        val cachedWeb = candidate(longTitle, source = LOOKUP_SOURCE_CACHE, kcal = 63.0).copy(sourceLabel = LOOKUP_SOURCE_WEB)
+        assertTrue("shown=${cachedWeb.displayName}", cachedWeb.displayName.length <= 60)
+        assertTrue("shown=${cachedWeb.displayName}", cachedWeb.displayName.endsWith("…"))
+        val cachedOff = candidate(longTitle, source = LOOKUP_SOURCE_CACHE, kcal = 63.0).copy(sourceLabel = LOOKUP_SOURCE_OFF)
+        assertEquals(longTitle, cachedOff.displayName)
+    }
+
+    @Test
+    fun offHitsWithExtraProductWordsStayWeak() {
+        // Real Open Food Facts hits that only share the query word but name another product.
+        assertFalse(FoodLookup.isStrongMatch(LookupQuery("Tomate", grams = 100), candidate("sauce tomate cuisinée", brand = "Solis", kcal = 68.0)))
+        assertFalse(FoodLookup.isStrongMatch(LookupQuery("Tomate", grams = 100), candidate("Atún con tomate", brand = "BOLTON FOOD S.L.", kcal = 155.0)))
+        assertFalse(FoodLookup.isStrongMatch(LookupQuery("Apfel", grams = 150), candidate("Himbeere Apfel", brand = "alpro", kcal = 58.0)))
+        assertFalse(FoodLookup.isStrongMatch(LookupQuery("Apfel", grams = 150), candidate("Apfel Chips", brand = "Rossmann", kcal = 356.0)))
+        assertFalse(FoodLookup.isStrongMatch(LookupQuery("Apfel", grams = 150), candidate("Bio Apfel Essig", brand = "Acentino", kcal = 16.0)))
+        assertFalse(FoodLookup.isStrongMatch(LookupQuery("Banane", grams = 120), candidate("DANONE ASSIL BANANE", brand = "Danone", kcal = 95.0)))
+        assertFalse(FoodLookup.isStrongMatch(LookupQuery("Biojoghurt", grams = 150), candidate("BioJoghurt Himbeere", brand = "Söbbeke", kcal = 92.0)))
+        // Neutral qualifiers, numbers, brand words and joined compounds still match.
+        assertTrue(FoodLookup.isStrongMatch(LookupQuery("Apfel", grams = 150), candidate("Bio Apfel", brand = "Coop", kcal = 52.0)))
+        assertTrue(FoodLookup.isStrongMatch(LookupQuery("Biojoghurt", grams = 150), candidate("Biojoghurt Natur 3.5%", kcal = 64.0)))
+        assertTrue(FoodLookup.isStrongMatch(LookupQuery("Vollkornbrot", grams = 80), candidate("Vollkornbrot 500g", kcal = 211.0)))
+        assertTrue(FoodLookup.isStrongMatch(LookupQuery("Vollkornbrot", grams = 80), candidate("Vollkornbrot BIO", brand = "Casino", kcal = 200.0)))
+        assertTrue(FoodLookup.isStrongMatch(LookupQuery("Magerquark", grams = 150), candidate("Naturaplan Magerquark", brand = "Naturaplan", kcal = 62.0)))
+        // Weak packaged products stay behind the AI estimate.
+        val q = LookupQuery("Apfel", grams = 150, estPer100 = Per100Estimate(52.0, 0.3, 14.0, 0.2))
+        val est = FoodLookup.estimateCandidate(q)!!
+        val ranked = FoodLookup.rankCandidates(q, listOf(est, candidate("Himbeere Apfel", brand = "alpro", kcal = 58.0), candidate("Bio Apfel", brand = "Coop", kcal = 52.0)))
+        assertEquals(LOOKUP_SOURCE_OFF, ranked.first().source)
+        assertEquals("Bio Apfel", ranked.first().name)
+        val weakOnly = FoodLookup.rankCandidates(q, listOf(est, candidate("Himbeere Apfel", brand = "alpro", kcal = 58.0)))
+        assertEquals(LOOKUP_SOURCE_ESTIMATE, weakOnly.first().source)
+        assertTrue(weakOnly.drop(1).any { it.name == "Himbeere Apfel" })
+    }
+
+    @Test
+    fun parseNutritionIgnoresPer100KcalColumnHeader() {
+        // naehrwertrechner.de lists "je 100 g" and "je 100 kcal" columns side by side.
+        val text = """
+            Vollkornbrot Nährwerte
+            Nährstoff je 100 g je 100 kcal Normwert
+            Energie (kcal) 210 kcal (≈ 11 % NW ) 11 % Alternative finden 100 kcal 1.950 kcal
+            Fett 1 g (≈ 2 % NW ) 2 % Alternative finden 0,48 g 63 g
+            Eiweiß 7 g (≈ 14 % NW ) 14 % Alternative finden 3 g 52 g
+            Kohlenhydrate 38 g (≈ 16 % NW ) 16 % Alternative finden 18 g 238 g
+            Ballaststoffe 10 g (≈ 30 % NW ) 30 % Alternative finden 5 g 33 g
+        """.trimIndent()
+        val n = FoodLookup.parseNutritionFromText(text)
+        assertNotNull(n)
+        assertEquals(210.0, n!!.kcal100, 0.01)
+        assertEquals(1.0, n.fat100, 0.01)
+        assertEquals(7.0, n.protein100, 0.01)
+        assertEquals(38.0, n.carbs100, 0.01)
+        // A genuine 100 kcal value is still accepted.
+        val hundred = FoodLookup.parseNutritionFromText("Brennwert 100 kcal Fett 3 g Kohlenhydrate 10 g Eiweiß 10 g")
+        assertNotNull(hundred)
+        assertEquals(100.0, hundred!!.kcal100, 0.01)
+        // Without a usable kcal value the kJ value is used.
+        val kj = FoodLookup.parseNutritionFromText("Nährwerte je 100 kcal Energie 885 kJ Fett 1 g Kohlenhydrate 38 g Eiweiß 7 g")
+        assertNotNull(kj)
+        assertEquals(211.5, kj!!.kcal100, 0.5)
     }
 
     @Test
@@ -198,6 +259,18 @@ class FoodLookupTest {
         assertEquals("A", back.displayName)
         assertEquals(300, back.kcal)
         assertEquals(2, back.all.size)
+        // With three candidates "other product" reaches every one (estimate, history, web ...).
+        val third = candidate("C", kcal = 50.0)
+        var cur = FoodMatch(query = q, date = "2026-12-20", meal = "lunch", planned = false, chosen = a, alternatives = listOf(b, third), grams = 100, kcal = 0, protein = 0, carbs = 0, fat = 0)
+        val seen = mutableListOf(cur.chosen.name)
+        repeat(2) {
+            cur = FoodLookup.select(cur, cur.all[(cur.chosenIndex + 1) % cur.all.size])
+            seen += cur.chosen.name
+        }
+        assertEquals(listOf("A", "B", "C"), seen)
+        assertEquals(3, cur.all.size)
+        cur = FoodLookup.select(cur, cur.all[(cur.chosenIndex + 1) % cur.all.size])
+        assertEquals("A", cur.chosen.name)
     }
 
     @Test

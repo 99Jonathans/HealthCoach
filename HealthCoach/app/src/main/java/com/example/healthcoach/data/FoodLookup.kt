@@ -42,7 +42,9 @@ data class LookupCandidate(
 ) {
     val displayName: String
         get() {
-            val title = if (source == LOOKUP_SOURCE_WEB) FoodLookup.shortTitle(name) else name.trim()
+            // A remembered web product keeps its source label, so its long page title stays shortened.
+            val webTitle = source == LOOKUP_SOURCE_WEB || (source == LOOKUP_SOURCE_CACHE && sourceLabel == LOOKUP_SOURCE_WEB)
+            val title = if (webTitle) FoodLookup.shortTitle(name) else name.trim()
             return listOf(
                 title,
                 brand.trim().takeIf { it.isNotBlank() && !name.contains(it, ignoreCase = true) }?.let { "($it)" } ?: ""
@@ -212,11 +214,47 @@ object FoodLookup {
         return dp[n][1]
     }
 
+    /** Qualifiers that do not change what a packaged product is (allowed as extra name words). */
+    private val NEUTRAL_WORDS = setOf(
+        "bio", "natur", "nature", "naturell", "natural", "naturlich", "pur", "pure", "original",
+        "classic", "classico", "klassisch", "klassik", "fein", "feine", "feiner", "mild", "milde",
+        "milder", "zart", "zarte", "extra", "premium", "frisch", "frische", "frischer", "tradition",
+        "traditionell", "qualitat", "qualitaet", "beste", "best", "geschnitten", "ungeschnitten",
+        "ganze", "ganzer", "ganzes"
+    )
+
+    /** Query words plus joined adjacent words (up to 4), e.g. ["vollkorn", "brot", "vollkornbrot"]. */
+    private fun joinedQueryWords(qt: List<String>): List<String> {
+        val out = qt.toMutableList()
+        for (i in qt.indices) {
+            val sb = StringBuilder(qt[i])
+            for (j in i + 1 until minOf(qt.size, i + 4)) {
+                sb.append(qt[j])
+                out += sb.toString()
+            }
+        }
+        return out
+    }
+
+    /**
+     * True when an extra word of a packaged product name is still explained by the query: covered by a
+     * query word or joined query phrase, a piece of a longer query compound, a brand/store word, a number
+     * or a neutral qualifier. Other extra words ("Chips", "Himbeere", "sauce") describe another product.
+     */
+    private fun explainsNameToken(c: String, qt: List<String>, joined: List<String>, brandWords: Set<String>): Boolean {
+        if (c in NEUTRAL_WORDS || c in brandWords) return true
+        if (c.any { it.isDigit() }) return true
+        if (qt.any { wordCoveredBy(it, c) } || joined.any { wordCoveredBy(it, c) }) return true
+        return c.length >= 4 && joined.any { it.contains(c) }
+    }
+
     /**
      * True only for a close product match: every meaningful word of the queried product must be covered
      * by the candidate name/brand/store (also across compound spellings), and the candidate must not name
-     * a different brand or store than the query. Weak search hits (one shared word, another product, a
-     * recipe page) and all estimates return false, so they never replace a good AI estimate.
+     * a different brand or store than the query. Packaged products (Open Food Facts) must not add unrelated
+     * words that describe a different product ("Himbeere Apfel", "Apfel Chips", "sauce tomate"). Weak
+     * search hits (one shared word, another product, a recipe page) and all estimates return false, so they
+     * never replace a good AI estimate.
      */
     fun isStrongMatch(q: LookupQuery, c: LookupCandidate): Boolean {
         if (c.source == LOOKUP_SOURCE_ESTIMATE) return false
@@ -225,6 +263,11 @@ object FoodLookup {
         val allTokens = tokens(listOf(c.name, c.brand, c.store).joinToString(" "))
         if (qt.isEmpty() || nameTokens.isEmpty() || allTokens.isEmpty()) return false
         if (!coversQuery(qt, allTokens, nameTokens)) return false
+        if (c.source == LOOKUP_SOURCE_OFF) {
+            val joined = joinedQueryWords(qt)
+            val brandWords = tokens(listOf(q.brand, q.store, c.brand, c.store).joinToString(" ")).toSet()
+            if (nameTokens.any { !explainsNameToken(it, qt, joined, brandWords) }) return false
+        }
         val isWeb = c.source == LOOKUP_SOURCE_WEB
         val brandQ = queryKey(q.brand)
         val storeQ = queryKey(q.store)
@@ -331,9 +374,12 @@ object FoodLookup {
         )
     }
 
-    /** Switches the match to another candidate (previous choice moves to the alternatives). */
+    /**
+     * Switches the match to another candidate. The alternative list keeps its order (the previous choice
+     * goes to the end), so "other product" cycles through every candidate instead of only two.
+     */
     fun select(m: FoodMatch, candidate: LookupCandidate): FoodMatch = recalc(
-        m.copy(alternatives = (listOf(m.chosen) + m.alternatives).filter { it != candidate }.distinct()), m.grams, candidate
+        m.copy(alternatives = (m.alternatives + m.chosen).filter { it != candidate }.distinct()), m.grams, candidate
     )
 
     /** Shortens a long web page title for the confirmation card and diary (cut at a word boundary). */
@@ -387,8 +433,18 @@ object FoodLookup {
             val r = Regex("""(?i)$label[^\d]{0,24}(\d+(?:[.,]\d+)?)\s*(?:g|gramm|grams)\b""")
             return r.find(t)?.groupValues?.get(1)?.let { num(it) }
         }
+        // Some nutrition tables have a second column "je 100 kcal" (per 100 kcal). "100 kcal" right after
+        // je/pro/per/each is a column header, not the energy of the food, so skip it.
+        fun isReferenceColumn(start: Int, value: Int): Boolean {
+            if (value != 100) return false
+            val before = t.substring(maxOf(0, start - 12), start).lowercase()
+            return Regex("""(?:^|[^\p{L}])(?:je|pro|per|each|/)\s*$""").containsMatchIn(before)
+        }
         val kcal = Regex("""(?i)(\d{2,4})\s*kcal\b""").findAll(t)
-            .mapNotNull { it.groupValues[1].toIntOrNull()?.takeIf { v -> v in 20..900 }?.toDouble() }.firstOrNull()
+            .mapNotNull { m ->
+                val v = m.groupValues[1].toIntOrNull()?.takeIf { it in 20..900 } ?: return@mapNotNull null
+                if (isReferenceColumn(m.range.first, v)) null else v.toDouble()
+            }.firstOrNull()
             ?: Regex("""(?i)(\d{3,5})\s*kJ\b""").findAll(t)
                 .mapNotNull { it.groupValues[1].toIntOrNull()?.takeIf { v -> v in 80..3800 }?.toDouble() }.firstOrNull()?.div(4.184)
             ?: return null
