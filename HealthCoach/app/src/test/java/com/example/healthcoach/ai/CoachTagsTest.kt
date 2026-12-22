@@ -323,7 +323,8 @@ class CoachTagsTest {
     fun promptExplainsLanguageDatesAndPastActions() = runBlocking {
         val yesterday = LocalDate.now().minusDays(1).toString()
         val p = coach.buildSystemPrompt("nutrition", null, actions = true, dateOverride = yesterday)
-        assertTrue(p.contains("LANGUAGE: Always reply in the language"))
+        assertTrue(p.contains("LANGUAGE: The app language is English"))
+        assertTrue(p.contains("Never mix languages"))
         assertTrue(p.contains("DATE CONTEXT"))
         assertTrue(p.contains("DATE OVERRIDE: the user is currently viewing $yesterday"))
         assertTrue(p.contains("<edit_workout>"))

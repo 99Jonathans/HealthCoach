@@ -55,7 +55,10 @@
     <string name="dish_value_missing">Werte fehlen – tippe zum Bearbeiten</string>
     <string name="dish_manual_add">Manuell hinzufügen</string>
     <string name="dish_ingredient_share">%1$d %% der Kalorien</string>
-    <string name="pending_dish_header">%1$d Zutaten · %2$d kcal gesamt</string>
+    <plurals name="pending_dish_header">
+        <item quantity="one">%1$d Zutat · %2$d kcal gesamt</item>
+        <item quantity="other">%1$d Zutaten · %2$d kcal gesamt</item>
+    </plurals>
     <string name="pending_remove_item">Zutat entfernen</string>
     <string name="pending_per100">pro 100 g: %1$d kcal · P %2$d · C %3$d · F %4$d</string>
     <string name="food_detail_title">Lebensmittel-Details</string>
@@ -69,6 +72,10 @@
     <string name="food_detail_planned">Geplant (noch nicht gegessen)</string>
     <string name="food_detail_of_dish">Teil von %1$s</string>
     <string name="ai_items_logged_dishes">%1$d Einträge in %2$d Gerichten gespeichert</string>
+    <plurals name="ai_items_logged_one_dish">
+        <item quantity="one">%1$d Eintrag in 1 Gericht gespeichert</item>
+        <item quantity="other">%1$d Einträge in 1 Gericht gespeichert</item>
+    </plurals>
     <string name="chart_goal_value">Ziel: %1$s</string>
     <string name="health_sleep_tap_hint">Tippe auf den Ring oder eine Stufe für Details</string>
 </resources>

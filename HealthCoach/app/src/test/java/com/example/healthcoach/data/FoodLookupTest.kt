@@ -363,6 +363,50 @@ class FoodLookupTest {
     }
 
     @Test
+    fun parseNutritionReadsValueBeforeLabelPagesWithoutBorrowingAdjacentValues() {
+        // Layout of naehrwerte-vergleich.de: prose with "value label" order before a table with "label value" rows.
+        val proseAndTable = """
+            Nährwerte Haferflocken: 381 kcal pro 100 g (trocken)
+            Haferflocken liefern pro 100 g (trocken) 13,5 g Eiweiß, 7,5 g Fett und 59,5 g Kohlenhydrate.
+            Kalorien 381 kcal
+            Eiweiß 13,5 g
+            Fett 7,5 g
+            davon gesättigte Fettsäuren 0,9 g
+            Kohlenhydrate 59,5 g
+            davon Zucker 1 g
+            Ballaststoffe 10,5 g
+            Salz 0 g
+            Vergleich: 364 kcal
+        """.trimIndent()
+        val n = FoodLookup.parseNutritionFromText(proseAndTable)
+        assertNotNull(n)
+        assertEquals(381.0, n!!.kcal100, 0.01)
+        assertEquals(13.5, n.protein100, 0.01)
+        assertEquals(59.5, n.carbs100, 0.01)
+        assertEquals(7.5, n.fat100, 0.01)
+        assertEquals(10.5, n.fiber100, 0.01)
+        assertEquals(1.0, n.sugar100, 0.01)
+
+        // Layout of mein-ernaehrungsberater.com: portion kcal in prose first, table rows with value before label.
+        val portionAndRows = """
+            Eine Portion Haferflocken wiegt rund 50 g und hat etwa 174 kcal, je 100 g sind es 348 kcal.
+            Nährwerte
+            Energie 348 kcal
+            53 g Kohlenhydrate
+            13 g Eiweiß
+            6,7 g Fett
+            Ballaststoffe 11 g
+        """.trimIndent()
+        val m = FoodLookup.parseNutritionFromText(portionAndRows)
+        assertNotNull(m)
+        assertEquals(348.0, m!!.kcal100, 0.01)
+        assertEquals(13.0, m.protein100, 0.01)
+        assertEquals(53.0, m.carbs100, 0.01)
+        assertEquals(6.7, m.fat100, 0.01)
+        assertEquals(11.0, m.fiber100, 0.01)
+    }
+
+    @Test
     fun isEncryptedSanityForLookupConstants() {
         assertFalse(LOOKUP_SOURCE_CACHE == LOOKUP_SOURCE_OFF)
         assertEquals("Migros", FoodLookup.canonicalStore("Bio Joghurt Migros"))

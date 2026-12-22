@@ -86,6 +86,13 @@
     <!-- KI-Fehler und Bestätigung -->
     <string name="data_ai_no_label_values">Die KI konnte das Nährwert-Etikett nicht lesen. Versuche ein schärferes Foto.</string>
     <string name="data_ai_no_recipe">Die KI konnte aus diesem Text kein Rezept lesen. Prüfe Text oder Link und versuche es nochmal.</string>
-    <string name="data_coach_dishes_ready">%1$d Gerichte mit %2$d Zutaten sind bereit zur Bestätigung.</string>
+    <plurals name="data_coach_dishes_ready">
+        <item quantity="one">%1$d Gericht mit %2$s ist bereit zur Bestätigung.</item>
+        <item quantity="other">%1$d Gerichte mit %2$s sind bereit zur Bestätigung.</item>
+    </plurals>
     <string name="ai_items_planned_dishes">%1$d Einträge in %2$d Gerichten geplant.</string>
+    <plurals name="ai_items_planned_one_dish">
+        <item quantity="one">%1$d Eintrag in 1 Gericht geplant.</item>
+        <item quantity="other">%1$d Einträge in 1 Gericht geplant.</item>
+    </plurals>
 </resources>

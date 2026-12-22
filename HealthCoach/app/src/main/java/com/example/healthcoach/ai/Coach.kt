@@ -29,13 +29,15 @@ import kotlin.math.roundToInt
 
 /**
  * Context-aware LLM coach. context = general | nutrition | training | health decides the persona.
- * The model answers in the user's language, understands questions vs. log requests, and changes app data
+ * The model answers in the app language, understands questions vs. log requests, and changes app data
  * (also for past days) through tags at the end of its reply. All data changes go through [Repo].
  */
 class Coach(private val ctx: Context, private val settingsOverride: AiSettings? = null) {
     private val dao = AppDb.get(ctx).dao()
     private val tokens = Tokens(ctx)
     private fun cfg(): AiSettings = settingsOverride ?: AiConfig.read(ctx)
+    private fun appLanguage(): String =
+        if (ctx.resources.configuration.locales[0].language.equals("de", ignoreCase = true)) "German" else "English"
 
     private fun tag(name: String) = Regex("<$name>(.*?)</$name>", RegexOption.DOT_MATCHES_ALL)
     private val addTag = tag("food")
@@ -162,10 +164,19 @@ Tag rules: only use tags when the user clearly asks, reports or corrects somethi
 """.trimIndent() else
             "No data-changing actions exist in this reply: never output <dish>, <item>, <food>, <edit_food>, <delete_food>, <set_targets>, <water>, <workout>, <edit_workout>, <delete_workout> or <weight> tags."
 
+        val languageRule = if (appLanguage() == "German") {
+            "LANGUAGE: The app language is German. Write the entire reply in German only, regardless of the language " +
+                "of the user's messages, the data or earlier replies. Never mix languages. Translate headings, labels " +
+                "and section names from this prompt into German. Use the informal \"du\" unless the user writes \"Sie\"."
+        } else {
+            "LANGUAGE: The app language is English. Write the entire reply in English only, regardless of the language " +
+                "of the user's messages, the data or earlier replies. Never mix languages. Translate headings, labels " +
+                "and section names from this prompt into English."
+        }
         val sb = StringBuilder()
         sb.append("""
 ${persona(context)}
-LANGUAGE: Always reply in the language of the user's latest message (German message → German answer, English → English). Use the informal "du" in German unless the user writes "Sie".
+$languageRule
 ${if (!memory.isNullOrBlank()) "EARLIER CONVERSATION MEMORY (compact summary of older messages in this thread):\n$memory\n" else ""}Today is $today (${today.dayOfWeek.name.lowercase()}), the time is $now. Use the user's real data below; cite specific numbers.
 $styleRule
 
@@ -399,7 +410,8 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
             if (onItems != null) {
                 onItems(finalItems)
                 val dishes = finalItems.map { it.dishKey }.filter { it.isNotBlank() }.distinct().size
-                notes += if (dishes > 0) ctx.getString(R.string.data_coach_dishes_ready, dishes, finalItems.size)
+                val ingredients = ctx.resources.getQuantityString(R.plurals.dish_ingredients_count, finalItems.size, finalItems.size)
+                notes += if (dishes > 0) ctx.resources.getQuantityString(R.plurals.data_coach_dishes_ready, dishes, dishes, ingredients)
                 else ctx.getString(R.string.data_coach_items_ready, finalItems.size)
             } else {
                 // No confirmation UI attached (e.g. background voice log): save the best match directly.
@@ -793,7 +805,7 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
                     put("role", "user")
                     put(
                         "content",
-                        "Give me my daily briefing in at most 80 words in my language, exactly 3 short lines starting with " +
+                        "Give me my daily briefing in at most 80 words in the app language from the LANGUAGE rule, exactly 3 short lines starting with " +
                             "\"Recovery:\", \"Training:\" and \"Nutrition:\". Base it on last night's sleep, heart rate, my recent " +
                             "workouts and what I have eaten so far today versus my targets. Do not use any action tags."
                     )
@@ -815,7 +827,7 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
                     put("role", "user")
                     put(
                         "content",
-                        "Write my monthly report for the last 30 days (today included) in my language. These sections separated by a blank line: " +
+                        "Write my monthly report for the last 30 days (today included) in the app language from the LANGUAGE rule. These sections separated by a blank line: " +
                             "Overview, Sleep, Training, Nutrition & water, Trends, Goals for next month. Use real numbers from the data and " +
                             "compare with the previous period where data exists. Under \"Goals for next month\" list exactly 3 numbered, " +
                             "measurable actions. Say what data is missing instead of guessing. Do not use any action tags."
@@ -838,7 +850,7 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
                     put("role", "user")
                     put(
                         "content",
-                        "Write my weekly report for the last 7 days (today included) in my language. These sections separated by a blank line: " +
+                        "Write my weekly report for the last 7 days (today included) in the app language from the LANGUAGE rule. These sections separated by a blank line: " +
                             "Overview, Sleep, Training, Nutrition & water, Achievements, Goals for next week. Use real numbers and compare " +
                             "with the previous week where data exists. Under \"Goals for next week\" list exactly 3 numbered, measurable " +
                             "actions. Say what data is missing instead of guessing. Do not use any action tags."

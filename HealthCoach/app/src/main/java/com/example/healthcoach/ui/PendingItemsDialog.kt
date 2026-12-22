@@ -13,6 +13,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -82,7 +83,7 @@ private fun PendingDishHeader(name: String, count: Int, kcal: Int) {
         Icon(Icons.Filled.LunchDining, null, tint = Gold, modifier = Modifier.size(18.dp))
         Column(Modifier.weight(1f)) {
             Text(name, fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 2)
-            Text(stringResource(R.string.pending_dish_header, count, kcal), color = Muted, fontSize = 11.sp)
+            Text(pluralStringResource(R.plurals.pending_dish_header, count, count, kcal), color = Muted, fontSize = 11.sp)
         }
     }
 }

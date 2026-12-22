@@ -11,6 +11,7 @@ import java.text.Normalizer
 import java.time.LocalDate
 import java.util.Locale
 import java.util.concurrent.TimeUnit
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
@@ -437,10 +438,26 @@ object FoodLookup {
     fun parseNutritionFromText(text: String): WebNutrition? {
         val t = text.replace('\u00A0', ' ').replace(Regex("[ \\t]+"), " ")
         fun num(raw: String): Double? = raw.replace(',', '.').toDoubleOrNull()
-        fun near(label: String): Double? {
-            val r = Regex("""(?i)$label[^\d]{0,24}(\d+(?:[.,]\d+)?)\s*(?:g|gramm|grams)\b""")
-            return r.find(t)?.groupValues?.get(1)?.let { num(it) }
+        val number = """(\d+(?:[.,]\d+)?)"""
+        val unit = """(?:g|gramm|grams)"""
+        /**
+         * Reads "Fett 7,5 g" (label first) or "7,5 g Fett" (value first) from the same line and returns
+         * (value, position). It never crosses a line break or another word, so prose like
+         * "7,5 g Fett und 59,5 g Kohlenhydrate" cannot borrow the next nutrient's value.
+         */
+        fun nutrient(labels: String): Pair<Double, Int>? {
+            val label = "(?:$labels)"
+            val after = Regex("""(?i)(?<![\p{L}])$label(?![\p{L}])[ \t]*(?:\([^)]{0,12}\)[ \t]*)?[:=]?[ \t]*$number[ \t]*$unit\b""")
+            val before = Regex("""(?i)(?<![\d.,])$number[ \t]*$unit[ \t]+$label(?![\p{L}])""")
+            val m = after.find(t) ?: before.find(t) ?: return null
+            return num(m.groupValues[1])?.let { it to m.range.first }
         }
+        val fat = nutrient("Fett(?:gehalt)?|Fat|Mati[èe]res grasses|Lipides") ?: return null
+        val carbs = nutrient("Kohlenhydrat(?:e|en)?|Carbohydrates?|Glucides") ?: return null
+        val protein = nutrient("Eiwei(?:ss|ß)|Protein|Prot[ée]ines") ?: return null
+        if (fat.first !in 0.0..100.0 || carbs.first !in 0.0..100.0 || protein.first !in 0.0..100.0) return null
+        val calc = protein.first * 4 + carbs.first * 4 + fat.first * 9
+
         // Some nutrition tables have a second column "je 100 kcal" (per 100 kcal). "100 kcal" right after
         // je/pro/per/each is a column header, not the energy of the food, so skip it.
         fun isReferenceColumn(start: Int, value: Int): Boolean {
@@ -448,26 +465,30 @@ object FoodLookup {
             val before = t.substring(maxOf(0, start - 12), start).lowercase()
             return Regex("""(?:^|[^\p{L}])(?:je|pro|per|each|/)\s*$""").containsMatchIn(before)
         }
-        val kcal = Regex("""(?i)(\d{2,4})\s*kcal\b""").findAll(t)
-            .mapNotNull { m ->
-                val v = m.groupValues[1].toIntOrNull()?.takeIf { it in 20..900 } ?: return@mapNotNull null
-                if (isReferenceColumn(m.range.first, v)) null else v.toDouble()
-            }.firstOrNull()
-            ?: Regex("""(?i)(\d{3,5})\s*kJ\b""").findAll(t)
-                .mapNotNull { it.groupValues[1].toIntOrNull()?.takeIf { v -> v in 80..3800 }?.toDouble() }.firstOrNull()?.div(4.184)
-            ?: return null
-        val fat = near("(?:Fett(?:gehalt)?|Fat|Mati[èe]res grasses|Lipides)") ?: return null
-        val carbs = near("(?:Kohlenhydrate?|Carbohydrates?|Glucides)") ?: return null
-        val protein = near("(?:Eiwei(?:ss|ß)|Protein|Prot[ée]ines)") ?: return null
-        if (fat !in 0.0..100.0 || carbs !in 0.0..100.0 || protein !in 0.0..100.0) return null
-        val calc = protein * 4 + carbs * 4 + fat * 9
+        val kcalCandidates = Regex("""(?i)(\d{2,4})[ \t]*kcal\b""").findAll(t).mapNotNull { m ->
+            val v = m.groupValues[1].toIntOrNull()?.takeIf { it in 20..900 } ?: return@mapNotNull null
+            if (isReferenceColumn(m.range.first, v)) null else v.toDouble() to m.range.first
+        }.toList()
+        val kjCandidates = Regex("""(?i)(\d{3,5})[ \t]*kJ\b""").findAll(t).mapNotNull { m ->
+            val v = m.groupValues[1].toIntOrNull()?.takeIf { it in 80..3800 }?.toDouble() ?: return@mapNotNull null
+            v / 4.184 to m.range.first
+        }.toList()
+        val energyCandidates = kcalCandidates.ifEmpty { kjCandidates }
+        if (energyCandidates.isEmpty()) return null
+        // Prefer the energy value next to the parsed macros (the nutrition table), not a portion or
+        // comparison value elsewhere on the page. A small Atwater penalty resolves close candidates
+        // (e.g. a "je 100 kcal" column or a comparison line directly below the table).
+        val anchors = listOf(fat.second, carbs.second, protein.second)
+        val kcal = energyCandidates
+            .minByOrNull { (value, pos) -> anchors.minOf { abs(pos - it) } + 100.0 * abs(calc / value - 1.0) }!!.first
         if (calc > 0 && (calc < kcal * 0.3 || calc > kcal * 2.6)) return null
-        val fiber = near("(?:Ballaststoffe?|Fiber|Fibres alimentaires)")?.takeIf { it in 0.0..100.0 } ?: 0.0
-        val sugar = near("(?:(?:davon|dont)\\s+Zucker|Zucker|Sugars?|Sucres)")?.takeIf { it in 0.0..100.0 } ?: 0.0
-        val salt = near("(?:Salz|Salt|Sel)")?.takeIf { it in 0.0..30.0 }
-        val sodiumMg = near("(?:Natrium|Sodium)")?.takeIf { it in 0.0..30000.0 }?.let { if (it > 100.0) it else it * 1000.0 }
+        fun near(labels: String): Double? = nutrient(labels)?.first
+        val fiber = near("Ballaststoff(?:e|en)?|Fiber|Fibres alimentaires")?.takeIf { it in 0.0..100.0 } ?: 0.0
+        val sugar = near("(?:davon|dont)[ \\t]+Zucker|Zucker|Sugars?|Sucres")?.takeIf { it in 0.0..100.0 } ?: 0.0
+        val salt = near("Salz|Salt|Sel")?.takeIf { it in 0.0..30.0 }
+        val sodiumMg = near("Natrium|Sodium")?.takeIf { it in 0.0..30000.0 }?.let { if (it > 100.0) it else it * 1000.0 }
             ?: salt?.let { it * 400.0 } ?: 0.0
-        return WebNutrition(kcal, protein, carbs, fat, fiber, sugar, sodiumMg)
+        return WebNutrition(kcal, protein.first, carbs.first, fat.first, fiber, sugar, sodiumMg)
     }
 
     /** Search terms for the full web query: product, brand and shop (when not already in the product). */
@@ -577,9 +598,11 @@ object FoodLookup {
                 normalize(it.name) == normalize(name) && normalize(it.brand) == normalize(c.brand) &&
                     normalize(it.store) == normalize(c.store)
             }
+        // Keep the original source (web, estimate, history, ...) when a remembered product is confirmed again.
+        val source = if (c.source == LOOKUP_SOURCE_CACHE) c.sourceLabel.ifBlank { c.source } else c.source
         val row = CachedProduct(
             id = existing?.id ?: 0, name = name, brand = c.brand.trim().take(40), store = c.store.trim().take(30),
-            source = c.source.take(20), kcal100 = c.kcal100.coerceIn(0.0, 1000.0), protein100 = c.protein100.coerceIn(0.0, 100.0),
+            source = source.take(20), kcal100 = c.kcal100.coerceIn(0.0, 1000.0), protein100 = c.protein100.coerceIn(0.0, 100.0),
             carbs100 = c.carbs100.coerceIn(0.0, 100.0), fat100 = c.fat100.coerceIn(0.0, 100.0),
             fiber100 = c.fiber100.coerceIn(0.0, 100.0), sugar100 = c.sugar100.coerceIn(0.0, 100.0),
             sodium100 = c.sodium100.coerceIn(0.0, 30000.0), servingG = c.servingG.coerceIn(0, 2000), lastUsedTs = now

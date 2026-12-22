@@ -86,6 +86,13 @@
     <!-- AI errors and pending confirmation -->
     <string name="data_ai_no_label_values">The AI could not read the nutrition label. Try a sharper photo.</string>
     <string name="data_ai_no_recipe">The AI could not read a recipe from that text. Check the text or link and try again.</string>
-    <string name="data_coach_dishes_ready">%1$d dishes with %2$d ingredients are ready for confirmation.</string>
+    <plurals name="data_coach_dishes_ready">
+        <item quantity="one">%1$d dish with %2$s is ready for confirmation.</item>
+        <item quantity="other">%1$d dishes with %2$s are ready for confirmation.</item>
+    </plurals>
     <string name="ai_items_planned_dishes">%1$d entries in %2$d dishes planned.</string>
+    <plurals name="ai_items_planned_one_dish">
+        <item quantity="one">%1$d entry in 1 dish planned.</item>
+        <item quantity="other">%1$d entries in 1 dish planned.</item>
+    </plurals>
 </resources>

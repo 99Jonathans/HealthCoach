@@ -131,4 +131,12 @@ class CoachFixesTest {
         val c = Coach(ctx, override)
         assertTrue(c.buildSystemPrompt("general", null, actions = false).contains("LANGUAGE"))
     }
+
+    @Test
+    @Config(qualifiers = "de")
+    fun promptUsesGermanAppLanguage() = runBlocking {
+        val p = coach.buildSystemPrompt("general", null, actions = false)
+        assertTrue(p.contains("LANGUAGE: The app language is German"))
+        assertTrue(p.contains("Never mix languages"))
+    }
 }
