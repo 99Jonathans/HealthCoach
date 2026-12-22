@@ -146,6 +146,7 @@ fun ChatScreen(vm: MainViewModel) {
     val threads by vm.threads.collectAsStateWithLifecycle()
     val active by vm.activeThread.collectAsStateWithLifecycle()
     val styles by vm.chatStyles.collectAsStateWithLifecycle()
+    val coachMode by vm.coachMode.collectAsStateWithLifecycle()
     val todayFood by vm.food.collectAsStateWithLifecycle()
     val targets by vm.targetsToday.collectAsStateWithLifecycle()
     val todayWater by vm.todayWater.collectAsStateWithLifecycle()
@@ -332,6 +333,12 @@ fun ChatScreen(vm: MainViewModel) {
                     FilterChip(selected = style == id, onClick = { vm.setStyle(ctxId, id) }, label = { Text(stringResource(label)) })
                 }
             }
+            // Chat (answers only) vs Co-pilot (proposes and executes actions)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(R.string.chat_mode_label), color = Muted, fontSize = 12.sp)
+                FilterChip(selected = coachMode == "chat", onClick = { vm.setCoachMode("chat") }, label = { Text(stringResource(R.string.chat_mode_chat)) })
+                FilterChip(selected = coachMode == "copilot", onClick = { vm.setCoachMode("copilot") }, label = { Text(stringResource(R.string.chat_mode_copilot)) })
+            }
         }
 
         // The dietitian shows a visual nutrient balance (calories left, macros, fiber, water) instead of only text.
@@ -498,7 +505,9 @@ fun ChatScreen(vm: MainViewModel) {
                 FilledIconButton(
                     onClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        vm.send(input, meal, image, file?.uri, dateOverride)
+                        // Simple one-line commands (water/weight) are handled locally without an AI call.
+                        if (image == null && file == null && vm.runQuickCommand(input)) Unit
+                        else vm.send(input, meal, image, file?.uri, dateOverride)
                         input = ""; image = null; file = null
                     },
                     enabled = input.isNotBlank() || image != null || file != null,

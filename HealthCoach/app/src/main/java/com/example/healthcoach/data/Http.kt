@@ -9,6 +9,9 @@ import okhttp3.Request
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 
+/** Non-2xx answer from an HTTP API; [retryAfterSec] is the Retry-After header in seconds when present. */
+class HttpError(val code: Int, val body: String, val retryAfterSec: Long? = null) : IOException("HTTP $code: ${body.take(300)}")
+
 object Http {
     /** Non-streaming requests (Open Food Facts, AI labels/recipes/reports, tests): bounded overall time. */
     val client: OkHttpClient = OkHttpClient.Builder()
@@ -27,7 +30,7 @@ object Http {
     suspend fun json(req: Request): JsonElement = withContext(Dispatchers.IO) {
         client.newCall(req).execute().use { r ->
             val b = r.body?.string().orEmpty()
-            if (!r.isSuccessful) throw IOException("HTTP ${r.code}: ${b.take(300)}")
+            if (!r.isSuccessful) throw HttpError(r.code, b, r.header("Retry-After")?.trim()?.toLongOrNull())
             Json.parseToJsonElement(b)
         }
     }

@@ -97,4 +97,7 @@
     </plurals>
 
     <string name="chat_earlier_title">Früherer Chat</string>
+    <string name="chat_mode_label">Modus:</string>
+    <string name="chat_mode_chat">Chat</string>
+    <string name="chat_mode_copilot">Co-Pilot</string>
 </resources>

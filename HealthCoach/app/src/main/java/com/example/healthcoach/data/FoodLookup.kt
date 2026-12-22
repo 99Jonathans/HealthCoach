@@ -569,8 +569,10 @@ object FoodLookup {
             ).joinToString(" ")
             runCatching { OpenFoodFacts.search(search) }.getOrDefault(emptyList()).forEach { pool += fromProduct(it) }
         }
-        // Search the web unless a local product (cache, history, Open Food Facts) already matches well.
-        val needWeb = online && pool.none { isStrongMatch(q, it) }
+        // Search the web unless a local product (cache, history, Open Food Facts) already matches well
+        // or the user turned web lookup off in Settings.
+        val webEnabled = runCatching { val t = Tokens(ctx); !t.has("web_lookup") || t.long("web_lookup") != 0L }.getOrDefault(true)
+        val needWeb = online && webEnabled && pool.none { isStrongMatch(q, it) }
         val web = if (needWeb) runCatching { webCandidates(q) }.getOrDefault(emptyList()) else emptyList()
         estimateCandidate(q)?.let { pool += it }
         pool += web

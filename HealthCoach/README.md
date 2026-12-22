@@ -1,8 +1,8 @@
 # Health Coach (Android)
 
-Kotlin + Jetpack Compose + Room (v12) + WorkManager + AlarmManager + Health Connect + Glance widget + CameraX/ML Kit + any OpenAI-compatible LLM (default: Gemini).
+Kotlin + Jetpack Compose + Room (v14) + WorkManager + AlarmManager + Health Connect + Glance widget + CameraX/ML Kit + any OpenAI-compatible LLM (default: Gemini).
 
-Version 1.4 (versionCode 5).
+Version 1.5 (versionCode 6).
 
 ## Run
 1. Android Studio Ladybug (2024.2) or newer -> File > Open -> `HealthCoach/`, wait for Gradle sync (JDK 17 = bundled JBR).
@@ -21,8 +21,8 @@ CI: `.github/workflows/android.yml` runs `:app:test` and `:app:assembleDebug` on
 
 ## Language
 All app UI text lives in Android string resources. `values/` is English, `values-de/` is German.
-The app follows the system language; there is no in-app language switch. AI-generated replies and
-AI prompts stay in English.
+The app follows the system language; Android 13+ users can change it per app via Settings -> App language
+(system screen). AI prompts stay in English; AI-generated replies follow the app language.
 
 ## Tabs
 Today | Nutrition | Training | Health | Coach (General, Dietitian, Trainer, Sleep Coach)
@@ -105,3 +105,29 @@ Do these checks on the phone after installing the latest debug build:
 - The web product lookup parses public product pages and DuckDuckGo results; it degrades gracefully to Open Food Facts, history or the labelled AI estimate when a site blocks requests. Values from web pages should be checked once against the packaging.
 - Release builds stay unsigned unless the signing environment variables are set; the app ID is still `com.example.healthcoach`.
 - No cloud sync of our own and no Strava/Wear OS companion (see above).
+
+## What's new in 1.5 (daily companion update)
+- **Co-pilot mode** in the Coach tab (toggle Chat / Co-pilot). Chat answers only and never writes data; Co-pilot can execute validated actions and multi-step plans.
+- **New AI actions**: set goals (water, steps, sleep, workouts, weight goal, fasting), favorites, meal templates, routines, meal plan, shopping list, reminders, fasting start/end, body measurements - next to food/dish/water/workout/weight/targets actions.
+- **Action history & undo**: Settings -> "AI action history" lists the last AI changes; "Undo last" reverses the newest one.
+- **Proactive suggestions** on Today: recovery check before a planned workout, hydration gap with one-tap +ml, remaining macros, sleep debt, Sunday weekly review. Autopilot setting: Off / Suggest / Quick actions (all local, no API call, works offline).
+- **Coach memory**: Settings -> "What the coach knows about me" (local, editable, sent with prompts, included in backups).
+- **Quick commands** in the coaching input: "250 ml water", "water 300", "+500ml", "weight 82.5", "82,5 kg" are logged locally; "bench 80x8", "plan tomorrow", "weekly review" go to the coach.
+- **Data & backup safety**: Room v14 with indices and exported schema, incremental migrations from v2 on, backup schema 14 (Health Connect IDs, no dangling photo paths, device-local settings preserved), configurable auto-backup retention and local auto-backup restore list, chat photo cleanup, safe Health Connect export order.
+- **Nutrition/training/health upgrades**: Open Food Facts cache + Retry-After backoff, manual barcode entry, web lookup switch, remembered-products manager, JSON-LD recipe import, optional muscle mass with Health Connect protection, sleep insight aligned to your sleep goal.
+- **Diagnostics**: DB schema version, plain-vs-encrypted settings warning, exact-alarm status with fix button, per-app language shortcut.
+
+## Real-device checklist (Poco F8 Ultra / HyperOS)
+1. Onboarding: complete intro, Health Connect connect, AI key status, profile/water goal, battery/autostart hint.
+2. Permissions: Health Connect read + background, notifications (Android 13+), camera, exact alarms (Settings -> Diagnostics shows status + "Allow exact alarms").
+3. HyperOS: battery "No restrictions" + Autostart for reliable reminders, rest timer and auto backup.
+4. Widget (calorie/protein/water, +250 ml, quick food), Quick Settings tile, long-press shortcuts.
+5. Reminders: meals, water interval, evening check, planned meal, workout days; snooze/skip; rest timer notification with Skip and "Rest finished" alarm; fasting goal alarm.
+6. Health Connect: read sleep/steps/HR/weight/vitals; write food, water and optional manual workout (check no duplicates when HC also has the workout).
+7. LiftOff: share target (text/JSON/CSV), watched folder auto-import, CSV import.
+8. Coach: Chat vs Co-pilot toggle; streaming + Stop; photo/voice/file; preview card for food; action cards for goals/plan/shopping/reminders/fasting/measurements; Settings -> AI action history -> Undo last; Data safety: reports/briefings never change data.
+9. Proactive cards on Today (readiness, hydration +250 ml, macro gap, sleep debt, Sunday review); Autopilot Off hides them.
+10. Quick commands ("250 ml water", "weight 82.5", "bench 80x8", "plan tomorrow").
+11. Backup/restore: JSON, `.hcb` with photos, encrypted password backup, auto backup + retention + "Restore from auto backup"; replace-restore keeps AI key/theme/onboarding.
+12. Language: system German/English, per-app language screen (Android 13+); check key screens in both languages.
+13. Dark/light theme, font scaling, TalkBack labels, 48dp targets.

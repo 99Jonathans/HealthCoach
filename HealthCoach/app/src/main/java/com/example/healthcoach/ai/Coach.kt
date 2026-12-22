@@ -51,6 +51,15 @@ class Coach(private val ctx: Context, private val settingsOverride: AiSettings? 
     private val editWorkoutTag = tag("edit_workout")
     private val delWorkoutTag = tag("delete_workout")
     private val weightTag = tag("weight")
+    private val goalTag = tag("set_goals")
+    private val favoriteTag = tag("favorite")
+    private val templateTag = tag("template")
+    private val routineTag = tag("routine")
+    private val planTag = tag("meal_plan")
+    private val shoppingTag = tag("shopping")
+    private val reminderTag = tag("reminder")
+    private val fastTag = tag("fasting")
+    private val measureTag = tag("measurement")
 
     private fun hm(m: Long) = "${m / 60}h${(m % 60).toString().padStart(2, '0')}"
 
@@ -183,10 +192,21 @@ Never explain or show the tag syntax to the user; describe the change in plain w
    <weight>{"kg":82.5,"fat":18.0,"date":"YYYY-MM-DD"}</weight>
 9) Set daily targets (include only fields that change; ranges: kcal 800-6000 or 0, protein 0-400, carbs 0-800, fat 0-300, fiber 1-300, sugar 1-500, sodium 500-10000):
    <set_targets>{"kcal":2600,"protein":160,"carbs":280,"fat":80,"fiber":30,"sugar":50,"sodium":2300}</set_targets>
+10) Set goals (include only fields that change; ranges: water 500-10000 ml, steps 1000-50000, sleep 300-720 min, workouts 1-14 per week, weight 20-400 kg, fast 600-1440 min):
+   <set_goals>{"water":3000,"steps":10000,"sleep":480,"workouts":4,"weight":78.5,"fast":960}</set_goals>
+11) Save or remove a favorite/custom food ("My foods"): <favorite>{"name":"Protein shake","kcal":250,"protein":30,"carbs":20,"fat":5,"fiber":2}</favorite> or remove by id/name: <favorite>{"delete":true,"id":3}</favorite>
+12) Save a meal template: <template>{"name":"Usual breakfast","meal":"breakfast","items":[{"desc":"Oats","kcal":300,"protein":10,"carbs":50,"fat":5,"fiber":8}]}</template> (delete with {"delete":true,"id":2})
+13) Save a workout routine: <routine>{"name":"Push day","items":"Bench Press: 80x8, 80x8\nIncline DB Press: 30x10"}</routine> (delete with {"delete":true,"id":2})
+14) Add to the meal plan: <meal_plan>{"date":"YYYY-MM-DD","meal":"lunch","name":"Chicken bowl","servings":1,"kcal":550,"protein":45,"carbs":50,"fat":18,"fiber":6}</meal_plan> (delete with {"delete":true,"id":5})
+15) Shopping list: <shopping>{"items":["Oats","Milk 2 l"]}</shopping>; mark done: <shopping>{"done":true,"id":3}</shopping>; clear done items: <shopping>{"clear_done":true}</shopping>
+16) Reminders/toggles: <reminder>{"meals":true,"water":true,"planned":true,"workout":true,"evening":"18:30"}</reminder> (times optional: "water_start","water_end","plan_time","workout_time" as HH:MM)
+17) Fasting: <fasting>{"action":"start","goalMin":960}</fasting> or <fasting>{"action":"end"}</fasting>
+18) Body measurements in cm: <measurement>{"date":"YYYY-MM-DD","waist":82,"hip":95,"chest":100,"neck":38,"arm":34}</measurement>
+MULTI-STEP PLANS: for requests like "plan my day", "fill my remaining macros", "fix yesterday" or "adjust my targets for cutting", emit ALL needed tags together in one reply (e.g. meal_plan + workout + water + set_targets/reminders). The app shows the result and lists every change; the user can undo the last action in Settings.
 $mealRule
 Tag rules: only use tags when the user clearly asks, reports or corrects something; never for hypotheticals or questions. All portion values (grams, ml, kcal of a portion) are integers; per-100 g values may have one decimal place. Several tags in one reply are fine. Never use a future date for eaten food, water, workouts, weight, edits or targets; only planned food (<item> or <dish> with "planned":true) may use a future date up to 30 days ahead. If an id is unclear, ask instead of guessing. If an existing entry is not in the data, say so; never invent ids. Never output <food> tags: new food always goes through <dish> (composed meals) or <item> (single products).
 """.trimIndent() else
-            "No data-changing actions exist in this reply: never output <dish>, <item>, <food>, <edit_food>, <delete_food>, <set_targets>, <water>, <workout>, <edit_workout>, <delete_workout> or <weight> tags."
+            "No data-changing actions exist in this reply: never output any action tags (<dish>, <item>, <food>, <edit_food>, <delete_food>, <set_targets>, <water>, <workout>, <edit_workout>, <delete_workout>, <weight>, <set_goals>, <favorite>, <template>, <routine>, <meal_plan>, <shopping>, <reminder>, <fasting> or <measurement>)."
 
         val languageRule = if (appLanguage() == "German") {
             "LANGUAGE: The app language is German. Write the entire reply in German only, regardless of the language " +
@@ -246,6 +266,8 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
             if (it.respRate > 0) sb.append(", breathing ${it.respRate}/min")
             sb.append('\n')
         }
+        val facts = tokens.str("coach_facts").orEmpty().trim()
+        if (facts.isNotBlank()) sb.append("\nKNOWN ABOUT THE USER (long-term memory, editable in Settings; use it when relevant):\n${facts.take(1500)}\n")
         sb.append("\nBODY (scale or manual; oldest first; last $bodyDays days):\n")
         body.forEach {
             val d = Instant.ofEpochMilli(it.ts).atZone(ZoneId.systemDefault()).toLocalDate()
@@ -272,6 +294,32 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
         }
         sb.append("\nWATER (ml per day, goal $waterGoal; last $days days):\n")
         water.toSortedMap().forEach { (d, ml) -> sb.append("$d: $ml\n") }
+        // Extra context for planning: open fasting, goals, meal plan and shopping list.
+        val activeFast = runCatching { dao.activeFastNow() }.getOrNull()
+        val fastGoal = tokens.long("fast_goal").toInt().takeIf { it in 600..1440 } ?: 960
+        sb.append("\nFASTING: ").append(
+            if (activeFast != null) {
+                val start = Instant.ofEpochMilli(activeFast.startTs).atZone(ZoneId.systemDefault()).toLocalDateTime()
+                "running since ${start.toLocalDate()} ${start.toLocalTime().format(DateTimeFormatter.ofPattern("HH:mm"))} (goal ${activeFast.goalMin} min)"
+            } else "not fasting (default goal $fastGoal min)"
+        ).append('\n')
+        val wGoal = tokens.long("weight_goal")
+        sb.append("\nGOALS: water $waterGoal ml, steps ${runCatching { stepGoalSteps(ctx) }.getOrDefault(10000)}, sleep ${runCatching { sleepGoalMinutes(ctx) }.getOrDefault(480)} min, ")
+            .append("workouts ${runCatching { workoutGoalSessions(ctx) }.getOrDefault(3)}/week, fast ${fastGoal} min")
+        if (wGoal > 0) sb.append(", weight goal ${"%.1f".format(java.util.Locale.US, wGoal / 10.0)} kg")
+        sb.append('\n')
+        val planFrom = today.toString()
+        val planTo = today.plusDays(3).toString()
+        val planRows = runCatching { dao.allPlan().filter { it.date in planFrom..planTo } }.getOrDefault(emptyList())
+        sb.append("\nMEAL PLAN (today to +3 days; editable via <meal_plan>):\n")
+        if (planRows.isEmpty()) sb.append("(empty)\n")
+        planRows.forEach { e ->
+            sb.append("#${e.id} ${e.date} ${e.meal}: ${e.name}${if (e.servingsX100 != 100) " x${"%.2f".format(java.util.Locale.US, e.servingsX100 / 100.0)}" else ""} ")
+                .append("${e.kcal} kcal, P${e.protein} C${e.carbs} F${e.fat}\n")
+        }
+        val shopRows = runCatching { dao.allShopping().filter { !it.done }.take(30) }.getOrDefault(emptyList())
+        sb.append("\nSHOPPING LIST (open items):\n")
+        sb.append(if (shopRows.isEmpty()) "(empty)\n" else shopRows.joinToString("\n") { "#${it.id} ${it.name}${if (it.amount.isNotBlank()) " (${it.amount})" else ""}" } + "\n")
         return sb.toString()
     }
 
@@ -334,8 +382,10 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
      */
     internal suspend fun applyActions(
         raw: String, userText: String, mealOverride: String?, defaultDate: LocalDate = LocalDate.now(), today: LocalDate = LocalDate.now(),
-        onItems: ((List<FoodMatch>) -> Unit)? = null
+        onItems: ((List<FoodMatch>) -> Unit)? = null, allowActions: Boolean = true
     ): String {
+        // Chat mode ("answers only"): never mutate data, just remove any tag syntax the model sent.
+        if (!allowActions) return stripTags(raw)
         var reply = raw
         val notes = mutableListOf<String>()
         fun obj(s: String) = runCatching { Json.parseToJsonElement(s).jsonObject }.getOrNull()
@@ -463,7 +513,12 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
                 else ctx.resources.getQuantityString(R.plurals.data_coach_items_ready, finalItems.size, finalItems.size)
             } else {
                 // No confirmation UI attached (e.g. background voice log): save the best match directly.
+                val maxIdBefore = runCatching { dao.allFood().maxOfOrNull { it.id } ?: 0L }.getOrDefault(0L)
                 Repo.addMatches(ctx, finalItems)
+                val newIds = runCatching { dao.allFood().filter { it.id > maxIdBefore }.map { it.id } }.getOrDefault(emptyList())
+                if (newIds.isNotEmpty()) runCatching {
+                    ActionLog.add(tokens, "food_added", finalItems.joinToString(", ") { it.displayName }, ActionUndo.idsJson(newIds))
+                }
                 finalItems.forEach { it ->
                     val f = Food(
                         date = it.date, text = it.displayName, kcal = it.kcal, protein = it.protein, carbs = it.carbs,
@@ -501,6 +556,7 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
                     meal = normalizeMeal(j["meal"].str()) ?: old.meal
                 )
                 Repo.updateFood(ctx, n)
+                runCatching { ActionLog.add(tokens, "food_edited", n.text, buildJsonObject { put("old", ActionUndo.foodJson(old)) }) }
                 notes += if (date == today) ctx.getString(R.string.data_coach_updated_food, n.text, n.kcal, mealLabel(ctx, n.meal))
                 else ctx.getString(R.string.data_coach_updated_food_on, n.text, n.kcal, mealLabel(ctx, n.meal), n.date)
             } else notes += ctx.getString(R.string.data_coach_food_not_found_edit)
@@ -509,12 +565,19 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
         for (m in delTag.findAll(raw)) {
             val id = obj(m.groupValues[1])?.get("id").lng()
             val old = if (id != 0L) dao.foodById(id) else null
-            if (old != null) { Repo.deleteFood(ctx, old); notes += ctx.getString(R.string.data_coach_removed_food, old.text) }
+            if (old != null) {
+                Repo.deleteFood(ctx, old)
+                runCatching { ActionLog.add(tokens, "food_deleted", old.text, buildJsonObject { put("food", ActionUndo.foodJson(old)) }) }
+                notes += ctx.getString(R.string.data_coach_removed_food, old.text)
+            }
             else notes += ctx.getString(R.string.data_coach_food_not_found_delete)
             reply = reply.replace(m.value, "")
         }
         for (m in targetTag.findAll(raw)) {
             obj(m.groupValues[1])?.let { j ->
+                val oldTargets = buildJsonObject {
+                    listOf("t_kcal", "t_protein", "t_carbs", "t_fat", "t_fiber", "t_sugar", "t_sodium").forEach { k -> put(k, tokens.long(k)) }
+                }
                 j.i("kcal")?.let { tokens.put("t_kcal", (if (it == 0) 0 else it.coerceIn(800, 6000)).toLong()) }
                 j.i("protein")?.let { tokens.put("t_protein", it.coerceIn(0, 400).toLong()) }
                 j.i("carbs")?.let { tokens.put("t_carbs", it.coerceIn(0, 800).toLong()) }
@@ -526,6 +589,7 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
                     R.string.data_coach_targets_updated,
                     tokens.long("t_kcal"), tokens.long("t_protein"), tokens.long("t_carbs"), tokens.long("t_fat")
                 )
+                runCatching { ActionLog.add(tokens, "targets", notes.last(), buildJsonObject { put("old", oldTargets) }) }
                 Repo.refreshWidget(ctx)
             }
             reply = reply.replace(m.value, "")
@@ -536,7 +600,8 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
             if (ml > 0 && j != null) {
                 // Water belongs to today unless the tag names an explicit date (the viewed day is NOT used).
                 val date = AiActions.resolveDate(j["date"].str(), today, today, 0)
-                Repo.addWater(ctx, ml, date.toString())
+                val waterId = Repo.addWater(ctx, ml, date.toString())
+                runCatching { ActionLog.add(tokens, "water_added", "$ml ml", ActionUndo.idsJson(listOf(waterId))) }
                 notes += if (date == today) ctx.getString(R.string.data_coach_water_logged, ml)
                 else ctx.getString(R.string.data_coach_water_logged_on, ml, date.toString())
             }
@@ -562,6 +627,7 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
                         description = (j["description"].str() ?: j["notes"].str() ?: "").take(2000), source = "manual"
                     )
                     dao.upsertWorkouts(listOf(w))
+                    runCatching { ActionLog.add(tokens, "workout_added", w.name, buildJsonObject { put("id", w.id) }) }
                     notes += (if (date == today) ctx.getString(R.string.data_coach_workout_logged, w.name)
                     else ctx.getString(R.string.data_coach_workout_logged_on, w.name, w.date)) +
                         (if (w.durationMin > 0) ctx.getString(R.string.data_coach_workout_minutes, w.durationMin) else "")
@@ -586,6 +652,7 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
                     description = (j["description"].str() ?: j["notes"].str() ?: old.description).take(2000)
                 )
                 dao.upsertWorkouts(listOf(n))
+                runCatching { ActionLog.add(tokens, "workout_edited", n.name, buildJsonObject { put("old", ActionUndo.workoutJson(old)) }) }
                 notes += ctx.getString(R.string.data_coach_workout_updated, n.name, n.date)
             } else notes += ctx.getString(R.string.data_coach_workout_not_found)
             reply = reply.replace(m.value, "")
@@ -593,7 +660,11 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
         for (m in delWorkoutTag.findAll(raw)) {
             val id = obj(m.groupValues[1])?.get("id").lng()
             val old = if (id != 0L) dao.workoutById(id) else null
-            if (old != null) { dao.deleteWorkout(old.id); notes += ctx.getString(R.string.data_coach_workout_deleted, old.name, old.date) }
+            if (old != null) {
+                dao.deleteWorkout(old.id)
+                runCatching { ActionLog.add(tokens, "workout_deleted", old.name, buildJsonObject { put("old", ActionUndo.workoutJson(old)) }) }
+                notes += ctx.getString(R.string.data_coach_workout_deleted, old.name, old.date)
+            }
             else notes += ctx.getString(R.string.data_coach_workout_not_found)
             reply = reply.replace(m.value, "")
         }
@@ -608,9 +679,317 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
                     else date.atTime(12, 0).atZone(zone).toInstant().toEpochMilli()
                     val fat = j["fat"]?.dbl()?.takeIf { it in 1.0..80.0 }
                     dao.upsertBody(listOf(Body(ts, kg, fat, null)))
+                    runCatching { ActionLog.add(tokens, "weight_added", kg.toString(), buildJsonObject { put("ts", ts) }) }
                     val kgText = String.format(java.util.Locale.getDefault(), "%.1f", kg)
                     notes += if (date == today) ctx.getString(R.string.data_coach_weight_logged, kgText)
                     else ctx.getString(R.string.data_coach_weight_logged_on, kgText, date.toString())
+                }
+            }
+            reply = reply.replace(m.value, "")
+        }
+
+        // ---- extended action tags (coach v2) ----
+        fun hhmm(s: String?): Int? {
+            val m = Regex("""^(\d{1,2}):(\d{2})$""").find(s?.trim().orEmpty()) ?: return null
+            val h = m.groupValues[1].toIntOrNull() ?: return null
+            val mi = m.groupValues[2].toIntOrNull() ?: return null
+            return if (h in 0..23 && mi in 0..59) h * 60 + mi else null
+        }
+        for (m in goalTag.findAll(raw)) {
+            obj(m.groupValues[1])?.let { j ->
+                val keys = listOf("water_goal", "step_goal", "sleep_goal", "workout_goal", "weight_goal", "fast_goal")
+                val old = buildJsonObject { keys.forEach { k -> put(k, tokens.long(k)) } }
+                j.i("water")?.let { tokens.put("water_goal", it.coerceIn(500, 10000).toLong()) }
+                j.i("steps")?.let { tokens.put("step_goal", it.coerceIn(1000, 50000).toLong()) }
+                j.i("sleep")?.let { tokens.put("sleep_goal", it.coerceIn(300, 720).toLong()) }
+                j.i("workouts")?.let { tokens.put("workout_goal", it.coerceIn(1, 14).toLong()) }
+                j["weight"]?.dbl()?.takeIf { it in 20.0..400.0 }?.let { tokens.put("weight_goal", ActionUndo.kg10(it)) }
+                j.i("fast")?.let { tokens.put("fast_goal", it.coerceIn(600, 1440).toLong()) }
+                notes += ctx.getString(
+                    R.string.data_coach_goals_updated, tokens.long("water_goal"), tokens.long("step_goal"),
+                    tokens.long("sleep_goal"), tokens.long("workout_goal")
+                )
+                runCatching { ActionLog.add(tokens, "goals", notes.last(), buildJsonObject { put("old", old) }) }
+                Repo.refreshWidget(ctx)
+            }
+            reply = reply.replace(m.value, "")
+        }
+        for (m in favoriteTag.findAll(raw)) {
+            obj(m.groupValues[1])?.let { j ->
+                if ((j["delete"] as? JsonPrimitive)?.booleanOrNull == true) {
+                    val id = j["id"].lng()
+                    val name = j["name"].str()?.trim().orEmpty()
+                    val old = runCatching { dao.allCustom() }.getOrDefault(emptyList())
+                        .firstOrNull { (id != 0L && it.id == id) || (name.isNotBlank() && it.name.equals(name, true)) }
+                    if (old != null) {
+                        dao.deleteCustom(old.id)
+                        runCatching {
+                            ActionLog.add(tokens, "favorite_deleted", old.name, buildJsonObject {
+                                put("item", buildJsonObject {
+                                    put("id", old.id); put("name", old.name); put("kcal", old.kcal); put("protein", old.protein)
+                                    put("carbs", old.carbs); put("fat", old.fat); put("fiber", old.fiber); put("favorite", old.favorite)
+                                })
+                            })
+                        }
+                        notes += ctx.getString(R.string.data_coach_favorite_removed, old.name)
+                    } else notes += ctx.getString(R.string.data_coach_favorite_not_found)
+                } else {
+                    val name = (j["name"].str() ?: j["desc"].str() ?: "").trim().take(60)
+                    if (name.isNotBlank()) {
+                        val existing = runCatching { dao.allCustom() }.getOrDefault(emptyList()).firstOrNull { it.name.equals(name, true) }
+                        if (existing != null) {
+                            notes += ctx.getString(R.string.data_coach_favorite_exists, existing.name)
+                        } else {
+                            val c = CustomFood(
+                                name = name, kcal = (j.num("kcal", "calories") ?: 0).coerceIn(0, 5000),
+                                protein = (j.num("protein") ?: 0).coerceIn(0, 500), carbs = (j.num("carbs") ?: 0).coerceIn(0, 1000),
+                                fat = (j.num("fat") ?: 0).coerceIn(0, 500), fiber = (j.num("fiber") ?: 0).coerceIn(0, 300),
+                                favorite = (j["favorite"] as? JsonPrimitive)?.booleanOrNull ?: true
+                            )
+                            val id = dao.addCustom(c)
+                            runCatching { ActionLog.add(tokens, "favorite_added", c.name, buildJsonObject { put("id", id) }) }
+                            notes += ctx.getString(R.string.data_coach_favorite_saved, c.name)
+                        }
+                    }
+                }
+            }
+            reply = reply.replace(m.value, "")
+        }
+        for (m in templateTag.findAll(raw)) {
+            obj(m.groupValues[1])?.let { j ->
+                if ((j["delete"] as? JsonPrimitive)?.booleanOrNull == true) {
+                    val id = j["id"].lng()
+                    val old = runCatching { dao.allTemplates() }.getOrNull()?.firstOrNull { it.id == id && id != 0L }
+                    if (old != null) {
+                        dao.deleteTemplate(old.id)
+                        runCatching {
+                            ActionLog.add(tokens, "template_deleted", old.name, buildJsonObject {
+                                put("item", buildJsonObject {
+                                    put("id", old.id); put("name", old.name); put("meal", old.meal); put("items", old.items)
+                                })
+                            })
+                        }
+                        notes += ctx.getString(R.string.data_coach_template_removed, old.name)
+                    }
+                } else {
+                    val name = (j["name"].str() ?: j["title"].str() ?: "").trim().take(60)
+                    val meal = normalizeMeal(j["meal"].str()) ?: suggestedMeal()
+                    val arr = j["items"]?.jsonArray ?: j["entries"]?.jsonArray
+                    val entries = arr?.mapNotNull { runCatching { it.jsonObject }.getOrNull() }?.mapNotNull { it0 ->
+                        val n = (it0["desc"].str() ?: it0["text"].str() ?: it0["name"].str() ?: "").trim()
+                        if (n.isBlank()) null else Food(
+                            date = "", text = n.take(70), kcal = (it0.num("kcal", "calories") ?: 0).coerceIn(0, 5000),
+                            protein = (it0.num("protein") ?: 0).coerceIn(0, 500), carbs = (it0.num("carbs", "carbohydrates") ?: 0).coerceIn(0, 1000),
+                            fat = (it0.num("fat") ?: 0).coerceIn(0, 500), fiber = (it0.num("fiber") ?: 0).coerceIn(0, 300),
+                            grams = (it0.num("grams", "weight") ?: 0).coerceIn(0, 5000), meal = meal
+                        )
+                    }.orEmpty()
+                    if (name.isNotBlank() && entries.isNotEmpty()) {
+                        val t = MealTemplate(name = name, meal = meal, items = encodeItems(entries))
+                        val id = dao.addTemplate(t)
+                        runCatching { ActionLog.add(tokens, "template_added", t.name, buildJsonObject { put("id", id) }) }
+                        notes += ctx.getString(R.string.data_coach_template_saved, t.name, entries.size)
+                    }
+                }
+            }
+            reply = reply.replace(m.value, "")
+        }
+        for (m in routineTag.findAll(raw)) {
+            obj(m.groupValues[1])?.let { j ->
+                if ((j["delete"] as? JsonPrimitive)?.booleanOrNull == true) {
+                    val id = j["id"].lng()
+                    val old = runCatching { dao.allRoutines() }.getOrNull()?.firstOrNull { it.id == id && id != 0L }
+                    if (old != null) {
+                        dao.deleteRoutine(old.id)
+                        runCatching {
+                            ActionLog.add(tokens, "routine_deleted", old.name, buildJsonObject {
+                                put("item", buildJsonObject {
+                                    put("id", old.id); put("name", old.name); put("createdTs", old.createdTs); put("items", old.items)
+                                })
+                            })
+                        }
+                        notes += ctx.getString(R.string.data_coach_routine_removed, old.name)
+                    }
+                } else {
+                    val name = (j["name"].str() ?: "").trim().take(60)
+                    val lines = when (val it0 = j["items"]) {
+                        is kotlinx.serialization.json.JsonArray -> it0.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.trim() }
+                        is JsonPrimitive -> it0.contentOrNull.orEmpty().lines().map { it.trim() }
+                        else -> emptyList()
+                    }.filter { it.isNotEmpty() }
+                    if (name.isNotBlank() && lines.isNotEmpty()) {
+                        val r = Routine(name = name, createdTs = System.currentTimeMillis(), items = lines.joinToString("\n").take(4000))
+                        val id = dao.addRoutine(r)
+                        runCatching { ActionLog.add(tokens, "routine_added", r.name, buildJsonObject { put("id", id) }) }
+                        notes += ctx.getString(R.string.data_coach_routine_saved, r.name, lines.size)
+                    }
+                }
+            }
+            reply = reply.replace(m.value, "")
+        }
+        for (m in planTag.findAll(raw)) {
+            obj(m.groupValues[1])?.let { j ->
+                if ((j["delete"] as? JsonPrimitive)?.booleanOrNull == true) {
+                    val id = j["id"].lng()
+                    val old = runCatching { dao.allPlan() }.getOrNull()?.firstOrNull { it.id == id && id != 0L }
+                    if (old != null) {
+                        dao.deletePlan(old.id)
+                        runCatching {
+                            ActionLog.add(tokens, "plan_deleted", old.name, buildJsonObject {
+                                put("item", buildJsonObject {
+                                    put("id", old.id); put("date", old.date); put("meal", old.meal); put("name", old.name)
+                                    put("servingsX100", old.servingsX100); put("kcal", old.kcal); put("protein", old.protein)
+                                    put("carbs", old.carbs); put("fat", old.fat); put("fiber", old.fiber); put("grams", old.grams)
+                                    put("recipe", old.recipe); put("ingredients", old.ingredients)
+                                })
+                            })
+                        }
+                        notes += ctx.getString(R.string.data_coach_plan_removed, old.name, old.date)
+                    }
+                } else {
+                    val date = AiActions.resolveDate(j["date"].str(), today, today, maxFutureDays = 30)
+                    val meal = normalizeMeal(j["meal"].str()) ?: suggestedMeal()
+                    val name = (j["name"].str() ?: j["desc"].str() ?: "").trim().take(80)
+                    if (name.isNotBlank()) {
+                        val servings = (j["servings"]?.dbl() ?: 1.0).coerceIn(0.1, 20.0)
+                        val p = PlanEntry(
+                            date = date.toString(), meal = meal, name = name,
+                            servingsX100 = (servings * 100).roundToInt(),
+                            kcal = (j.num("kcal", "calories") ?: 0).coerceIn(0, 10000),
+                            protein = (j.num("protein") ?: 0).coerceIn(0, 1000), carbs = (j.num("carbs") ?: 0).coerceIn(0, 2000),
+                            fat = (j.num("fat") ?: 0).coerceIn(0, 1000), fiber = (j.num("fiber") ?: 0).coerceIn(0, 300),
+                            grams = (j.num("grams") ?: 0).coerceIn(0, 10000)
+                        )
+                        val id = dao.addPlan(p)
+                        runCatching { ActionLog.add(tokens, "plan_added", p.name, ActionUndo.idsJson(listOf(id))) }
+                        notes += ctx.getString(R.string.data_coach_plan_added, p.name, p.date, mealLabel(ctx, p.meal))
+                    }
+                }
+            }
+            reply = reply.replace(m.value, "")
+        }
+        for (m in shoppingTag.findAll(raw)) {
+            obj(m.groupValues[1])?.let { j ->
+                if ((j["clear_done"] as? JsonPrimitive)?.booleanOrNull == true) {
+                    val done = runCatching { dao.allShopping().filter { it.done } }.getOrDefault(emptyList())
+                    if (done.isNotEmpty()) {
+                        dao.clearDoneShopping()
+                        runCatching {
+                            ActionLog.add(tokens, "shopping_cleared", "shopping", buildJsonObject {
+                                put("items", buildJsonArray {
+                                    done.forEach { e ->
+                                        add(buildJsonObject {
+                                            put("id", e.id); put("name", e.name); put("amount", e.amount); put("done", e.done)
+                                            put("createdTs", e.createdTs); put("fromPlan", e.fromPlan)
+                                        })
+                                    }
+                                })
+                            })
+                        }
+                        notes += ctx.getString(R.string.data_coach_shopping_cleared, done.size)
+                    }
+                } else if ((j["done"] as? JsonPrimitive)?.booleanOrNull == true) {
+                    val id = j["id"].lng()
+                    val old = runCatching { dao.allShopping() }.getOrNull()?.firstOrNull { it.id == id && id != 0L }
+                    if (old != null) {
+                        dao.setShoppingDone(old.id, true)
+                        runCatching { ActionLog.add(tokens, "shopping_done", old.name, buildJsonObject { put("id", old.id); put("old", old.done) }) }
+                        notes += ctx.getString(R.string.data_coach_shopping_done, old.name)
+                    }
+                } else {
+                    val names: List<Pair<String, String>> = when (val it0 = j["items"] ?: j["name"].takeIf { j["item"] == null }) {
+                        is kotlinx.serialization.json.JsonArray -> it0.mapNotNull { e ->
+                            when (e) {
+                                is JsonPrimitive -> e.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }?.let { it to "" }
+                                is JsonObject -> (e["name"].str() ?: e["item"].str())?.trim()?.takeIf { it.isNotEmpty() }?.let { it to (e["amount"].str()?.trim().orEmpty()) }
+                                else -> null
+                            }
+                        }
+                        is JsonPrimitive -> it0.contentOrNull.orEmpty().lines().map { it.trim() }.filter { it.isNotEmpty() }
+                            .map { line -> line.substringBefore('|').trim() to line.substringAfter('|', "").trim() }
+                        else -> emptyList()
+                    }
+                    val open = runCatching { dao.allShopping() }.getOrDefault(emptyList())
+                    val newIds = mutableListOf<Long>()
+                    names.take(30).forEachIndexed { idx, (name, amount) ->
+                        val clean = name.take(70)
+                        if (clean.isNotBlank() && open.none { !it.done && it.name.equals(clean, true) }) {
+                            val sid = dao.addShopping(ShoppingItem(name = clean, amount = amount.take(40), createdTs = System.currentTimeMillis() + idx))
+                            newIds += sid
+                        }
+                    }
+                    if (newIds.isNotEmpty()) {
+                        runCatching { ActionLog.add(tokens, "shopping_added", newIds.size.toString(), ActionUndo.idsJson(newIds)) }
+                        notes += ctx.resources.getQuantityString(R.plurals.data_coach_shopping_added, newIds.size, newIds.size)
+                    }
+                }
+            }
+            reply = reply.replace(m.value, "")
+        }
+        for (m in reminderTag.findAll(raw)) {
+            obj(m.groupValues[1])?.let { j ->
+                val boolKeys = listOf("rem_meals" to "meals", "rem_water" to "water", "rem_planned" to "planned", "rem_workout" to "workout")
+                val timeKeys = listOf("rem_ws" to "water_start", "rem_we" to "water_end", "rem_pt" to "plan_time", "rem_wt" to "workout_time", "rem_et" to "evening")
+                val old = buildJsonObject {
+                    boolKeys.forEach { (k, _) -> put(k, tokens.long(k)) }
+                    timeKeys.forEach { (k, _) -> put(k, tokens.long(k)) }
+                }
+                var changed = false
+                boolKeys.forEach { (k, jk) ->
+                    ((j[jk] as? JsonPrimitive)?.booleanOrNull)?.let { tokens.put(k, if (it) 1L else 0L); changed = true }
+                }
+                timeKeys.forEach { (k, jk) -> hhmm(j[jk].str())?.let { tokens.put(k, it.toLong()); changed = true } }
+                if (changed) {
+                    runCatching { com.example.healthcoach.notify.Reminders.reschedule(ctx) }
+                    notes += ctx.getString(R.string.data_coach_reminders_updated)
+                    runCatching { ActionLog.add(tokens, "reminder", notes.last(), buildJsonObject { put("old", old) }) }
+                }
+            }
+            reply = reply.replace(m.value, "")
+        }
+        for (m in fastTag.findAll(raw)) {
+            obj(m.groupValues[1])?.let { j ->
+                when (j["action"].str()?.lowercase()) {
+                    "start" -> {
+                        val active = runCatching { dao.activeFastNow() }.getOrNull()
+                        if (active != null) {
+                            notes += ctx.getString(R.string.data_coach_fast_already)
+                        } else {
+                            val goalMin = (j.i("goalMin") ?: tokens.long("fast_goal").toInt().takeIf { it in 600..1440 } ?: 960).coerceIn(600, 1440)
+                            val id = dao.addFast(Fast(startTs = System.currentTimeMillis(), goalMin = goalMin))
+                            runCatching { ActionLog.add(tokens, "fast_started", "$goalMin", buildJsonObject { put("id", id) }) }
+                            notes += ctx.getString(R.string.data_coach_fast_started, goalMin)
+                        }
+                    }
+                    "end" -> {
+                        val active = runCatching { dao.activeFastNow() }.getOrNull()
+                        if (active != null) {
+                            dao.endFast(active.id, System.currentTimeMillis())
+                            runCatching {
+                                ActionLog.add(tokens, "fast_ended", "fast", buildJsonObject {
+                                    put("old", buildJsonObject {
+                                        put("id", active.id); put("startTs", active.startTs); put("goalMin", active.goalMin)
+                                    })
+                                })
+                            }
+                            notes += ctx.getString(R.string.data_coach_fast_ended)
+                        } else notes += ctx.getString(R.string.data_coach_fast_none)
+                    }
+                }
+            }
+            reply = reply.replace(m.value, "")
+        }
+        for (m in measureTag.findAll(raw)) {
+            obj(m.groupValues[1])?.let { j ->
+                fun cm(k: String): Double = (j[k]?.dbl() ?: 0.0).takeIf { it in 20.0..300.0 } ?: 0.0
+                val waist = cm("waist"); val hip = cm("hip"); val chest = cm("chest"); val neck = cm("neck"); val arm = cm("arm")
+                if (waist > 0 || hip > 0 || chest > 0 || neck > 0 || arm > 0) {
+                    val date = AiActions.resolveDate(j["date"].str(), today, today, 0)
+                    val ts = if (date == today) System.currentTimeMillis()
+                    else date.atTime(12, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+                    val id = dao.addMeasurement(Measurement(date = date.toString(), ts = ts, waistCm = waist, hipCm = hip, chestCm = chest, neckCm = neck, armCm = arm))
+                    runCatching { ActionLog.add(tokens, "measurement_added", date.toString(), buildJsonObject { put("id", id) }) }
+                    notes += ctx.getString(R.string.data_coach_measurement_added, date.toString())
                 }
             }
             reply = reply.replace(m.value, "")
@@ -656,7 +1035,10 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
     /** Removes action tags (also an unfinished one at the end) so they never show up while streaming. */
     fun stripTags(s: String): String =
         s.replace(
-            Regex("<(dish|item|food|edit_food|delete_food|set_targets|water|workout|edit_workout|delete_workout|weight)>.*?(</\\1>|$)", RegexOption.DOT_MATCHES_ALL),
+            Regex(
+                "<(dish|item|food|edit_food|delete_food|set_targets|water|workout|edit_workout|delete_workout|weight|set_goals|favorite|template|routine|meal_plan|shopping|reminder|fasting|measurement)>.*?(</\\1>|$)",
+                RegexOption.DOT_MATCHES_ALL
+            ),
             ""
         ).trimEnd()
 
@@ -725,7 +1107,7 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
      */
     suspend fun reply(
         threadId: Long, context: String, meal: String?, style: String, onDelta: ((String) -> Unit)? = null,
-        dateOverride: String? = null, onItems: ((List<FoodMatch>) -> Unit)? = null
+        dateOverride: String? = null, onItems: ((List<FoodMatch>) -> Unit)? = null, actionsAllowed: Boolean = true
     ): String? {
         if (cfg().apiKey.isBlank()) {
             storeError(threadId, context, ctx.getString(R.string.data_ai_no_key_short))
@@ -757,7 +1139,7 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
                 put("messages", buildJsonArray {
                     add(buildJsonObject {
                         put("role", "system")
-                        put("content", buildSystemPrompt(context, meal, style = style, memory = memory, dateOverride = overrideDate))
+                        put("content", buildSystemPrompt(context, meal, actions = actionsAllowed, style = style, memory = memory, dateOverride = overrideDate))
                     })
                     history.forEach { m ->
                         val isLast = m === last
@@ -810,7 +1192,7 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
                 completion(payload) // endpoint without SSE support
             }
             val defaultDate = runCatching { LocalDate.parse(overrideDate.orEmpty()) }.getOrNull() ?: LocalDate.now()
-            val text = applyActions(raw, last?.content.orEmpty(), meal, defaultDate = defaultDate, onItems = onItems)
+            val text = applyActions(raw, last?.content.orEmpty(), meal, defaultDate = defaultDate, onItems = onItems, allowActions = actionsAllowed)
             dao.addChat(Chat(role = "assistant", content = text, ts = System.currentTimeMillis(), context = context, threadId = threadId))
             text
         } catch (e: CancellationException) {

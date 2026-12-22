@@ -248,4 +248,9 @@
     <string name="nut_balance_goal_low">Limit %1$s · %2$d/%3$d days within</string>
     <string name="nut_balance_prev">previous Ø %1$s</string>
     <string name="nut_balance_empty">No values for this period yet.</string>
+    <string name="scan_manual_hint">Camera not working or barcode damaged? Enter the number below the barcode.</string>
+    <string name="scan_manual_entry">Barcode number</string>
+    <string name="scan_manual_confirm">Use code</string>
+    <string name="scan_invalid_code">Enter 8 to 14 digits.</string>
+    <string name="weight_muscle_optional">Muscle mass in kg (optional)</string>
 </resources>

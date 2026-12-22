@@ -118,6 +118,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private var pendingRestore: Pair<Uri, Boolean>? = null
 
     // ---- coach ----
+    /** "copilot" = may propose and execute actions; "chat" = answers only, never writes data. */
+    val coachMode = MutableStateFlow(tokens.str("coach_mode")?.takeIf { it in setOf("copilot", "chat") } ?: "copilot")
+    /** Local audit log of AI-executed mutations (newest last). */
+    val aiActions = MutableStateFlow(ActionLog.list(tokens))
+    /** Proactive suggestions: 0 = off, 1 = suggest (default), 2 = suggest + quick actions. */
+    val autopilot = MutableStateFlow(tokens.long("autopilot").toInt().let { if (it in 0..2) it else 1 })
+    private fun refreshAiActions() { aiActions.value = ActionLog.list(tokens) }
+    fun setCoachMode(m: String) { if (m !in setOf("copilot", "chat")) return; coachMode.value = m; tokens.put("coach_mode", m) }
+    fun saveAutopilot(v: Int) { val c = v.coerceIn(0, 2); autopilot.value = c; tokens.put("autopilot", c.toLong()) }
+    fun saveCoachFacts(s: String) {
+        tokens.put("coach_facts", s.trim().take(2000))
+        messages.tryEmit(ctx.getString(R.string.data_memory_saved))
+    }
     val coachContext = MutableStateFlow("general")
     val activeThread = MutableStateFlow(0L)
     val threads = coachContext.flatMapLatest { dao.threads(it) }.state(emptyList())
@@ -446,9 +459,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         if (gen == replyGen) streaming.value = clean
                     },
                     dateOverride,
-                    onItems = { items -> if (gen == replyGen) pendingItems.value = items }
+                    onItems = { items -> if (gen == replyGen) pendingItems.value = items },
+                    actionsAllowed = coachMode.value != "chat"
                 )
-                if (gen == replyGen) targets.value = readTargets() // the coach may have changed targets
+                if (gen == replyGen) {
+                    targets.value = readTargets() // the coach may have changed targets or goals
+                    waterGoal.value = waterGoalMl(ctx); stepGoal.value = stepGoalSteps(ctx)
+                    sleepGoal.value = sleepGoalMinutes(ctx); workoutGoal.value = workoutGoalSessions(ctx)
+                    weightGoal.value = readWeightGoal(); fastGoalMin.value = readFastGoal()
+                    refreshAiActions()
+                }
             } catch (e: CancellationException) {
                 // Keep the partial text in the thread it belongs to and make it retryable.
                 if (threadId != 0L && prepared) withContext(NonCancellable) {
@@ -731,6 +751,45 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { dao.activeFastNow()?.let { FastReminder.schedule(ctx, it.copy(goalMin = v)) } }
     }
     fun deleteFast(f: Fast) = viewModelScope.launch { dao.deleteFast(f.id) }
+
+    // quick commands + AI action undo
+    /** Routes simple one-line commands ("250 ml water", "weight 82.5") locally without an AI call. */
+    fun runQuickCommand(input: String): Boolean {
+        val cmd = QuickCommand.parse(input)
+        return when (cmd.route) {
+            "water" -> {
+                viewModelScope.launch {
+                    Repo.addWater(ctx, cmd.amount, LocalDate.now().toString())
+                    messages.tryEmit(ctx.getString(R.string.data_quick_water_logged, cmd.amount))
+                }
+                true
+            }
+            "weight" -> { addWeight(cmd.kgValue, null); true }
+            "empty" -> true
+            else -> false
+        }
+    }
+    /** Reverses the newest undoable AI action and refreshes all goal/flow state. */
+    fun undoLastAiAction() = viewModelScope.launch {
+        val msg = ActionUndo.undoLast(ctx, tokens)
+        refreshAiActions()
+        messages.tryEmit(msg ?: ctx.getString(R.string.data_undo_nothing))
+        targets.value = readTargets()
+        waterGoal.value = waterGoalMl(ctx); stepGoal.value = stepGoalSteps(ctx)
+        sleepGoal.value = sleepGoalMinutes(ctx); workoutGoal.value = workoutGoalSessions(ctx)
+        weightGoal.value = readWeightGoal(); fastGoalMin.value = readFastGoal()
+        dataEpoch.value++
+    }
+    fun clearAiActionLog() {
+        ActionLog.clear(tokens)
+        refreshAiActions()
+        messages.tryEmit(ctx.getString(R.string.data_actions_cleared))
+    }
+    /** Sends a proactive suggestion prompt in the general coach thread. */
+    fun askCoach(prompt: String) {
+        if (coachContext.value != "general") setCoachContext("general")
+        send(prompt)
+    }
 
     // water
     fun addWater(ml: Int) = viewModelScope.launch { Repo.addWater(ctx, ml, selectedDate.value.toString()) }
@@ -1482,8 +1541,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     // ---- body ----
-    fun addWeight(kg: Double, fatPct: Double?) = viewModelScope.launch {
-        dao.upsertBody(listOf(Body(System.currentTimeMillis(), kg, fatPct, null)))
+    fun addWeight(kg: Double, fatPct: Double?, muscleKg: Double? = null) = viewModelScope.launch {
+        dao.upsertBody(listOf(Body(System.currentTimeMillis(), kg, fatPct, muscleKg)))
         messages.tryEmit(ctx.getString(R.string.data_weight_saved))
     }
 

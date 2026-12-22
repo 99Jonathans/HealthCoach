@@ -66,14 +66,16 @@ fun sleepConsistency(days: List<Daily>, nights: Int = 14): Int? {
 }
 
 /** Simple correlation: training minutes per day after 7h+ sleep vs after under 7h (last 30 days). Null when data is thin. */
-fun sleepTrainingInsight(ctx: Context, days: List<Daily>, workouts: List<Workout>, windowDays: Int = 30): String? {
+fun sleepTrainingInsight(
+    ctx: Context, days: List<Daily>, workouts: List<Workout>, windowDays: Int = 30, goodSleepMin: Long = 420
+): String? {
     val from = LocalDate.now().minusDays(windowDays.toLong()).toString()
     val training = workouts.filter { it.date >= from }
     if (training.isEmpty()) return null
     val minutes = training.groupBy { it.date }.mapValues { (_, l) -> l.sumOf { it.durationMin } }
     val slept = days.filter { it.date >= from && it.sleepMin > 0 }
-    val good = slept.filter { it.sleepMin >= 420 }.map { minutes[it.date] ?: 0 }
-    val poor = slept.filter { it.sleepMin < 420 }.map { minutes[it.date] ?: 0 }
+    val good = slept.filter { it.sleepMin >= goodSleepMin }.map { minutes[it.date] ?: 0 }
+    val poor = slept.filter { it.sleepMin < goodSleepMin }.map { minutes[it.date] ?: 0 }
     if (good.size < 5 || poor.size < 3) return null
     val diff = good.average() - poor.average()
     return when {

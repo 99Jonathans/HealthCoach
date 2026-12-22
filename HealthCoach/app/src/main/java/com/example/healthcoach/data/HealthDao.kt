@@ -156,6 +156,10 @@ interface HealthDao {
     @Insert suspend fun addCachedProduct(p: CachedProduct): Long
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun restoreCachedProducts(l: List<CachedProduct>)
     @Query("SELECT * FROM product_cache ORDER BY lastUsedTs DESC") suspend fun allCachedProducts(): List<CachedProduct>
+    @Query("DELETE FROM product_cache WHERE id = :id") suspend fun deleteCachedProduct(id: Long)
+    @Query("DELETE FROM product_cache") suspend fun clearCachedProducts()
+    @Query("SELECT * FROM body WHERE ts = :ts") suspend fun bodyAt(ts: Long): Body?
+    @Query("DELETE FROM body WHERE ts = :ts") suspend fun deleteBody(ts: Long)
     @Query("SELECT * FROM product_cache ORDER BY lastUsedTs DESC") fun cachedProducts(): Flow<List<CachedProduct>>
 
     // ---- backup / restore ----

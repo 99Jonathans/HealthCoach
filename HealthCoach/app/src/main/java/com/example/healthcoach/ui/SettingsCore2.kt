@@ -177,6 +177,17 @@ fun HelpAboutCard(vm: MainViewModel) {
             vm.resetOnboarding()
             android.widget.Toast.makeText(ctx, ctx.getString(R.string.set_about_done), android.widget.Toast.LENGTH_SHORT).show()
         }, Modifier.fillMaxWidth()) { Text(stringResource(R.string.set_about_replay)) }
+        // Android 13+: jump to the system per-app language screen (English/German follow the app language).
+        if (android.os.Build.VERSION.SDK_INT >= 33) {
+            OutlinedButton(onClick = {
+                runCatching {
+                    ctx.startActivity(
+                        android.content.Intent("android.settings.APP_LOCALE_SETTINGS", android.net.Uri.parse("package:${ctx.packageName}"))
+                    )
+                }.onFailure { openAppSettings(ctx) }
+            }, Modifier.fillMaxWidth()) { Text(stringResource(R.string.set_app_language)) }
+            Text(stringResource(R.string.set_app_language_note), color = Muted, fontSize = 11.sp)
+        }
         Text(stringResource(R.string.set_about_licenses), color = Muted, fontSize = 10.sp)
     }
 }

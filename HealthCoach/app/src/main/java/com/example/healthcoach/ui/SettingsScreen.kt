@@ -35,7 +35,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.healthcoach.BuildConfig
 import com.example.healthcoach.MainViewModel
 import com.example.healthcoach.R
+import android.app.AlarmManager
 import com.example.healthcoach.data.AiConfig
+import com.example.healthcoach.data.AppDb
 import com.example.healthcoach.data.Tokens
 import com.example.healthcoach.sync.HealthConnectSource
 import com.example.healthcoach.widget.HealthWidgetReceiver
@@ -129,7 +131,12 @@ fun SettingsScreen(vm: MainViewModel) {
             }
         }
         item { ExportCard() }
+        item { WebLookupCard() }
+        item { CachedProductsCard() }
         item { GoalsCard(vm) }
+        item { AutopilotCard(vm) }
+        item { CoachMemoryCard(vm) }
+        item { AiActionsCard(vm) }
         item { ReminderCard(vm) }
         item { BackupCard(vm) }
         item { WipeCard(vm) }
@@ -274,6 +281,17 @@ private fun DiagnosticsCard(vm: MainViewModel) {
         ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
     }.getOrDefault(false)
     val aiReady = AiConfig.read(ctx).hasKey
+    val fallbackPrefs = remember(refresh) {
+        runCatching {
+            val dir = ctx.applicationInfo.dataDir + "/shared_prefs"
+            java.io.File(dir, "secure_prefs_fallback.xml").exists() && !java.io.File(dir, "secure_prefs.xml").exists()
+        }.getOrDefault(false)
+    }
+    val exactOk = remember(refresh) {
+        if (Build.VERSION.SDK_INT < 31) true else runCatching {
+            (ctx.getSystemService(Context.ALARM_SERVICE) as AlarmManager).canScheduleExactAlarms()
+        }.getOrDefault(false)
+    }
     val hcLine = when {
         !c.hcAvailable -> stringResource(R.string.set_diag_hc_unavailable)
         c.hc -> stringResource(R.string.set_diag_hc_connected)
@@ -290,6 +308,26 @@ private fun DiagnosticsCard(vm: MainViewModel) {
         Text(stringResource(if (notificationsOn) R.string.set_diag_notifications_on else R.string.set_diag_notifications_off), fontSize = 12.sp)
         Text(stringResource(if (folder != null) R.string.set_diag_folder_set else R.string.set_diag_folder_not_set), fontSize = 12.sp)
         if (folder != null && folderLast != null) Text(stringResource(R.string.set_diag_folder_last, folderLast), fontSize = 11.sp, color = Muted)
+        Text(stringResource(R.string.set_diag_db, AppDb.VERSION), fontSize = 12.sp)
+        Text(
+            stringResource(if (fallbackPrefs) R.string.set_diag_prefs_fallback else R.string.set_diag_prefs_encrypted),
+            fontSize = 12.sp, color = if (fallbackPrefs) Warn else Muted
+        )
+        Text(
+            stringResource(if (exactOk) R.string.set_diag_exact_ok else R.string.set_diag_exact_off),
+            fontSize = 12.sp, color = if (exactOk) Muted else Warn
+        )
+        if (!exactOk && Build.VERSION.SDK_INT >= 31) {
+            TextButton(
+                onClick = {
+                    runCatching {
+                        ctx.startActivity(
+                            Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:${ctx.packageName}"))
+                        )
+                    }
+                }, contentPadding = PaddingValues(0.dp)
+            ) { Text(stringResource(R.string.set_diag_exact_fix), fontSize = 12.sp) }
+        }
     }
 }
 

@@ -355,7 +355,7 @@ fun HealthScreen(vm: MainViewModel, onAskCoach: () -> Unit, onOpenSettings: () -
     }
     val debt = remember(daily, sleepGoal) { sleepDebtMin(daily, need = sleepGoal.toLong()) }
     val consistency = remember(daily) { sleepConsistency(daily) }
-    val insight = remember(daily, workouts, ctx) { sleepTrainingInsight(ctx, daily, workouts) }
+    val insight = remember(daily, workouts, ctx, sleepGoal) { sleepTrainingInsight(ctx, daily, workouts, goodSleepMin = sleepGoal.toLong()) }
     val trend = remember(body, weightGoal) { weightTrend(body, weightGoal, System.currentTimeMillis()) }
 
     LazyColumn(
@@ -715,7 +715,7 @@ fun HealthScreen(vm: MainViewModel, onAskCoach: () -> Unit, onOpenSettings: () -
         item { TargetCalculatorCard(vm) }
     }
 
-    if (showWeight) WeightDialog(onDismiss = { showWeight = false }) { kg, fat -> vm.addWeight(kg, fat) }
+    if (showWeight) WeightDialog(onDismiss = { showWeight = false }) { kg, fat, muscle -> vm.addWeight(kg, fat, muscle) }
     if (showGoal) WeightGoalDialog(weightGoal, onDismiss = { showGoal = false }) { kg -> vm.saveWeightGoal(kg) }
     if (showHeight) {
         var v by remember { mutableStateOf(heightCm?.toString() ?: "") }

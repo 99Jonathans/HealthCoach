@@ -1,0 +1,97 @@
+package com.example.healthcoach.data
+
+import android.content.Context
+import com.example.healthcoach.R
+import com.example.healthcoach.ui.readiness
+import com.example.healthcoach.ui.sleepDebtMin
+import java.time.DayOfWeek
+import java.time.LocalDate
+import kotlin.math.roundToInt
+
+/**
+ * One proactive suggestion for the Today tab. Built from local heuristics only (no API call, works offline).
+ * [kind] = "water" (one-tap [waterMl]) or "coach" (opens the coach with [prompt] pre-sent).
+ */
+data class ProactiveSuggestion(
+    val id: String, val title: String, val text: String, val prompt: String = "", val kind: String = "coach",
+    val waterMl: Int = 0
+)
+
+/**
+ * Builds up to three actionable suggestions from today's data.
+ * [autopilot] = 0 turns suggestions off, 1 (default) = suggest, 2 = suggest + quick actions (same cards, water one-tap).
+ */
+fun buildProactiveSuggestions(
+    ctx: Context, daily: List<Daily>, workouts: List<Workout>, foodToday: List<Food>,
+    waterToday: Int, waterGoal: Int, targets: com.example.healthcoach.Targets,
+    hour: Int, today: LocalDate = LocalDate.now(), sleepGoalMin: Long = 480, autopilot: Int = 1
+): List<ProactiveSuggestion> {
+    if (autopilot <= 0) return emptyList()
+    val out = mutableListOf<ProactiveSuggestion>()
+    val todayStr = today.toString()
+    val eaten = foodToday.filter { !it.planned }
+    val kcal = eaten.sumOf { it.kcal }
+    val protein = eaten.sumOf { it.protein }
+    val fresh = daily.firstOrNull { it.sleepMin > 0 && it.date == todayStr || it.date == today.minusDays(1).toString() && it.sleepMin > 0 }
+
+    // 1) Pre-workout readiness check: planned workout today but readiness is low.
+    val todaysWorkouts = workouts.filter { it.date == todayStr }
+    if (hour in 5..21 && todaysWorkouts.isNotEmpty() && fresh != null) {
+        val r = runCatching { readiness(ctx, daily, workouts, sleepGoalMin) }.getOrNull()
+        if (r != null && r.score < 55) {
+            val name = todaysWorkouts.first().name
+            out += ProactiveSuggestion(
+                id = "readiness", title = ctx.getString(R.string.data_proactive_readiness_title),
+                text = ctx.getString(R.string.data_proactive_readiness_text, r.score, name),
+                prompt = "My readiness is ${r.score}/100 and I have \"$name\" planned today. Suggest a deload, a lighter session or rest, and adjust my plan."
+            )
+        }
+    }
+
+    // 2) Hydration gap in the second half of the day.
+    if (hour in 10..21 && waterGoal > 0 && waterToday < waterGoal) {
+        val remaining = waterGoal - waterToday
+        if (remaining >= waterGoal / 3 && waterToday < waterGoal * 0.65) {
+            val add = ((remaining.coerceAtMost(500) / 50) * 50).coerceAtLeast(100)
+            out += ProactiveSuggestion(
+                id = "water", title = ctx.getString(R.string.data_proactive_water_title),
+                text = ctx.getString(R.string.data_proactive_water_text, remaining, add),
+                prompt = "I still need $remaining ml of water today. Give me one short tip to hit it.",
+                kind = "water", waterMl = add
+            )
+        }
+    }
+
+    // 3) Midday/evening calorie & protein gap.
+    if (hour in 14..21 && targets.kcal > 0 && kcal < targets.kcal * 0.6) {
+        val rem = targets.kcal - kcal
+        val pRem = (targets.protein - protein).coerceAtLeast(0)
+        out += ProactiveSuggestion(
+            id = "gap", title = ctx.getString(R.string.data_proactive_gap_title),
+            text = ctx.getString(R.string.data_proactive_gap_text, rem, pRem),
+            prompt = "I have $rem kcal and $pRem g protein left today. Suggest 2-3 quick foods that fit my remaining macros."
+        )
+    }
+
+    // 4) Sleep debt warning.
+    if (hour in 9..21) {
+        val debt = sleepDebtMin(daily, need = sleepGoalMin)
+        if (debt >= 180) {
+            out += ProactiveSuggestion(
+                id = "sleep", title = ctx.getString(R.string.data_proactive_sleep_title),
+                text = ctx.getString(R.string.data_proactive_sleep_text, (debt / 60.0).let { String.format(java.util.Locale.getDefault(), "%.1f", it) }),
+                prompt = "My sleep debt over the recent nights is about ${debt / 60} h. Give me a practical plan for tonight."
+            )
+        }
+    }
+
+    // 5) Sunday evening auto-review offer.
+    if (today.dayOfWeek == DayOfWeek.SUNDAY && hour >= 17) {
+        out += ProactiveSuggestion(
+            id = "weekly", title = ctx.getString(R.string.data_proactive_review_title),
+            text = ctx.getString(R.string.data_proactive_review_text),
+            prompt = "Give me my weekly review with 3 actions for next week."
+        )
+    }
+    return out.take(3)
+}

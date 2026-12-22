@@ -11,16 +11,16 @@ Pflege-Regel: Bei jeder Änderung am Code wird diese Datei im selben Arbeitsschr
 | Feld | Wert |
 |---|---|
 | Branch | `feature/daily-companion-v2` |
-| Letzter Code-Commit | `3e2c5cc` — "Use plural messages for single AI products" (2026-12-22); dieses Dokument folgt im Doku-Commit |
-| Working Tree | clean (`git status --short` leer nach dem Doku-Commit) |
+| Letzter Code-Commit | Phase 1: `11d97e3`; v1.5 (Phasen 2–4 + Doku) im anschließenden Commit auf `feature/daily-companion-v2` |
+| Working Tree | clean nach dem v1.5-Commit (Phase 1–4 + Doku) |
 | Package / Namespace | `com.example.healthcoach` |
 | Application-ID | `com.example.healthcoach` (auch Release; lt. README unverändert) |
-| App-Version | `versionName "1.4"`, `versionCode 5` |
+| App-Version | `versionName "1.5"`, `versionCode 6` |
 | Room | Version 14, 18 Entities, `exportSchema = true` (Schema `app/schemas/com.example.healthcoach.data.AppDb/14.json`), `fallbackToDestructiveMigrationFrom(1)` (nur v1 darf verworfen werden; v2+ migrieren schrittweise) |
 | minSdk / targetSdk / compileSdk | 28 / 35 / 35 |
 | Kotlin / Compose / AGP / KSP / Gradle | Kotlin 2.0.21, Compose-Plugin 2.0.21, Compose BOM 2024.10.01, AGP 8.7.3, KSP 2.0.21-1.0.28, Gradle Wrapper 8.9 |
 | Java | 17 (CompileOptions/JavaVersion.VERSION_17) |
-| Build-Status (letzter verifizierter Lauf) | Nach Phase 1: `:app:assembleDebug :app:testDebugUnitTest` grün, 281 Tests, 0 Fehler (Debug); Release-Test folgt in Phase 5; Emulator-Tests mit lokalem Mock-KI-Server (Stand Phase 0) bestanden, keine Debug-Hooks im Repo |
+| Build-Status (letzter verifizierter Lauf) | v1.5: `:app:assembleDebug :app:test` grün, **309 Tests je Variante (Debug + Release), 49 Klassen, 0 Fehler**; Emulator-Tests mit lokalem Mock-KI-Server (Stand Phase 0) bestanden, keine Debug-Hooks im Repo |
 | Test-Framework | JUnit 4.13.2, Robolectric 4.14.1, androidx.test:core 1.6.1, room-testing 2.6.1, coroutines-test 1.9.0 |
 | Sprache | App-UI Englisch (`values/`) + Deutsch (`values-de/`), folgt Systemsprache; KI-Prompts fest englisch, Antwortsprache = App-Sprache (Sprachcode `de` → Deutsch, sonst Englisch), unabhängig von Nutzernachricht/Historie, Mischsprachen verboten |
 
@@ -40,6 +40,37 @@ Pflege-Regel: Bei jeder Änderung am Code wird diese Datei im selben Arbeitsschr
 
 ---
 
+## 1c) PHASE 2 — FUNKTIONSROBUSTHEIT (umgesetzt)
+
+- **Open Food Facts** (`OpenFoodFacts.kt`, `Http.kt`): neuer `HttpError(code, body, retryAfterSec)`; OFF mit In-Memory-LRU-Cache (5 Min, Barcode + Suche), Retry bei 429/5xx mit `Retry-After` (auf 5 s gekappt) oder Backoff 0,7 s/1,4 s, User-Agent `HealthCoach/1.5 (Android; personal health app)`, Test-Seams (`fetcher`, `sleeper`, `nowMs`, `resetHooks()`), 404/Status≠1 werden als NONE gecacht. Tests: `OpenFoodFactsTest` (6).
+- **Barcode-Scanner**: manuelle Nummerneingabe als Fallback (8–14 Ziffern) mit Validierungshinweis.
+- **Web-Produktsuche**: Schalter `web_lookup` (Default an) in Settings (`WebLookupCard`); bei aus nur OFF/Verlauf/Cache/Schätzung.
+- **Gemerkte Produkte**: Settings-Karte `CachedProductsCard` (Liste, einzeln löschen, alle löschen); DAO `deleteCachedProduct`, `clearCachedProducts`.
+- **Rezepte**: `recipeJsonLdText(html)` parst schema.org `Recipe` aus `application/ld+json` (Einzelobjekt, Array, `@graph`, `@type`-Array, `HowToStep`/`HowToSection`, String- oder Array-Zutaten/Schritte); `RecipeWeb.fetchText` nutzt JSON-LD bevorzugt, HTML-Text als Fallback, Mindestlänge 40.
+- **Gewicht/Muskelmasse**: `WeightDialog` mit optionalem Muskelmasse-Feld (5–100 kg); `MainViewModel.addWeight(kg, fatPct?, muscleKg?)`; `HealthConnectSource.syncBody` erhält vorhandene Muskelmasse (und Körperfett) beim selben Zeitstempel über `dao.bodyAt(ts)`; `dao.deleteBody(ts)` für Undo.
+- **Schlafziel**: `sleepTrainingInsight(..., goodSleepMin)` nutzt das Nutzer-Schlafziel statt fixer 7 h; Aufruf in `HealthScreen` mit `sleepGoal`.
+- **Planned-Semantik**: `recentFoods`/`foodDays`/`copyYesterday` schließen `planned=true` bereits aus (Tests in `DataSafetyTest`).
+
+## 1d) PHASE 3 — CO-PILOT (umgesetzt)
+
+- **Chat- vs Co-pilot-Modus**: `coachMode` (`copilot` Default, `chat`), Toggle in `ChatScreen`; `Coach.reply(..., actionsAllowed)` → im Chat-Modus `buildSystemPrompt(actions=false)` und `applyActions(allowActions=false)` (entfernt nur Tag-Syntax, keine DB-Writes). Token `coach_mode` in Backup-STRING_SETTINGS.
+- **ActionEngine-Erweiterung in `Coach.applyActions`**: neue Tags `<set_goals>` (water 500–10000, steps 1000–50000, sleep 300–720, workouts 1–14, weight 20–400 kg→`weight_goal*10`, fast 600–1440), `<favorite>` (anlegen/löschen per id/Name, Duplikatschutz), `<template>` (Items → `encodeItems`), `<routine>`, `<meal_plan>` (servingsX100, Datum bis +30 Tage), `<shopping>` (Items, done, clear_done, Duplikatschutz offener Einträge), `<reminder>` (Schalter + HH:MM-Zeiten, `Reminders.reschedule`), `<fasting>` (start/end, aktives Fasten), `<measurement>` (waist/hip/chest/neck/arm 20–300 cm). Alle Handler validieren, clamps und schreiben lokalisierte Notizen; `stripTags` umfasst alle 20 Tags; Prompt enthält MULTI-STEP-PLANS-Hinweis + neue Tag-Doku.
+- **Audit/Undo**: neues `data/ActionLog.kt` mit `ActionRecord(ts, kind, summary, payload, undoable)`, max. 30 Einträge in Tokens `ai_action_log` (manuelles JSON, kein Serialization-Plugin nötig); `ActionUndo.undoLast(ctx, tokens)` für food_added/deleted/edited, water_added, workout_added/deleted/edited, weight_added, targets, goals, reminder, favorite_added/deleted, template_added/deleted, routine_added/deleted, plan_added/deleted, shopping_added/done/cleared, measurement_added, fast_started/ended (lokalisiertes `data_undo_done`). Settings-Karte `AiActionsCard` mit Verlauf, „Letzte rückgängig", „Verlauf löschen"; `MainViewModel.undoLastAiAction()` lädt Ziele/Goals/Flows neu.
+- **Proaktive Vorschläge**: neues `data/Proactive.kt` `buildProactiveSuggestions(ctx, daily, workouts, foodToday, waterToday, waterGoal, targets, hour, today, sleepGoalMin, autopilot)`: Readiness-Check bei geplantem Workout (Score <55), Trink-Lücke (10–21 Uhr, Rest ≥1/3 Ziel), Makro-Lücke (14–21 Uhr, <60 % kcal), Schlafschuld (≥180 Min), Sonntagabend-Wochenrückblick; max. 3; `autopilot=0` → leer; rein lokal. Today-Karte `Co-pilot suggestions` mit +ml-Button (`addWaterToday`) und „Coach fragen" (`askCoach` → Wechsel zu General-Thread + send). Einstellung `AutopilotCard` (Aus/Vorschlagen/Schnellaktionen, Default 1).
+- **Langzeitgedächtnis & Kontext**: Token `coach_facts` (editierbar in `CoachMemoryCard`), im Prompt als `KNOWN ABOUT THE USER`; Prompt enthält jetzt auch `FASTING`, `GOALS` (inkl. Gewichtsziel), `MEAL PLAN` (heute..+3 Tage mit #id), `SHOPPING LIST` (offene Einträge). `coach_facts`, `coach_mode` in Backup-STRING_SETTINGS, `autopilot`, `web_lookup` in LONG_SETTINGS.
+- **Quick Commands**: neues `data/QuickCommand.kt` (`parse(input, today)` → route water/weight/coach/empty); Wasser: „250 ml water", „water 300", „+500ml", bare 50–5000; Gewicht: „weight 82.5", „82,5 kg", „82.5"; Intents „plan tomorrow/my day", „weekly review", „monthly review" und Satz-Notation „bench 80x8" → Coach-Prompt; in `ChatScreen` vor `vm.send` lokal via `vm.runQuickCommand` (Wasser heute, Gewicht heute). Tests: `QuickCommandTest` (3).
+- **Chat-Testmodus & Prompts**: Tests `CoachV2Test` (10): Chat-Modus ohne Writes, set_goals/clamps/Undo, favorite, template/routine/plan/shopping/measurement + Undo, fasting start/end + Undo, reminders + Undo, Multi-Step-Batch, Prompt-Kontext (Memory, Goals, Plan, Shopping, Fasting), Log-Limit 30/Clear. `ProactiveTest` (5).
+
+## 1e) PHASE 4 — FEATURES & POLISH (umgesetzt)
+
+- **Diagnostics** (`SettingsScreen.DiagnosticsCard`): Datenbank-Schema `AppDb.VERSION` (14), Warnung bei einfachem `secure_prefs_fallback` statt verschlüsseltem Store, Status exakter Alarme (`AlarmManager.canScheduleExactAlarms`, Android 12+) mit Button zu `ACTION_REQUEST_SCHEDULE_EXACT_ALARM`.
+- **App-Sprache**: Button in `HelpAboutCard` (Android 13+) öffnet `android.settings.APP_LOCALE_SETTINGS` für die App; Fallback App-Details.
+- **Adaptive Ziele** bleiben wie in v1.4 auf Today verdrahtet (`AdaptiveTargetCard`, `adapt_until`).
+- **Version**: `versionName 1.5`, `versionCode 6`; `CHANGELOG.md` neu; README/PRIVACY aktualisiert.
+- **Bewusst nicht in v1.5** (dokumentiert in CHANGELOG/README): Provider-Tool-Calling (Tags bleiben Protokoll), Hintergrund-Push für proaktive Karten, 3-s-Auto-Apply, Medikamenten-Erinnerungen, Mikronährstoff-Tracking, 1RM-/Plate-Rechner-UI, HR-Zonen, Schlaf-Regelmäßigkeits-Chart, In-App-Sprachumschalter.
+
+---
+
 ## 2) DATEIBAUM
 
 ### Projektroot / Gradle / Doku
@@ -47,7 +78,7 @@ Pflege-Regel: Bei jeder Änderung am Code wird diese Datei im selben Arbeitsschr
 - `build.gradle.kts` — Plugin-Deklarationen (Android Application 8.7.3, Kotlin Android 2.0.21, Compose-Plugin 2.0.21, KSP 2.0.21-1.0.28, `apply false`).
 - `gradle.properties` — AndroidX/JVM-Flags (u. a. `android.useAndroidX=true`, `org.gradle.jvmargs`).
 - `local.properties.example` — Vorlage der Build-Keys (nur Namen in Abschnitt 4).
-- `README.md` — Nutzer-/Entwicklerdoku (Features 1.2–1.4, Real-Device-Checkliste, bekannte Grenzen).
+- `README.md` — Nutzer-/Entwicklerdoku (Features 1.2–1.5, Real-Device-Checkliste Poco F8 Ultra/HyperOS, bekannte Grenzen); `CHANGELOG.md` — v1.5-Änderungen.
 - `PRIVACY.md` — Datenschutzhinweise (lokale Daten, Health Connect, KI-Provider, Backups).
 - `app/build.gradle.kts` — App-Modul: SDK-Versionen, BuildConfig-Felder aus `local.properties`, Dependencies, Release-Signing aus Env-Variablen.
 - `app/proguard-rules.pro` — ProGuard-Regeln (Release).
@@ -55,7 +86,7 @@ Pflege-Regel: Bei jeder Änderung am Code wird diese Datei im selben Arbeitsschr
 
 ### data/ (Kernlogik, Persistenz, Import/Export)
 - `Entities.kt` — 18 Room-@Entity-Dataclasses (alle Tabellen).
-- `AppDb.kt` — Room-Datenbank (v13), 11 Migrationen 2→13, `fallbackToDestructiveMigration`.
+- `AppDb.kt` — Room-Datenbank (v14, `exportSchema = true`, `AppDb.VERSION = 14`), 12 Migrationen 2→14 inkl. `MIGRATION_13_14` (Indizes, `IF NOT EXISTS`), `fallbackToDestructiveMigrationFrom(1)`.
 - `HealthDao.kt` — ein DAO mit allen SQL-Queries/Inserts/Deletes.
 - `Tokens.kt` — verschlüsselter Key-Value-Store (`EncryptedSharedPreferences` „secure_prefs", Fallback `secure_prefs_fallback`).
 - `Repo.kt` — zentraler Schreibpfad für Food/Water (DB + Health-Connect-Export + Widget-Refresh), `syncDish`, `addMatches`; Default-Goals (`DEFAULT_*`), Goal-Reader; `HcExport` (Nutrition/Hydration/Exercise-Write-Back).
@@ -87,7 +118,7 @@ Pflege-Regel: Bei jeder Änderung am Code wird diese Datei im selben Arbeitsschr
 - `WeeklyReview.kt` — Offline-Wochenrückblick (6 Metriken, bis 3 Aktionen, `ReviewActionType`).
 - `Recap.kt` — Offline-„This week"-Recap (Logged Days, Ø kcal/Schlaf, Training, Protein-/Wasser-Ziele).
 - `ReportFilter.kt` — Filter/Sortierung der Reportliste.
-- `Backup.kt` — JSON-Export/-Restore, Settings-Listen, Schema 12, CSV-Export Food/Workouts, Rezept-JSON (Schema 2), `.hcb`/Envelope-Erkennung, Limits (128 MB).
+- `Backup.kt` — JSON-Export/-Restore, Settings-Listen, Schema 14 (12/13 lesbar, neuere abgelehnt), `food.hcId`/`water.hcId`, JSON ohne `chat.imagePath` (`.hcb` mappt Fotos), CSV-Export Food/Workouts, Rezept-JSON (Schema 2), `.hcb`/Envelope-Erkennung, Limits (128 MB).
 - `AutoBackup.kt` — täglicher Auto-Backup-Worker (lokal JSON, 7 Dateien; SAF `.hcb`), Folder-Picker-State.
 - `BackupArchive.kt` — ZIP `.hcb` mit `backup.json` + `photos/`, Größenlimits (25 MB/Entry, 250 MB gesamt).
 - `BackupCrypto.kt` — Envelope `HealthCoachVault` v1, PBKDF2-SHA256 120k, AES-256-GCM.
@@ -238,7 +269,7 @@ Weitere Build-Details: `buildFeatures { buildConfig = true; compose = true }`, J
 
 ## 5) DATENBANK (Room)
 
-**Version 13**, 18 Entities, `exportSchema = false`. Alle Felder außer explizit `?`-Nullable sind `NOT NULL`. Migrationsliste: **2→3, 3→4, 4→5, 5→6, 6→7, 7→8, 8→9, 9→10, 10→11, 11→12, 12→13**; **MIGRATION_1_2 fehlt**, zusätzlich `.fallbackToDestructiveMigration()`.
+**Version 14**, 18 Entities, `exportSchema = true` (Schema `app/schemas/com.example.healthcoach.data.AppDb/14.json`). Alle Felder außer explizit `?`-Nullable sind `NOT NULL`. Migrationsliste: **2→3 … 12→13, 13→14** (Indizes auf food.tsx/date/dishId, dish(date), water(date), chat(threadId), chat_thread(context), workout(date,startTs), report(weekStart,kind), meal_plan(date), shopping_item(done), portion(foodKey), product_cache(lastUsedTs), measurement(date)); **MIGRATION_1_2 fehlt** (v1 wird als einzige Altversion verworfen, `fallbackToDestructiveMigrationFrom(1)`).
 
 ### Entities (Tabelle: Felder)
 - **daily** (PK `date` String): `steps` Long=0, `kcalBurned` Double=0.0, `avgHr` Long=0, `minHr` Long=0, `maxHr` Long=0, `sleepMin` Long=0, `deepMin` Long=0, `remMin` Long=0, `lightMin` Long=0, `awakeMin` Long=0, `hrvMs` Double=0.0, `spo2` Double=0.0, `respRate` Double=0.0, `restingHr` Long=0.
@@ -272,7 +303,7 @@ Weitere Build-Details: `buildFeatures { buildConfig = true; compose = true }`, J
 - **10→11:** `daily` + `hrvMs REAL`, `spo2 REAL`, `respRate REAL` (je DEFAULT 0), `restingHr INTEGER NOT NULL DEFAULT 0`; Tabellen `meal_plan`, `shopping_item`, `product_cache` neu.
 - **11→12:** Tabelle `dish` neu; `food ADD COLUMN dishId INTEGER NOT NULL DEFAULT 0`.
 - **12→13:** Tabelle `measurement` neu.
-- Kein `CREATE INDEX`; keine 1→2-Migration. `AppDb.get()` nutzt Singleton mit `Room.databaseBuilder(...).addMigrations(2→3 … 12→13).fallbackToDestructiveMigration()`.
+- Indizes ab v14 über `MIGRATION_13_14` (alle `CREATE INDEX IF NOT EXISTS`, idempotent) und Entity-Annotationen; keine 1→2-Migration. `AppDb.get()` nutzt Singleton mit `Room.databaseBuilder(...).addMigrations(2→3 … 13→14).fallbackToDestructiveMigrationFrom(1)`.
 
 ### DAO-Methoden (`HealthDao`, Signatur + Zweck)
 ```kotlin
@@ -409,7 +440,7 @@ suspend fun allDaily/allBody/allWorkoutsList/allFood/allWater/allReports/allCust
     allChats/allThreads(): List<…>
 suspend fun restoreThreads/restoreChats/restoreDaily/restoreFood/restoreWater/restoreReports(l)
 ```
-**Risiken:** `fallbackToDestructiveMigration()` löscht bei jedem nicht abgedeckten Sprung (z. B. Version 1 → 13) die gesamte DB ohne Fehlermeldung; `exportSchema=false` verhindert Migrations-Tests gegen echte Schemas (nur `MigrationTest` mit manuell definiertem 1→13-Pfad? siehe Tests); `dedupeWorkouts()` Legacy; `Food.hcId`/`WaterEntry.hcId` werden exportiert, aber nicht in Backups geschrieben.
+**In v1.5 behoben** (Details 1b): `fallbackToDestructiveMigration()` ersetzt durch `fallbackToDestructiveMigrationFrom(1)`; `exportSchema = true` + `14.json`; `MIGRATION_13_14` + Index-Tests; `dedupeWorkouts()` entfernt; `hcId` für Food/Wasser in Backup/Restore.
 
 ---
 
@@ -781,7 +812,7 @@ Mappt Fehlermeldungen auf lokalisierte Strings: `AI_API_KEY` → kein Key; `HTTP
 
 ## 15) TESTS
 
-**Start:** Im Projektroot `gradle :app:test` (JVM, JUnit 4 + Robolectric) bzw. `gradle :app:testDebugUnitTest`/`:app:testReleaseUnitTest`. Letzter voller Lauf auf Basis `c8cd4c0`: **260 Tests, alle grün** (Debug + Release); aktueller Stand: **262 `@Test`-Methoden in 43 Klassen**. Zuletzt gezielt grün (nach den Änderungen): `FoodLookupTest` 21, `CoachTagsTest` 31, `CoachFixesTest` 9 (0 Fehler) sowie `:app:assembleDebug`. Emulator-Prüfung mit lokalem Mock-KI-Server: Web-Nährwertseiten, Bestätigungskarte (Zutat entfernen, Gramm ändern, Verlauf/Cache), Pluraltexte und App-Sprachregel DE/EN (Prompt-Regel + Anzeige).
+**Start:** Im Projektroot `gradle :app:test` (JVM, JUnit 4 + Robolectric) bzw. `gradle :app:testDebugUnitTest`/`:app:testReleaseUnitTest`. Letzter voller Lauf v1.5: **309 Tests je Variante (Debug + Release), 49 Klassen, 0 Fehler**; `:app:assembleDebug` grün. Neu in v1.5: `CoachPhase1Test` (11), `DataSafetyTest` (8), `OpenFoodFactsTest` (6), `CoachV2Test` (10), `ProactiveTest` (5), `QuickCommandTest` (3) sowie erweiterte `CoachTagsTest`, `BackupTest`, `BackupV13Test`, `MigrationTest`, `RecipeTextTest`. Emulator-Prüfung mit lokalem Mock-KI-Server (Phase 0): Web-Nährwertseiten, Bestätigungskarte, Pluraltexte, App-Sprachregel DE/EN.
 
 | Bereich | Testklasse (Anzahl @Test) — Abdeckung |
 |---|---|
@@ -797,7 +828,7 @@ Mappt Fehlermeldungen auf lokalisierte Strings: `AI_API_KEY` → kein Key; `HTTP
 
 ## 16) BEKANNTE PROBLEME / TODOS / RISIKEN
 
-1. **`AppDb.kt` — Datenverlust-Risiko:** keine `MIGRATION_1_2`; `fallbackToDestructiveMigration()` löscht die DB bei fehlendem Pfad oder Schemaabweichung still. `exportSchema=false` erschwert Regressionstests. Offene Frage: Gibt es Installationen auf v1?
+1. **`AppDb.kt` — in v1.5 behoben:** `fallbackToDestructiveMigrationFrom(1)` (nur v1 wird neu erstellt; v2+ migriert schrittweise), `exportSchema = true`, `MIGRATION_13_14` + Index-Tests; offen bleibt nur die Frage, ob es echte v1-Installationen gibt (dokumentierte Annahme: nein).
 2. **`Backup.kt` vs. Room:** Backup-Schema ist **12**, Raum ist **13** (Messungen sind enthalten, Nummer nicht erhöht). README-Kopf nennt „Room (v12)" → Doku-Drift. Restore setzt `food.hcId`/`water.hcId` nicht; nach Restore können Health-Connect-Duplikate entstehen, weil Updates alte HC-Records nicht finden.
 3. **Monatsreport (`Coach.monthlyReport`):** Prompt fordert „letzte 30 Tage" + Vorperiodenvergleich, aber `buildSystemPrompt` liefert nur **14 Tage** Daily/Food/Water/Workouts (Body 45) → Bericht kann 30 Tage nicht korrekt abdecken; Vergleich zur Vorperiode fehlt ebenfalls.
 4. **Monats-/Wochenreports & Briefing:** nutzen `buildSystemPrompt("general")` mit vollen 14-Tage-Daten (Token-/Kostenlast, Prompt enthält alle Food-Einträge inkl. Makros); `sanitizeReport` entfernt nur Tags mit Kleinbuchstaben `<[a-z_]+>…</[a-z_]+>`, unvollständige/andere Tags bleiben sichtbar.
@@ -974,4 +1005,4 @@ Booleans sind SQLite `INTEGER` (0/1). Es existieren keine Indizes außer den PKs
 7. **Lokalisierung & Fehlertexte:** Hartcodierte Strings (`"+250 ml"`, `"Verlauf"`, `"Estimate"`, `"Workout"`, `"Label product"`, `"New chat"`/`"Earlier chat"`, interne Backup-/Recipe-/File-Fehler) in `R.string` überführen; Locale-konsistente Zahlenformatierung; `values-de` auf verbleibende englische Texte prüfen.
 8. **Defaults zentralisieren:** Wasserziel 3000, Reminder-Zeiten/-Intervalle, Zielbereiche und Portionsgrenzen nur einmal definieren (z. B. in `Repo`/`Reminders`), von UI/Settings/Prompt/ApplyActions nutzen; tote Konstanten (`Reminders.WATER_GOAL`, `activity`, Strava/Withings, `AdaptiveTargets`/`adapt_until`) entfernen oder verdrahten.
 9. **Robustheit Netzwerk/KI:** Sequenzielle Lookup-Kette für Dishes parallelisieren/abbrechen (Timeouts pro Request), Retry/Backoff für KI-429/5xx, `max_tokens`/REquest-Timeout konfigurieren, Web-Scraping-Fehlerfreundlichkeit; KI-/Foto-Cleanup (Chat-Bilder, `cacheDir/photos`) implementieren.
-10. **Tests & Doku:**Instrumentierte/Compose-Tests für kritische Flows (Nutrition-FAB/Dialoge, Coach-Streaming/Tags, Backup-Restore, Widget/Tile), Geräte-Checkliste erweitern (Health-Connect-Export, Doze, Restore mit `.hcb`), README-Kopf (Room v13, Backup-Schema) aktualisieren und offene Fragen aus Abschnitt 16 entscheiden.
+10. **Tests & Doku — in v1.5 erledigt:** Unit-Tests für neue Flows (309 je Variante), README-Kopf (Room v14, Version 1.5), `CHANGELOG.md`, Real-Device-Checkliste (Poco F8 Ultra/HyperOS) in README; offene Geräte-Checks siehe CHANGELOG-Grenzen (Health Connect, Widget/Tile, Alarme).

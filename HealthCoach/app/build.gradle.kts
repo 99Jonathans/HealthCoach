@@ -20,8 +20,8 @@ android {
         applicationId = "com.example.healthcoach"
         minSdk = 28
         targetSdk = 35
-        versionCode = 5
-        versionName = "1.4"
+        versionCode = 6
+        versionName = "1.5"
         buildConfigField("String", "AI_API_KEY", "\"${p("AI_API_KEY")}\"")
         buildConfigField("String", "AI_BASE_URL", "\"${p("AI_BASE_URL", "https://generativelanguage.googleapis.com/v1beta/openai")}\"")
         buildConfigField("String", "AI_MODEL", "\"${p("AI_MODEL", "gemini-2.5-flash")}\"")

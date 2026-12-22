@@ -19,10 +19,13 @@ object Backup {
         "step_goal", "sleep_goal", "height_cm", "workout_goal",
         "rem_meals", "rem_water", "rem_m1", "rem_m2", "rem_ws", "rem_we", "rem_wi", "rem_evening", "rem_et",
         "rem_planned", "rem_pt", "rem_workout", "rem_wt", "rem_wd", "auto_backup",
-        "birth_year", "activity_level", "energy_goal", "auto_backup_keep"
+        "birth_year", "activity_level", "energy_goal", "auto_backup_keep", "autopilot", "web_lookup"
     )
     // Note: "ai_key" (API key) is deliberately NOT backed up.
-    private val STRING_SETTINGS = listOf("profile", "style_general", "style_nutrition", "style_training", "style_health", "sex", "activity", "recipes_json")
+    private val STRING_SETTINGS = listOf(
+        "profile", "style_general", "style_nutrition", "style_training", "style_health", "sex", "activity", "recipes_json",
+        "coach_facts", "coach_mode"
+    )
 
     private fun JsonObject.s(k: String) = this[k].str().orEmpty()
     private fun JsonObject.l(k: String) = this[k].lng()

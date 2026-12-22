@@ -248,4 +248,9 @@
     <string name="nut_balance_goal_low">Limit %1$s · %2$d/%3$d Tage eingehalten</string>
     <string name="nut_balance_prev">vorher Ø %1$s</string>
     <string name="nut_balance_empty">Noch keine Werte für diesen Zeitraum.</string>
+    <string name="scan_manual_hint">Kamera geht nicht oder Barcode beschädigt? Gib die Nummer unter dem Barcode ein.</string>
+    <string name="scan_manual_entry">Barcode-Nummer</string>
+    <string name="scan_manual_confirm">Code verwenden</string>
+    <string name="scan_invalid_code">Gib 8 bis 14 Ziffern ein.</string>
+    <string name="weight_muscle_optional">Muskelmasse in kg (optional)</string>
 </resources>

@@ -183,6 +183,8 @@ abstract class AppDb : RoomDatabase() {
     abstract fun dao(): HealthDao
 
     companion object {
+        /** Current Room schema version (shown in Diagnostics). */
+        const val VERSION = 14
         @Volatile private var inst: AppDb? = null
         fun get(c: Context): AppDb = inst ?: synchronized(this) {
             inst ?: Room.databaseBuilder(c.applicationContext, AppDb::class.java, "health.db")

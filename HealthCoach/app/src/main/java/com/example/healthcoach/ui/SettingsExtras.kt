@@ -23,6 +23,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.text.style.TextOverflow
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 import androidx.core.content.ContextCompat
 import androidx.health.connect.client.PermissionController
 import androidx.lifecycle.Lifecycle
@@ -30,6 +33,8 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.healthcoach.MainViewModel
 import com.example.healthcoach.R
+import com.example.healthcoach.data.AppDb
+import com.example.healthcoach.data.CachedProduct
 import com.example.healthcoach.data.HcExport
 import com.example.healthcoach.data.Tokens
 import com.example.healthcoach.data.WatchFolder
@@ -277,6 +282,125 @@ fun ReminderCard(vm: MainViewModel) {
                 "rem_pt" -> pt = v; "rem_wt" -> wt = v; else -> we = v
             }
             Reminders.reschedule(ctx)
+        }
+    }
+}
+
+
+/** Settings switch: allow the web fallback (retailer/nutrition pages) when Open Food Facts has no match. */
+@Composable
+fun WebLookupCard() {
+    val ctx = LocalContext.current
+    val t = remember { Tokens(ctx) }
+    var on by remember { mutableStateOf(!t.has("web_lookup") || t.long("web_lookup") != 0L) }
+    AppCard(stringResource(R.string.set_web_lookup_title), Green) {
+        SwitchRow(
+            stringResource(R.string.set_web_lookup_switch),
+            stringResource(R.string.set_web_lookup_note), on
+        ) { v -> on = v; t.put("web_lookup", if (v) 1L else 0L) }
+    }
+}
+
+/** Manage remembered products from the lookup cache (view, delete one, clear all). */
+@Composable
+fun CachedProductsCard() {
+    val ctx = LocalContext.current
+    val dao = remember { AppDb.get(ctx).dao() }
+    val scope = rememberCoroutineScope()
+    var tick by remember { mutableStateOf(0) }
+    var items by remember { mutableStateOf<List<CachedProduct>>(emptyList()) }
+    LaunchedEffect(tick) { items = runCatching { dao.allCachedProducts() }.getOrDefault(emptyList()) }
+    AppCard(stringResource(R.string.set_cache_title), Blue) {
+        Text(stringResource(R.string.set_cache_note, items.size), color = Muted, fontSize = 12.sp)
+        if (items.isEmpty()) {
+            Text(stringResource(R.string.set_cache_empty), color = Muted, fontSize = 12.sp)
+        } else {
+            items.take(40).forEach { p ->
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(p.name, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        val meta = listOf(p.brand, p.store).filter { it.isNotBlank() }.joinToString(" ")
+                        Text(
+                            (if (meta.isBlank()) p.source else "$meta · ${p.source}") + " · ${p.kcal100.roundToInt()} kcal/100 g",
+                            color = Muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    TextButton(onClick = {
+                        scope.launch { runCatching { dao.deleteCachedProduct(p.id) }; tick++ }
+                    }) { Text(stringResource(R.string.common_delete), fontSize = 12.sp) }
+                }
+                HorizontalDivider(color = Line)
+            }
+            if (items.size > 40) Text(stringResource(R.string.set_cache_more, items.size - 40), color = Muted, fontSize = 11.sp)
+            OutlinedButton(onClick = {
+                scope.launch { runCatching { dao.clearCachedProducts() }; tick++ }
+            }, Modifier.fillMaxWidth()) { Text(stringResource(R.string.set_cache_clear)) }
+        }
+    }
+}
+
+
+/** Proactive suggestion mode: off, suggest only (default) or suggest with quick actions. */
+@Composable
+fun AutopilotCard(vm: MainViewModel) {
+    val mode by vm.autopilot.collectAsStateWithLifecycle()
+    AppCard(stringResource(R.string.set_autopilot_title), Green) {
+        Text(stringResource(R.string.set_autopilot_note), color = Muted, fontSize = 12.sp)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(
+                0 to R.string.set_autopilot_off,
+                1 to R.string.set_autopilot_suggest,
+                2 to R.string.set_autopilot_quick
+            ).forEach { (value, label) ->
+                FilterChip(
+                    selected = mode == value, onClick = { vm.saveAutopilot(value) },
+                    label = { Text(stringResource(label), maxLines = 1, fontSize = 12.sp) }, modifier = Modifier.weight(1f)
+                )
+            }
+        }
+    }
+}
+
+/** "What the coach knows about me": editable long-term memory injected into every coach prompt. */
+@Composable
+fun CoachMemoryCard(vm: MainViewModel) {
+    val ctx = LocalContext.current
+    var facts by remember { mutableStateOf(Tokens(ctx).str("coach_facts").orEmpty()) }
+    AppCard(stringResource(R.string.set_memory_title), Purple) {
+        Text(stringResource(R.string.set_memory_note), color = Muted, fontSize = 12.sp)
+        OutlinedTextField(
+            facts, { facts = it.take(2000) }, Modifier.fillMaxWidth(), minLines = 3,
+            placeholder = { Text(stringResource(R.string.set_memory_placeholder)) }
+        )
+        Button(onClick = { vm.saveCoachFacts(facts) }, Modifier.fillMaxWidth()) { Text(stringResource(R.string.set_memory_save)) }
+    }
+}
+
+/** Audit log of AI-executed changes with undo for the newest action. */
+@Composable
+fun AiActionsCard(vm: MainViewModel) {
+    val ctx = LocalContext.current
+    val actions by vm.aiActions.collectAsStateWithLifecycle()
+    AppCard(stringResource(R.string.set_actions_title), Gold) {
+        Text(stringResource(R.string.set_actions_note), color = Muted, fontSize = 12.sp)
+        if (actions.isEmpty()) {
+            Text(stringResource(R.string.set_actions_none), color = Muted, fontSize = 12.sp)
+        } else {
+            val fmt = remember { java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT) }
+            actions.takeLast(8).reversed().forEach { a ->
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(a.summary, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text(fmt.format(java.util.Date(a.ts)), color = Muted, fontSize = 11.sp)
+                    }
+                    if (!a.undoable) Text(stringResource(R.string.set_actions_not_undoable), color = Muted, fontSize = 10.sp)
+                }
+            }
+            val canUndo = actions.any { it.undoable }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { vm.undoLastAiAction() }, enabled = canUndo) { Text(stringResource(R.string.set_actions_undo)) }
+                TextButton(onClick = { vm.clearAiActionLog() }) { Text(stringResource(R.string.set_actions_clear)) }
+            }
         }
     }
 }

@@ -37,4 +37,45 @@ class RecipeTextTest {
         assertFalse(RecipeWeb.isUrl("200 g Nudeln\n1 Dose Tomaten\nSalz und Pfeffer"))
         assertFalse(RecipeWeb.isUrl("www.example.com"))
     }
+
+    @Test
+    fun jsonLdRecipeIsParsedIncludingGraphAndHowToSteps() {
+        val html = """
+            <html><head><script type="application/ld+json">
+            {"@context":"https://schema.org","@graph":[
+              {"@type":"WebPage","name":"Blog"},
+              {"@type":["Recipe","NewsArticle"],"name":"Protein Pancakes","recipeYield":"2 portions",
+               "recipeIngredient":["2 Eier","100 g Haferflocken","200 ml Milch"],
+               "recipeInstructions":[
+                 {"@type":"HowToStep","text":"Alles mixen."},
+                 {"@type":"HowToSection","name":"Braten","itemListElement":[{"@type":"HowToStep","text":"In der Pfanne backen."}]}
+               ]}
+            ]}
+            </script></head><body>Recipe page</body></html>
+        """.trimIndent()
+        val text = recipeJsonLdText(html)!!
+        assertTrue(text.startsWith("Recipe: Protein Pancakes"))
+        assertTrue(text.contains("Servings: 2 portions"))
+        assertTrue(text.contains("- 2 Eier"))
+        assertTrue(text.contains("- 100 g Haferflocken"))
+        assertTrue(text.contains("1. Alles mixen."))
+        assertTrue(text.contains("2. In der Pfanne backen."))
+    }
+
+    @Test
+    fun jsonLdRecipeWithStringStepsAndArrayRootWorks() {
+        val html = """<script type='application/ld+json'>[{"@type":"Recipe","name":"Soup",
+            "recipeIngredient":"1 l Water\nSalt","recipeInstructions":"Boil.\nServe."}]</script>"""
+        val text = recipeJsonLdText(html)!!
+        assertTrue(text.contains("- 1 l Water"))
+        assertTrue(text.contains("- Salt"))
+        assertTrue(text.contains("1. Boil.") && text.contains("2. Serve."))
+    }
+
+    @Test
+    fun jsonLdWithoutRecipeReturnsNullAndBrokenJsonIsIgnored() {
+        assertTrue(recipeJsonLdText("<html><body>No recipe here</body></html>") == null)
+        assertTrue(recipeJsonLdText("""<script type="application/ld+json">{broken json</script>""") == null)
+        assertTrue(recipeJsonLdText("""<script type="application/ld+json">{"@type":"Organization","name":"Coop"}</script>""") == null)
+    }
 }

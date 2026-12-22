@@ -14,17 +14,20 @@ import androidx.compose.ui.unit.dp
 import com.example.healthcoach.R
 
 @Composable
-fun WeightDialog(onDismiss: () -> Unit, onSave: (Double, Double?) -> Unit) {
+fun WeightDialog(onDismiss: () -> Unit, onSave: (Double, Double?, Double?) -> Unit) {
     var w by remember { mutableStateOf("") }
     var f by remember { mutableStateOf("") }
+    var m by remember { mutableStateOf("") }
     fun num(s: String) = s.replace(',', '.').toDoubleOrNull()
     val kg = num(w)
     val fat = num(f)
-    val valid = kg != null && kg in 20.0..400.0 && (f.isEmpty() || (fat != null && fat in 2.0..70.0))
+    val muscle = num(m)
+    val valid = kg != null && kg in 20.0..400.0 && (f.isEmpty() || (fat != null && fat in 2.0..70.0)) &&
+        (m.isEmpty() || (muscle != null && muscle in 5.0..100.0))
     val decimal = KeyboardOptions(keyboardType = KeyboardType.Decimal)
     AppSheet(
         title = stringResource(R.string.weight_add_title), onDismiss = onDismiss, confirmEnabled = valid,
-        onConfirm = { onSave(kg!!, if (f.isEmpty()) null else fat) }
+        onConfirm = { onSave(kg!!, if (f.isEmpty()) null else fat, if (m.isEmpty()) null else muscle) }
     ) {
         OutlinedTextField(
             w, { w = it.filter { c -> c.isDigit() || c == '.' || c == ',' }.take(6) }, Modifier.fillMaxWidth(),
@@ -33,6 +36,10 @@ fun WeightDialog(onDismiss: () -> Unit, onSave: (Double, Double?) -> Unit) {
         OutlinedTextField(
             f, { f = it.filter { c -> c.isDigit() || c == '.' || c == ',' }.take(5) }, Modifier.fillMaxWidth(),
             label = { Text(stringResource(R.string.weight_fat_optional)) }, singleLine = true, keyboardOptions = decimal
+        )
+        OutlinedTextField(
+            m, { m = it.filter { c -> c.isDigit() || c == '.' || c == ',' }.take(5) }, Modifier.fillMaxWidth(),
+            label = { Text(stringResource(R.string.weight_muscle_optional)) }, singleLine = true, keyboardOptions = decimal
         )
     }
 }

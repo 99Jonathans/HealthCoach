@@ -24,7 +24,9 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -32,6 +34,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.healthcoach.R
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.text.style.TextAlign
@@ -73,6 +76,16 @@ fun BarcodeScannerScreen(onCode: (String) -> Unit, onClose: () -> Unit) {
         }
     }
     val canAskAgain = activity == null || ActivityCompat.shouldShowRequestPermissionRationale(activity, Manifest.permission.CAMERA)
+    // Manual entry fallback: camera missing/denied or a damaged barcode label.
+    var manual by remember { mutableStateOf("") }
+    var manualError by remember { mutableStateOf(false) }
+    fun submitManual() {
+        val code = manual.filter { it.isDigit() }
+        if (code.length in 8..14) {
+            manualError = false
+            if (done.compareAndSet(false, true)) onCode(code)
+        } else manualError = true
+    }
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         if (granted) {
@@ -128,6 +141,27 @@ fun BarcodeScannerScreen(onCode: (String) -> Unit, onClose: () -> Unit) {
         }
         IconButton(onClick = onClose, Modifier.align(Alignment.TopEnd).padding(12.dp)) {
             Icon(Icons.Filled.Close, stringResource(R.string.scan_close), tint = Color.White)
+        }
+        Column(
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                .background(Color.Black.copy(alpha = 0.72f)).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Text(stringResource(R.string.scan_manual_hint), color = Color.White, fontSize = 12.sp)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = manual, onValueChange = { v -> manual = v.filter { it.isDigit() }.take(14); manualError = false },
+                    modifier = Modifier.weight(1f), singleLine = true,
+                    isError = manualError, placeholder = { Text(stringResource(R.string.scan_manual_entry)) },
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                        keyboardType = androidx.compose.ui.text.input.KeyboardType.Number
+                    )
+                )
+                TextButton(onClick = { submitManual() }, enabled = manual.length >= 8) {
+                    Text(stringResource(R.string.scan_manual_confirm), color = Green)
+                }
+            }
+            if (manualError) Text(stringResource(R.string.scan_invalid_code), color = Warn, fontSize = 12.sp)
         }
     }
 }

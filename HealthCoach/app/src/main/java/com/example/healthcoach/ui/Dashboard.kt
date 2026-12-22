@@ -49,6 +49,7 @@ import com.example.healthcoach.data.TargetAdjustment
 import com.example.healthcoach.data.TargetAdjustmentReason
 import com.example.healthcoach.data.Tokens
 import com.example.healthcoach.data.ReviewActionType
+import com.example.healthcoach.data.buildProactiveSuggestions
 import com.example.healthcoach.data.buildWeeklyReview
 import com.example.healthcoach.data.parseWorkout
 import com.example.healthcoach.data.suggestTargetAdjustment
@@ -90,6 +91,7 @@ fun DashboardScreen(vm: MainViewModel, onNavigate: (Int) -> Unit, onOpenSettings
     val weekFood by vm.weekFood.collectAsStateWithLifecycle()
     val weekWater by vm.weekWater.collectAsStateWithLifecycle()
     val waterGoal by vm.waterGoal.collectAsStateWithLifecycle()
+    val todayWater by vm.todayWater.collectAsStateWithLifecycle()
     val sleepGoal by vm.sleepGoal.collectAsStateWithLifecycle()
     val workoutGoal by vm.workoutGoal.collectAsStateWithLifecycle()
     val lastBackup by vm.lastBackupMs.collectAsStateWithLifecycle()
@@ -108,6 +110,13 @@ fun DashboardScreen(vm: MainViewModel, onNavigate: (Int) -> Unit, onOpenSettings
     val weekStart = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)).toString()
     val weekSessions = workouts.count { it.date >= weekStart }
     val weight = body.firstOrNull { it.weightKg != null }?.weightKg
+    val autopilotMode by vm.autopilot.collectAsStateWithLifecycle()
+    // Local proactive suggestions (no API call, works offline): readiness, hydration, macro gap, sleep debt, review.
+    val proactive = remember(daily, workouts, food, todayWater, waterGoal, targets, autopilotMode, sleepGoal) {
+        buildProactiveSuggestions(
+            ctx, daily, workouts, food, todayWater, waterGoal, targets, LocalTime.now().hour, today, sleepGoal.toLong(), autopilotMode
+        )
+    }
 
     val hour = LocalTime.now().hour
     val greeting = stringResource(
@@ -242,6 +251,29 @@ fun DashboardScreen(vm: MainViewModel, onNavigate: (Int) -> Unit, onOpenSettings
 
             // In-tab AI coach
             item { InlineCoach(vm, "general", Green, onOpenFull = { onNavigate(4) }) }
+
+            // Proactive co-pilot suggestions with one-tap water or a ready-to-send coach question
+            if (proactive.isNotEmpty()) item {
+                AppCard(stringResource(R.string.data_proactive_title), Green, enterIndex = 1) {
+                    proactive.forEachIndexed { i, s ->
+                        if (i > 0) Spacer(Modifier.height(10.dp))
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(s.title, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                            Text(s.text, color = Muted, fontSize = 13.sp)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                if (s.kind == "water") {
+                                    FilledTonalButton(onClick = { vm.addWaterToday(s.waterMl) }) {
+                                        Text(stringResource(R.string.data_proactive_add_water, s.waterMl))
+                                    }
+                                }
+                                TextButton(onClick = { vm.askCoach(s.prompt); onNavigate(4) }) {
+                                    Text(stringResource(R.string.data_proactive_ask))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
 
             // AI briefing
             item {

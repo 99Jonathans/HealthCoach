@@ -181,9 +181,15 @@ class HealthConnectSource(private val ctx: Context, private val dao: HealthDao) 
             val near = fatLeft.minByOrNull { abs(Duration.between(it.time, w.time).seconds) }
                 ?.takeIf { abs(Duration.between(it.time, w.time).toMinutes()) <= 15 }
             if (near != null) fatLeft.remove(near)
-            rows += Body(w.time.toEpochMilli(), w.weight.inKilograms, near?.percentage?.value, null)
+            val ts = w.time.toEpochMilli()
+            val existing = runCatching { dao.bodyAt(ts) }.getOrNull()
+            rows += Body(ts, w.weight.inKilograms, near?.percentage?.value ?: existing?.fatPct, existing?.muscleKg)
         }
-        fatLeft.forEach { rows += Body(it.time.toEpochMilli(), null, it.percentage.value, null) }
+        fatLeft.forEach { r ->
+            val ts = r.time.toEpochMilli()
+            val existing = runCatching { dao.bodyAt(ts) }.getOrNull()
+            rows += Body(ts, existing?.weightKg, r.percentage.value, existing?.muscleKg)
+        }
         dao.upsertBody(rows)
     }
 

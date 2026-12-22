@@ -128,4 +128,12 @@ class DataSafetyTest {
         val days2 = dao.foodDays(java.time.LocalDate.now().minusDays(30).toString()).first()
         assertEquals(listOf(today), days2)
     }
+
+    @Test
+    fun manualMuscleMassIsStoredAndLookedUpByTimestamp() = runBlocking {
+        dao.upsertBody(listOf(Body(1_700_000_000_000L, 82.5, 18.0, 64.0)))
+        val row = dao.bodyAt(1_700_000_000_000L)!!
+        assertEquals(64.0, row.muscleKg!!, 0.001)
+        assertEquals(null, dao.bodyAt(1L))
+    }
 }
