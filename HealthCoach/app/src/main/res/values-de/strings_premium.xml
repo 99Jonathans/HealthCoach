@@ -40,9 +40,18 @@
     <string name="shop_filled_from_plan">Einkaufsliste aus dem Plan ergänzt.</string>
 
     <!-- AI item confirmation -->
-    <string name="ai_items_logged">%1$d Produkte eingetragen.</string>
-    <string name="ai_items_planned">%1$d Produkte geplant.</string>
-    <string name="data_coach_items_ready">%1$d Produkte nachgeschlagen – bestätige sie in der Karte.</string>
+    <plurals name="ai_items_logged">
+        <item quantity="one">%1$d Produkt eingetragen.</item>
+        <item quantity="other">%1$d Produkte eingetragen.</item>
+    </plurals>
+    <plurals name="ai_items_planned">
+        <item quantity="one">%1$d Produkt geplant.</item>
+        <item quantity="other">%1$d Produkte geplant.</item>
+    </plurals>
+    <plurals name="data_coach_items_ready">
+        <item quantity="one">%1$d Produkt nachgeschlagen – bestätige es in der Karte.</item>
+        <item quantity="other">%1$d Produkte nachgeschlagen – bestätige sie in der Karte.</item>
+    </plurals>
     <string name="items_dialog_title">Produkte bestätigen</string>
     <string name="items_dialog_note">Aus Verlauf, Läden und Web nachgeschlagen. Prüfe die Portion und trage sie ein.</string>
     <string name="items_confirm">%1$d eintragen</string>

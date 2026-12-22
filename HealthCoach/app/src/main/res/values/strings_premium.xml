@@ -40,9 +40,18 @@
     <string name="shop_filled_from_plan">Shopping list updated from the plan.</string>
 
     <!-- AI item confirmation -->
-    <string name="ai_items_logged">%1$d products logged.</string>
-    <string name="ai_items_planned">%1$d products planned.</string>
-    <string name="data_coach_items_ready">%1$d products looked up – confirm them in the card.</string>
+    <plurals name="ai_items_logged">
+        <item quantity="one">%1$d product logged.</item>
+        <item quantity="other">%1$d products logged.</item>
+    </plurals>
+    <plurals name="ai_items_planned">
+        <item quantity="one">%1$d product planned.</item>
+        <item quantity="other">%1$d products planned.</item>
+    </plurals>
+    <plurals name="data_coach_items_ready">
+        <item quantity="one">%1$d product looked up – confirm it in the card.</item>
+        <item quantity="other">%1$d products looked up – confirm them in the card.</item>
+    </plurals>
     <string name="items_dialog_title">Confirm products</string>
     <string name="items_dialog_note">Looked up from your history, stores and the web. Check the portion and add.</string>
     <string name="items_confirm">Log %1$d</string>

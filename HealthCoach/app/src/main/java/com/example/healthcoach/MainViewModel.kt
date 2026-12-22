@@ -747,7 +747,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val dishes = list.map { it.dishKey }.filter { it.isNotBlank() }.distinct().size
         val ingredients = ctx.resources.getQuantityString(R.plurals.dish_ingredients_count, list.size, list.size)
         return if (dishes > 0) ctx.resources.getQuantityString(R.plurals.data_coach_dishes_ready, dishes, dishes, ingredients)
-        else ctx.getString(R.string.data_coach_items_ready, list.size)
+        else ctx.resources.getQuantityString(R.plurals.data_coach_items_ready, list.size, list.size)
     }
 
     // AI photo logging: the AI names <item> products, the app looks them up and shows the confirmation card.
@@ -1114,10 +1114,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             when {
                 planned == list.size && dishes == 1 -> ctx.resources.getQuantityString(R.plurals.ai_items_planned_one_dish, list.size, list.size)
                 planned == list.size && dishes > 0 -> ctx.getString(R.string.ai_items_planned_dishes, list.size, dishes)
-                planned == list.size -> ctx.getString(R.string.ai_items_planned, list.size)
+                planned == list.size -> ctx.resources.getQuantityString(R.plurals.ai_items_planned, list.size, list.size)
                 dishes == 1 -> ctx.resources.getQuantityString(R.plurals.ai_items_logged_one_dish, list.size, list.size)
                 dishes > 0 -> ctx.getString(R.string.ai_items_logged_dishes, list.size, dishes)
-                else -> ctx.getString(R.string.ai_items_logged, list.size)
+                else -> ctx.resources.getQuantityString(R.plurals.ai_items_logged, list.size, list.size)
             }
         )
     }

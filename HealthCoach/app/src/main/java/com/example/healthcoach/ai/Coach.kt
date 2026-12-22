@@ -412,7 +412,7 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
                 val dishes = finalItems.map { it.dishKey }.filter { it.isNotBlank() }.distinct().size
                 val ingredients = ctx.resources.getQuantityString(R.plurals.dish_ingredients_count, finalItems.size, finalItems.size)
                 notes += if (dishes > 0) ctx.resources.getQuantityString(R.plurals.data_coach_dishes_ready, dishes, dishes, ingredients)
-                else ctx.getString(R.string.data_coach_items_ready, finalItems.size)
+                else ctx.resources.getQuantityString(R.plurals.data_coach_items_ready, finalItems.size, finalItems.size)
             } else {
                 // No confirmation UI attached (e.g. background voice log): save the best match directly.
                 Repo.addMatches(ctx, finalItems)
