@@ -110,6 +110,9 @@ object FoodLookup {
         return STORES.firstOrNull { it.first == c }?.second
     }
 
+    private fun tokenMatch(word: String, token: String): Boolean =
+        word == token || (word.length >= 4 && token.length >= 4 && (token.contains(word) || word.contains(token)))
+
     /**
      * Similarity of a free-text query and a candidate name (0..1): share of query words found in the
      * candidate (also compound words like "joghurt" in "biojoghurt"), bonus for the full query, small
@@ -123,13 +126,21 @@ object FoodLookup {
         val nn = normalize(name)
         var matched = 0.0
         for (t in qt) {
-            val hit = nt.any { it == t } || (t.length >= 4 && nt.any { it.length >= 4 && (it.contains(t) || t.contains(it)) })
-            if (hit) matched += 1.0
+            if (nt.any { tokenMatch(t, it) }) matched += 1.0
         }
         val base = matched / qt.size
         val full = if (qn.length >= 3 && nn.contains(qn)) 1.0 else 0.0
         val extra = nt.count { t -> qt.none { it == t } }.coerceAtMost(4) * 0.04
         return (base * 0.8 + full * 0.2 - extra).coerceIn(0.0, 1.0)
+    }
+
+    /** Normalized key of a brand or store name (known retailer names become their canonical form). */
+    private fun queryKey(raw: String): String = normalize(canonicalStore(raw).ifBlank { raw })
+
+    /** True when the brand/store [key] appears in the candidate name or metadata (not for copied web brands). */
+    private fun mentions(c: LookupCandidate, key: String, useBrand: Boolean): Boolean {
+        if (key.isBlank()) return false
+        return listOfNotNull(c.name, c.store, c.brand.takeIf { useBrand }).any { normalize(it).contains(key) }
     }
 
     /** Ranks a candidate against the AI query: name match, brand/store match and a source prior. */
@@ -138,12 +149,11 @@ object FoodLookup {
         val candAll = listOf(c.name, c.brand, c.store).filter { it.isNotBlank() }.joinToString(" ")
         val nScore = nameScore(queryAll, candAll)
         val direct = nameScore(q.desc, c.name)
-        val brandQ = canonicalStore(q.brand).ifBlank { normalize(q.brand) }
-        val storeQ = canonicalStore(q.store).ifBlank { normalize(q.store) }
-        val brandHit = brandQ.isNotBlank() &&
-            (normalize(c.brand).contains(brandQ) || normalize(c.store).contains(brandQ) || normalize(c.name).contains(brandQ))
-        val storeHit = storeQ.isNotBlank() &&
-            (normalize(c.store).contains(storeQ) || normalize(c.brand).contains(storeQ) || normalize(c.name).contains(storeQ))
+        val brandQ = queryKey(q.brand)
+        val storeQ = queryKey(q.store)
+        val isWeb = c.source == LOOKUP_SOURCE_WEB
+        val brandHit = mentions(c, brandQ, useBrand = !isWeb)
+        val storeHit = mentions(c, storeQ, useBrand = !isWeb)
         val prior = when (c.source) {
             LOOKUP_SOURCE_CACHE -> 0.14; LOOKUP_SOURCE_HISTORY -> 0.12; LOOKUP_SOURCE_WEB -> 0.07
             LOOKUP_SOURCE_OFF -> 0.05; else -> 0.0
@@ -157,24 +167,62 @@ object FoodLookup {
         return 0.6 * nScore + 0.4 * direct + prior + brandAdj
     }
 
-    /** Sorts, de-duplicates and scores the candidates; the estimate is only kept as last fallback. */
+    /**
+     * True only for a close product match: every meaningful word of the queried product must appear in
+     * the candidate name/brand/store, and the candidate must not name a different brand or store than
+     * the query. Weak search hits (one shared word, another product, a recipe page) and all estimates
+     * return false, so they never replace a good AI estimate.
+     */
+    fun isStrongMatch(q: LookupQuery, c: LookupCandidate): Boolean {
+        if (c.source == LOOKUP_SOURCE_ESTIMATE) return false
+        val qt = tokens(q.desc)
+        val nameTokens = tokens(c.name)
+        val allTokens = tokens(listOf(c.name, c.brand, c.store).joinToString(" "))
+        if (qt.isEmpty() || nameTokens.isEmpty() || allTokens.isEmpty()) return false
+        // Every queried word must be present (exact word, not just a compound fragment like "apfel" in "apfelmus").
+        if (qt.any { it !in allTokens }) return false
+        // The product name itself must contribute at least one queried word (a brand or shop alone is not enough).
+        if (qt.none { it in nameTokens }) return false
+        val isWeb = c.source == LOOKUP_SOURCE_WEB
+        val brandQ = queryKey(q.brand)
+        val storeQ = queryKey(q.store)
+        val brandHit = mentions(c, brandQ, useBrand = !isWeb)
+        val storeHit = mentions(c, storeQ, useBrand = !isWeb)
+        // A named brand that the candidate contradicts (another brand or shop) is not the same product.
+        if (brandQ.isNotBlank() && !brandHit && (c.store.isNotBlank() || (!isWeb && c.brand.isNotBlank()))) return false
+        // A named shop that the candidate contradicts (another shop or another retailer brand) is not it.
+        if (storeQ.isNotBlank() && !storeHit && (c.store.isNotBlank() || (!isWeb && canonicalStore(c.brand).isNotBlank()))) return false
+        return true
+    }
+
+    /**
+     * Sorts, de-duplicates and scores the candidates. Well-matching real products come first and replace
+     * the AI estimate; weak real hits stay behind the estimate only as selectable alternatives.
+     */
     fun rankCandidates(q: LookupQuery, pool: List<LookupCandidate>, max: Int = 5): List<LookupCandidate> {
         val scored = pool.filter { it.name.isNotBlank() }
             .map { it.copy(score = scoreCandidate(q, it)) }
             .filter { it.source == LOOKUP_SOURCE_ESTIMATE || it.kcal100 > 0.0 || it.protein100 > 0.0 }
             .sortedByDescending { it.score }
         val seen = HashSet<String>()
-        val out = mutableListOf<LookupCandidate>()
+        val real = mutableListOf<LookupCandidate>()
+        var estimate: LookupCandidate? = null
         for (c in scored) {
+            if (c.source == LOOKUP_SOURCE_ESTIMATE) {
+                if (estimate == null) estimate = c
+                continue
+            }
             val key = normalize(c.name) + "|" + normalize(c.brand) + "|" + normalize(c.store)
             if (!seen.add(key)) continue
-            out += c
-            if (out.size >= max) break
+            real += c
         }
-        // An estimate must never outrank a real product; keep it only when no real product exists.
-        val real = out.filter { it.source != LOOKUP_SOURCE_ESTIMATE }
-        val est = out.filter { it.source == LOOKUP_SOURCE_ESTIMATE }
-        return if (real.isNotEmpty()) (real + est).take(max) else est.take(1)
+        val (strong, weak) = real.partition { isStrongMatch(q, it) }
+        val ordered = when {
+            strong.isNotEmpty() -> strong + listOfNotNull(estimate) + weak
+            estimate != null -> listOf(estimate) + weak
+            else -> weak
+        }
+        return ordered.take(max)
     }
 
     /** History row -> per-100 g candidate (only when the logged grams are known). */
@@ -323,14 +371,18 @@ object FoodLookup {
                 if (domain != null && host.isNotEmpty() && !host.endsWith(domain)) continue
                 val html = getText(url) ?: continue
                 val title = Regex("(?is)<title[^>]*>(.*?)</title>").find(html)?.groupValues?.get(1)
-                    ?.let { htmlToText(it, 120) }?.substringBefore('|')?.substringBefore(" – ")?.trim().orEmpty()
+                    ?.let { htmlToText(it, 120) }?.trim().orEmpty()
+                if (title.isBlank()) continue
                 val n = parseNutritionFromText(htmlToText(html, 30_000)) ?: continue
-                out += LookupCandidate(
-                    name = title.ifBlank { q.desc }.take(70), brand = q.brand,
-                    store = canonicalStore(host).ifBlank { store }, source = LOOKUP_SOURCE_WEB, sourceLabel = host,
+                val candidate = LookupCandidate(
+                    name = title, brand = "", store = canonicalStore(host),
+                    source = LOOKUP_SOURCE_WEB, sourceLabel = host,
                     kcal100 = n.kcal100, protein100 = n.protein100, carbs100 = n.carbs100, fat100 = n.fat100,
                     fiber100 = n.fiber100, sugar100 = n.sugar100, sodium100 = n.sodium100, detail = host
                 )
+                // Only a page that clearly describes the queried product may replace the AI estimate.
+                if (!isStrongMatch(q, candidate)) continue
+                out += candidate
                 if (out.size >= 2) break
             }
             return out
@@ -364,8 +416,8 @@ object FoodLookup {
             ).joinToString(" ")
             runCatching { OpenFoodFacts.search(search) }.getOrDefault(emptyList()).forEach { pool += fromProduct(it) }
         }
-        val localRanked = rankCandidates(q, pool, 4)
-        val needWeb = online && (localRanked.isEmpty() || localRanked.first().score < 0.55 || storeKnown)
+        // Search the web unless a local product (cache, history, Open Food Facts) already matches well.
+        val needWeb = online && (storeKnown || pool.none { isStrongMatch(q, it) })
         val web = if (needWeb) runCatching { webCandidates(q) }.getOrDefault(emptyList()) else emptyList()
         estimateCandidate(q)?.let { pool += it }
         pool += web

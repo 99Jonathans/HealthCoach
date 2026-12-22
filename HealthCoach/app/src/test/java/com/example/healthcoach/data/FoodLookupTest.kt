@@ -37,7 +37,7 @@ class FoodLookupTest {
     }
 
     @Test
-    fun rankingPrefersHistoryAndBrandMatchOverEstimate() {
+    fun rankingPrefersGoodProductMatchesOverEstimate() {
         val q = LookupQuery("Bio Joghurt Natur", brand = "Migros", grams = 150, estKcal = 110, estProtein = 7, estCarbs = 8, estFat = 4)
         val history = candidate("Bio Joghurt Natur", source = LOOKUP_SOURCE_HISTORY, kcal = 63.0, protein = 4.0, carbs = 5.0, fat = 3.5)
         val offOther = candidate("Joghurt Natur", brand = "Andere Marke", kcal = 60.0)
@@ -47,9 +47,67 @@ class FoodLookupTest {
         assertTrue(ranked.first().name.startsWith("Bio Joghurt Natur"))
         assertTrue(ranked.first().source == LOOKUP_SOURCE_HISTORY || ranked.first().source == LOOKUP_SOURCE_OFF)
         assertTrue(ranked.drop(1).any { it.source == LOOKUP_SOURCE_HISTORY && it.name == "Bio Joghurt Natur" })
-        assertTrue(ranked.last().source == LOOKUP_SOURCE_ESTIMATE)
-        // A real product always outranks the estimate.
-        assertEquals(LOOKUP_SOURCE_ESTIMATE, ranked.last().source)
+        // Good matches come first, then the estimate, then weak hits as alternatives.
+        assertEquals(LOOKUP_SOURCE_ESTIMATE, ranked[2].source)
+        assertEquals("Joghurt Natur", ranked.last().name)
+        assertTrue(ranked.indexOfFirst { it.source == LOOKUP_SOURCE_ESTIMATE } < ranked.indexOfFirst { it.name == "Joghurt Natur" })
+    }
+
+    @Test
+    fun weakProductHitsDoNotReplaceGoodEstimate() {
+        val q = LookupQuery("Bio Joghurt Natur", brand = "Migros", grams = 150, estPer100 = Per100Estimate(64.0, 4.0, 4.7, 3.5))
+        val est = FoodLookup.estimateCandidate(q)!!
+        val weakOtherBrand = candidate("Joghurt Natur", brand = "Andere Marke", kcal = 70.0)
+        val unrelated = candidate("Vollkornbrot", brand = "Migros", store = "Migros", kcal = 250.0)
+        val ranked = FoodLookup.rankCandidates(q, listOf(weakOtherBrand, unrelated, est))
+        assertEquals(LOOKUP_SOURCE_ESTIMATE, ranked.first().source)
+        assertEquals("Bio Joghurt Natur", ranked.first().name)
+        // The estimate keeps its good per-100 g values.
+        assertEquals(64.0, ranked.first().kcal100, 0.01)
+        // Weak hits remain selectable as alternatives behind the estimate.
+        assertTrue(ranked.drop(1).any { it.name == "Joghurt Natur" })
+    }
+
+    @Test
+    fun onlyWellMatchingProductsReplaceEstimate() {
+        val q = LookupQuery("Bio Joghurt Natur", brand = "Migros", grams = 150, estPer100 = Per100Estimate(64.0, 4.0, 4.7, 3.5))
+        val est = FoodLookup.estimateCandidate(q)!!
+        val partial = candidate("Bio Joghurt", brand = "Migros", store = "Migros", kcal = 60.0)
+        val otherName = candidate("Bio Joghurt Vanille", brand = "Migros", store = "Migros", kcal = 85.0)
+        val wrongBrand = candidate("Bio Joghurt Natur", brand = "Coop", store = "Coop", kcal = 62.0)
+        val wrongStore = candidate("Bio Joghurt Natur", store = "Coop", source = LOOKUP_SOURCE_WEB, kcal = 62.0)
+        val weak = FoodLookup.rankCandidates(q, listOf(partial, otherName, wrongBrand, wrongStore, est))
+        assertEquals(LOOKUP_SOURCE_ESTIMATE, weak.first().source)
+        val good = candidate("Bio Joghurt Natur 3.5%", brand = "Migros", store = "Migros", kcal = 64.0, protein = 4.0, carbs = 4.7, fat = 3.5)
+        val ranked = FoodLookup.rankCandidates(q, listOf(partial, otherName, wrongBrand, wrongStore, good, est))
+        assertEquals(LOOKUP_SOURCE_OFF, ranked.first().source)
+        assertEquals("Bio Joghurt Natur 3.5%", ranked.first().name)
+        assertTrue(ranked.any { it.source == LOOKUP_SOURCE_ESTIMATE })
+        assertTrue(ranked.indexOfFirst { it.source == LOOKUP_SOURCE_ESTIMATE } < ranked.indexOfFirst { it.name == "Bio Joghurt" })
+    }
+
+    @Test
+    fun strongMatchNeedsAllWordsAndRejectsWeakWebPages() {
+        val q = LookupQuery("Hähnchenbrust", brand = "Coop", grams = 150)
+        assertTrue(FoodLookup.isStrongMatch(q, candidate("Hähnchenbrust Nature", store = "Coop", source = LOOKUP_SOURCE_WEB, kcal = 165.0)))
+        assertFalse(FoodLookup.isStrongMatch(q, candidate("Rezepte mit Hähnchen", source = LOOKUP_SOURCE_WEB, kcal = 150.0)))
+        assertFalse(FoodLookup.isStrongMatch(q, candidate("Hähnchenbrust", store = "Migros", source = LOOKUP_SOURCE_WEB, kcal = 165.0)))
+        assertFalse(FoodLookup.isStrongMatch(q, candidate("Hähnchenbrust", brand = "Migros", kcal = 165.0)))
+        // Compound fragments alone are not a good match ("Apfel" must not match "Apfelmus").
+        assertFalse(FoodLookup.isStrongMatch(LookupQuery("Apfel", grams = 150), candidate("Apfelmus", kcal = 250.0)))
+        assertTrue(FoodLookup.isStrongMatch(LookupQuery("Apfel", grams = 150), candidate("Bio Apfel", brand = "Coop", kcal = 52.0)))
+        // Cooking state in the query is respected: a plain "Reis" product is not cooked rice.
+        assertFalse(FoodLookup.isStrongMatch(LookupQuery("Reis (gekocht)", grams = 200), candidate("Reis", kcal = 350.0)))
+    }
+
+    @Test
+    fun partialNameWithoutBrandDoesNotDisplaceEstimate() {
+        val q = LookupQuery("Joghurt Natur", grams = 150, estPer100 = Per100Estimate(61.0, 3.5, 4.7, 3.3))
+        val est = FoodLookup.estimateCandidate(q)!!
+        val partial = candidate("Joghurt", brand = "Migros", store = "Migros", kcal = 60.0)
+        val good = candidate("Bio Joghurt Natur 3.5%", brand = "Migros", store = "Migros", kcal = 63.0)
+        assertEquals(LOOKUP_SOURCE_ESTIMATE, FoodLookup.rankCandidates(q, listOf(partial, est)).first().source)
+        assertEquals(LOOKUP_SOURCE_OFF, FoodLookup.rankCandidates(q, listOf(partial, good, est)).first().source)
     }
 
     @Test

@@ -54,7 +54,7 @@
     <string name="items_source_off">Open Food Facts</string>
     <string name="items_source_web">Webseite</string>
     <string name="items_source_estimate">KI-Schätzung</string>
-    <string name="items_estimate_hint">Kein Produkt gefunden – das ist eine KI-Schätzung anhand von Standardwerten. Prüfe sie wenn möglich auf der Packung.</string>
+    <string name="items_estimate_hint">Kein gut passendes Produkt gefunden – das ist eine KI-Schätzung anhand von Standardwerten. Prüfe sie wenn möglich auf der Packung.</string>
 
     <!-- Dashboard cards -->
     <string name="dash_plan_title">Wochenplan</string>
