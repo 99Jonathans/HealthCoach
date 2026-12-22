@@ -7,6 +7,7 @@ import androidx.sqlite.db.SupportSQLiteOpenHelper
 import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -40,6 +41,24 @@ class MigrationTest {
                             "deepMin INTEGER NOT NULL, remMin INTEGER NOT NULL, lightMin INTEGER NOT NULL, awakeMin INTEGER NOT NULL, " +
                             "PRIMARY KEY(date))"
                     )
+                    db.execSQL(
+                        "CREATE TABLE water (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, date TEXT NOT NULL, " +
+                            "amountMl INTEGER NOT NULL, ts INTEGER NOT NULL, hcId TEXT)"
+                    )
+                    db.execSQL(
+                        "CREATE TABLE chat_thread (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, title TEXT NOT NULL, " +
+                            "createdTs INTEGER NOT NULL, context TEXT NOT NULL)"
+                    )
+                    db.execSQL(
+                        "CREATE TABLE chat (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, role TEXT NOT NULL, " +
+                            "content TEXT NOT NULL, ts INTEGER NOT NULL, context TEXT NOT NULL, " +
+                            "threadId INTEGER NOT NULL DEFAULT 0, imagePath TEXT)"
+                    )
+                    db.execSQL(
+                        "CREATE TABLE workout (id INTEGER PRIMARY KEY NOT NULL, date TEXT NOT NULL, startTs INTEGER NOT NULL, " +
+                            "name TEXT NOT NULL, type TEXT NOT NULL, durationMin INTEGER NOT NULL, distanceKm REAL NOT NULL, " +
+                            "kcal REAL NOT NULL, avgHr REAL NOT NULL, description TEXT NOT NULL, source TEXT NOT NULL DEFAULT 'manual')"
+                    )
                     db.execSQL("INSERT INTO daily VALUES ('2026-12-15', 5000, 2100.0, 62, 48, 120, 450, 90, 100, 260, 10)")
                     db.execSQL("INSERT INTO report (weekStart, createdTs, text) VALUES ('2026-12-01', 1, 'Old report')")
                     db.execSQL(
@@ -63,6 +82,7 @@ class MigrationTest {
                 MIGRATION_10_11.migrate(db)
                 MIGRATION_11_12.migrate(db)
                 MIGRATION_12_13.migrate(db)
+                MIGRATION_13_14.migrate(db)
                 db.setTransactionSuccessful()
             } finally {
                 db.endTransaction()
@@ -159,6 +179,21 @@ class MigrationTest {
                 assertEquals(80.5, c.getDouble(1), 0.001)
             }
             db.query("SELECT COUNT(*) FROM food").use { c -> assertEquals(true, c.moveToFirst()); assertEquals(1, c.getInt(0)) }
+
+            // v14: all hot query columns have indices, existing rows are untouched.
+            val indices = HashSet<String>()
+            db.query("SELECT name FROM sqlite_master WHERE type = 'index'").use { c ->
+                while (c.moveToNext()) c.getString(0)?.let { indices += it }
+            }
+            listOf(
+                "index_food_date", "index_food_dishId", "index_dish_date", "index_water_date", "index_chat_threadId",
+                "index_chat_thread_context", "index_workout_date", "index_workout_startTs", "index_report_weekStart_kind",
+                "index_meal_plan_date", "index_shopping_item_done", "index_portion_foodKey",
+                "index_product_cache_lastUsedTs", "index_measurement_date"
+            ).forEach { assertTrue("missing index $it", indices.contains(it)) }
+            // Running the migration twice is safe (IF NOT EXISTS).
+            MIGRATION_13_14.migrate(db)
+            db.query("SELECT COUNT(*) FROM measurement").use { c -> assertEquals(true, c.moveToFirst()); assertEquals(1, c.getInt(0)) }
         } finally {
             helper.close()
             ctx.deleteDatabase(name)

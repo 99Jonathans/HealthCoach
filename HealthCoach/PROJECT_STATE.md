@@ -16,13 +16,27 @@ Pflege-Regel: Bei jeder Änderung am Code wird diese Datei im selben Arbeitsschr
 | Package / Namespace | `com.example.healthcoach` |
 | Application-ID | `com.example.healthcoach` (auch Release; lt. README unverändert) |
 | App-Version | `versionName "1.4"`, `versionCode 5` |
-| Room | Version 13, 18 Entities, `exportSchema = false` (README-Kopf sagt noch „Room (v12)" — veraltet) |
+| Room | Version 14, 18 Entities, `exportSchema = true` (Schema `app/schemas/com.example.healthcoach.data.AppDb/14.json`), `fallbackToDestructiveMigrationFrom(1)` (nur v1 darf verworfen werden; v2+ migrieren schrittweise) |
 | minSdk / targetSdk / compileSdk | 28 / 35 / 35 |
 | Kotlin / Compose / AGP / KSP / Gradle | Kotlin 2.0.21, Compose-Plugin 2.0.21, Compose BOM 2024.10.01, AGP 8.7.3, KSP 2.0.21-1.0.28, Gradle Wrapper 8.9 |
 | Java | 17 (CompileOptions/JavaVersion.VERSION_17) |
-| Build-Status (letzter verifizierter Lauf) | `:app:assembleDebug` grün; gezielt grün: `FoodLookupTest` (21), `CoachTagsTest` (31), `CoachFixesTest` (9) = 40 Tests, 0 Fehler; letzter voller `:app:test`-Lauf auf Basis `c8cd4c0`: 260 Tests grün (Debug + Release); aktuell 262 `@Test`-Methoden in 43 Klassen; Emulator-Tests mit lokalem Mock-KI-Server bestanden, keine Debug-Hooks im Repo |
+| Build-Status (letzter verifizierter Lauf) | Nach Phase 1: `:app:assembleDebug :app:testDebugUnitTest` grün, 281 Tests, 0 Fehler (Debug); Release-Test folgt in Phase 5; Emulator-Tests mit lokalem Mock-KI-Server (Stand Phase 0) bestanden, keine Debug-Hooks im Repo |
 | Test-Framework | JUnit 4.13.2, Robolectric 4.14.1, androidx.test:core 1.6.1, room-testing 2.6.1, coroutines-test 1.9.0 |
 | Sprache | App-UI Englisch (`values/`) + Deutsch (`values-de/`), folgt Systemsprache; KI-Prompts fest englisch, Antwortsprache = App-Sprache (Sprachcode `de` → Deutsch, sonst Englisch), unabhängig von Nutzernachricht/Historie, Mischsprachen verboten |
+
+---
+
+## 1b) PHASE 1 — DATA SAFETY, CORRECTNESS, CRITICAL BUGS (umgesetzt)
+
+- **DB v14**: `Entities.kt` mit Indizes (`food(date)`, `food(dishId)`, `dish(date)`, `water(date)`, `chat(threadId)`, `chat_thread(context)`, `workout(date)`, `workout(startTs)`, `report(weekStart,kind)`, `meal_plan(date)`, `shopping_item(done)`, `portion(foodKey)`, `product_cache(lastUsedTs)`, `measurement(date)`); `AppDb.kt` Version 14, `MIGRATION_13_14` (CREATE INDEX IF NOT EXISTS), `exportSchema = true`, Schema `app/schemas/.../14.json`, `fallbackToDestructiveMigrationFrom(1)`; `dedupeWorkouts()` entfernt, `Workout.source` Default `"manual"`; `HealthDao.waterById`.
+- **Report-Fenster**: `Coach.buildSystemPrompt(dataDays, bodyDays)`; monatlich 60/90, wöchentlich 14, Briefing 14; Workout-Details nur letzte 3 Tage; neuer Block `PERIOD COMPARISON` (aktuelle Hälfte vs. vorherige Hälfte); Daily-Zeile mit HRV/Ruhepuls/SpO2/Atemfrequenz; Body mit Muskelmasse.
+- **Action-Safety**: `<workout>` dedupliziert per `AiActions.findSimilarWorkout` (±15 min + ähnlicher Name, auch gegen HC/CSV/LiftOff); HC-Manual-Skip nutzt dieselbe Regel; `<water>`/`<weight>` ohne Datum gehen auf HEUTE (`resolveDate(..., today, today, 0)`), nicht auf den angesehenen Tag; Legacy-`<food>` läuft durch `resolveItem` (Lookup + Bestätigung, kein Direkt-Write); `stripTags` für alle 11 Tags inkl. unfertigem Tag am Ende; `sanitizeReport` entfernt zusätzlich unfertige/partielle Tags; Reports/Briefings `actions=false` (nie DB-Writes); `friendly()` erweitert (400/402/404/408/413/429/5xx, offline, Timeout, leere Antwort, Foto-/Label-/Rezeptfehler, Rate-Limit-Text) mit EN/DE-Strings; `stripTags`/`sanitizeReport`-Tests; `Http.client` (15/30/90/100 s) + `Http.streamClient` (kein callTimeout) für SSE; `Tokens.clear()` mit `commit()`.
+- **Backup/Restore**: Schema 14 (ältere 12/13 lesbar, neuere abgelehnt mit `data_backup_newer`); `food.hcId`/`water.hcId` Export+Restore; JSON setzt `chat.imagePath = null`, `.hcb` stellt gemappte Fotos wieder her; Replace-Restore behält gerätelokale Keys (AI-Key/Base/Modell, Backup-Ordner/Passwort, onboarded, hc_export, watch_folder, theme, last_meal, wf_*, last_grams, hc_exported_workouts, briefing_*, thread_*, Backfill-/Sync-Flags u. a.); `energy_goal`, `auto_backup_keep` in Backup-Settings; Auto-Backup-Aufbewahrung 1–30 (Default 7) + Liste lokaler Auto-Backups in Settings; `BackupCrypto` leeres Passwort → `empty_password`.
+- **Chat-Bild-Cleanup**: neuer Helfer `ChatImageCleanup.cleanup(ctx)` löscht nur unreferenzierte Dateien in `filesDir/chat_images`; Aufrufe nach Message-Delete/Edit/Regenerate/Thread-Delete/Clear/Restore.
+- **Health-Connect-Export**: `HcExport` fügt neuen Record zuerst ein, löscht alten danach, speichert neue `hcId` nur bei Erfolg; `pruneExportedIds(keep = 500)`.
+- **Lokalisierung**: Widget „+250 ml" → `widget_add_water`; Chat-Thread „Earlier chat" → `chat_earlier_title`; Fallback-Namen (`data_label_product`, `data_default_workout_name`); Gewichtsnotizen mit `Locale.getDefault()`; neue EN/DE-Keys in `strings_data/settings/chat`.
+- **Tote Pfade**: `Reminders.WATER_GOAL`, Strava-/Withings-BuildConfig-Felder aus `app/build.gradle.kts` und `local.properties.example` entfernt; KSP-Arg `room.schemaLocation`.
+- **Tests**: `CoachTagsTest` an Legacy-`<food>`-Lookup angepasst; `BackupTest`/`BackupV13Test`/`MigrationTest` aktualisiert (Schema 14, v14-Indizes, Idempotenz); neu `CoachPhase1Test` (11 Tests: 60/90-Tages-Prompt, Periodenvergleich, Wasser/Gewicht heute, Workout-Dedupe, stripTags/sanitizeReport, friendly, Reports ohne Actions) und `DataSafetyTest` (7 Tests: Chat-Image-Cleanup, HC-Prune, Auto-Backup-Retention, Archive-Limits/Pfadschutz, leeres Passwort, planned-Semantik).
 
 ---
 

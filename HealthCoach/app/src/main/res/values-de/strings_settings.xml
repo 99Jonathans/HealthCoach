@@ -135,4 +135,9 @@
     <string name="set_folder_current">✓ Überwachter Ordner: %1$s</string>
     <string name="set_wipe_note_full">Löscht alle Daten zu Essen, Wasser, Workouts, Körpermaßen, Gesundheit, Chats, Fotos, Einstellungen und automatische Sicherungen im App-Speicher von diesem Handy. Das kann nicht rückgängig gemacht werden.</string>
     <string name="set_wipe_confirm_note_full">Alle lokalen Daten, Einstellungen und automatischen Sicherungen der App werden gelöscht und die Einführung erscheint erneut. Manuelle Dateien, die du selbst exportiert hast, bleiben. Erstelle zuerst eine Sicherung, wenn du unsicher bist.</string>
+
+    <string name="set_auto_backup_keep_title">Aufbewahrte automatische Backups: %1$d</string>
+    <string name="set_auto_backup_keep_note">Ältere automatische Backups über dieser Zahl werden nach jedem neuen Backup gelöscht.</string>
+    <string name="set_auto_backup_list_title">Aus automatischem Backup auf diesem Handy wiederherstellen</string>
+    <string name="set_auto_backup_restore">Wiederherstellen</string>
 </resources>

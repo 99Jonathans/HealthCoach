@@ -48,7 +48,7 @@ class BackupV13Test {
         file.delete()
         Backup.exportJson(ctx, Uri.fromFile(file))
         val text = file.readText()
-        assertTrue(text.contains("\"schema\":12"))
+        assertTrue(text.contains("\"schema\":${Backup.SCHEMA}"))
         assertTrue(text.contains("waistCm"))
         assertFalse(text.contains("sk-local"))
 

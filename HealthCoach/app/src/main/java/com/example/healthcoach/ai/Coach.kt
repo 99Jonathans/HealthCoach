@@ -94,19 +94,23 @@ class Coach(private val ctx: Context, private val settingsOverride: AiSettings? 
 
     suspend fun buildSystemPrompt(
         context: String, meal: String?, actions: Boolean = true, style: String = "normal", memory: String? = null,
-        dateOverride: String? = null
+        dateOverride: String? = null, dataDays: Int = 14, bodyDays: Int = 45
     ): String {
         val today = LocalDate.now()
         val now = LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm"))
-        val from14 = today.minusDays(13).toString()
-        val daily = dao.dailySince(from14)
-        val body = dao.bodySince(System.currentTimeMillis() - 45L * 86400_000)
-        // One short line per workout for 14 days, full details only for the last 3 days.
-        val workouts = dao.workoutsSince(from14)
+        // [dataDays] controls daily / food / water / workout rows (weekly 14, monthly 60 = 30 current + 30 previous).
+        val days = dataDays.coerceIn(7, 120)
+        val rangeFrom = today.minusDays((days - 1).toLong())
+        val from = rangeFrom.toString()
+        val daily = dao.dailySince(from)
+        val body = dao.bodySince(System.currentTimeMillis() - bodyDays.coerceIn(7, 400).toLong() * 86400_000)
+        // One short line per workout in the range, full details only for the last 3 days.
+        val workouts = dao.workoutsSince(from)
         val detailFrom = today.minusDays(2).toString()
-        val food = dao.foodSince(from14)
+        val food = dao.foodSince(from)
         val dishNames = runCatching { dao.allDishes().associate { it.id to it.name } }.getOrDefault(emptyMap())
-        val water = dao.waterSince(from14).groupBy { it.date }.mapValues { (_, l) -> l.sumOf { it.amountMl } }
+        val waterRaw = dao.waterSince(from)
+        val water = waterRaw.groupBy { it.date }.mapValues { (_, l) -> l.sumOf { it.amountMl } }
         val todayFood = food.filter { it.date == today.toString() && !it.planned }
         val profile = tokens.str("profile")?.ifBlank { null } ?: "not provided (ask once if relevant)"
         val tk = tokens.long("t_kcal"); val tp = tokens.long("t_protein")
@@ -121,6 +125,26 @@ class Coach(private val ctx: Context, private val settingsOverride: AiSettings? 
         val waterToday = water[today.toString()] ?: 0
         val todayLine = "TODAY SO FAR: $eaten kcal, P $eatenP C $eatenC F $eatenF fiber ${eatenFib}g, water $waterToday/$waterGoal ml" +
             if (tk > 0) "; REMAINING: ${tk - eaten} kcal, P ${tp - eatenP} C ${tc - eatenC} F ${tf - eatenF}" else ""
+        // Current half of the loaded range vs the previous half (7 vs 7 for weekly, 30 vs 30 for monthly).
+        val half = (days / 2).coerceAtLeast(1)
+        val curFrom = today.minusDays((half - 1).toLong()).toString()
+        val prevTo = today.minusDays(half.toLong()).toString()
+        fun periodLine(fromD: String, toD: String, label: String): String {
+            val d = daily.filter { it.date in fromD..toD }
+            val sleepDays = d.filter { it.sleepMin > 0 }
+            val sleepAvg = if (sleepDays.isEmpty()) "-" else hm((sleepDays.sumOf { it.sleepMin } / sleepDays.size).toLong())
+            val w = workouts.filter { it.date in fromD..toD }
+            val f = food.filter { it.date in fromD..toD && !it.planned }
+            val byDay = f.groupBy { it.date }
+            val kcalAvg = if (byDay.isEmpty()) "-" else byDay.values.sumOf { l -> l.sumOf { it.kcal } }.div(byDay.size).toString()
+            val waterDays = water.filterKeys { it in fromD..toD }
+            val waterAvg = if (waterDays.isEmpty()) "-" else waterDays.values.sum().div(waterDays.size).toString()
+            return "$label ($fromD..$toD): avg sleep $sleepAvg, workouts ${w.size} (${w.sumOf { it.durationMin }} min), " +
+                "avg kcal $kcalAvg over ${byDay.size} logged days, avg water $waterAvg ml over ${waterDays.size} days"
+        }
+        val comparison = "PERIOD COMPARISON (use it for trend statements and previous-period comparisons; \"-\" means no data):\n" +
+            periodLine(curFrom, today.toString(), "CURRENT PERIOD") + "\n" +
+            periodLine(rangeFrom.toString(), prevTo, "PREVIOUS PERIOD")
         val mealRule = (if (meal != null)
             "MEAL OVERRIDE: the user selected \"${mealLabel(ctx, meal)}\" in the app. Log every food from this message to meal \"$meal\"."
         else
@@ -148,14 +172,14 @@ Never explain or show the tag syntax to the user; describe the change in plain w
    <edit_food>{"id":12,"date":"YYYY-MM-DD","desc":"...","grams":200,"planned":false,"meal":"lunch","kcal":0,"protein":0,"carbs":0,"fat":0,"fiber":0}</edit_food>
 3) Delete a food entry the user wants removed:
    <delete_food>{"id":12}</delete_food>
-4) Log water the user drank (ml, 1-2000 per tag; "date" optional, past dates allowed):
+4) Log water the user drank (ml, 1-2000 per tag; "date" optional and defaults to TODAY, explicit past dates allowed only when the user names that day):
    <water>{"ml":250,"date":"YYYY-MM-DD"}</water>
-5) Log a workout the user reports doing ("date" optional, default today):
+5) Log a workout the user reports doing ("date" optional, default TODAY or the explicitly named day; never the day merely shown in the app):
    <workout>{"name":"Push day","date":"YYYY-MM-DD","durationMin":45,"kcal":0,"description":"Bench Press: 80x8, 80x8; RPE 8"}</workout>
 6) Edit an existing workout (use its #id from WORKOUTS; include only fields that change; "date" moves it):
    <edit_workout>{"id":123,"name":"...","date":"YYYY-MM-DD","durationMin":45,"kcal":0,"description":"..."}</edit_workout>
 7) Delete a workout: <delete_workout>{"id":123}</delete_workout>
-8) Log body weight and optional body fat (date optional):
+8) Log body weight and optional body fat ("date" optional and defaults to TODAY; explicit past dates allowed):
    <weight>{"kg":82.5,"fat":18.0,"date":"YYYY-MM-DD"}</weight>
 9) Set daily targets (include only fields that change; ranges: kcal 800-6000 or 0, protein 0-400, carbs 0-800, fat 0-300, fiber 1-300, sugar 1-500, sodium 500-10000):
    <set_targets>{"kcal":2600,"protein":160,"carbs":280,"fat":80,"fiber":30,"sugar":50,"sodium":2300}</set_targets>
@@ -209,19 +233,27 @@ USER PROFILE / GOALS: $profile
 DAILY TARGETS: ${if (tk > 0) "$tk kcal, P ${tp}g, C ${tc}g, F ${tf}g" else "not set"}
 $todayLine
 
-DAILY METRICS (watch via Health Connect; sleep is for the night ending that date; not editable):
+$comparison
+
+DAILY METRICS (watch via Health Connect; sleep is for the night ending that date; not editable; last $days days):
 """.trimIndent()).append('\n')
         daily.forEach {
             sb.append("${it.date}: sleep ${hm(it.sleepMin)} (deep ${it.deepMin}m, REM ${it.remMin}m, light ${it.lightMin}m, awake ${it.awakeMin}m), ")
-                .append("steps ${it.steps}, kcal burned ${it.kcalBurned.roundToInt()}, HR avg ${it.avgHr} min ${it.minHr} max ${it.maxHr}\n")
+                .append("steps ${it.steps}, kcal burned ${it.kcalBurned.roundToInt()}, HR avg ${it.avgHr} min ${it.minHr} max ${it.maxHr}")
+            if (it.hrvMs > 0) sb.append(", HRV ${it.hrvMs} ms")
+            if (it.restingHr > 0) sb.append(", resting HR ${it.restingHr}")
+            if (it.spo2 > 0) sb.append(", SpO2 ${it.spo2}%")
+            if (it.respRate > 0) sb.append(", breathing ${it.respRate}/min")
+            sb.append('\n')
         }
-        sb.append("\nBODY (scale or manual; oldest first):\n")
+        sb.append("\nBODY (scale or manual; oldest first; last $bodyDays days):\n")
         body.forEach {
             val d = Instant.ofEpochMilli(it.ts).atZone(ZoneId.systemDefault()).toLocalDate()
-            sb.append("$d: weight ${it.weightKg?.let { v -> "%.1f".format(v) } ?: "-"} kg, ")
-                .append("fat ${it.fatPct?.let { v -> "%.1f".format(v) } ?: "-"} %\n")
+            sb.append("$d: weight ${it.weightKg?.let { v -> "%.1f".format(java.util.Locale.US, v) } ?: "-"} kg, ")
+                .append("fat ${it.fatPct?.let { v -> "%.1f".format(java.util.Locale.US, v) } ?: "-"} %")
+                .append(if (it.muscleKg != null) ", muscle ${"%.1f".format(java.util.Locale.US, it.muscleKg)} kg" else "").append('\n')
         }
-        sb.append("\nWORKOUTS (editable; #id is what you reference in edit/delete; last 14 days; details only for last 3 days):\n")
+        sb.append("\nWORKOUTS (editable; #id is what you reference in edit/delete; last $days days; details only for last 3 days):\n")
         workouts.forEach {
             sb.append("#${it.id} ${it.date}: ${it.type} \"${it.name}\" ${it.durationMin} min, ${it.kcal.roundToInt()} kcal")
             if (it.avgHr > 0) sb.append(", avgHR ${it.avgHr.roundToInt()}")
@@ -229,7 +261,7 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
                 sb.append("\n  details: ${it.description.take(400).replace("\n", " / ")}")
             sb.append('\n')
         }
-        sb.append("\nFOOD LOG (editable; #id is what you reference in edit/delete; last 14 days):\n")
+        sb.append("\nFOOD LOG (editable; #id is what you reference in edit/delete; last $days days):\n")
         food.groupBy { it.date }.forEach { (d, l) ->
             val eaten = l.filter { !it.planned }
             sb.append("$d total: ${eaten.sumOf { it.kcal }} kcal, P ${eaten.sumOf { it.protein }} C ${eaten.sumOf { it.carbs }} F ${eaten.sumOf { it.fat }}\n")
@@ -238,7 +270,7 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
                 sb.append("  #${it.id} [${it.meal}${if (it.planned) ", planned" else ""}]$dishInfo ${it.text}${if (it.grams > 0) " (${it.grams} g)" else ""}: ${it.kcal} kcal, P${it.protein} C${it.carbs} F${it.fat} fiber${it.fiber} sugar${it.sugar} sodium${it.sodium}\n")
             }
         }
-        sb.append("\nWATER (ml per day, goal $waterGoal; last 14 days):\n")
+        sb.append("\nWATER (ml per day, goal $waterGoal; last $days days):\n")
         water.toSortedMap().forEach { (d, ml) -> sb.append("$d: $ml\n") }
         return sb.toString()
     }
@@ -404,6 +436,22 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
             obj(m.groupValues[1])?.let { j -> resolveItem(j)?.let { resolvedItems += it } }
             reply = reply.replace(m.value, "")
         }
+        // Legacy <food> tags are no longer written directly: they go through the same lookup pipeline
+        // as <item> (history, cache, Open Food Facts, web, estimate) and need the same confirmation.
+        for (m in addTag.findAll(raw)) {
+            obj(m.groupValues[1])?.let { j ->
+                val legacy = buildJsonObject {
+                    j.forEach { (k, v) -> put(k, v) }
+                    if (j["desc"] == null && j["text"] == null && j["name"] == null) put("desc", userText.take(60))
+                    if (j["estKcal"] == null && j["kcal"] == null) j["calories"]?.let { put("estKcal", it) }
+                    if (j["estProtein"] == null && j["protein"] == null) j["proteins"]?.let { put("estProtein", it) }
+                    if (j["estCarbs"] == null && j["carbs"] == null) j["carbohydrates"]?.let { put("estCarbs", it) }
+                    if (j["estFat"] == null && j["fat"] == null) j["fats"]?.let { put("estFat", it) }
+                }
+                resolveItem(legacy)?.let { resolvedItems += it }
+            }
+            reply = reply.replace(m.value, "")
+        }
         if (resolvedItems.isNotEmpty()) {
             // Items without a real product match get a second, focused estimate pass before the user sees them.
             val finalItems = refineEstimates(resolvedItems, userText)
@@ -426,33 +474,6 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
                     else ctx.getString(R.string.data_coach_logged_food_on, mealLabel(ctx, f.meal), f.date, noteText(f), f.kcal)
                 }
             }
-        }
-        for (m in addTag.findAll(raw)) {
-            obj(m.groupValues[1])?.let { j ->
-                val planned = (j["planned"] as? JsonPrimitive)?.booleanOrNull ?: false
-                val date = j.date(planned)
-                val rawName = (j["desc"].str() ?: j["text"].str() ?: j["name"].str() ?: userText.take(60)).trim()
-                val taggedGrams = j.num("grams", "weight", "weight_g", "amount_g", "portion_g", "quantity_g") ?: 0
-                val fromName = if (taggedGrams <= 0) weightEnd(rawName) else null
-                val f = Food(
-                    date = date.toString(), text = fromName?.first ?: rawName,
-                    kcal = j.num("kcal", "calories", "energy_kcal", "energy") ?: 0,
-                    protein = j.num("protein", "proteins", "protein_g") ?: 0,
-                    carbs = j.num("carbs", "carbohydrates", "carbs_g", "carbohydrate") ?: 0,
-                    fat = j.num("fat", "fats", "fat_g") ?: 0,
-                    fiber = j.num("fiber", "fibre", "fiber_g") ?: 0,
-                    sugar = j.num("sugar", "sugars", "sugar_g") ?: 0,
-                    sodium = j.num("sodium", "sodium_mg", "salt_mg") ?: 0,
-                    meal = mealOverride ?: normalizeMeal(j["meal"].str()) ?: suggestedMeal(),
-                    grams = (if (taggedGrams > 0) taggedGrams else fromName?.second ?: 0).coerceIn(0, 5000),
-                    planned = planned
-                )
-                Repo.addFood(ctx, f)
-                val shown = noteText(f)
-                notes += if (date == today) ctx.getString(R.string.data_coach_logged_food, mealLabel(ctx, f.meal), shown, f.kcal)
-                else ctx.getString(R.string.data_coach_logged_food_on, mealLabel(ctx, f.meal), f.date, shown, f.kcal)
-            }
-            reply = reply.replace(m.value, "")
         }
         for (m in editTag.findAll(raw)) {
             val j = obj(m.groupValues[1])
@@ -513,7 +534,8 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
             val j = obj(m.groupValues[1])
             val ml = j?.get("ml")?.dbl()?.roundToInt()?.coerceIn(1, 2000) ?: 0
             if (ml > 0 && j != null) {
-                val date = j.date()
+                // Water belongs to today unless the tag names an explicit date (the viewed day is NOT used).
+                val date = AiActions.resolveDate(j["date"].str(), today, today, 0)
                 Repo.addWater(ctx, ml, date.toString())
                 notes += if (date == today) ctx.getString(R.string.data_coach_water_logged, ml)
                 else ctx.getString(R.string.data_coach_water_logged_on, ml, date.toString())
@@ -522,23 +544,28 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
         }
         for (m in workoutTag.findAll(raw)) {
             obj(m.groupValues[1])?.let { j ->
-                val name = j["name"].str()?.takeIf { it.isNotBlank() } ?: "Workout"
+                val name = j["name"].str()?.takeIf { it.isNotBlank() } ?: ctx.getString(R.string.data_default_workout_name)
                 val zone = ZoneId.systemDefault()
                 val date = AiActions.resolveDate(j["date"].str(), today)
                 val start = date.atTime(LocalTime.now().withSecond(0).withNano(0)).atZone(zone).toInstant().toEpochMilli()
-                var workoutId = (1L shl 42) + start + (name.hashCode().toLong() and 0xFF)
-                while (dao.workoutById(workoutId) != null) workoutId += 1 // two identical workouts in one minute stay separate
-                val w = Workout(
-                    id = workoutId,
-                    date = date.toString(), startTs = start, name = name.take(80), type = j["type"].str() ?: "Workout",
-                    durationMin = (j["durationMin"].dbl()?.roundToInt() ?: 0).coerceIn(0, 600),
-                    distanceKm = 0.0, kcal = (j["kcal"].dbl() ?: 0.0).coerceIn(0.0, 5000.0), avgHr = 0.0,
-                    description = (j["description"].str() ?: j["notes"].str() ?: "").take(2000), source = "manual"
-                )
-                dao.upsertWorkouts(listOf(w))
-                notes += (if (date == today) ctx.getString(R.string.data_coach_workout_logged, w.name)
-                else ctx.getString(R.string.data_coach_workout_logged_on, w.name, w.date)) +
-                    (if (w.durationMin > 0) ctx.getString(R.string.data_coach_workout_minutes, w.durationMin) else "")
+                // Deduplicate: a similar workout within ±15 min (manual, Health Connect, CSV or LiftOff) is not added twice.
+                val duplicate = AiActions.findSimilarWorkout(dao.workoutsSince(date.minusDays(1).toString()), date.toString(), start, name)
+                if (duplicate != null) {
+                    notes += ctx.getString(R.string.data_coach_workout_duplicate, duplicate.name, duplicate.date)
+                } else {
+                    val workoutId = (1L shl 42) + start + (name.hashCode().toLong() and 0xFF)
+                    val w = Workout(
+                        id = workoutId,
+                        date = date.toString(), startTs = start, name = name.take(80), type = j["type"].str() ?: "Workout",
+                        durationMin = (j["durationMin"].dbl()?.roundToInt() ?: 0).coerceIn(0, 600),
+                        distanceKm = 0.0, kcal = (j["kcal"].dbl() ?: 0.0).coerceIn(0.0, 5000.0), avgHr = 0.0,
+                        description = (j["description"].str() ?: j["notes"].str() ?: "").take(2000), source = "manual"
+                    )
+                    dao.upsertWorkouts(listOf(w))
+                    notes += (if (date == today) ctx.getString(R.string.data_coach_workout_logged, w.name)
+                    else ctx.getString(R.string.data_coach_workout_logged_on, w.name, w.date)) +
+                        (if (w.durationMin > 0) ctx.getString(R.string.data_coach_workout_minutes, w.durationMin) else "")
+                }
             }
             reply = reply.replace(m.value, "")
         }
@@ -575,13 +602,15 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
                 val kg = j["kg"]?.dbl()?.takeIf { it in 20.0..400.0 }
                 if (kg != null) {
                     val zone = ZoneId.systemDefault()
-                    val date = j.date()
+                    // Weight belongs to today unless the tag names an explicit date (the viewed day is NOT used).
+                    val date = AiActions.resolveDate(j["date"].str(), today, today, 0)
                     val ts = if (date == today) System.currentTimeMillis()
                     else date.atTime(12, 0).atZone(zone).toInstant().toEpochMilli()
                     val fat = j["fat"]?.dbl()?.takeIf { it in 1.0..80.0 }
                     dao.upsertBody(listOf(Body(ts, kg, fat, null)))
-                    notes += if (date == today) ctx.getString(R.string.data_coach_weight_logged, "%.1f".format(kg))
-                    else ctx.getString(R.string.data_coach_weight_logged_on, "%.1f".format(kg), date.toString())
+                    val kgText = String.format(java.util.Locale.getDefault(), "%.1f", kg)
+                    notes += if (date == today) ctx.getString(R.string.data_coach_weight_logged, kgText)
+                    else ctx.getString(R.string.data_coach_weight_logged_on, kgText, date.toString())
                 }
             }
             reply = reply.replace(m.value, "")
@@ -594,21 +623,30 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
     /** Friendly, actionable text for a failed AI call (HTTP 429, bad key, offline, ...). */
     fun friendly(e: Exception): String {
         val m = e.message.orEmpty()
+        val low = m.lowercase()
         return when {
             m.contains("AI_API_KEY") -> ctx.getString(R.string.data_ai_no_key)
-            m.startsWith("HTTP 429") -> ctx.getString(R.string.data_ai_rate_limit)
+            m.startsWith("HTTP 429") || low.contains("rate limit") || low.contains("too many requests") ->
+                ctx.getString(R.string.data_ai_rate_limit)
             m.startsWith("HTTP 401") || m.startsWith("HTTP 403") -> ctx.getString(R.string.data_ai_bad_key)
+            m.startsWith("HTTP 402") -> ctx.getString(R.string.data_ai_payment_required)
+            m.startsWith("HTTP 404") -> ctx.getString(R.string.data_ai_not_found)
+            m.startsWith("HTTP 413") -> ctx.getString(R.string.data_ai_too_large)
             m.startsWith("HTTP 5") -> ctx.getString(R.string.data_ai_service_trouble)
-            e is UnknownHostException || e is SocketTimeoutException || e is ConnectException ->
+            e is UnknownHostException || e is ConnectException || low.contains("offline") ||
+                low.contains("unable to resolve host") || low.contains("failed to connect") ->
                 ctx.getString(R.string.data_ai_no_connection)
-            e is java.io.InterruptedIOException || m.contains("timeout", true) || m.contains("timed out", true) ->
+            e is SocketTimeoutException || e is java.io.InterruptedIOException ||
+                low.contains("timeout") || low.contains("timed out") ->
                 ctx.getString(R.string.data_ai_timeout)
-            m.contains("empty answer", true) || m.contains("no answer", true) ->
+            low.contains("empty answer") || low.contains("no answer") || low.contains("empty stream") ->
                 ctx.getString(R.string.data_ai_empty_answer)
-            m.contains("Could not read the photo", true) -> ctx.getString(R.string.data_could_not_read_photo)
-            m.contains("nutrition values", true) || m.contains("label has no calories", true) ->
+            low.contains("could not read the photo") || low.contains("photo") && (low.contains("unreadable") || low.contains("failed")) ->
+                ctx.getString(R.string.data_could_not_read_photo)
+            low.contains("nutrition values") || low.contains("label has no calories") || low.contains("label") && low.contains("no calories") ->
                 ctx.getString(R.string.data_ai_no_label_values)
-            m.contains("returned no recipe", true) -> ctx.getString(R.string.data_ai_no_recipe)
+            low.contains("returned no recipe") || low.contains("recipe name") || low.contains("no recipe") ->
+                ctx.getString(R.string.data_ai_no_recipe)
             m.startsWith("HTTP 400") -> ctx.getString(R.string.data_ai_rejected, m.take(140))
             m.startsWith("HTTP 408") -> ctx.getString(R.string.data_ai_timed_out)
             else -> ctx.getString(R.string.data_ai_generic, m.take(160))
@@ -643,7 +681,7 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
             .header("Authorization", "Bearer ${cfg().apiKey}")
             .header("Accept", "text/event-stream")
             .post(body.toString().toRequestBody("application/json".toMediaType())).build()
-        val call = Http.client.newCall(req)
+        val call = Http.streamClient.newCall(req)
         return coroutineScope {
             // Cancels the blocking HTTP call as soon as the user taps Stop.
             val watcher = launch {
@@ -815,14 +853,14 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
         return sanitizeReport(completion(payload))
     }
 
-    /** Structured monthly report over the last 30 days. Not stored in a chat thread; callers save it to reports. */
+    /** Structured monthly report over the last 30 days (plus the 30 days before for comparisons). */
     suspend fun monthlyReport(): String {
         check(cfg().apiKey.isNotBlank()) { "No AI_API_KEY set in local.properties" }
         val payload = buildJsonObject {
             put("model", cfg().model)
             put("temperature", 0.4)
             put("messages", buildJsonArray {
-                add(buildJsonObject { put("role", "system"); put("content", buildSystemPrompt("general", null, actions = false)) })
+                add(buildJsonObject { put("role", "system"); put("content", buildSystemPrompt("general", null, actions = false, dataDays = 60, bodyDays = 90)) })
                 add(buildJsonObject {
                     put("role", "user")
                     put(
@@ -838,14 +876,14 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
         return sanitizeReport(completion(payload))
     }
 
-    /** Structured report over the last 7 days (sleep, training, nutrition, water). Not stored in a chat thread. */
+    /** Structured report over the last 7 days (plus the 7 days before for comparisons). Not stored in a chat thread. */
     suspend fun weeklyReport(): String {
         check(cfg().apiKey.isNotBlank()) { "No AI_API_KEY set in local.properties" }
         val payload = buildJsonObject {
             put("model", cfg().model)
             put("temperature", 0.4)
             put("messages", buildJsonArray {
-                add(buildJsonObject { put("role", "system"); put("content", buildSystemPrompt("general", null, actions = false)) })
+                add(buildJsonObject { put("role", "system"); put("content", buildSystemPrompt("general", null, actions = false, dataDays = 14)) })
                 add(buildJsonObject {
                     put("role", "user")
                     put(
@@ -920,7 +958,7 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
             j["salt_g"]?.dbl() != null -> j["salt_g"]!!.dbl()!! * 400.0
             else -> 0.0
         }
-        val name = j["name"].str()?.takeIf { it.isNotBlank() }?.trim() ?: "Label product"
+        val name = j["name"].str()?.takeIf { it.isNotBlank() }?.trim() ?: ctx.getString(R.string.data_label_product)
         return Product(
             name = name.take(60),
             kcal100 = kcal.coerceIn(0.0, 1000.0),
@@ -985,7 +1023,9 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
         return completion(payload).trim().take(60)
     }
 
-    /** Reports and briefings are read-only: tags in the answer are stripped and never executed. */
-    internal fun sanitizeReport(s: String): String =
-        s.replace(Regex("<[a-z_]+>.*?</[a-z_]+>", RegexOption.DOT_MATCHES_ALL), "").trim()
+    /** Reports and briefings are read-only: complete and unfinished tags are stripped and never executed. */
+    internal fun sanitizeReport(s: String): String {
+        val complete = Regex("<[a-zA-Z_][\\w-]*>.*?</[a-zA-Z_][\\w-]*(?:\\s[^>]*)?>", RegexOption.DOT_MATCHES_ALL)
+        return stripTags(s.replace(complete, "")).trim()
+    }
 }

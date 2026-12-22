@@ -48,14 +48,23 @@ object HcExport {
         else -> MealType.MEAL_TYPE_SNACK
     }
 
-    /** Writes (or replaces) the NutritionRecord of food row [id] and stores the record id. */
+    /**
+     * Writes (or replaces) the NutritionRecord of food row [id] and stores the record id.
+     * Safety: the new record is inserted FIRST; the old record is deleted only after the insert succeeded,
+     * and the new hcId is stored only on success. A failed request therefore never loses the old link.
+     */
     suspend fun pushFood(ctx: Context, dao: HealthDao, id: Long) {
         try {
             val c = client(ctx) ?: return
             val f = dao.foodById(id) ?: return
-            f.hcId?.let { c.deleteRecords(NutritionRecord::class, listOf(it), emptyList()) }
-            if (f.hcId != null) dao.setFoodHcId(id, null)
-            if (f.planned) return // planned meals are not eaten yet, so do not export them
+            if (f.planned) {
+                // Planned meals are not eaten yet: remove a previously exported record, if any.
+                f.hcId?.let { old ->
+                    runCatching { c.deleteRecords(NutritionRecord::class, listOf(old), emptyList()) }
+                    dao.setFoodHcId(id, null)
+                }
+                return
+            }
             val (s, e, off) = span(f.date, null)
             val rec = NutritionRecord(
                 startTime = s, startZoneOffset = off, endTime = e, endZoneOffset = off,
@@ -65,7 +74,12 @@ object HcExport {
                 sugar = Mass.grams(f.sugar.toDouble()), sodium = Mass.milligrams(f.sodium.toDouble()),
                 name = f.text, mealType = mealType(f.meal)
             )
-            dao.setFoodHcId(id, c.insertRecords(listOf(rec)).recordIdsList.firstOrNull())
+            val newId = c.insertRecords(listOf(rec)).recordIdsList.firstOrNull() ?: return
+            // Only now remove the previous record; if that fails the new one still exists (no data loss).
+            f.hcId?.takeIf { it != newId }?.let { old ->
+                runCatching { c.deleteRecords(NutritionRecord::class, listOf(old), emptyList()) }
+            }
+            dao.setFoodHcId(id, newId)
         } catch (ex: CancellationException) { throw ex } catch (ex: Exception) { /* best effort */ }
     }
 
@@ -76,15 +90,21 @@ object HcExport {
         } catch (ex: CancellationException) { throw ex } catch (ex: Exception) { }
     }
 
+    /** Inserts the new hydration record first, then deletes the old one and stores the new id on success. */
     suspend fun pushWater(ctx: Context, dao: HealthDao, id: Long, w: WaterEntry) {
         try {
             val c = client(ctx) ?: return
+            val oldId = w.hcId ?: dao.waterById(id)?.hcId
             val (s, e, off) = span(w.date, w.ts)
             val rec = HydrationRecord(
                 startTime = s, startZoneOffset = off, endTime = e, endZoneOffset = off,
                 volume = Volume.milliliters(w.amountMl.toDouble())
             )
-            dao.setWaterHcId(id, c.insertRecords(listOf(rec)).recordIdsList.firstOrNull())
+            val newId = c.insertRecords(listOf(rec)).recordIdsList.firstOrNull() ?: return
+            oldId?.takeIf { it != newId }?.let { old ->
+                runCatching { c.deleteRecords(HydrationRecord::class, listOf(old), emptyList()) }
+            }
+            dao.setWaterHcId(id, newId)
         } catch (ex: CancellationException) { throw ex } catch (ex: Exception) { }
     }
 
@@ -142,10 +162,13 @@ object HcExport {
                 done += w.id
                 count++
             }
-            if (count > 0) t.put("hc_exported_workouts", done.joinToString(","))
+            if (count > 0) t.put("hc_exported_workouts", pruneExportedIds(done.toList()).joinToString(","))
             count
         } catch (ex: CancellationException) { throw ex } catch (ex: Exception) { null }
     }
+
+    /** Keeps the exported-workout id list bounded (oldest entries are dropped, newest [keep] stay). */
+    fun pruneExportedIds(ids: List<Long>, keep: Int = 500): List<Long> = ids.takeLast(keep.coerceAtLeast(1))
 }
 
 const val DEFAULT_WATER_GOAL = 3000

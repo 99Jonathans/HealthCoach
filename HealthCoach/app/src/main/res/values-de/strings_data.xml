@@ -125,4 +125,22 @@
     <string name="data_recipe_too_short">Füge einen Rezept-Link oder mehr Rezepttext ein</string>
     <string name="data_recipe_saved">Rezept „%1$s“ in „Meine Lebensmittel“ gespeichert</string>
     <string name="data_snack_added">Eingetragen: %1$s</string>
+
+    <!-- v1.5: AI-Aktionen, Quellen, Backup und Widget lokalisiert -->
+    <string name="data_coach_workout_duplicate">Training ist schon eingetragen: %1$s am %2$s (nicht doppelt angelegt).</string>
+    <string name="data_ai_payment_required">Der KI-Anbieter meldet ein Abrechnungs- oder Kontingentproblem (HTTP 402). Prüfe Tarif oder Schlüssel.</string>
+    <string name="data_ai_not_found">KI-Endpunkt oder Modell wurde nicht gefunden (HTTP 404). Prüfe Basis-URL und Modell in Einstellungen → KI-Verbindung.</string>
+    <string name="data_ai_too_large">Die Anfrage ist zu groß für die KI (HTTP 413). Nimm ein kleineres Foto oder einen kürzeren Text.</string>
+    <string name="data_label_product">Etikett-Produkt</string>
+    <string name="data_default_workout_name">Training</string>
+    <string name="lookup_source_history">Verlauf</string>
+    <string name="lookup_source_estimate">Schätzung</string>
+    <string name="lookup_source_web">Web</string>
+    <string name="widget_add_water">+250 ml</string>
+    <string name="data_file_too_large">Die Datei ist zu groß.</string>
+    <string name="data_backup_folder_missing">Der Backup-Ordner ist nicht verfügbar.</string>
+    <string name="data_backup_folder_not_writable">Der Backup-Ordner ist nicht beschreibbar.</string>
+    <string name="data_backup_create_failed">Die Backup-Datei konnte nicht erstellt werden.</string>
+    <string name="data_backup_password_empty">Das Backup-Passwort ist leer.</string>
+    <string name="data_backup_newer">Dieses Backup stammt aus einer neueren App-Version. Aktualisiere zuerst die App.</string>
 </resources>

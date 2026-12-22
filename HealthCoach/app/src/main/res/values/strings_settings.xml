@@ -135,4 +135,9 @@
     <string name="set_folder_current">✓ Watched folder: %1$s</string>
     <string name="set_wipe_note_full">Deletes all food, water, workouts, body measurements, health data, chats, photos, settings and automatic backups in the app\'s storage from this phone. This cannot be undone.</string>
     <string name="set_wipe_confirm_note_full">All local data, settings and automatic backups from the app are deleted and the introduction will show again. Manual files you exported yourself stay. Create a backup first if you are not sure.</string>
+
+    <string name="set_auto_backup_keep_title">Automatic backups kept: %1$d</string>
+    <string name="set_auto_backup_keep_note">Older automatic backups above this number are deleted after each new backup.</string>
+    <string name="set_auto_backup_list_title">Restore from automatic backup on this phone</string>
+    <string name="set_auto_backup_restore">Restore</string>
 </resources>

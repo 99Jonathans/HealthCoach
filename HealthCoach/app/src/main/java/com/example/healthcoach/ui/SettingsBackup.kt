@@ -42,6 +42,7 @@ fun BackupCard(vm: MainViewModel) {
     val folder by vm.backupFolder.collectAsStateWithLifecycle()
     val pwSet by vm.backupPasswordSet.collectAsStateWithLifecycle()
     val lastMs by vm.lastBackupMs.collectAsStateWithLifecycle()
+    val keepCount by vm.autoBackupKeep.collectAsStateWithLifecycle()
     val needsPw by vm.restoreNeedsPassword.collectAsStateWithLifecycle()
     var pwInput by remember { mutableStateOf("") }
     var restorePw by remember { mutableStateOf("") }
@@ -157,6 +158,24 @@ fun BackupCard(vm: MainViewModel) {
         if (stale) Text(stringResource(R.string.set_backup_stale), color = Orange, fontSize = 11.sp)
         OutlinedButton(onClick = { vm.runAutoBackupNow() }, Modifier.fillMaxWidth()) {
             Text(stringResource(R.string.set_auto_backup_now))
+        }
+        Text(stringResource(R.string.set_auto_backup_keep_title, keepCount), fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf(3, 7, 14, 30).forEach { n ->
+                FilterChip(selected = keepCount == n, onClick = { vm.saveAutoBackupKeep(n) }, label = { Text(n.toString()) })
+            }
+        }
+        Text(stringResource(R.string.set_auto_backup_keep_note), color = Muted, fontSize = 11.sp)
+        // Restore directly from one of the automatic backups stored on this phone.
+        val localAuto = remember(lastMs, keepCount) { vm.localAutoBackups() }
+        if (localAuto.isNotEmpty()) {
+            Text(stringResource(R.string.set_auto_backup_list_title), fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+            localAuto.forEach { file ->
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(file.name, Modifier.weight(1f), color = Muted, fontSize = 11.sp, maxLines = 1)
+                    TextButton(onClick = { confirm = Uri.fromFile(file) }) { Text(stringResource(R.string.set_auto_backup_restore)) }
+                }
+            }
         }
 
         HorizontalDivider()

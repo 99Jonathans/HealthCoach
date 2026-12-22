@@ -75,6 +75,7 @@ class HealthWidget : GlanceAppWidget() {
             context.getString(R.string.widget_protein_target, s.protein, s.proteinT)
         else context.getString(R.string.widget_protein, s.protein)
         val logFoodLabel = context.getString(R.string.shortcut_log_food)
+        val addWaterLabel = context.getString(R.string.widget_add_water)
         val todayDate = LocalDate.now()
         val from = todayDate.minusDays(29).toString()
         val usual = habitFoods(dao.foodSince(from), suggestedMeal(), from, 1).firstOrNull()
@@ -84,7 +85,7 @@ class HealthWidget : GlanceAppWidget() {
         val usualBtn = context.getString(R.string.widget_usual_btn)
         val plannedLine = if (s.plannedKcal > 0) context.getString(R.string.widget_planned, s.plannedKcal) else null
         val waterLine = context.getString(R.string.widget_water_line, s.water, s.waterGoal)
-        provideContent { WidgetContent(s, ring, kcalLine, targetLine, plannedLine, proteinLine, logFoodLabel, usualLine, usualBtn, waterLine) }
+        provideContent { WidgetContent(s, ring, kcalLine, targetLine, plannedLine, proteinLine, logFoodLabel, addWaterLabel, usualLine, usualBtn, waterLine) }
     }
 
     companion object {
@@ -115,7 +116,7 @@ private fun ringBitmap(progress: Float, color: Int, size: Int = 240): Bitmap {
 @Composable
 private fun WidgetContent(
     s: Snap, ring: Bitmap, kcalLine: String, targetLine: String, plannedLine: String?, proteinLine: String, logFoodLabel: String,
-    usualLine: String?, usualBtn: String, waterLine: String
+    addWaterLabel: String, usualLine: String?, usualBtn: String, waterLine: String
 ) {
     val text = ColorProvider(Color(0xFFEEF2F6))
     val muted = ColorProvider(Color(0xFF8C97A8))
@@ -174,7 +175,7 @@ private fun WidgetContent(
                 GlanceModifier.background(ColorProvider(Color(0xFF6FD3AE))).cornerRadius(14.dp)
                     .padding(horizontal = 12.dp, vertical = 7.dp).clickable(actionRunCallback<AddWaterAction>())
             ) {
-                Text("+250 ml", style = TextStyle(color = ColorProvider(Color.Black), fontSize = 13.sp, fontWeight = FontWeight.Bold))
+                Text(addWaterLabel, style = TextStyle(color = ColorProvider(Color.Black), fontSize = 13.sp, fontWeight = FontWeight.Bold))
             }
         }
         Spacer(GlanceModifier.height(6.dp))

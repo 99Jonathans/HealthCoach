@@ -95,4 +95,6 @@
         <item quantity="one">%1$d entry in 1 dish planned.</item>
         <item quantity="other">%1$d entries in 1 dish planned.</item>
     </plurals>
+
+    <string name="chat_earlier_title">Earlier chat</string>
 </resources>

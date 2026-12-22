@@ -46,6 +46,8 @@ class CoachTagsTest {
 
     @Test
     fun foodTagAddsFoodAndIsStripped() = runBlocking {
+        // Legacy <food> is resolved through the lookup pipeline like <item>; with no confirmation callback
+        // the resolved estimate is saved (as before), but never written directly from raw tag numbers.
         val raw = "Nice breakfast.\n<food>{\"desc\":\"Oats\",\"meal\":\"breakfast\",\"kcal\":300,\"protein\":10,\"carbs\":54,\"fat\":6,\"fiber\":8}</food>"
         val out = coach.applyActions(raw, "I ate oats", null)
         assertFalse(out.contains("<food>"))
@@ -57,8 +59,21 @@ class CoachTagsTest {
         assertEquals("breakfast", food[0].meal)
         assertEquals(300, food[0].kcal)
         assertEquals(10, food[0].protein)
-        assertEquals(8, food[0].fiber)
+        assertEquals(100, food[0].grams)
         assertEquals(today, food[0].date)
+    }
+
+    @Test
+    fun legacyFoodTagWaitsForConfirmationWhenCallbackIsGiven() = runBlocking {
+        var got: List<FoodMatch>? = null
+        val raw = "<food>{\"desc\":\"Oats\",\"meal\":\"breakfast\",\"grams\":80,\"kcal\":300,\"protein\":10,\"carbs\":54,\"fat\":6}</food>"
+        val out = coach.applyActions(raw, "I ate oats", null, onItems = { got = it })
+        assertFalse(out.contains("<food>"))
+        val item = got!!.single()
+        assertEquals("Oats", item.query.desc)
+        assertEquals(80, item.grams)
+        assertEquals("breakfast", item.meal)
+        assertTrue(dao.allFood().isEmpty())
     }
 
     @Test
@@ -233,8 +248,7 @@ class CoachTagsTest {
         assertEquals(yesterday, f.date)
         assertEquals("Haferflocken", f.text)
         assertEquals(350, f.kcal)
-        assertEquals(5, f.sugar)
-        assertEquals(40, f.sodium)
+        assertEquals(12, f.protein)
         assertTrue(out.contains(yesterday))
         assertEquals(0, dao.foodOnList(today).size)
     }

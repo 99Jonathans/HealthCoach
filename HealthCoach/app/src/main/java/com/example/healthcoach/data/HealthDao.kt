@@ -48,6 +48,7 @@ interface HealthDao {
 
     // ---- water ----
     @Insert suspend fun addWater(w: WaterEntry): Long
+    @Query("SELECT * FROM water WHERE id = :id") suspend fun waterById(id: Long): WaterEntry?
     @Query("UPDATE water SET hcId = :hc WHERE id = :id") suspend fun setWaterHcId(id: Long, hc: String?)
     @Query("SELECT COALESCE(SUM(amountMl), 0) FROM water WHERE date = :d") fun waterTotal(d: String): Flow<Int>
     @Query("SELECT COALESCE(SUM(amountMl), 0) FROM water WHERE date = :d") suspend fun waterTotalNow(d: String): Int
@@ -60,12 +61,6 @@ interface HealthDao {
     @Query("SELECT * FROM report ORDER BY createdTs DESC") fun reports(): Flow<List<Report>>
     @Query("DELETE FROM report WHERE id = :id") suspend fun deleteReport(id: Long)
     @Query("DELETE FROM report WHERE kind = :kind AND weekStart = :start") suspend fun deleteReportByDay(kind: String, start: String)
-
-    @Query(
-        "DELETE FROM workout WHERE source = 'health_connect' AND EXISTS " +
-            "(SELECT 1 FROM workout AS s WHERE s.source = 'strava' AND ABS(s.startTs - workout.startTs) < 900000)"
-    )
-    suspend fun dedupeWorkouts()
 
     @Query("SELECT * FROM daily WHERE date >= :from ORDER BY date DESC") fun dailyFlow(from: String): Flow<List<Daily>>
     @Query("SELECT * FROM daily WHERE date >= :from ORDER BY date ASC") suspend fun dailySince(from: String): List<Daily>

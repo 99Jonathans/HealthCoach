@@ -125,4 +125,22 @@
     <string name="data_recipe_too_short">Paste a recipe link or more recipe text</string>
     <string name="data_recipe_saved">Recipe “%1$s” saved to My foods</string>
     <string name="data_snack_added">Added: %1$s</string>
+
+    <!-- v1.5: AI actions, lookup sources, backup and widget localization -->
+    <string name="data_coach_workout_duplicate">Workout already logged: %1$s on %2$s (not added twice).</string>
+    <string name="data_ai_payment_required">The AI provider reports a billing or quota problem (HTTP 402). Check your plan or key.</string>
+    <string name="data_ai_not_found">The AI endpoint or model was not found (HTTP 404). Check base URL and model in Settings → AI connection.</string>
+    <string name="data_ai_too_large">The request is too large for the AI (HTTP 413). Use a smaller photo or a shorter text.</string>
+    <string name="data_label_product">Label product</string>
+    <string name="data_default_workout_name">Workout</string>
+    <string name="lookup_source_history">History</string>
+    <string name="lookup_source_estimate">Estimate</string>
+    <string name="lookup_source_web">Web</string>
+    <string name="widget_add_water">+250 ml</string>
+    <string name="data_file_too_large">The file is too large.</string>
+    <string name="data_backup_folder_missing">The backup folder is not available.</string>
+    <string name="data_backup_folder_not_writable">The backup folder is not writable.</string>
+    <string name="data_backup_create_failed">Could not create the backup file.</string>
+    <string name="data_backup_password_empty">The backup password is empty.</string>
+    <string name="data_backup_newer">This backup was made by a newer app version. Update the app first.</string>
 </resources>

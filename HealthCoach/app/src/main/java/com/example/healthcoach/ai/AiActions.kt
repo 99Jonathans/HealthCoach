@@ -2,6 +2,7 @@ package com.example.healthcoach.ai
 
 import com.example.healthcoach.data.NutritionEstimate
 import com.example.healthcoach.data.Per100Estimate
+import com.example.healthcoach.data.Workout
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -44,6 +45,33 @@ object AiActions {
         }
         return parsed
     }
+
+    /** Lower-case word tokens of a workout name for fuzzy duplicate checks. */
+    fun workoutTokens(name: String): Set<String> =
+        name.lowercase().replace(Regex("[^a-z0-9\u00e4\u00f6\u00fc\u00df]+"), " ").trim()
+            .split(' ').filter { it.length >= 3 }.toSet()
+
+    /** True when two workout names look like the same session (equal, containment or a shared word). */
+    fun similarWorkoutName(a: String, b: String): Boolean {
+        val na = a.lowercase().trim().replace(Regex("\\s+"), " ")
+        val nb = b.lowercase().trim().replace(Regex("\\s+"), " ")
+        if (na.isBlank() || nb.isBlank()) return false
+        if (na == nb || na.contains(nb) || nb.contains(na)) return true
+        val ta = workoutTokens(a)
+        val tb = workoutTokens(b)
+        return ta.isNotEmpty() && tb.isNotEmpty() && ta.any { it in tb }
+    }
+
+    /**
+     * Finds an existing workout that would be duplicated by a new one: start time within ±[windowMs]
+     * (default 15 min) and a similar name. Covers manual, Health Connect, CSV and LiftOff workouts alike.
+     */
+    fun findSimilarWorkout(
+        existing: List<Workout>, date: String, startTs: Long, name: String, windowMs: Long = 15 * 60_000L
+    ): Workout? = existing
+        .filter { kotlin.math.abs(it.startTs - startTs) < windowMs }
+        .filter { similarWorkoutName(it.name, name) }
+        .minByOrNull { kotlin.math.abs(it.startTs - startTs) }
 
     private fun JsonElement?.number(): Double? {
         val p = this as? JsonPrimitive ?: return null

@@ -22,10 +22,6 @@ android {
         targetSdk = 35
         versionCode = 5
         versionName = "1.4"
-        buildConfigField("String", "STRAVA_CLIENT_ID", "\"${p("STRAVA_CLIENT_ID")}\"")
-        buildConfigField("String", "STRAVA_CLIENT_SECRET", "\"${p("STRAVA_CLIENT_SECRET")}\"")
-        buildConfigField("String", "WITHINGS_CLIENT_ID", "\"${p("WITHINGS_CLIENT_ID")}\"")
-        buildConfigField("String", "WITHINGS_CLIENT_SECRET", "\"${p("WITHINGS_CLIENT_SECRET")}\"")
         buildConfigField("String", "AI_API_KEY", "\"${p("AI_API_KEY")}\"")
         buildConfigField("String", "AI_BASE_URL", "\"${p("AI_BASE_URL", "https://generativelanguage.googleapis.com/v1beta/openai")}\"")
         buildConfigField("String", "AI_MODEL", "\"${p("AI_MODEL", "gemini-2.5-flash")}\"")
@@ -54,6 +50,9 @@ android {
         }
     }
 }
+
+// Room schema export: app/schemas/<version>.json (checked in, used for migration checks).
+ksp { arg("room.schemaLocation", "$projectDir/schemas") }
 
 dependencies {
     implementation("androidx.core:core-ktx:1.15.0")

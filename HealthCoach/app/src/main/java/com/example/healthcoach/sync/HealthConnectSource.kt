@@ -133,16 +133,16 @@ class HealthConnectSource(private val ctx: Context, private val dao: HealthDao) 
         else -> "Workout"
     }
 
-    /** Workouts recorded by the watch. Stored with negative ids. Sessions already written back from a manual
-     * workout (same start time within 2 minutes) are skipped so write-back does not create duplicates. */
+    /** Workouts recorded by the watch. Stored with negative ids. Sessions already written back from a
+     * manual workout (same start time within ±15 minutes and a similar name) are skipped so sync and
+     * write-back never create duplicates. */
     private suspend fun syncExercise(first: LocalDate, zone: ZoneId, readDistance: Boolean = true) {
-        val manualStarts = runCatching {
-            dao.allWorkoutsList().filter { it.source == "manual" }.map { it.startTs }
-        }.getOrDefault(emptyList())
+        val manualWorkouts = runCatching { dao.allWorkoutsList().filter { it.source == "manual" } }.getOrDefault(emptyList())
         val sessions = readAll<ExerciseSessionRecord>(first.atStartOfDay(zone).toInstant(), Instant.now())
             .filter { s ->
                 val start = s.startTime.toEpochMilli()
-                manualStarts.none { abs(it - start) < 120_000L }
+                val sessionName = s.title?.takeIf { it.isNotBlank() } ?: typeName(s.exerciseType)
+                com.example.healthcoach.ai.AiActions.findSimilarWorkout(manualWorkouts, sessionName, start, sessionName) == null
             }
         val rows = sessions.map { s ->
             val metrics = buildSet {

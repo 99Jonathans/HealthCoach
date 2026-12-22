@@ -175,7 +175,11 @@ fun ChatScreen(vm: MainViewModel) {
     val lastId = msgs.lastOrNull()?.id
     val lastAssistantId = msgs.lastOrNull { it.role == "assistant" }?.id
     val rawTitle = threads.firstOrNull { it.id == active }?.title ?: NEW_CHAT_SENTINEL
-    val activeTitle = if (rawTitle == NEW_CHAT_SENTINEL) stringResource(R.string.chat_new_title) else rawTitle
+    val activeTitle = when (rawTitle) {
+        NEW_CHAT_SENTINEL -> stringResource(R.string.chat_new_title)
+        "Earlier chat" -> stringResource(R.string.chat_earlier_title)
+        else -> rawTitle
+    }
 
     // ---- voice input: Android speech recognition fills the text field ----
     val voice = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
@@ -293,7 +297,11 @@ fun ChatScreen(vm: MainViewModel) {
                             DropdownMenuItem(
                                 text = {
                                     Text(
-                                        if (t.title == NEW_CHAT_SENTINEL) stringResource(R.string.chat_new_title) else t.title,
+                                        when (t.title) {
+                                            NEW_CHAT_SENTINEL -> stringResource(R.string.chat_new_title)
+                                            "Earlier chat" -> stringResource(R.string.chat_earlier_title)
+                                            else -> t.title
+                                        },
                                         maxLines = 1, overflow = TextOverflow.Ellipsis
                                     )
                                 },

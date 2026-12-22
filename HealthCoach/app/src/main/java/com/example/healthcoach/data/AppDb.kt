@@ -148,14 +148,36 @@ val MIGRATION_11_12 = object : Migration(11, 12) {
     }
 }
 
+/** v13 -> v14: indices for the hot query columns (date lookups, thread chat, dish ingredients, reports, ...). Keeps all data. */
+val MIGRATION_13_14 = object : Migration(13, 14) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        listOf(
+            "CREATE INDEX IF NOT EXISTS index_food_date ON food(date)",
+            "CREATE INDEX IF NOT EXISTS index_food_dishId ON food(dishId)",
+            "CREATE INDEX IF NOT EXISTS index_dish_date ON dish(date)",
+            "CREATE INDEX IF NOT EXISTS index_water_date ON water(date)",
+            "CREATE INDEX IF NOT EXISTS index_chat_threadId ON chat(threadId)",
+            "CREATE INDEX IF NOT EXISTS index_chat_thread_context ON chat_thread(context)",
+            "CREATE INDEX IF NOT EXISTS index_workout_date ON workout(date)",
+            "CREATE INDEX IF NOT EXISTS index_workout_startTs ON workout(startTs)",
+            "CREATE INDEX IF NOT EXISTS index_report_weekStart_kind ON report(weekStart, kind)",
+            "CREATE INDEX IF NOT EXISTS index_meal_plan_date ON meal_plan(date)",
+            "CREATE INDEX IF NOT EXISTS index_shopping_item_done ON shopping_item(done)",
+            "CREATE INDEX IF NOT EXISTS index_portion_foodKey ON portion(foodKey)",
+            "CREATE INDEX IF NOT EXISTS index_product_cache_lastUsedTs ON product_cache(lastUsedTs)",
+            "CREATE INDEX IF NOT EXISTS index_measurement_date ON measurement(date)"
+        ).forEach { db.execSQL(it) }
+    }
+}
+
 @Database(
     entities = [
         Daily::class, Body::class, Workout::class, Food::class, Dish::class, Chat::class, WaterEntry::class, Report::class,
         CustomFood::class, MealTemplate::class, ChatThread::class, Routine::class, Fast::class, Portion::class,
         PlanEntry::class, ShoppingItem::class, CachedProduct::class, Measurement::class
     ],
-    version = 13,
-    exportSchema = false
+    version = 14,
+    exportSchema = true
 )
 abstract class AppDb : RoomDatabase() {
     abstract fun dao(): HealthDao
@@ -164,8 +186,13 @@ abstract class AppDb : RoomDatabase() {
         @Volatile private var inst: AppDb? = null
         fun get(c: Context): AppDb = inst ?: synchronized(this) {
             inst ?: Room.databaseBuilder(c.applicationContext, AppDb::class.java, "health.db")
-                .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13)
-                .fallbackToDestructiveMigration()
+                .addMigrations(
+                    MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8,
+                    MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14
+                )
+                // Version 1 (the earliest beta) has no recoverable schema, so only v1 may be recreated.
+                // Everything from v2 on migrates step by step and never drops user data.
+                .fallbackToDestructiveMigrationFrom(1)
                 .build().also { inst = it }
         }
     }

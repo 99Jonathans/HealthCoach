@@ -95,4 +95,6 @@
         <item quantity="one">%1$d Eintrag in 1 Gericht geplant.</item>
         <item quantity="other">%1$d Einträge in 1 Gericht geplant.</item>
     </plurals>
+
+    <string name="chat_earlier_title">Früherer Chat</string>
 </resources>

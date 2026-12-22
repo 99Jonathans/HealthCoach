@@ -42,7 +42,7 @@ object BackupCrypto {
     }.getOrDefault(false)
 
     fun encrypt(plain: String, password: String, iterations: Int = ITERATIONS): String {
-        require(password.isNotBlank()) { "Empty backup password" }
+        require(password.isNotBlank()) { "empty_password" }
         val rnd = SecureRandom()
         val salt = ByteArray(SALT_BYTES).also { rnd.nextBytes(it) }
         val iv = ByteArray(IV_BYTES).also { rnd.nextBytes(it) }

@@ -162,6 +162,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val aiTestResult = MutableStateFlow<String?>(null)
     /** Daily automatic backup into the app's external files folder. */
     val autoBackup = MutableStateFlow(AutoBackup.enabled(ctx))
+    /** How many automatic backups are kept (default 7, 1..30). */
+    val autoBackupKeep = MutableStateFlow(AutoBackup.keep(ctx))
     /** One-off messages for the app-wide Snackbar. */
     val messages = MutableSharedFlow<String>(extraBufferCapacity = 8)
 
@@ -400,9 +402,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun deleteThread(id: Long) = viewModelScope.launch {
         if (activeThread.value == id) { cancelReply(); sendJob?.join() }
         tokens.put("thread_mem_$id", "")
-        dao.imagePathsOf(id).forEach { runCatching { File(it).delete() } }
         dao.deleteChatsOf(id)
         dao.deleteThread(id)
+        ChatImageCleanup.cleanup(ctx)
         if (activeThread.value == id) selectThread(ensureThread(coachContext.value))
     }
 
@@ -542,6 +544,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         launchReply(m.context, null, resolveThread = { m.threadId }) {
             dao.setChatText(m.id, newText.trim())
             dao.deleteChatsAfter(m.threadId, m.id)
+            ChatImageCleanup.cleanup(ctx)
             tokens.put("thread_mem_${m.threadId}", "")
             true
         }
@@ -552,14 +555,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (m.role != "assistant") return
         launchReply(m.context, null, resolveThread = { m.threadId }) {
             dao.deleteChatsFrom(m.threadId, m.id)
+            ChatImageCleanup.cleanup(ctx)
             tokens.put("thread_mem_${m.threadId}", "")
             true
         }
     }
 
     fun deleteMessage(m: Chat) = viewModelScope.launch {
-        m.imagePath?.let { runCatching { File(it).delete() } }
         dao.deleteChat(m.id)
+        ChatImageCleanup.cleanup(ctx)
         tokens.put("thread_mem_${m.threadId}", "")
     }
 
@@ -1385,8 +1389,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             // Keep background jobs, notifications and the widget in sync with the restored settings.
             Reminders.reschedule(ctx)
             AutoBackup.schedule(ctx)
+            if (!tokens.str("watch_folder").isNullOrBlank()) WatchFolder.schedule(ctx) else WatchFolder.cancel(ctx)
             Repo.refreshWidget(ctx)
-            dao.activeFastNow()?.let { FastReminder.schedule(ctx, it) }
+            dao.activeFastNow()?.let { FastReminder.schedule(ctx, it) } ?: FastReminder.cancel(ctx)
+            ChatImageCleanup.cleanup(ctx)
             dataEpoch.value += 1
             result
         } catch (e: CancellationException) {
@@ -1420,6 +1426,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         activeThread.value = 0
         Reminders.reschedule(ctx)
         AutoBackup.schedule(ctx)
+        WatchFolder.cancel(ctx)
         FastReminder.cancel(ctx)
         Repo.refreshWidget(ctx)
         onboarded.value = false
@@ -1443,6 +1450,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         fastGoalMin.value = readFastGoal()
         aiSettings.value = AiConfig.read(ctx)
         autoBackup.value = AutoBackup.enabled(ctx)
+        autoBackupKeep.value = AutoBackup.keep(ctx)
         recipes.value = recipesGet(tokens.str("recipes_json"))
         chatStyles.value = listOf("general", "nutrition", "training", "health").associateWith { tokens.str("style_$it") ?: "normal" }
         backupFolder.value = tokens.str("backup_tree")?.takeIf { it.isNotBlank() }
@@ -1455,6 +1463,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         autoBackup.value = on
         AutoBackup.schedule(ctx)
     }
+    fun saveAutoBackupKeep(n: Int) {
+        val v = n.coerceIn(1, 30)
+        tokens.put(AutoBackup.KEEP_KEY, v.toLong())
+        autoBackupKeep.value = v
+    }
+    /** Local automatic backup files (newest first) for the "Restore from auto backup" list in Settings. */
+    fun localAutoBackups(): List<File> = AutoBackup.listLocal(ctx)
     fun runAutoBackupNow() = viewModelScope.launch {
         messages.tryEmit(
             try {

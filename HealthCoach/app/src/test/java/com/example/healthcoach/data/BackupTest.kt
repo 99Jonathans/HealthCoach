@@ -9,6 +9,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Before
@@ -78,7 +79,7 @@ class BackupTest {
         val file = File(ctx.cacheDir, "backup-dishes.json")
         file.delete()
         Backup.exportJson(ctx, Uri.fromFile(file))
-        assertTrue(file.readText().contains("\"schema\":12"))
+        assertTrue(file.readText().contains("\"schema\":${Backup.SCHEMA}"))
         runBlocking(Dispatchers.IO) { AppDb.get(ctx).clearAllTables() }
         clearPrefs()
         Backup.restoreJson(ctx, Uri.fromFile(file))
@@ -235,7 +236,78 @@ class BackupTest {
         Backup.restoreJson(ctx, Uri.fromFile(file))
         assertEquals(0L, t.long("rem_meals"))
         assertEquals(0L, t.long("weight_goal"))
-        assertEquals("/data/photo.jpg", dao.allChats().first { it.content == "Lunch" }.imagePath)
+        // Plain JSON backups carry no photo files: restored messages never keep a dangling absolute path.
+        assertNull(dao.allChats().first { it.content == "Lunch" }.imagePath)
+    }
+
+    @Test
+    fun backupKeepsHealthConnectIdsForFoodAndWater() = runBlocking {
+        dao.addFood(Food(date = "2026-12-15", text = "Oats", kcal = 300, protein = 10, carbs = 54, fat = 6, meal = "breakfast", hcId = "hc-food-1"))
+        dao.addWater(WaterEntry(date = "2026-12-15", amountMl = 250, ts = 1L, hcId = "hc-water-1"))
+        val file = File(ctx.cacheDir, "backup-hcid.json")
+        file.delete()
+        Backup.exportJson(ctx, Uri.fromFile(file))
+        val text = file.readText()
+        assertTrue(text.contains("hc-food-1") && text.contains("hc-water-1"))
+        runBlocking(Dispatchers.IO) { AppDb.get(ctx).clearAllTables() }
+        clearPrefs()
+        Backup.restoreJson(ctx, Uri.fromFile(file))
+        assertEquals("hc-food-1", dao.allFood().single().hcId)
+        assertEquals("hc-water-1", dao.allWater().single().hcId)
+    }
+
+    @Test
+    fun backupJsonDoesNotExportChatImagePathButArchiveDoes() = runBlocking {
+        val dir = File(ctx.filesDir, "chat_images").apply { mkdirs() }
+        val photo = File(dir, "meal.jpg").apply { writeBytes(byteArrayOf(9, 8, 7)) }
+        val threadId = dao.addThread(ChatThread(title = "T", createdTs = 1, context = "nutrition"))
+        dao.addChat(Chat(role = "user", content = "Lunch", ts = 2, context = "nutrition", threadId = threadId, imagePath = photo.absolutePath))
+        val json = File(ctx.cacheDir, "nophoto.json").apply { delete() }
+        Backup.exportJson(ctx, Uri.fromFile(json))
+        assertTrue(!json.readText().contains(photo.absolutePath))
+        val hcb = File(ctx.cacheDir, "withphoto.hcb").apply { delete() }
+        Backup.exportAny(ctx, Uri.fromFile(hcb))
+        val entries = BackupArchive.readZip(hcb.readBytes())
+        assertNotNull(entries)
+        assertEquals(1, entries!!.second.size)
+    }
+
+    @Test
+    fun newerBackupSchemaIsRejectedWithClearError() = runBlocking {
+        val file = File(ctx.cacheDir, "future.json")
+        file.writeText("{\"app\":\"HealthCoach\",\"schema\":${Backup.SCHEMA + 1}}")
+        try {
+            Backup.restoreAny(ctx, Uri.fromFile(file), replace = false)
+            fail("expected rejection")
+        } catch (e: IllegalArgumentException) {
+            assertTrue(e.message!!.contains("newer", ignoreCase = true))
+        }
+    }
+
+    @Test
+    fun replaceRestoreKeepsAllDeviceLocalSettings() = runBlocking {
+        seed()
+        val t = Tokens(ctx)
+        t.put("watch_folder", "content://watch/root"); t.put("hc_export", 1L); t.put("onboarded", 1L)
+        t.put("theme_mode", "dark"); t.put("last_meal", "dinner"); t.put("energy_goal", 1L)
+        t.put("wf_last", "Imported 1"); t.put("last_grams", "oats=60")
+        t.put("energy_goal", 1L); t.put("hc_body_backfill", 1L)
+        val file = File(ctx.cacheDir, "keep-local.json").apply { delete() }
+        Backup.exportJson(ctx, Uri.fromFile(file))
+        t.put("theme_mode", "light"); t.put("last_meal", "snack"); t.put("watch_folder", "content://watch/new")
+        t.put("profile", "changed")
+        Backup.restoreAny(ctx, Uri.fromFile(file), replace = true)
+        val after = Tokens(ctx)
+        assertEquals("https://ai.example.com", after.str("ai_base"))
+        assertEquals("custom-model", after.str("ai_model"))
+        assertEquals("sk-must-not-leave", after.str("ai_key"))
+        assertEquals("content://watch/new", after.str("watch_folder"))
+        assertEquals(1L, after.long("hc_export")); assertEquals(1L, after.long("onboarded"))
+        assertEquals("light", after.str("theme_mode")); assertEquals("snack", after.str("last_meal"))
+        assertEquals("Imported 1", after.str("wf_last")); assertEquals("oats=60", after.str("last_grams"))
+        assertEquals(1L, after.long("hc_body_backfill"))
+        // Regular (non device-local) settings come from the backup again.
+        assertEquals("31M, 182 cm, lean bulk", after.str("profile"))
     }
 
     @Test

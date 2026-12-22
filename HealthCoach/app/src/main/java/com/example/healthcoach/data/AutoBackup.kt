@@ -25,9 +25,18 @@ object AutoBackup {
     const val KEY = "auto_backup"
     const val WORK = "auto_backup_work"
     const val KEEP = 7
+    const val KEEP_KEY = "auto_backup_keep"
     const val TREE_KEY = "backup_tree"
 
     fun enabled(ctx: Context): Boolean = Tokens(ctx).long(KEY) == 1L
+
+    /** How many automatic backups stay in the backup folder (user setting, default [KEEP], 1..30). */
+    fun keep(ctx: Context): Int = Tokens(ctx).long(KEEP_KEY).toInt().takeIf { it in 1..30 } ?: KEEP
+
+    /** Automatic backup files in the app's local external backup folder, newest first. */
+    fun listLocal(ctx: Context): List<File> =
+        folder(ctx).listFiles { f -> f.isFile && f.name.startsWith("healthcoach-auto-") && (f.name.endsWith(".json") || f.name.endsWith(".hcb")) }
+            ?.sortedByDescending { it.name }.orEmpty()
 
     fun schedule(ctx: Context) {
         val wm = WorkManager.getInstance(ctx)
@@ -91,31 +100,28 @@ object AutoBackup {
             val encrypted = BackupCrypto.encrypt(file.readText(), pw)
             file.writeText(encrypted)
         }
-        dir.listFiles { f -> f.name.startsWith("healthcoach-auto-") && (f.name.endsWith(".json") || f.name.endsWith(".hcb")) }
-            ?.sortedByDescending { it.name }?.drop(KEEP)?.forEach { runCatching { it.delete() } }
+        listLocal(ctx).drop(keep(ctx)).forEach { runCatching { it.delete() } }
         Tokens(ctx).put("auto_backup_last", System.currentTimeMillis())
         return msg
     }
 
     private suspend fun runToTree(ctx: Context, tree: Uri): String {
-        val dir = DocumentFile.fromTreeUri(ctx, tree) ?: error("Backup folder is not available")
-        if (!dir.exists() || !dir.canWrite()) error("Backup folder is not writable")
+        val dir = DocumentFile.fromTreeUri(ctx, tree) ?: error(ctx.getString(R.string.data_backup_folder_missing))
+        if (!dir.exists() || !dir.canWrite()) error(ctx.getString(R.string.data_backup_folder_not_writable))
         val name = "healthcoach-auto-${LocalDate.now()}.hcb"
         val bytes = Backup.archiveBytes(ctx)
         val file = dir.findFile(name) ?: dir.createFile("application/octet-stream", name)
-            ?: error("Could not create the backup file")
+            ?: error(ctx.getString(R.string.data_backup_create_failed))
         ctx.contentResolver.openOutputStream(file.uri, "wt")?.use { it.write(bytes) }
             ?: error(ctx.getString(R.string.data_could_not_open_file))
         dir.listFiles().filter { it.isFile && it.name?.startsWith("healthcoach-auto-") == true }
-            .sortedByDescending { it.name ?: "" }.drop(KEEP).forEach { runCatching { it.delete() } }
+            .sortedByDescending { it.name ?: "" }.drop(keep(ctx)).forEach { runCatching { it.delete() } }
         Tokens(ctx).put("auto_backup_last", System.currentTimeMillis())
         return ctx.getString(R.string.set_backup_saved_archive)
     }
 
     /** Newest automatic backup file in the app's external folder, if any. */
-    fun latest(ctx: Context): File? =
-        folder(ctx).listFiles { f -> f.name.startsWith("healthcoach-auto-") && f.name.endsWith(".json") }
-            ?.maxByOrNull { it.lastModified() }
+    fun latest(ctx: Context): File? = listLocal(ctx).maxByOrNull { it.lastModified() }
 
     /** Time of the newest backup in any location (0 = none yet). */
     fun lastMs(ctx: Context): Long {

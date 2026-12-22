@@ -10,7 +10,19 @@ import java.io.IOException
 import java.util.concurrent.TimeUnit
 
 object Http {
-    val client: OkHttpClient = OkHttpClient.Builder().callTimeout(90, TimeUnit.SECONDS).build()
+    /** Non-streaming requests (Open Food Facts, AI labels/recipes/reports, tests): bounded overall time. */
+    val client: OkHttpClient = OkHttpClient.Builder()
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .writeTimeout(30, TimeUnit.SECONDS)
+        .readTimeout(90, TimeUnit.SECONDS)
+        .callTimeout(100, TimeUnit.SECONDS)
+        .build()
+
+    /** SSE streaming: no overall call timeout (answers may take minutes), only connect/read/write bounds. */
+    val streamClient: OkHttpClient = client.newBuilder()
+        .callTimeout(0, TimeUnit.MILLISECONDS)
+        .readTimeout(90, TimeUnit.SECONDS)
+        .build()
 
     suspend fun json(req: Request): JsonElement = withContext(Dispatchers.IO) {
         client.newCall(req).execute().use { r ->

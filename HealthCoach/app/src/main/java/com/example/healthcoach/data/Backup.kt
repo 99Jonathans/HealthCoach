@@ -11,12 +11,15 @@ import java.io.File
 
 /** JSON backup / restore of every table (+ profile, targets and settings) and CSV export of food / workouts. */
 object Backup {
+    /** Current backup JSON schema. Older backups (12, 13) stay readable; newer ones are rejected. */
+    const val SCHEMA = 14
+
     private val LONG_SETTINGS = listOf(
         "t_kcal", "t_protein", "t_carbs", "t_fat", "t_fiber", "t_sugar", "t_sodium", "water_goal", "weight_goal", "fast_goal",
         "step_goal", "sleep_goal", "height_cm", "workout_goal",
         "rem_meals", "rem_water", "rem_m1", "rem_m2", "rem_ws", "rem_we", "rem_wi", "rem_evening", "rem_et",
         "rem_planned", "rem_pt", "rem_workout", "rem_wt", "rem_wd", "auto_backup",
-        "birth_year", "activity_level"
+        "birth_year", "activity_level", "energy_goal", "auto_backup_keep"
     )
     // Note: "ai_key" (API key) is deliberately NOT backed up.
     private val STRING_SETTINGS = listOf("profile", "style_general", "style_nutrition", "style_training", "style_health", "sex", "activity", "recipes_json")
@@ -112,7 +115,7 @@ object Backup {
         val chats = dao.allChats(); val threads = dao.allThreads(); val routines = dao.allRoutines()
         val fasts = dao.allFasts(); val portions = dao.allPortions()
         val root = buildJsonObject {
-            put("app", "HealthCoach"); put("schema", 12); put("exportedAt", System.currentTimeMillis())
+            put("app", "HealthCoach"); put("schema", SCHEMA); put("exportedAt", System.currentTimeMillis())
             put("profile", t.str("profile").orEmpty())
             put("targets", buildJsonObject {
                 listOf("t_kcal", "t_protein", "t_carbs", "t_fat", "t_fiber", "t_sugar", "t_sodium").forEach { k -> put(k, t.long(k)) }
@@ -168,12 +171,12 @@ object Backup {
                         put("id", x.id); put("date", x.date); put("text", x.text); put("kcal", x.kcal); put("protein", x.protein)
                         put("carbs", x.carbs); put("fat", x.fat); put("fiber", x.fiber); put("meal", x.meal)
                         put("sugar", x.sugar); put("sodium", x.sodium); put("grams", x.grams); put("planned", x.planned)
-                        put("dishId", x.dishId)
+                        put("dishId", x.dishId); put("hcId", x.hcId)
                     })
                 }
             })
             put("water", buildJsonArray {
-                water.forEach { x -> add(buildJsonObject { put("id", x.id); put("date", x.date); put("amountMl", x.amountMl); put("ts", x.ts) }) }
+                water.forEach { x -> add(buildJsonObject { put("id", x.id); put("date", x.date); put("amountMl", x.amountMl); put("ts", x.ts); put("hcId", x.hcId) }) }
             })
             put("reports", buildJsonArray {
                 reports.forEach { x ->
@@ -202,7 +205,9 @@ object Backup {
                 chats.forEach { x ->
                     add(buildJsonObject {
                         put("id", x.id); put("role", x.role); put("content", x.content); put("ts", x.ts)
-                        put("context", x.context); put("threadId", x.threadId); put("imagePath", x.imagePath)
+                        put("context", x.context); put("threadId", x.threadId)
+                        // Plain JSON has no photo files: store null so a restore never points to dead paths.
+                        put("imagePath", if (photoFiles != null) x.imagePath else null)
                     })
                 }
             })
@@ -265,7 +270,7 @@ object Backup {
      * Throws [BackupPasswordRequired] when the file is encrypted and no password was given.
      */
     suspend fun restoreAny(ctx: Context, uri: Uri, replace: Boolean = false, password: String? = null): String = withContext(Dispatchers.IO) {
-        val raw = ctx.contentResolver.openInputStream(uri)?.use { readLimited(it, MAX_BACKUP_BYTES) }
+        val raw = ctx.contentResolver.openInputStream(uri)?.use { readLimited(ctx, it, MAX_BACKUP_BYTES) }
             ?: error(ctx.getString(R.string.data_could_not_open_file))
         var jsonText: String
         var photos: Map<String, ByteArray> = emptyMap()
@@ -295,35 +300,46 @@ object Backup {
     }
 
     /** Reads at most [max] bytes and fails clearly instead of loading an enormous file into memory. */
-    private fun readLimited(input: java.io.InputStream, max: Int): ByteArray {
+    private fun readLimited(ctx: Context, input: java.io.InputStream, max: Int): ByteArray {
         val out = java.io.ByteArrayOutputStream()
         val buf = ByteArray(16 * 1024)
         while (true) {
             val n = input.read(buf)
             if (n <= 0) break
-            if (out.size() + n > max) throw IllegalArgumentException("File too large")
+            if (out.size() + n > max) throw IllegalArgumentException(ctx.getString(R.string.data_file_too_large))
             out.write(buf, 0, n)
         }
         return out.toByteArray()
     }
 
+    /** Keys that belong to the phone, never to the backup file (kept on a replace-restore). */
+    private val DEVICE_STRING_KEYS = listOf(
+        "ai_key", "ai_base", "ai_model", "backup_tree", "backup_pw", "watch_folder", "theme_mode", "last_meal",
+        "wf_seen", "wf_last", "last_sync", "err_hc", "last_grams", "hc_exported_workouts", "briefing_date", "briefing_text"
+    )
+    private val DEVICE_LONG_KEYS = listOf(
+        "onboarded", "hc_export", "hc_backfill", "hc_body_backfill", "last_sync_ms", "auto_backup_last"
+    )
+
     private suspend fun restoreFromText(ctx: Context, text: String, replace: Boolean, photos: Map<String, ByteArray>): String {
         val root = Json.parseToJsonElement(text).jsonObject
         require(root["app"].str() == "HealthCoach") { ctx.getString(R.string.data_not_hc_backup) }
-        // Device-local settings: keep AI settings, backup folder/password, watched folder, Health Connect export
-        // and the onboarding flag when replacing data. Never read the AI settings from the backup file.
+        val schema = (root["schema"] as? JsonPrimitive)?.intOrNull
+        require(schema == null || schema <= SCHEMA) { ctx.getString(R.string.data_backup_newer) }
+        // Device-local settings: keep AI settings, backup folder/password, watched folder, Health Connect export,
+        // theme, last meal, sync flags and photos/gram memory when replacing data. Never read them from the file.
         val old = Tokens(ctx)
-        val deviceKeep = listOf(
-            "ai_key", "ai_base", "ai_model", "backup_tree", "backup_pw", "onboarded", "hc_export", "watch_folder",
-            "theme_mode", "last_meal"
-        ).associateWith { old.str(it) }
-        val deviceLong = listOf("onboarded", "hc_export").associateWith { old.long(it) }
+        val deviceKeep = DEVICE_STRING_KEYS.associateWith { old.str(it) }
+        val deviceLong = DEVICE_LONG_KEYS.associateWith { old.long(it) }
+        val oldThreadKeys = listOf("thread_general", "thread_nutrition", "thread_training", "thread_health").associateWith { old.long(it) }
         if (replace) wipeAll(ctx)
         val dao = AppDb.get(ctx).dao()
         val t = Tokens(ctx)
         if (replace) {
+            // wipeAll clears the whole store (old instance); the new instance writes the kept phone settings back.
             deviceKeep.forEach { (k, v) -> if (v != null) t.put(k, v) }
             deviceLong.forEach { (k, v) -> t.put(k, v) }
+            oldThreadKeys.forEach { (k, v) -> if (v > 0L && dao.threadById(v) != null) t.put(k, v) }
         }
         val photoMap = extractPhotos(ctx, root, photos)
         fun arr(k: String): List<JsonObject> = root[k]?.jsonArray?.map { it.jsonObject } ?: emptyList()
@@ -350,10 +366,12 @@ object Backup {
         val food = arr("food").map {
             Food(id = it.l("id"), date = it.s("date"), text = it.s("text"), kcal = it.i("kcal"), protein = it.i("protein"),
                 carbs = it.i("carbs"), fat = it.i("fat"), meal = it.s("meal").ifBlank { "snack" }, fiber = it.i("fiber"),
-                sugar = it.i("sugar"), sodium = it.i("sodium"), grams = it.i("grams"),
+                sugar = it.i("sugar"), sodium = it.i("sodium"), hcId = it.s("hcId").ifBlank { null }, grams = it.i("grams"),
                 planned = (it["planned"] as? JsonPrimitive)?.booleanOrNull ?: false, dishId = it.l("dishId"))
         }
-        val water = arr("water").map { WaterEntry(it.l("id"), it.s("date"), it.i("amountMl"), it.l("ts")) }
+        val water = arr("water").map {
+            WaterEntry(it.l("id"), it.s("date"), it.i("amountMl"), it.l("ts"), it.s("hcId").ifBlank { null })
+        }
         val reports = arr("reports").map {
             Report(it.l("id"), it.s("weekStart"), it.l("createdTs"), it.s("text"), it.s("kind").ifBlank { "weekly" })
         }
@@ -364,7 +382,10 @@ object Backup {
         val templates = arr("templates").map { MealTemplate(it.l("id"), it.s("name"), it.s("meal"), it.s("items")) }
         val threads = arr("threads").map { ChatThread(it.l("id"), it.s("title"), it.l("createdTs"), it.s("context").ifBlank { "general" }) }
         val chats = arr("chats").map {
-            val img = it.s("imagePath").ifBlank { null }?.let { p -> photoMap[p] ?: p }
+            // Only photos restored from a .hcb archive keep an image path. Plain JSON has no photo files, so a
+            // restored message never points to a dead or foreign absolute path.
+            val rawImg = it.s("imagePath").ifBlank { null }
+            val img = rawImg?.let { p -> photoMap[p] }
             Chat(it.l("id"), it.s("role"), it.s("content"), it.l("ts"), it.s("context").ifBlank { "general" },
                 it.l("threadId"), img)
         }
@@ -499,7 +520,7 @@ object Backup {
 
     /** Imports recipes JSON; entries with an existing name are skipped (no duplicates). */
     suspend fun importRecipesJson(ctx: Context, uri: Uri): String = withContext(Dispatchers.IO) {
-        val text = ctx.contentResolver.openInputStream(uri)?.use { readLimited(it, 8 * 1024 * 1024).toString(Charsets.UTF_8) }
+        val text = ctx.contentResolver.openInputStream(uri)?.use { readLimited(ctx, it, 8 * 1024 * 1024).toString(Charsets.UTF_8) }
             ?: error(ctx.getString(R.string.data_could_not_open_file))
         val root = Json.parseToJsonElement(text).jsonObject
         require(root["app"].str() == "HealthCoachRecipes" || root["app"].str() == "HealthCoach") { ctx.getString(R.string.data_not_hc_recipe_file) }

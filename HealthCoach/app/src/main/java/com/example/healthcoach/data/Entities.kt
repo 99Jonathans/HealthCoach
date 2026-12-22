@@ -1,6 +1,7 @@
 package com.example.healthcoach.data
 
 import androidx.room.Entity
+import androidx.room.Index
 import androidx.room.PrimaryKey
 
 @Entity(tableName = "daily")
@@ -23,15 +24,15 @@ data class Daily(
 @Entity(tableName = "body")
 data class Body(@PrimaryKey val ts: Long, val weightKg: Double?, val fatPct: Double?, val muscleKg: Double?)
 
-@Entity(tableName = "workout")
+@Entity(tableName = "workout", indices = [Index("date"), Index("startTs")])
 data class Workout(
     @PrimaryKey val id: Long, val date: String, val startTs: Long, val name: String, val type: String,
     val durationMin: Int, val distanceKm: Double, val kcal: Double, val avgHr: Double, val description: String,
-    /** "health_connect", "csv", "manual" (or legacy "strava") */
-    val source: String = "strava"
+    /** "health_connect", "csv", "liftoff", "manual" (or legacy "strava") */
+    val source: String = "manual"
 )
 
-@Entity(tableName = "food")
+@Entity(tableName = "food", indices = [Index("date"), Index("dishId")])
 data class Food(
     @PrimaryKey(autoGenerate = true) val id: Long = 0, val date: String, val text: String,
     val kcal: Int, val protein: Int, val carbs: Int, val fat: Int,
@@ -52,7 +53,7 @@ data class Food(
 )
 
 /** A composed dish (e.g. "Spaghetti Bolognese"): its ingredients are regular [Food] rows with [Food.dishId] = [Dish.id]. */
-@Entity(tableName = "dish")
+@Entity(tableName = "dish", indices = [Index("date")])
 data class Dish(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val date: String, val meal: String, val name: String,
@@ -63,7 +64,7 @@ data class Dish(
     val recipe: String = ""
 )
 
-@Entity(tableName = "chat")
+@Entity(tableName = "chat", indices = [Index("threadId")])
 data class Chat(
     @PrimaryKey(autoGenerate = true) val id: Long = 0, val role: String, val content: String, val ts: Long,
     /** general | nutrition | training | health - every coach persona has its own thread */
@@ -75,18 +76,18 @@ data class Chat(
 )
 
 /** One conversation inside a coach persona (several per persona, ChatGPT-style). */
-@Entity(tableName = "chat_thread")
+@Entity(tableName = "chat_thread", indices = [Index("context")])
 data class ChatThread(
     @PrimaryKey(autoGenerate = true) val id: Long = 0, val title: String, val createdTs: Long, val context: String
 )
 
-@Entity(tableName = "water")
+@Entity(tableName = "water", indices = [Index("date")])
 data class WaterEntry(
     @PrimaryKey(autoGenerate = true) val id: Long = 0, val date: String, val amountMl: Int, val ts: Long,
     val hcId: String? = null
 )
 
-@Entity(tableName = "report")
+@Entity(tableName = "report", indices = [Index("weekStart", "kind")])
 data class Report(
     @PrimaryKey(autoGenerate = true) val id: Long = 0, val weekStart: String, val createdTs: Long, val text: String,
     /** daily | weekly | monthly */
@@ -113,7 +114,7 @@ data class MealTemplate(
 )
 
 /** Saved household portion for a food or product, e.g. "1 slice" = 45 g. */
-@Entity(tableName = "portion")
+@Entity(tableName = "portion", indices = [Index("foodKey")])
 data class Portion(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     /** lower-case food/product name, see foodKey() */
@@ -123,7 +124,7 @@ data class Portion(
 )
 
 /** One entry of the weekly meal plan: a planned meal on a date, optionally copied from a saved recipe. */
-@Entity(tableName = "meal_plan")
+@Entity(tableName = "meal_plan", indices = [Index("date")])
 data class PlanEntry(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val date: String, val meal: String, val name: String,
@@ -138,7 +139,7 @@ data class PlanEntry(
 )
 
 /** Checkable shopping list item, built from the meal plan or added by hand. */
-@Entity(tableName = "shopping_item")
+@Entity(tableName = "shopping_item", indices = [Index("done")])
 data class ShoppingItem(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val name: String, val amount: String = "", val done: Boolean = false,
@@ -146,7 +147,7 @@ data class ShoppingItem(
 )
 
 /** Remembered product from a confirmed AI food item (brand, store, per-100 g values) for future lookups. */
-@Entity(tableName = "product_cache")
+@Entity(tableName = "product_cache", indices = [Index("lastUsedTs")])
 data class CachedProduct(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val name: String, val brand: String = "", val store: String = "", val source: String = "",
@@ -156,7 +157,7 @@ data class CachedProduct(
 )
 
 /** Body measurements in cm (0 = not measured that day): waist, hip, chest, neck, upper arm. */
-@Entity(tableName = "measurement")
+@Entity(tableName = "measurement", indices = [Index("date")])
 data class Measurement(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val date: String, val ts: Long,

@@ -46,7 +46,6 @@ fun Tokens.intOr(key: String, def: Int): Int = long(key).takeIf { it > 0 }?.toIn
  */
 object Reminders {
     private const val CH = "reminders"
-    const val WATER_GOAL = 3000
     const val ACTION_LOG_SNACK = "com.example.healthcoach.LOG_SNACK"
     const val ACTION_SNOOZE_EVENING = "com.example.healthcoach.SNOOZE_EVENING"
     const val ACTION_SNOOZE = "com.example.healthcoach.REMINDER_SNOOZE"

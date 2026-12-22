@@ -1,8 +1,4 @@
 # Android Studio creates local.properties with sdk.dir. APPEND these lines to it.
-STRAVA_CLIENT_ID=
-STRAVA_CLIENT_SECRET=
-WITHINGS_CLIENT_ID=
-WITHINGS_CLIENT_SECRET=
 # AI provider: any OpenAI-compatible endpoint. Defaults below = Gemini.
 AI_API_KEY=
 AI_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai
