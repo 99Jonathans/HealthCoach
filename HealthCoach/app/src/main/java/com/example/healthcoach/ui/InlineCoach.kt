@@ -125,6 +125,7 @@ fun InlineCoach(
     val scroll = rememberScrollState()
     val last = msgs.lastOrNull()
     val lastId = last?.id
+    val lastAssistantId = msgs.lastOrNull { it.role == "assistant" }?.id
     val canRetry = last != null && last.role == "assistant" && last.content.startsWith(INLINE_WARN) && !busy
 
     fun activate() { if (vm.coachContext.value != context) vm.setCoachContext(context) }
@@ -167,7 +168,9 @@ fun InlineCoach(
 
     LaunchedEffect(busy) { if (busy) expanded = true }
     LaunchedEffect(msgs.size, busy, expanded) {
-        if (expanded) runCatching { scroll.animateScrollTo(scroll.maxValue) }
+        // Follow new text only when the user is already near the end of the inline conversation.
+        val nearEnd = scroll.value >= scroll.maxValue - 160
+        if (expanded && (nearEnd || busy)) runCatching { scroll.animateScrollTo(scroll.maxValue) }
     }
 
     AppCard(
@@ -239,8 +242,11 @@ fun InlineCoach(
                     Bubble(
                         m, busy = busy, onRetry = retry, onEdit = null,
                         onDelete = { vm.deleteMessage(m) },
-                        onCopy = { clipboard.setText(AnnotatedString(m.content)); vm.say(ctx.getString(R.string.chat_copied)) },
-                        onRegenerate = { vm.regenerate(m) }
+                        onCopy = {
+                            val copy = if (m.role == "assistant") m.content.removePrefix(INLINE_WARN).trimStart() else m.content
+                            clipboard.setText(AnnotatedString(copy)); vm.say(ctx.getString(R.string.chat_copied))
+                        },
+                        onRegenerate = if (m.role == "assistant" && m.id == lastAssistantId && !busy) ({ vm.regenerate(m) }) else null
                     )
                 }
                 if (busy) {

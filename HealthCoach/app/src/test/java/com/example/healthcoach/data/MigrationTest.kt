@@ -62,6 +62,7 @@ class MigrationTest {
                 MIGRATION_9_10.migrate(db)
                 MIGRATION_10_11.migrate(db)
                 MIGRATION_11_12.migrate(db)
+                MIGRATION_12_13.migrate(db)
                 db.setTransactionSuccessful()
             } finally {
                 db.endTransaction()
@@ -149,6 +150,15 @@ class MigrationTest {
                 assertEquals("Oats", c.getString(0))
                 assertEquals(0, c.getInt(1))
             }
+
+            // v13: body measurement table works and existing food data is still there.
+            db.execSQL("INSERT INTO measurement (date, ts, waistCm, hipCm, chestCm, neckCm, armCm) VALUES ('2026-12-22', 1, 80.5, 0, 0, 0, 0)")
+            db.query("SELECT date, waistCm FROM measurement").use { c ->
+                assertEquals(true, c.moveToFirst())
+                assertEquals("2026-12-22", c.getString(0))
+                assertEquals(80.5, c.getDouble(1), 0.001)
+            }
+            db.query("SELECT COUNT(*) FROM food").use { c -> assertEquals(true, c.moveToFirst()); assertEquals(1, c.getInt(0)) }
         } finally {
             helper.close()
             ctx.deleteDatabase(name)

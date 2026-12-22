@@ -19,6 +19,9 @@ import javax.crypto.spec.SecretKeySpec
 /** Thrown when a backup file is encrypted and no password was supplied by the user or stored on the phone. */
 class BackupPasswordRequired : Exception()
 
+/** Thrown when the entered backup password does not decrypt the file (the UI asks for the password again). */
+class BackupWrongPassword : Exception()
+
 /**
  * Optional password encryption for backups: PBKDF2-HMAC-SHA256 (120k iterations) + AES-256-GCM.
  * The result is a small JSON envelope:

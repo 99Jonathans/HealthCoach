@@ -38,8 +38,13 @@ fun OnboardingScreen(vm: MainViewModel) {
     var protein by remember(targets) { mutableStateOf(targets.protein.takeIf { it > 0 }?.toString() ?: "") }
     var water by remember(waterGoal) { mutableStateOf(waterGoal.toString()) }
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
-    val permLauncher = rememberLauncherForActivityResult(PermissionController.createRequestPermissionResultContract()) {
+    val bgPermLauncher = rememberLauncherForActivityResult(PermissionController.createRequestPermissionResultContract()) {
         vm.refreshConnections(); vm.sync()
+    }
+    val permLauncher = rememberLauncherForActivityResult(PermissionController.createRequestPermissionResultContract()) { res ->
+        vm.refreshConnections(); vm.sync()
+        // Ask for background reading right after the core data types are allowed, so the hourly sync works.
+        if (res.isNotEmpty()) runCatching { bgPermLauncher.launch(HealthConnectSource.BACKGROUND) }
     }
     val aiSettings by vm.aiSettings.collectAsStateWithLifecycle()
     val aiReady = aiSettings.apiKey.isNotBlank() || BuildConfig.AI_API_KEY.isNotBlank()
@@ -73,6 +78,11 @@ fun OnboardingScreen(vm: MainViewModel) {
                     if (c.hc) Text(stringResource(R.string.onb_hc_connected), color = Green, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                     else Button(onClick = { permLauncher.launch(HealthConnectSource.CORE) }) { Text(stringResource(R.string.onb_hc_connect)) }
                 }
+                if (c.hc && !c.hcBg) {
+                    TextButton(onClick = { bgPermLauncher.launch(HealthConnectSource.BACKGROUND) }, contentPadding = PaddingValues(0.dp)) {
+                        Text(stringResource(R.string.onb_hc_bg_button), fontSize = 12.sp)
+                    }
+                }
                 Text(
                     stringResource(R.string.onb_hc_optional_note),
                     color = Muted, fontSize = 11.sp
@@ -92,6 +102,7 @@ fun OnboardingScreen(vm: MainViewModel) {
             }
             if (!aiReady) {
                 Text(stringResource(R.string.onb_ai_open_settings), color = Muted, fontSize = 11.sp)
+                Text(stringResource(R.string.onb_ai_inapp_hint), color = Muted, fontSize = 11.sp)
                 OutlinedButton(
                     onClick = {
                         runCatching {
@@ -124,10 +135,13 @@ fun OnboardingScreen(vm: MainViewModel) {
             onClick = {
                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 if (name.isNotBlank()) vm.saveProfile(name.trim())
-                if (kcal.isNotEmpty() || protein.isNotEmpty()) {
-                    vm.saveTargets(kcal.toIntOrNull() ?: 0, protein.toIntOrNull() ?: 0, targets.carbs, targets.fat)
+                // Only save valid targets; blank or invalid fields keep the existing values (never wipe them to 0).
+                val k = kcal.trim().toIntOrNull()?.takeIf { it in 800..6000 } ?: targets.kcal
+                val p = protein.trim().toIntOrNull()?.takeIf { it in 0..500 } ?: targets.protein
+                if (k != targets.kcal || p != targets.protein) {
+                    vm.saveTargets(k, p, targets.carbs, targets.fat, targets.fiber, targets.sugar, targets.sodium)
                 }
-                water.toIntOrNull()?.let { vm.saveWaterGoal(it) }
+                water.trim().toIntOrNull()?.takeIf { it in 500..10000 }?.let { vm.saveWaterGoal(it) }
                 vm.completeOnboarding()
             },
             Modifier.fillMaxWidth()

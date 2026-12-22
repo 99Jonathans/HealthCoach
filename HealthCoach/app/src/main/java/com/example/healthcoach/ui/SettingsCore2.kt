@@ -1,11 +1,16 @@
 package com.example.healthcoach.ui
 
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -19,6 +24,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.healthcoach.BuildConfig
 import com.example.healthcoach.MainViewModel
 import com.example.healthcoach.R
+import com.example.healthcoach.data.AiConfig
 
 /** Settings card: AI key, base URL and model entered in the app (stored encrypted, never in backups). */
 @Composable
@@ -28,9 +34,22 @@ fun AiSettingsCard(vm: MainViewModel) {
     val testing by vm.aiTesting.collectAsStateWithLifecycle()
     val result by vm.aiTestResult.collectAsStateWithLifecycle()
     var key by remember { mutableStateOf("") }
-    var base by remember(ai) { mutableStateOf(if (ai.isCustom) ai.baseUrl.takeIf { it != BuildConfig.AI_BASE_URL } ?: "" else "") }
+    val defaultBase = remember { AiConfig.normalizeBaseUrl("") }
+    var base by remember(ai) { mutableStateOf(if (ai.isCustom) ai.baseUrl.takeIf { it != defaultBase } ?: "" else "") }
     var model by remember(ai) { mutableStateOf(if (ai.isCustom) ai.model.takeIf { it != BuildConfig.AI_MODEL } ?: "" else "") }
     var saved by remember { mutableStateOf(false) }
+    var showKey by remember { mutableStateOf(false) }
+    var badUrl by remember { mutableStateOf(false) }
+    var confirmReset by remember { mutableStateOf(false) }
+    val okPrefix = stringResource(R.string.ai_test_ok).substringBefore("%")
+    // Quick presets: base URL + model. Blank values mean "use the build defaults".
+    val presets = listOf(
+        Triple(R.string.set_ai_preset_gemini, "", ""),
+        Triple(R.string.set_ai_preset_openai, "https://api.openai.com/v1", "gpt-4o-mini"),
+        Triple(R.string.set_ai_preset_openrouter, "https://openrouter.ai/api/v1", "google/gemini-2.5-flash"),
+        Triple(R.string.set_ai_preset_groq, "https://api.groq.com/openai/v1", "llama-3.3-70b-versatile"),
+        Triple(R.string.set_ai_preset_local, "http://10.0.2.2:11434/v1", "llama3.2")
+    )
 
     AppCard(stringResource(R.string.set_ai_title), Purple) {
         Text(stringResource(R.string.set_ai_note), color = Muted, fontSize = 12.sp)
@@ -45,43 +64,87 @@ fun AiSettingsCard(vm: MainViewModel) {
             stringResource(if (ai.isCustom) R.string.set_ai_custom else R.string.set_ai_build),
             color = if (ai.isCustom) Blue else Muted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold
         )
+        Text(stringResource(R.string.set_ai_presets), color = Muted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            presets.forEach { (label, presetBase, presetModel) ->
+                FilterChip(
+                    selected = base.trim() == presetBase && model.trim() == presetModel,
+                    onClick = { base = presetBase; model = presetModel; saved = false; badUrl = false },
+                    label = { Text(stringResource(label), fontSize = 11.sp) }
+                )
+            }
+        }
         OutlinedTextField(
             key, { key = it; saved = false }, Modifier.fillMaxWidth(), singleLine = true,
             label = { Text(stringResource(R.string.set_ai_key)) },
             placeholder = { Text(stringResource(if (ai.hasKey) R.string.set_ai_key_set else R.string.set_ai_key_missing)) },
-            visualTransformation = PasswordVisualTransformation()
+            visualTransformation = if (showKey) androidx.compose.ui.text.input.VisualTransformation.None else PasswordVisualTransformation(),
+            trailingIcon = {
+                IconButton(onClick = { showKey = !showKey }) {
+                    Icon(
+                        if (showKey) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                        stringResource(if (showKey) R.string.set_ai_hide_key else R.string.set_ai_show_key)
+                    )
+                }
+            }
         )
         OutlinedTextField(
-            base, { base = it; saved = false }, Modifier.fillMaxWidth(), singleLine = true,
+            base, { base = it; saved = false; badUrl = false }, Modifier.fillMaxWidth(), singleLine = true,
             label = { Text(stringResource(R.string.set_ai_base)) },
-            placeholder = { Text(BuildConfig.AI_BASE_URL) }
+            placeholder = { Text(defaultBase) },
+            isError = badUrl
         )
+        if (badUrl) Text(stringResource(R.string.set_ai_bad_url), color = Warn, fontSize = 11.sp)
+        if (base.trim().startsWith("http://", ignoreCase = true)) {
+            Text(stringResource(R.string.set_ai_cleartext_hint), color = Warn, fontSize = 11.sp)
+        }
         OutlinedTextField(
             model, { model = it; saved = false }, Modifier.fillMaxWidth(), singleLine = true,
             label = { Text(stringResource(R.string.set_ai_model)) },
             placeholder = { Text(BuildConfig.AI_MODEL) }
         )
+        Text(stringResource(R.string.set_ai_test_draft_hint), color = Muted, fontSize = 11.sp)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(
                 onClick = {
-                    // Keep the saved key when the field is empty; base/model only override when different from build.
-                    vm.saveAiSettings(key, base.takeIf { it.trim() != BuildConfig.AI_BASE_URL } ?: "", model.takeIf { it.trim() != BuildConfig.AI_MODEL } ?: "")
-                    key = ""; saved = true
+                    if (base.isNotBlank() && !AiConfig.isValidBaseUrl(base)) {
+                        badUrl = true
+                    } else {
+                        vm.saveAiSettings(key, base, model)
+                        key = ""; saved = true; badUrl = false
+                    }
                 },
                 Modifier.weight(1f)
             ) { Text(stringResource(R.string.set_ai_save), fontSize = 12.sp) }
-            OutlinedButton(onClick = { vm.testAi() }, modifier = Modifier.weight(1f), enabled = !testing) {
+            OutlinedButton(
+                onClick = { badUrl = false; vm.testAi(key, base, model) },
+                modifier = Modifier.weight(1f), enabled = !testing
+            ) {
                 Text(stringResource(if (testing) R.string.set_ai_testing else R.string.set_ai_test), fontSize = 12.sp)
             }
         }
         if (saved) Text(stringResource(R.string.set_ai_saved), color = Green, fontSize = 12.sp)
         result?.let {
-            Text(it, color = if (it.startsWith(ctx.getString(R.string.ai_test_ok).substringBefore("%"))) Green else Warn, fontSize = 12.sp)
+            Text(it, color = if (it.startsWith(okPrefix)) Green else Warn, fontSize = 12.sp)
         }
-        TextButton(onClick = { vm.resetAiSettings(); key = ""; base = ""; model = ""; saved = false }, contentPadding = PaddingValues(0.dp)) {
+        TextButton(onClick = { confirmReset = true }, contentPadding = PaddingValues(0.dp)) {
             Text(stringResource(R.string.set_ai_reset), fontSize = 12.sp)
         }
     }
+    if (confirmReset) AlertDialog(
+        onDismissRequest = { confirmReset = false },
+        title = { Text(stringResource(R.string.set_ai_reset_confirm_title)) },
+        text = { Text(stringResource(R.string.set_ai_reset_confirm_text)) },
+        confirmButton = {
+            TextButton(onClick = {
+                vm.resetAiSettings(); key = ""; base = ""; model = ""; saved = false; badUrl = false; confirmReset = false
+            }) { Text(stringResource(R.string.set_ai_reset), color = Warn) }
+        },
+        dismissButton = { TextButton(onClick = { confirmReset = false }) { Text(stringResource(R.string.common_cancel)) } }
+    )
 }
 
 /** Help/FAQ, version, privacy note and "show introduction again". */

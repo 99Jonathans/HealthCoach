@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.healthcoach.R
 import com.example.healthcoach.data.Daily
+import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.hypot
 import kotlin.math.max
@@ -55,10 +56,16 @@ val AwakeColor = Orange
 class Slice(val label: String, val minutes: Long, val color: Color)
 class RingSpec(val progress: Float, val color: Color)
 
-fun stageSlices(ctx: Context, d: Daily) = listOf(
-    Slice(ctx.getString(R.string.chart_stage_deep), d.deepMin, DeepColor), Slice(ctx.getString(R.string.chart_stage_rem), d.remMin, RemColor),
-    Slice(ctx.getString(R.string.chart_stage_light), d.lightMin, LightColor), Slice(ctx.getString(R.string.chart_stage_awake), d.awakeMin, AwakeColor)
-)
+fun stageSlices(ctx: Context, d: Daily): List<Slice> {
+    // A session without stage details still has sleep time: show one full "Asleep" slice instead of an empty ring.
+    if (d.deepMin + d.remMin + d.lightMin + d.awakeMin <= 0) {
+        return if (d.sleepMin > 0) listOf(Slice(ctx.getString(R.string.chart_stage_asleep), d.sleepMin, DeepColor)) else emptyList()
+    }
+    return listOf(
+        Slice(ctx.getString(R.string.chart_stage_deep), d.deepMin, DeepColor), Slice(ctx.getString(R.string.chart_stage_rem), d.remMin, RemColor),
+        Slice(ctx.getString(R.string.chart_stage_light), d.lightMin, LightColor), Slice(ctx.getString(R.string.chart_stage_awake), d.awakeMin, AwakeColor)
+    )
+}
 
 @Composable
 private fun EmptyChart(height: Dp) {
@@ -72,6 +79,7 @@ private fun EmptyChart(height: Dp) {
  * [onPick] receives the index under the finger (only called when the index changes, so haptics stay subtle).
  */
 private fun Modifier.scrubX(key: Any?, n: Int, onPick: (Int) -> Unit): Modifier = pointerInput(key, n) {
+    val slop = viewConfiguration.touchSlop
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false)
         var last = -1
@@ -80,14 +88,56 @@ private fun Modifier.scrubX(key: Any?, n: Int, onPick: (Int) -> Unit): Modifier 
             val idx = (x / (size.width.toFloat() / n)).toInt().coerceIn(0, n - 1)
             if (idx != last) { last = idx; onPick(idx) }
         }
-        pick(down.position.x)
-        down.consume()
+        var dragging = false
         while (true) {
             val event = awaitPointerEvent()
-            val change = event.changes.firstOrNull() ?: break
-            if (!change.pressed) break
-            pick(change.position.x)
-            change.consume()
+            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+            if (!change.pressed) {
+                // A plain tap selects the tapped bar/point; a vertical swipe never selects anything.
+                if (!dragging) pick(down.position.x)
+                break
+            }
+            if (change.isConsumed) break // the parent list took the gesture (vertical scroll)
+            val dx = change.position.x - down.position.x
+            val dy = change.position.y - down.position.y
+            if (!dragging) {
+                if (abs(dx) >= slop || abs(dy) >= slop) {
+                    if (abs(dx) >= abs(dy)) { dragging = true; pick(change.position.x); change.consume() }
+                    else break // vertical swipe: let the page scroll
+                }
+            } else {
+                pick(change.position.x)
+                change.consume()
+            }
+        }
+    }
+}
+
+/** Small line-only trend graphic without labels or touch handling (e.g. in a vitals cell). */
+@Composable
+fun Sparkline(values: List<Float?>, color: Color, modifier: Modifier = Modifier, height: Dp = 34.dp) {
+    val nn = values.filterNotNull()
+    if (nn.size < 2) return
+    val hi = nn.maxOrNull() ?: 0f
+    val lo = nn.minOrNull() ?: 0f
+    val span = (hi - lo).takeIf { it > 0.0001f } ?: 1f
+    val reveal = remember(values) { Animatable(0f) }
+    LaunchedEffect(values) { reveal.animateTo(1f, tween(600, easing = FastOutSlowInEasing)) }
+    Canvas(modifier.fillMaxWidth().height(height)) {
+        val pad = 4.dp.toPx()
+        val n = values.size.coerceAtLeast(1)
+        fun px(i: Int) = size.width * (i + 0.5f) / n
+        fun py(v: Float) = pad + (size.height - 2 * pad) * (1f - (v - lo) / span)
+        clipRect(right = size.width * reveal.value) {
+            var last: Offset? = null
+            var lastI = -1
+            values.forEachIndexed { i, v ->
+                if (v == null) { last = null; return@forEachIndexed }
+                val p = Offset(px(i), py(v))
+                last?.let { drawLine(color, it, p, 1.8.dp.toPx(), cap = StrokeCap.Round) }
+                last = p; lastI = i
+            }
+            if (last != null) drawCircle(color, 2.6.dp.toPx(), Offset(px(lastI), py(values[lastI]!!)))
         }
     }
 }
@@ -199,6 +249,9 @@ fun LineChart(
                 color = if (s != null) color else Muted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold
             )
         }
+        Row(Modifier.fillMaxWidth().padding(top = 2.dp), horizontalArrangement = Arrangement.End) {
+            Text(format(hi0), color = Muted, fontSize = 9.sp, maxLines = 1)
+        }
         Canvas(
             Modifier.fillMaxWidth().height(height).scrubX(values, n) { i ->
                 if (sel != i) {
@@ -210,6 +263,11 @@ fun LineChart(
             val pad = 6.dp.toPx()
             fun px(i: Int) = size.width * (i + 0.5f) / n
             fun py(v: Float) = pad + (size.height - 2 * pad) * (1f - (v - lo) / (hi - lo))
+            // Faint gridlines make the scale readable without touching the chart.
+            listOf(0.25f, 0.5f, 0.75f).forEach { f ->
+                val gy = pad + (size.height - 2 * pad) * f
+                drawLine(color.copy(alpha = 0.10f), Offset(0f, gy), Offset(size.width, gy), 1f)
+            }
 
             goal?.let { g ->
                 drawLine(
@@ -285,6 +343,9 @@ fun BarChart(
                 color = color, fontSize = 12.sp, fontWeight = FontWeight.SemiBold
             )
         }
+        Row(Modifier.fillMaxWidth().padding(top = 2.dp), horizontalArrangement = Arrangement.End) {
+            Text(format(top), color = Muted, fontSize = 9.sp, maxLines = 1)
+        }
         Canvas(
             Modifier.fillMaxWidth().height(height).scrubX(values, n) { i ->
                 if (sel != i) {
@@ -295,6 +356,10 @@ fun BarChart(
         ) {
             val slot = size.width / n
             val bw = slot * 0.56f
+            listOf(0.25f, 0.5f, 0.75f).forEach { f ->
+                val gy = size.height * f
+                drawLine(color.copy(alpha = 0.10f), Offset(0f, gy), Offset(size.width, gy), 1f)
+            }
             goal?.let { g ->
                 val y = size.height * (1f - g / top)
                 drawLine(
@@ -328,28 +393,53 @@ fun Donut(
     LaunchedEffect(slices) { reveal.animateTo(1f, tween(900, easing = FastOutSlowInEasing)) }
     val total = slices.sumOf { it.minutes }.coerceAtLeast(1L).toFloat()
     val touch = if (onSelect == null) Modifier else Modifier.pointerInput(slices) {
+        val slop = viewConfiguration.touchSlop
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false)
-            val cx = size.width / 2f; val cy = size.height / 2f
-            val dx = down.position.x - cx; val dy = down.position.y - cy
-            val dist = hypot(dx, dy)
-            val outer = minOf(size.width, size.height) / 2f
-            val inner = (outer - stroke.toPx() - 10.dp.toPx()).coerceAtLeast(0f)
-            if (dist in inner..outer) {
-                var deg = Math.toDegrees(atan2(dy.toDouble(), dx.toDouble())).toFloat()
-                deg = ((deg + 90f) % 360f + 360f) % 360f
-                var acc = 0f
-                var hitIdx: Int? = null
-                slices.forEachIndexed { i, sl ->
-                    val sweep = 360f * sl.minutes / total
-                    if (deg >= acc && deg < acc + sweep) hitIdx = i
-                    acc += sweep
+            fun sliceAt(pos: Offset): Int? {
+                val cx = size.width / 2f; val cy = size.height / 2f
+                val dx = pos.x - cx; val dy = pos.y - cy
+                val dist = hypot(dx, dy)
+                val outer = minOf(size.width, size.height) / 2f
+                val inner = (outer - stroke.toPx() - 10.dp.toPx()).coerceAtLeast(0f)
+                if (dist in inner..outer) {
+                    var deg = Math.toDegrees(atan2(dy.toDouble(), dx.toDouble())).toFloat()
+                    deg = ((deg + 90f) % 360f + 360f) % 360f
+                    var acc = 0f
+                    var hitIdx: Int? = null
+                    slices.forEachIndexed { i, sl ->
+                        val sweep = 360f * sl.minutes / total
+                        if (deg >= acc && deg < acc + sweep) hitIdx = i
+                        acc += sweep
+                    }
+                    return hitIdx
                 }
-                onSelect?.invoke(hitIdx)
-            } else if (dist < inner) {
-                onSelect?.invoke(null)
+                return if (dist < inner) null else null
             }
-            down.consume()
+            var dragging = false
+            var last: Int? = null
+            var has = false
+            while (true) {
+                val event = awaitPointerEvent()
+                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                if (change.isConsumed) break
+                if (!change.pressed) {
+                    if (!dragging) onSelect?.invoke(sliceAt(down.position))
+                    break
+                }
+                val dx = change.position.x - down.position.x
+                val dy = change.position.y - down.position.y
+                if (!dragging) {
+                    if (abs(dx) >= slop || abs(dy) >= slop) {
+                        if (abs(dx) >= abs(dy)) dragging = true else break // vertical scroll
+                    }
+                }
+                if (dragging) {
+                    val hit = sliceAt(change.position)
+                    if (!has || hit != last) { has = true; last = hit; onSelect?.invoke(hit) }
+                    change.consume()
+                }
+            }
         }
     }
     Box(modifier, contentAlignment = Alignment.Center) {
@@ -406,51 +496,66 @@ fun StackedMacroChart(
     val reveal = remember(protein, carbs, fat) { Animatable(0f) }
     LaunchedEffect(protein, carbs, fat) { reveal.animateTo(1f, tween(800, easing = FastOutSlowInEasing)) }
     val n = protein.size.coerceAtLeast(1)
+    // Empty state uses the raw data, never the filtered series: a hidden series must stay re-enable-able.
+    val rawTotals = protein.indices.map {
+        protein.getOrElse(it) { 0 } + carbs.getOrElse(it) { 0 } + fat.getOrElse(it) { 0 }
+    }
+    val allRawZero = protein.isEmpty() || rawTotals.all { it <= 0 }
     val totals = protein.indices.map {
-        (if ("p" in hidden) 0 else protein[it]) + (if ("c" in hidden) 0 else carbs.getOrElse(it) { 0 }) +
+        (if ("p" in hidden) 0 else protein.getOrElse(it) { 0 }) + (if ("c" in hidden) 0 else carbs.getOrElse(it) { 0 }) +
             (if ("f" in hidden) 0 else fat.getOrElse(it) { 0 })
     }
-    if (totals.all { it <= 0 }) { EmptyChart(height); return }
-    val top = (totals.maxOrNull() ?: 1).coerceAtLeast(1)
+    val top = (totals.maxOrNull() ?: 0).coerceAtLeast(1)
     val shown = (sel ?: (n - 1)).coerceIn(0, n - 1)
     Column(modifier) {
-        Surface(shape = RoundedCornerShape(10.dp), color = Surf2) {
-            Text(
-                "${labels.getOrElse(shown) { "" }} · P ${protein.getOrElse(shown) { 0 }} g · C ${carbs.getOrElse(shown) { 0 }} g · F ${fat.getOrElse(shown) { 0 }} g",
-                Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                color = TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold
-            )
-        }
-        Canvas(
-            Modifier.fillMaxWidth().height(height).scrubX(protein to (carbs to fat), n) { i ->
-                if (sel != i) {
-                    sel = i
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        if (allRawZero) {
+            EmptyChart(height)
+        } else {
+            Surface(shape = RoundedCornerShape(10.dp), color = Surf2) {
+                Text(
+                    "${labels.getOrElse(shown) { "" }} · P ${protein.getOrElse(shown) { 0 }} g · C ${carbs.getOrElse(shown) { 0 }} g · F ${fat.getOrElse(shown) { 0 }} g",
+                    Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                    color = TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold
+                )
+            }
+            Row(Modifier.fillMaxWidth().padding(top = 2.dp), horizontalArrangement = Arrangement.End) {
+                Text(stringResource(R.string.chart_macro_max, rawTotals.maxOrNull() ?: 0), color = Muted, fontSize = 9.sp, maxLines = 1)
+            }
+            Canvas(
+                Modifier.fillMaxWidth().height(height).scrubX(protein to (carbs to fat), n) { i ->
+                    if (sel != i) {
+                        sel = i
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    }
+                }
+            ) {
+                val slot = size.width / n
+                val bw = (slot * 0.56f).coerceAtLeast(4.dp.toPx())
+                listOf(0.25f, 0.5f, 0.75f).forEach { f ->
+                    val gy = size.height * f
+                    drawLine(TextPrimary.copy(alpha = 0.08f), Offset(0f, gy), Offset(size.width, gy), 1f)
+                }
+                for (i in 0 until n) {
+                    val p = if ("p" in hidden) 0 else protein.getOrElse(i) { 0 }
+                    val c = if ("c" in hidden) 0 else carbs.getOrElse(i) { 0 }
+                    val f = if ("f" in hidden) 0 else fat.getOrElse(i) { 0 }
+                    if (p + c + f <= 0) continue
+                    val x = i * slot + (slot - bw) / 2f
+                    val alpha = if (i == shown) 1f else 0.5f
+                    var y = 0f
+                    fun seg(v: Int, color: Color) {
+                        if (v <= 0) return
+                        val h = size.height * (v.toFloat() / top) * reveal.value
+                        drawRoundRect(color.copy(alpha = alpha), Offset(x, size.height - y - h), Size(bw, h), CornerRadius(3.dp.toPx()))
+                        y += h
+                    }
+                    seg(c, Orange)
+                    seg(f, Purple)
+                    seg(p, Blue)
                 }
             }
-        ) {
-            val slot = size.width / n
-            val bw = (slot * 0.56f).coerceAtLeast(4.dp.toPx())
-            for (i in 0 until n) {
-                val p = if ("p" in hidden) 0 else protein.getOrElse(i) { 0 }
-                val c = if ("c" in hidden) 0 else carbs.getOrElse(i) { 0 }
-                val f = if ("f" in hidden) 0 else fat.getOrElse(i) { 0 }
-                if (p + c + f <= 0) continue
-                val x = i * slot + (slot - bw) / 2f
-                val alpha = if (i == shown) 1f else 0.5f
-                var y = 0f
-                fun seg(v: Int, color: Color) {
-                    if (v <= 0) return
-                    val h = size.height * (v.toFloat() / top) * reveal.value
-                    drawRoundRect(color.copy(alpha = alpha), Offset(x, size.height - y - h), Size(bw, h), CornerRadius(3.dp.toPx()))
-                    y += h
-                }
-                seg(c, Orange)
-                seg(f, Purple)
-                seg(p, Blue)
-            }
+            AxisLabels(axisLabels)
         }
-        AxisLabels(axisLabels)
         Row(
             Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically

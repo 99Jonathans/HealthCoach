@@ -22,8 +22,9 @@ class Tokens(ctx: Context) {
         ctx.getSharedPreferences("secure_prefs_fallback", Context.MODE_PRIVATE)
     }
 
-    fun str(k: String): String? = sp.getString(k, null)
-    fun long(k: String): Long = sp.getLong(k, 0L)
+    // SharedPreferences throws ClassCastException when a key holds another type; treat that as "not set".
+    fun str(k: String): String? = try { sp.getString(k, null) } catch (e: ClassCastException) { null }
+    fun long(k: String): Long = try { sp.getLong(k, 0L) } catch (e: ClassCastException) { 0L }
     /** True if [k] is stored with any type (getString returns null for Long values in EncryptedSharedPreferences). */
     fun has(k: String): Boolean = sp.contains(k)
     fun put(k: String, v: String) = sp.edit().putString(k, v).apply()

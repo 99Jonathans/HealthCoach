@@ -35,16 +35,22 @@ object Backup {
         savedMessage(ctx)
     }
 
-    /** ZIP archive (.hcb) with backup.json and all chat photos; encrypted when a backup password is set. */
+    /** Prefix that marks an encrypted archive inside the vault envelope. */
+    private const val ZIP_PREFIX = "HCZIP:"
+    private const val MAX_BACKUP_BYTES = 128 * 1024 * 1024
+
+    /** ZIP archive (.hcb) with backup.json and all chat photos; the complete archive is encrypted when a password is set. */
     suspend fun archiveBytes(ctx: Context): ByteArray = withContext(Dispatchers.IO) {
         val photos = collectPhotos(ctx)
         val refs = buildJsonArray {
             photos.forEach { add(buildJsonObject { put("entry", it.entry); put("path", it.file.absolutePath) }) }
         }
         val json = buildPayload(ctx, refs)
+        val zip = BackupArchive.buildZip(json, photos.map { it.entry to it.file.readBytes() })
         val pw = Tokens(ctx).str("backup_pw")?.takeIf { it.isNotBlank() }
-        val body = if (pw != null) BackupCrypto.encrypt(json, pw) else json
-        BackupArchive.buildZip(body, photos.map { it.entry to it.file.readBytes() })
+        // Encrypt the whole ZIP (photos included) so no chat photo stays readable in a protected backup.
+        if (pw != null) BackupCrypto.encrypt(ZIP_PREFIX + java.util.Base64.getEncoder().encodeToString(zip), pw).toByteArray()
+        else zip
     }
 
     /**
@@ -106,7 +112,7 @@ object Backup {
         val chats = dao.allChats(); val threads = dao.allThreads(); val routines = dao.allRoutines()
         val fasts = dao.allFasts(); val portions = dao.allPortions()
         val root = buildJsonObject {
-            put("app", "HealthCoach"); put("schema", 11); put("exportedAt", System.currentTimeMillis())
+            put("app", "HealthCoach"); put("schema", 12); put("exportedAt", System.currentTimeMillis())
             put("profile", t.str("profile").orEmpty())
             put("targets", buildJsonObject {
                 listOf("t_kcal", "t_protein", "t_carbs", "t_fat", "t_fiber", "t_sugar", "t_sodium").forEach { k -> put(k, t.long(k)) }
@@ -129,6 +135,14 @@ object Backup {
             put("body", buildJsonArray {
                 body.forEach { x ->
                     add(buildJsonObject { put("ts", x.ts); put("weightKg", x.weightKg); put("fatPct", x.fatPct); put("muscleKg", x.muscleKg) })
+                }
+            })
+            put("measurements", buildJsonArray {
+                dao.allMeasurements().forEach { x ->
+                    add(buildJsonObject {
+                        put("id", x.id); put("date", x.date); put("ts", x.ts); put("waistCm", x.waistCm)
+                        put("hipCm", x.hipCm); put("chestCm", x.chestCm); put("neckCm", x.neckCm); put("armCm", x.armCm)
+                    })
                 }
             })
             put("workouts", buildJsonArray {
@@ -251,49 +265,65 @@ object Backup {
      * Throws [BackupPasswordRequired] when the file is encrypted and no password was given.
      */
     suspend fun restoreAny(ctx: Context, uri: Uri, replace: Boolean = false, password: String? = null): String = withContext(Dispatchers.IO) {
-        val raw = ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+        val raw = ctx.contentResolver.openInputStream(uri)?.use { readLimited(it, MAX_BACKUP_BYTES) }
             ?: error(ctx.getString(R.string.data_could_not_open_file))
-        val jsonText: String
-        val photos: Map<String, ByteArray>
+        var jsonText: String
+        var photos: Map<String, ByteArray> = emptyMap()
         if (BackupArchive.isZip(raw)) {
             val z = BackupArchive.readZip(raw) ?: error(ctx.getString(R.string.data_not_hc_backup))
             jsonText = z.first
             photos = z.second
         } else {
-            jsonText = raw.toString(Charsets.UTF_8)
-            photos = emptyMap()
+            val text = raw.toString(Charsets.UTF_8)
+            val plain = if (BackupCrypto.isEncrypted(text)) {
+                if (password.isNullOrBlank()) throw BackupPasswordRequired()
+                try {
+                    BackupCrypto.decrypt(text, password)
+                } catch (e: Exception) {
+                    throw BackupWrongPassword()
+                }
+            } else text
+            if (plain.startsWith(ZIP_PREFIX)) {
+                val zip = runCatching { java.util.Base64.getDecoder().decode(plain.removePrefix(ZIP_PREFIX)) }.getOrNull()
+                    ?: error(ctx.getString(R.string.data_not_hc_backup))
+                val z = BackupArchive.readZip(zip) ?: error(ctx.getString(R.string.data_not_hc_backup))
+                jsonText = z.first
+                photos = z.second
+            } else jsonText = plain
         }
-        val plain = if (BackupCrypto.isEncrypted(jsonText)) {
-            if (password.isNullOrBlank()) throw BackupPasswordRequired()
-            try {
-                BackupCrypto.decrypt(jsonText, password)
-            } catch (e: Exception) {
-                throw IllegalArgumentException(ctx.getString(R.string.data_backup_wrong_password))
-            }
-        } else jsonText
-        restoreFromText(ctx, plain, replace, photos)
+        restoreFromText(ctx, jsonText, replace, photos)
+    }
+
+    /** Reads at most [max] bytes and fails clearly instead of loading an enormous file into memory. */
+    private fun readLimited(input: java.io.InputStream, max: Int): ByteArray {
+        val out = java.io.ByteArrayOutputStream()
+        val buf = ByteArray(16 * 1024)
+        while (true) {
+            val n = input.read(buf)
+            if (n <= 0) break
+            if (out.size() + n > max) throw IllegalArgumentException("File too large")
+            out.write(buf, 0, n)
+        }
+        return out.toByteArray()
     }
 
     private suspend fun restoreFromText(ctx: Context, text: String, replace: Boolean, photos: Map<String, ByteArray>): String {
         val root = Json.parseToJsonElement(text).jsonObject
         require(root["app"].str() == "HealthCoach") { ctx.getString(R.string.data_not_hc_backup) }
-        // Device-local settings: keep AI settings, backup folder and backup password when replacing data.
-        // Never read the AI settings from the backup file.
+        // Device-local settings: keep AI settings, backup folder/password, watched folder, Health Connect export
+        // and the onboarding flag when replacing data. Never read the AI settings from the backup file.
         val old = Tokens(ctx)
-        val aiKey = old.str("ai_key")
-        val aiBase = old.str("ai_base")
-        val aiModel = old.str("ai_model")
-        val backupTree = old.str("backup_tree")
-        val backupPw = old.str("backup_pw")
+        val deviceKeep = listOf(
+            "ai_key", "ai_base", "ai_model", "backup_tree", "backup_pw", "onboarded", "hc_export", "watch_folder",
+            "theme_mode", "last_meal"
+        ).associateWith { old.str(it) }
+        val deviceLong = listOf("onboarded", "hc_export").associateWith { old.long(it) }
         if (replace) wipeAll(ctx)
         val dao = AppDb.get(ctx).dao()
         val t = Tokens(ctx)
         if (replace) {
-            aiKey?.let { t.put("ai_key", it) }
-            aiBase?.let { t.put("ai_base", it) }
-            aiModel?.let { t.put("ai_model", it) }
-            backupTree?.let { t.put("backup_tree", it) }
-            backupPw?.let { t.put("backup_pw", it) }
+            deviceKeep.forEach { (k, v) -> if (v != null) t.put(k, v) }
+            deviceLong.forEach { (k, v) -> t.put(k, v) }
         }
         val photoMap = extractPhotos(ctx, root, photos)
         fun arr(k: String): List<JsonObject> = root[k]?.jsonArray?.map { it.jsonObject } ?: emptyList()
@@ -304,6 +334,12 @@ object Backup {
                 hrvMs = it.d("hrvMs"), spo2 = it.d("spo2"), respRate = it.d("respRate"), restingHr = it.l("restingHr"))
         }
         val body = arr("body").map { Body(it.l("ts"), it.dn("weightKg"), it.dn("fatPct"), it.dn("muscleKg")) }
+        val measurements = arr("measurements").map {
+            Measurement(
+                id = it.l("id"), date = it.s("date"), ts = it.l("ts"), waistCm = it.d("waistCm"), hipCm = it.d("hipCm"),
+                chestCm = it.d("chestCm"), neckCm = it.d("neckCm"), armCm = it.d("armCm")
+            )
+        }.filter { it.date.isNotBlank() }
         val workouts = arr("workouts").map {
             Workout(it.l("id"), it.s("date"), it.l("startTs"), it.s("name"), it.s("type"), it.i("durationMin"),
                 it.d("distanceKm"), it.d("kcal"), it.d("avgHr"), it.s("description"), it.s("source").ifBlank { "csv" })
@@ -363,7 +399,8 @@ object Backup {
             )
         }.filter { it.name.isNotBlank() && it.kcal100 > 0.0 }
 
-        dao.restoreDaily(daily); dao.upsertBody(body); dao.upsertWorkouts(workouts); dao.restoreDishes(dishes); dao.restoreFood(food)
+        dao.restoreDaily(daily); dao.upsertBody(body); dao.restoreMeasurements(measurements); dao.upsertWorkouts(workouts)
+        dao.restoreDishes(dishes); dao.restoreFood(food)
         dao.restoreWater(water); dao.restoreReports(reports); dao.restoreCustom(custom); dao.restoreTemplates(templates)
         dao.restoreThreads(threads); dao.restoreChats(chats); dao.restoreRoutines(routines); dao.restoreFasts(fasts)
         dao.restorePortions(portions); dao.restorePlan(plan); dao.restoreShopping(shopping); dao.restoreCachedProducts(productCache)
@@ -403,13 +440,17 @@ object Backup {
         return map
     }
 
-    /** Deletes all tables, settings and local chat/photo files. Used by "delete all data" and replace-restore. */
-    suspend fun wipeAll(ctx: Context) = withContext(Dispatchers.IO) {
+    /**
+     * Deletes all tables, settings, local chat/photo files and (for "delete all data") local automatic backups.
+     * A replace-restore keeps the automatic backups on the phone.
+     */
+    suspend fun wipeAll(ctx: Context, includeBackups: Boolean = false) = withContext(Dispatchers.IO) {
         AppDb.get(ctx).clearAllTables()
         Tokens(ctx).clear()
         runCatching { File(ctx.filesDir, "chat_images").deleteRecursively() }
         runCatching { File(ctx.filesDir, "chat_files").deleteRecursively() }
         runCatching { File(ctx.cacheDir, "photos").deleteRecursively() }
+        if (includeBackups) runCatching { AutoBackup.folder(ctx).listFiles()?.forEach { it.delete() } }
     }
 
     suspend fun exportFoodCsv(ctx: Context, uri: Uri): String = withContext(Dispatchers.IO) {
@@ -422,12 +463,13 @@ object Backup {
         ctx.getString(R.string.data_food_csv_exported, food.size)
     }
 
-    /** Share/export recipes (= custom foods + meal templates) as a small JSON file. */
+    /** Share/export recipes (= saved recipes, custom foods + meal templates) as a small JSON file. */
     suspend fun exportRecipesJson(ctx: Context, uri: Uri): String = withContext(Dispatchers.IO) {
         val dao = AppDb.get(ctx).dao()
         val custom = dao.allCustom(); val templates = dao.allTemplates()
+        val saved = recipesGet(Tokens(ctx).str("recipes_json"))
         val root = buildJsonObject {
-            put("app", "HealthCoachRecipes"); put("schema", 1); put("exportedAt", System.currentTimeMillis())
+            put("app", "HealthCoachRecipes"); put("schema", 2); put("exportedAt", System.currentTimeMillis())
             put("customFoods", buildJsonArray {
                 custom.forEach { x ->
                     add(buildJsonObject {
@@ -441,6 +483,14 @@ object Backup {
                     add(buildJsonObject { put("name", x.name); put("meal", x.meal); put("items", x.items) })
                 }
             })
+            put("savedRecipes", buildJsonArray {
+                saved.forEach { r ->
+                    add(buildJsonObject {
+                        put("name", r.name); put("servings", r.servings); put("kcal", r.kcal); put("protein", r.protein)
+                        put("carbs", r.carbs); put("fat", r.fat); put("fiber", r.fiber); put("text", r.text); put("createdTs", r.createdTs)
+                    })
+                }
+            })
         }
         ctx.contentResolver.openOutputStream(uri, "wt")?.use { it.write(root.toString().toByteArray()) }
             ?: error(ctx.getString(R.string.data_could_not_open_file))
@@ -449,17 +499,17 @@ object Backup {
 
     /** Imports recipes JSON; entries with an existing name are skipped (no duplicates). */
     suspend fun importRecipesJson(ctx: Context, uri: Uri): String = withContext(Dispatchers.IO) {
-        val text = ctx.contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) }
+        val text = ctx.contentResolver.openInputStream(uri)?.use { readLimited(it, 8 * 1024 * 1024).toString(Charsets.UTF_8) }
             ?: error(ctx.getString(R.string.data_could_not_open_file))
         val root = Json.parseToJsonElement(text).jsonObject
         require(root["app"].str() == "HealthCoachRecipes" || root["app"].str() == "HealthCoach") { ctx.getString(R.string.data_not_hc_recipe_file) }
         val dao = AppDb.get(ctx).dao()
-        val existingFoods = dao.allCustom().map { it.name.lowercase() }.toSet()
-        val existingTemplates = dao.allTemplates().map { it.name.lowercase() }.toSet()
+        val existingFoods = dao.allCustom().map { it.name.lowercase() }.toMutableSet()
+        val existingTemplates = dao.allTemplates().map { it.name.lowercase() }.toMutableSet()
         var addedFoods = 0; var addedTemplates = 0; var skipped = 0
         arr(root, "customFoods").forEach { o ->
             val name = o.s("name").trim()
-            if (name.isBlank() || name.lowercase() in existingFoods) { skipped++; return@forEach }
+            if (name.isBlank() || !existingFoods.add(name.lowercase())) { skipped++; return@forEach }
             dao.addCustom(CustomFood(
                 name = name, kcal = o.i("kcal"), protein = o.i("protein"), carbs = o.i("carbs"), fat = o.i("fat"),
                 fiber = o.i("fiber"), favorite = (o["favorite"] as? JsonPrimitive)?.booleanOrNull ?: true
@@ -468,9 +518,24 @@ object Backup {
         }
         arr(root, "templates").forEach { o ->
             val name = o.s("name").trim()
-            if (name.isBlank() || o.s("items").isBlank() || name.lowercase() in existingTemplates) { skipped++; return@forEach }
+            if (name.isBlank() || o.s("items").isBlank() || !existingTemplates.add(name.lowercase())) { skipped++; return@forEach }
             dao.addTemplate(MealTemplate(name = name, meal = o.s("meal").ifBlank { "snack" }, items = o.s("items")))
             addedTemplates++
+        }
+        // Saved recipes (with servings and full text) are stored in Tokens; merge by name.
+        arr(root, "savedRecipes").forEach { o ->
+            val name = o.s("name").trim()
+            if (name.isBlank()) { skipped++; return@forEach }
+            val list = recipesGet(Tokens(ctx).str("recipes_json"))
+            if (list.none { it.name.equals(name, ignoreCase = true) }) {
+                val r = SavedRecipe(
+                    name = name, servings = o.i("servings").takeIf { it > 0 } ?: 1, kcal = o.i("kcal"), protein = o.i("protein"),
+                    carbs = o.i("carbs"), fat = o.i("fat"), fiber = o.i("fiber"), text = o.s("text"),
+                    createdTs = o.l("createdTs").takeIf { it > 0 } ?: System.currentTimeMillis()
+                )
+                Tokens(ctx).put("recipes_json", recipesPut(list + r))
+                addedFoods++
+            } else skipped++
         }
         ctx.getString(R.string.data_recipes_imported, addedFoods, addedTemplates, skipped)
     }

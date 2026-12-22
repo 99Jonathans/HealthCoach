@@ -14,4 +14,19 @@
     <string name="plan_custom_amount">+ Eigene Menge</string>
     <string name="plan_custom_amount_title">Eigene Wassermenge</string>
     <string name="plan_custom_amount_label">Menge (ml)</string>
+    <string name="plan_clear_week">Woche leeren</string>
+    <string name="plan_clear_confirm_title">Diese Woche leeren?</string>
+    <string name="plan_clear_confirm_text">Alle geplanten Mahlzeiten dieser Woche werden entfernt. Tagebuch und Einkaufsliste bleiben.</string>
+    <string name="plan_clear_none">Keine geplanten Mahlzeiten in dieser Woche</string>
+    <string name="plan_clear_done">%1$d geplante Mahlzeiten entfernt</string>
+    <string name="plan_copy_prev">Letzte Woche kopieren</string>
+    <string name="plan_copy_none">Nichts zu kopieren</string>
+    <string name="plan_copy_done">%1$d Mahlzeiten aus der letzten Woche kopiert</string>
+    <string name="plan_week_totals">Geplant pro Tag: %1$d kcal · P %2$d g · K %3$d g · F %4$d g</string>
+    <string name="plan_week_totals_day">Dieser Tag: %1$d kcal · P %2$d g · K %3$d g · F %4$d g</string>
+    <string name="plan_edit_portions">Portionen: %1$s</string>
+    <string name="plan_set_servings">Portionen ändern</string>
+    <string name="plan_servings_pick_title">Portionen für %1$s</string>
+    <string name="shop_clear_planned">Geplante entfernen</string>
+    <string name="shop_clear_planned_done">Geplante Einkaufsartikel entfernt</string>
 </resources>

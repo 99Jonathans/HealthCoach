@@ -13,6 +13,8 @@ import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -75,7 +77,7 @@ fun SettingsScreen(vm: MainViewModel) {
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { batteryOk = batteryOptimizationIgnored(ctx) }
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item { Text(stringResource(R.string.set_header), fontSize = 24.sp, fontWeight = FontWeight.Bold) }
+        item { AppearanceCard(vm) }
         item {
             if (!batteryOk) {
                 Card(
@@ -170,8 +172,83 @@ fun SettingsScreen(vm: MainViewModel) {
             Spacer(Modifier.height(6.dp))
             Button(onClick = { vm.saveProfile(draft) }) { Text(stringResource(R.string.set_save_profile)) }
         }
-        item { OutlinedButton(onClick = { vm.clearChat() }) { Text(stringResource(R.string.set_clear_chat)) } }
+        item { ClearChatCard(vm) }
         item { HelpAboutCard(vm) }
+        item { PrivacyCard() }
+    }
+}
+
+/** Theme selector: System follows the phone, Light and Dark override it for the whole app. */
+@Composable
+private fun AppearanceCard(vm: MainViewModel) {
+    val mode by vm.themeMode.collectAsStateWithLifecycle()
+    val options = listOf(
+        "system" to R.string.set_theme_system,
+        "light" to R.string.set_theme_light,
+        "dark" to R.string.set_theme_dark
+    )
+    AppCard(stringResource(R.string.set_appearance_title), Gold) {
+        Text(stringResource(R.string.set_appearance_note), color = Muted, fontSize = 12.sp)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            options.forEach { (value, label) ->
+                FilterChip(
+                    selected = mode == value,
+                    onClick = { vm.saveThemeMode(value) },
+                    label = { Text(stringResource(label), maxLines = 1, fontSize = 13.sp) },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+    }
+}
+
+/** Clear chat history with a confirmation dialog (it also removes chat photos). */
+@Composable
+private fun ClearChatCard(vm: MainViewModel) {
+    var confirm by remember { mutableStateOf(false) }
+    OutlinedButton(onClick = { confirm = true }, Modifier.fillMaxWidth()) { Text(stringResource(R.string.set_clear_chat)) }
+    if (confirm) {
+        AlertDialog(
+            onDismissRequest = { confirm = false },
+            title = { Text(stringResource(R.string.set_clear_chat_confirm_title)) },
+            text = { Text(stringResource(R.string.set_clear_chat_confirm_note)) },
+            confirmButton = {
+                TextButton(onClick = { vm.clearChat(); confirm = false }) {
+                    Text(stringResource(R.string.set_clear_chat_yes), color = Warn)
+                }
+            },
+            dismissButton = { TextButton(onClick = { confirm = false }) { Text(stringResource(R.string.common_cancel)) } }
+        )
+    }
+}
+
+/** Concise in-app privacy summary (the full notes are in PRIVACY.md). */
+@Composable
+private fun PrivacyCard() {
+    var open by remember { mutableStateOf(false) }
+    AppCard(stringResource(R.string.set_privacy_title), Blue) {
+        Text(stringResource(R.string.set_privacy_note), color = Muted, fontSize = 12.sp)
+        OutlinedButton(onClick = { open = true }, Modifier.fillMaxWidth()) {
+            Text(stringResource(R.string.set_privacy_open))
+        }
+    }
+    if (open) {
+        AlertDialog(
+            onDismissRequest = { open = false },
+            title = { Text(stringResource(R.string.set_privacy_title)) },
+            text = {
+                Column(
+                    Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    listOf(
+                        R.string.set_privacy_p1, R.string.set_privacy_p2, R.string.set_privacy_p3,
+                        R.string.set_privacy_p4, R.string.set_privacy_p5, R.string.set_privacy_p6
+                    ).forEach { line -> Text(stringResource(line), fontSize = 13.sp) }
+                }
+            },
+            confirmButton = { TextButton(onClick = { open = false }) { Text(stringResource(R.string.common_ok)) } }
+        )
     }
 }
 

@@ -14,6 +14,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -53,8 +54,10 @@ private fun goalLabel(g: EnergyGoal): Int = when (g) {
 }
 
 private fun fmtKg(v: Double): String {
-    val s = String.format(java.util.Locale.US, "%.1f", v)
-    return if (s.endsWith(".0")) s.dropLast(2) else s.replace('.', ',')
+    val loc = java.util.Locale.getDefault()
+    val s = String.format(loc, "%.1f", v)
+    val sep = java.text.DecimalFormatSymbols.getInstance(loc).decimalSeparator
+    return if (s.endsWith("${sep}0")) s.dropLast(2) else s
 }
 
 /**
@@ -72,11 +75,16 @@ fun TargetCalculatorCard(vm: MainViewModel) {
     var sex by remember { mutableStateOf(tokens.str("sex")?.takeIf { it == "m" || it == "f" } ?: "m") }
     var age by remember { mutableStateOf(EnergyProfile.ageFromBirthYear(tokens.long("birth_year"), year)?.toString() ?: "") }
     var height by remember(heightCm) { mutableStateOf(heightCm?.toString() ?: "") }
-    var weight by remember(body) {
-        mutableStateOf(body.firstOrNull { it.weightKg != null }?.let { fmtKg(it.weightKg!!) } ?: "")
+    // Filled from the latest weight once, but never overwritten after the user starts typing.
+    var weight by remember { mutableStateOf("") }
+    var weightTouched by remember { mutableStateOf(false) }
+    LaunchedEffect(body) {
+        if (!weightTouched && weight.isBlank()) {
+            body.firstOrNull { it.weightKg != null }?.let { weight = fmtKg(it.weightKg!!) }
+        }
     }
     var activityIdx by remember { mutableStateOf(tokens.long("activity_level").toInt().coerceIn(0, ActivityLevel.entries.size - 1)) }
-    var goalIdx by remember { mutableStateOf(EnergyGoal.MAINTAIN.ordinal) }
+    var goalIdx by remember { mutableStateOf(tokens.long("energy_goal").toInt().coerceIn(0, EnergyGoal.entries.size - 1)) }
     var result by remember { mutableStateOf<EnergyResult?>(null) }
     var error by remember { mutableStateOf(false) }
 
@@ -91,7 +99,7 @@ fun TargetCalculatorCard(vm: MainViewModel) {
             NumField(stringResource(R.string.en_height), height, Modifier.weight(1f)) { height = it }
             OutlinedTextField(
                 weight,
-                { weight = it.replace(',', '.').filter { c -> c.isDigit() || c == '.' }.take(6) },
+                { weightTouched = true; weight = it.replace(',', '.').filter { c -> c.isDigit() || c == '.' }.take(6) },
                 Modifier.weight(1f), singleLine = true,
                 label = { Text(stringResource(R.string.en_weight), maxLines = 1) },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
@@ -124,6 +132,7 @@ fun TargetCalculatorCard(vm: MainViewModel) {
                     tokens.put("sex", sex)
                     tokens.put("birth_year", EnergyProfile.birthYearFromAge(a, year))
                     tokens.put("activity_level", activityIdx.toLong())
+                    tokens.put("energy_goal", goalIdx.toLong())
                 }
             },
             modifier = Modifier.fillMaxWidth()
@@ -142,8 +151,16 @@ fun TargetCalculatorCard(vm: MainViewModel) {
             Text(stringResource(R.string.en_result_note, targets.kcal), color = Muted, fontSize = 11.sp)
             FilledTonalButton(
                 onClick = {
-                    vm.saveTargets(r.kcal, r.protein, r.carbs, r.fat)
+                    vm.saveTargets(r.kcal, r.protein, r.carbs, r.fat, fiber = r.fiber)
                     height.toIntOrNull()?.let { vm.saveHeight(it) }
+                    val a = age.toIntOrNull()
+                    if (a != null && EnergyProfile.validAge(a)) {
+                        tokens.put("sex", sex)
+                        tokens.put("birth_year", EnergyProfile.birthYearFromAge(a, year))
+                    }
+                    tokens.put("activity_level", activityIdx.toLong())
+                    tokens.put("energy_goal", goalIdx.toLong())
+                    vm.say(ctx.getString(R.string.en_applied_ok))
                 },
                 modifier = Modifier.fillMaxWidth()
             ) { Text(stringResource(R.string.en_apply)) }

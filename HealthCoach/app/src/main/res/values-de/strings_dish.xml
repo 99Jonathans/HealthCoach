@@ -26,7 +26,7 @@
     <string name="dish_updated">%1$s aktualisiert</string>
     <string name="dish_deleted">%1$s gelöscht</string>
     <string name="dish_again">Nochmal eintragen</string>
-    <string name="dish_logged_again">%1$s erneut für heute eingetragen</string>
+    <string name="dish_logged_again">%1$s erneut eingetragen</string>
     <string name="dish_marked_eaten">%1$s als gegessen markiert</string>
     <string name="dish_marked_planned">%1$s als geplant markiert</string>
     <string name="dish_label">Gericht</string>
@@ -36,6 +36,17 @@
     <string name="dish_detail_title">Gericht-Details</string>
     <string name="dish_edit">Gericht bearbeiten</string>
     <string name="dish_delete">Gericht löschen</string>
+    <string name="dish_delete_confirm_title">Gericht löschen?</string>
+    <string name="dish_delete_confirm_text">%1$s und alle Zutaten werden aus diesem Tag entfernt.</string>
+    <string name="dish_save_recipe">Als Rezept speichern</string>
+    <string name="dish_again_details">Nochmal eintragen — wann und wie viel?</string>
+    <string name="dish_again_date">Tag</string>
+    <string name="dish_again_meal">Mahlzeit</string>
+    <string name="dish_again_portion">Portion</string>
+    <string name="dish_again_confirm">Gericht eintragen</string>
+    <string name="dish_fiber_short">Ballaststoffe g</string>
+    <string name="dish_sugar_short">Zucker g</string>
+    <string name="dish_sodium_short">Natrium mg</string>
     <string name="dish_eaten_action">Als gegessen markieren</string>
     <string name="dish_ingredient_field_name">Zutat</string>
     <string name="dish_ingredient_grams">Gramm</string>

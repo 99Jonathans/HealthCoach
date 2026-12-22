@@ -88,7 +88,7 @@ object SharedImport {
         return objs.mapNotNull { o ->
             val name = objStr(o, "name", "title", "workout", "workoutName", "routine") ?: return@mapNotNull null
             val date = parseDate(objStr(o, "date", "startTime", "startedAt", "start", "timestamp", "createdAt")) ?: LocalDate.now()
-            val dur = objNum(o, "durationMin", "duration", "minutes")?.toInt() ?: 0
+            val dur = (objNum(o, "durationMin", "duration", "minutes")?.toInt() ?: 0).coerceIn(0, 600)
             val kcal = objNum(o, "kcal", "calories", "energy") ?: 0.0
             val notes = buildString {
                 objStr(o, "description", "notes", "comment")?.let { append(it) }

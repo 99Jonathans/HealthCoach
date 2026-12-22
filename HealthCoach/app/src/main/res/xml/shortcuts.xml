@@ -3,7 +3,7 @@
     <shortcut
         android:shortcutId="log_food"
         android:enabled="true"
-        android:icon="@drawable/ic_tile_water"
+        android:icon="@drawable/ic_shortcut_food"
         android:shortcutShortLabel="@string/shortcut_log_food"
         android:shortcutLongLabel="@string/shortcut_log_food_long">
         <intent
@@ -17,7 +17,7 @@
     <shortcut
         android:shortcutId="weekly_plan"
         android:enabled="true"
-        android:icon="@drawable/ic_tile_water"
+        android:icon="@drawable/ic_shortcut_plan"
         android:shortcutShortLabel="@string/shortcut_plan"
         android:shortcutLongLabel="@string/shortcut_plan_long">
         <intent
@@ -45,7 +45,7 @@
     <shortcut
         android:shortcutId="log_label"
         android:enabled="true"
-        android:icon="@drawable/ic_tile_water"
+        android:icon="@drawable/ic_shortcut_scan"
         android:shortcutShortLabel="@string/shortcut_label"
         android:shortcutLongLabel="@string/shortcut_label_long">
         <intent
@@ -59,7 +59,7 @@
     <shortcut
         android:shortcutId="ask_coach"
         android:enabled="true"
-        android:icon="@drawable/ic_tile_water"
+        android:icon="@drawable/ic_shortcut_coach"
         android:shortcutShortLabel="@string/shortcut_ask_coach"
         android:shortcutLongLabel="@string/shortcut_ask_coach_long">
         <intent

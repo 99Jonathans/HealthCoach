@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="set_header">Datenquellen</string>
+    <string name="settings_page_title">Einstellungen</string>
+    <string name="set_header">Einstellungen</string>
     <string name="set_bg_title">⚠ Hintergrund-Sync ist gefährdet</string>
     <string name="set_bg_text">HyperOS (Xiaomi / Poco) beendet Hintergrund-Apps aggressiv. Ohne Ausnahme stoppt der stündliche Sync unbemerkt.</string>
     <string name="set_bg_button">Akku-Optimierung für Hintergrund-Sync deaktivieren</string>
@@ -10,8 +11,8 @@
     <string name="set_hc_label">Health Connect (Pixel Watch 2 + Waage)</string>
     <string name="set_hc_unavailable">Health Connect nicht verfügbar — installiere/aktualisiere es im Play Store</string>
     <string name="set_hc_note">Schlaf, Schritte, Kalorien, Herzfrequenz, Workouts, Gewicht, Körperfett</string>
-    <string name="set_hc_missing_perm">" · einige Berechtigungen fehlen (tippe auf Erneut prüfen)"</string>
-    <string name="set_hc_no_bg">" · Hintergrundzugriff nicht erteilt"</string>
+    <string name="set_hc_missing_perm"> · einige Berechtigungen fehlen (tippe auf Erneut prüfen)</string>
+    <string name="set_hc_no_bg"> · Hintergrundzugriff nicht erteilt</string>
     <string name="set_recheck">Erneut prüfen</string>
     <string name="set_grant">Erteilen</string>
     <string name="set_allow">Erlauben</string>
@@ -50,7 +51,7 @@
     <string name="set_save_profile">Profil speichern</string>
     <string name="set_clear_chat">Chat-Verlauf löschen</string>
     <string name="set_backup_title">SICHERUNG &amp; WIEDERHERSTELLUNG</string>
-    <string name="set_backup_note">Speichere alle deine Daten (Essen, Wasser, Workouts, Körper, Gesundheitsverlauf, Berichte, Chats, Routinen, Favoriten, Ziele und Einstellungen) in einer Datei, die du kontrollierst, oder übertrage sie auf ein neues Handy.</string>
+    <string name="set_backup_note">Speichere alle deine Daten (Essen, Wasser, Workouts, Körper, Körpermaße, Gesundheitsverlauf, Berichte, Chats, Routinen, Favoriten, Ziele und Einstellungen) in einer Datei, die du kontrollierst, oder übertrage sie auf ein neues Handy.</string>
     <string name="set_backup_now">Jetzt sichern (JSON)</string>
     <string name="set_export_food">Essensprotokoll exportieren (CSV)</string>
     <string name="set_export_workouts">Workouts exportieren (CSV)</string>
@@ -102,9 +103,9 @@
     <string name="set_backup_folder_note">Sicherungen landen in diesem Ordner (auch Cloud-Ordner wie Google Drive oder ein Ordner auf dem Handy). Chat-Fotos sind enthalten, damit sie einen Handywechsel oder eine Deinstallation überstehen.</string>
     <string name="set_backup_pw_title">Backup-Passwort (optional)</string>
     <string name="set_backup_pw_none">Kein Passwort gesetzt – Sicherungen sind nicht verschlüsselt.</string>
-    <string name="set_backup_pw_set">✓ Passwort gesetzt (verborgen)</string>
+    <string name="set_backup_pw_set">✓ Passwort gesetzt (verborgen) – Sicherungen und Fotos verschlüsselt</string>
     <string name="set_backup_pw_label">Passwort</string>
-    <string name="set_backup_pw_note">Das Passwort wird verschlüsselt auf diesem Handy gespeichert und nie in eine Sicherung geschrieben. Du brauchst es, um eine verschlüsselte Sicherung auf einem neuen Handy wiederherzustellen.</string>
+    <string name="set_backup_pw_note">Das Passwort wird verschlüsselt auf diesem Handy gespeichert und nie in eine Sicherung geschrieben. Mit Passwort wird die ganze Sicherungsdatei inklusive Chat-Fotos verschlüsselt. Du brauchst es, um eine verschlüsselte Sicherung auf einem neuen Handy wiederherzustellen.</string>
     <string name="set_backup_pw_remove">Passwort entfernen</string>
     <string name="set_backup_now_zip">Jetzt sichern (.hcb, inkl. Fotos)</string>
     <string name="set_backup_stale">Deine letzte Sicherung fehlt oder ist älter als 7 Tage. Sichere jetzt, damit ein Handywechsel keine Daten verliert.</string>
@@ -113,4 +114,25 @@
     <string name="set_backup_saved_archive">Sicherung im gewählten Ordner gespeichert (mit Fotos).</string>
     <string name="data_backup_wrong_password">Falsches Backup-Passwort. Bitte erneut versuchen.</string>
     <string name="set_auto_backup_note_folder">Speichert täglich eine Sicherung: in deinen gewählten Ordner (.hcb mit Fotos) oder in Android/data/com.example.healthcoach/files/backups. Die neuesten 7 Dateien bleiben erhalten.</string>
+    <string name="set_appearance_title">DARSTELLUNG</string>
+    <string name="set_appearance_note">Folge dem Handy-Design oder erzwinge hellen bzw. dunklen Modus für die ganze App.</string>
+    <string name="set_theme_system">System</string>
+    <string name="set_theme_light">Hell</string>
+    <string name="set_theme_dark">Dunkel</string>
+    <string name="set_clear_chat_confirm_title">Chat-Verlauf löschen?</string>
+    <string name="set_clear_chat_confirm_note">Alle Chats, Coach-Nachrichten und angehängten Chat-Fotos werden gelöscht. Das kann nicht rückgängig gemacht werden.</string>
+    <string name="set_clear_chat_yes">Löschen</string>
+    <string name="set_privacy_title">DATENSCHUTZ</string>
+    <string name="set_privacy_note">So geht Health Coach mit deinen Daten um.</string>
+    <string name="set_privacy_open">Datenschutz-Hinweise lesen</string>
+    <string name="set_privacy_p1">Deine Daten zu Essen, Wasser, Workouts, Körper, Schlaf und Gesundheit bleiben auf diesem Handy. Health-Connect-Daten werden nur auf diesem Gerät gelesen und geschrieben.</string>
+    <string name="set_privacy_p2">Nur KI-Anfragen senden die Daten, die für die Antwort nötig sind (zum Beispiel den heutigen Stand oder ein angehängtes Foto), an den von dir eingestellten KI-Anbieter.</string>
+    <string name="set_privacy_p3">Der KI-Schlüssel wird verschlüsselt auf dem Handy gespeichert und nie in eine Sicherung geschrieben.</string>
+    <string name="set_privacy_p4">Wenn du ein Backup-Passwort setzt, wird die ganze Sicherungsdatei verschlüsselt, auch Chat-Fotos. Sicherungen ohne Passwort sind nicht verschlüsselt.</string>
+    <string name="set_privacy_p5">„Alle Daten löschen“ entfernt alle Datenbanktabellen, Einstellungen, Chat-Fotos und automatischen Sicherungen im App-Speicherordner. Manuelle Sicherungsdateien, die du selbst gespeichert hast, bleiben erhalten.</string>
+    <string name="set_privacy_p6">Es gibt kein Cloud-Konto, keinen Cloud-Sync und kein Tracking.</string>
+    <string name="set_backup_pw_dialog_wrong">Falsches Passwort. Bitte erneut versuchen.</string>
+    <string name="set_folder_current">✓ Überwachter Ordner: %1$s</string>
+    <string name="set_wipe_note_full">Löscht alle Daten zu Essen, Wasser, Workouts, Körpermaßen, Gesundheit, Chats, Fotos, Einstellungen und automatische Sicherungen im App-Speicher von diesem Handy. Das kann nicht rückgängig gemacht werden.</string>
+    <string name="set_wipe_confirm_note_full">Alle lokalen Daten, Einstellungen und automatischen Sicherungen der App werden gelöscht und die Einführung erscheint erneut. Manuelle Dateien, die du selbst exportiert hast, bleiben. Erstelle zuerst eine Sicherung, wenn du unsicher bist.</string>
 </resources>

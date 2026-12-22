@@ -4,12 +4,16 @@ import android.content.Context
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -32,6 +36,9 @@ import com.example.healthcoach.R
 import com.example.healthcoach.data.BmiCategory
 import com.example.healthcoach.data.Daily
 import com.example.healthcoach.data.HcExport
+import com.example.healthcoach.data.Measurement
+import com.example.healthcoach.data.Tokens
+import androidx.compose.ui.text.input.KeyboardType
 import kotlinx.coroutines.launch
 import com.example.healthcoach.data.bmi
 import com.example.healthcoach.data.bmiCategory
@@ -81,28 +88,43 @@ private fun ScoreBar(label: String, value: Int, max: Int, color: Color, trailing
 }
 
 @Composable
-private fun VitalCell(label: String, value: String, modifier: Modifier = Modifier) {
+private fun VitalCell(
+    label: String, value: String, date: String?, trend: List<Float>, color: Color, modifier: Modifier = Modifier
+) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(label, color = Muted, fontSize = 11.sp, maxLines = 1)
         Text(value, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        if (date != null) Text(date, color = Muted, fontSize = 9.5.sp, maxLines = 1)
+        if (trend.size >= 2) Sparkline(trend, color, height = 28.dp)
     }
 }
 
-/** Newest HRV, oxygen, respiratory rate and resting heart rate from Health Connect, plus optional workout write-back. */
+private fun shortDay(date: String, loc: Locale): String =
+    runCatching { LocalDate.parse(date).format(DateTimeFormatter.ofPattern("d MMM", loc)) }.getOrDefault(date)
+
+/** Newest HRV, oxygen, respiratory rate and resting heart rate with dates and mini trends, plus workout write-back. */
 @Composable
 private fun VitalsCard(vm: MainViewModel, daily: List<Daily>) {
     val ctx = LocalContext.current
+    val loc = Locale.getDefault()
     val scope = rememberCoroutineScope()
     val c by vm.connections.collectAsStateWithLifecycle()
     val workouts by vm.allWorkouts.collectAsStateWithLifecycle()
+    val tokens = remember { Tokens(ctx) }
+    var pushedTick by remember { mutableStateOf(0) }
     val hrvDay = daily.firstOrNull { it.hrvMs > 0.0 }
     val spo2Day = daily.firstOrNull { it.spo2 > 0.0 }
     val respDay = daily.firstOrNull { it.respRate > 0.0 }
     val rhrDay = daily.firstOrNull { it.restingHr > 0L }
     val any = hrvDay != null || spo2Day != null || respDay != null || rhrDay != null
-    val manual = workouts.count { it.source == "manual" && it.durationMin > 0 }
+    fun series(pick: (Daily) -> Float?): List<Float> = daily.mapNotNull(pick).take(14).reversed()
+    val manual = remember(workouts, pushedTick) {
+        val exported = tokens.str("hc_exported_workouts").orEmpty().split(',').mapNotNull { it.trim().toLongOrNull() }.toSet()
+        workouts.count { it.source == "manual" && it.durationMin > 0 && it.id !in exported }
+    }
     val push: suspend () -> Unit = {
         val n = HcExport.pushWorkouts(ctx)
+        pushedTick++
         vm.say(if (n == null) ctx.getString(R.string.health_hc_workout_no_perm) else ctx.getString(R.string.health_hc_workout_done, n))
     }
     val permLauncher = rememberLauncherForActivityResult(PermissionController.createRequestPermissionResultContract()) { res ->
@@ -112,12 +134,32 @@ private fun VitalsCard(vm: MainViewModel, daily: List<Daily>) {
     AppCard(stringResource(R.string.health_vitals), Gold) {
         Text(stringResource(R.string.health_vitals_sub), color = Muted, fontSize = 11.sp)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            VitalCell("HRV", hrvDay?.let { stringResource(R.string.health_vitals_ms, it.hrvMs.roundToInt()) } ?: "\u2014", Modifier.weight(1f))
-            VitalCell(stringResource(R.string.health_vitals_spo2), spo2Day?.let { stringResource(R.string.health_vitals_percent, it.spo2.roundToInt()) } ?: "\u2014", Modifier.weight(1f))
+            VitalCell(
+                stringResource(R.string.health_vitals_hrv),
+                hrvDay?.let { stringResource(R.string.health_vitals_ms, it.hrvMs.roundToInt()) } ?: "\u2014",
+                hrvDay?.date?.let { shortDay(it, loc) }, series { d -> d.hrvMs.takeIf { it > 0.0 }?.toFloat() },
+                Purple, Modifier.weight(1f)
+            )
+            VitalCell(
+                stringResource(R.string.health_vitals_spo2),
+                spo2Day?.let { stringResource(R.string.health_vitals_percent, it.spo2.roundToInt()) } ?: "\u2014",
+                spo2Day?.date?.let { shortDay(it, loc) }, series { d -> d.spo2.takeIf { it > 0.0 }?.toFloat() },
+                Blue, Modifier.weight(1f)
+            )
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            VitalCell(stringResource(R.string.health_vitals_resp), respDay?.let { stringResource(R.string.health_vitals_per_min, it.respRate.roundToInt()) } ?: "\u2014", Modifier.weight(1f))
-            VitalCell(stringResource(R.string.health_vitals_rhr), rhrDay?.let { stringResource(R.string.health_vitals_bpm, it.restingHr) } ?: "\u2014", Modifier.weight(1f))
+            VitalCell(
+                stringResource(R.string.health_vitals_resp),
+                respDay?.let { stringResource(R.string.health_vitals_per_min, it.respRate.roundToInt()) } ?: "\u2014",
+                respDay?.date?.let { shortDay(it, loc) }, series { d -> d.respRate.takeIf { it > 0.0 }?.toFloat() },
+                Green, Modifier.weight(1f)
+            )
+            VitalCell(
+                stringResource(R.string.health_vitals_rhr),
+                rhrDay?.let { stringResource(R.string.health_vitals_bpm, it.restingHr) } ?: "\u2014",
+                rhrDay?.date?.let { shortDay(it, loc) }, series { d -> d.restingHr.takeIf { it > 0L }?.toFloat() },
+                Pink, Modifier.weight(1f)
+            )
         }
         if (!any) Text(stringResource(R.string.health_vitals_hint), color = Muted, fontSize = 11.sp)
         if (c.hcAvailable) {
@@ -136,6 +178,137 @@ private fun VitalsCard(vm: MainViewModel, daily: List<Daily>) {
     }
 }
 
+private val MEASURE_KEYS = listOf("waist", "hip", "chest", "neck", "arm")
+
+private fun measureValue(m: Measurement, key: String): Double = when (key) {
+    "waist" -> m.waistCm
+    "hip" -> m.hipCm
+    "chest" -> m.chestCm
+    "neck" -> m.neckCm
+    else -> m.armCm
+}
+
+@Composable
+private fun measureLabel(key: String): String = stringResource(
+    when (key) {
+        "waist" -> R.string.health_measurement_waist
+        "hip" -> R.string.health_measurement_hip
+        "chest" -> R.string.health_measurement_chest
+        "neck" -> R.string.health_measurement_neck
+        else -> R.string.health_measurement_arm
+    }
+)
+
+private fun parseCm(s: String): Double? = s.trim().replace(',', '.').toDoubleOrNull()?.takeIf { it in 20.0..300.0 }
+
+@Composable
+private fun CmField(label: String, value: String, modifier: Modifier = Modifier, onChange: (String) -> Unit) {
+    OutlinedTextField(
+        value, { onChange(it.replace(',', '.').filter { c -> c.isDigit() || c == '.' }.take(5)) }, modifier, singleLine = true,
+        label = { Text(label, maxLines = 1) },
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
+    )
+}
+
+/** Body measurements card: latest values, selectable trend chart and recent entries with delete. */
+@Composable
+private fun MeasurementsCard(
+    measurements: List<Measurement>, days: List<LocalDate>, readout: List<String>, axis: List<String>, range: Int,
+    onAdd: () -> Unit, onDelete: (Measurement) -> Unit
+) {
+    val ctx = LocalContext.current
+    val loc = Locale.getDefault()
+    var metric by rememberSaveable { mutableStateOf("waist") }
+    var askDelete by remember { mutableStateOf<Measurement?>(null) }
+    val available = MEASURE_KEYS.filter { key -> measurements.any { measureValue(it, key) > 0.0 } }
+    val active = if (metric in available) metric else available.firstOrNull() ?: "waist"
+    AppCard(stringResource(R.string.health_measurements), Pink) {
+        if (measurements.isEmpty()) {
+            Text(stringResource(R.string.health_measurements_none), color = Muted, fontSize = 13.sp)
+        } else {
+            val latest = measurements.first()
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                MEASURE_KEYS.forEach { key ->
+                    val v = measureValue(latest, key)
+                    if (v > 0.0) Stat(measureLabel(key), ctx.getString(R.string.health_measurement_cm, "%.1f".format(v)))
+                }
+            }
+            Text(
+                stringResource(R.string.health_measurement_latest) + " · " + shortDay(latest.date, loc),
+                color = Muted, fontSize = 11.sp
+            )
+            if (available.isNotEmpty()) {
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    available.forEach { key ->
+                        FilterChip(selected = active == key, onClick = { metric = key }, label = { Text(measureLabel(key)) })
+                    }
+                }
+                val wanted = days.map { it.toString() }.toSet()
+                val byDay = measurements.filter { it.date in wanted && measureValue(it, active) > 0.0 }
+                    .groupBy { it.date }.mapValues { (_, l) -> measureValue(l.maxByOrNull { it.ts }!!, active).toFloat() }
+                val values = days.map { byDay[it.toString()] }
+                if (values.count { it != null } >= 2) {
+                    SectionTitle(stringResource(R.string.health_measurement_trend, measureLabel(active)) + if (range >= 30) stringResource(R.string.health_weekly_avg) else "")
+                    val chart = if (range >= 30) weeklyBuckets(ctx, days, values) else Triple(values, readout, axis)
+                    LineChart(chart.first, chart.second, chart.third, Pink, format = { ctx.getString(R.string.health_measurement_cm, "%.1f".format(it)) }, zeroBased = false)
+                }
+            }
+            measurements.take(3).forEach { m ->
+                val parts = MEASURE_KEYS.mapNotNull { key ->
+                    val v = measureValue(m, key)
+                    if (v > 0.0) measureLabel(key) + " " + ctx.getString(R.string.health_measurement_cm, "%.1f".format(v)) else null
+                }
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(shortDay(m.date, loc), color = Muted, fontSize = 11.sp)
+                        Text(parts.joinToString(" · " ), fontSize = 12.sp, maxLines = 2)
+                    }
+                    IconButton(onClick = { askDelete = m }) {
+                        Icon(Icons.Filled.Delete, stringResource(R.string.health_measurement_delete_title), tint = Muted, modifier = Modifier.size(18.dp))
+                    }
+                }
+            }
+        }
+        FilledTonalButton(onClick = onAdd) { Text(stringResource(R.string.health_measurement_add)) }
+    }
+    askDelete?.let { m ->
+        AlertDialog(
+            onDismissRequest = { askDelete = null },
+            title = { Text(stringResource(R.string.health_measurement_delete_title)) },
+            text = { Text(stringResource(R.string.health_measurement_delete_text, shortDay(m.date, loc))) },
+            confirmButton = { TextButton(onClick = { onDelete(m); askDelete = null }) { Text(stringResource(R.string.common_delete)) } },
+            dismissButton = { TextButton(onClick = { askDelete = null }) { Text(stringResource(R.string.common_cancel)) } }
+        )
+    }
+}
+
+@Composable
+private fun MeasurementSheet(vm: MainViewModel, onDismiss: () -> Unit) {
+    var waist by remember { mutableStateOf("") }
+    var hip by remember { mutableStateOf("") }
+    var chest by remember { mutableStateOf("") }
+    var neck by remember { mutableStateOf("") }
+    var arm by remember { mutableStateOf("") }
+    val anyValid = listOf(waist, hip, chest, neck, arm).any { parseCm(it) != null }
+    AppSheet(
+        title = stringResource(R.string.health_measurement_sheet_title), onDismiss = onDismiss, confirmEnabled = anyValid,
+        onConfirm = {
+            vm.addMeasurement(LocalDate.now(), parseCm(waist), parseCm(hip), parseCm(chest), parseCm(neck), parseCm(arm))
+        }
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            CmField(stringResource(R.string.health_measurement_waist), waist, Modifier.weight(1f)) { waist = it }
+            CmField(stringResource(R.string.health_measurement_hip), hip, Modifier.weight(1f)) { hip = it }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            CmField(stringResource(R.string.health_measurement_chest), chest, Modifier.weight(1f)) { chest = it }
+            CmField(stringResource(R.string.health_measurement_neck), neck, Modifier.weight(1f)) { neck = it }
+        }
+        CmField(stringResource(R.string.health_measurement_arm), arm, Modifier.fillMaxWidth()) { arm = it }
+        Text(stringResource(R.string.health_measurement_hint), color = Muted, fontSize = 12.sp)
+    }
+}
+
 /** Health tab: readiness, sleep (score breakdown, debt, consistency), activity, heart rate and body trends (7/14/30/90 days). */
 @Composable
 fun HealthScreen(vm: MainViewModel, onAskCoach: () -> Unit, onOpenSettings: () -> Unit) {
@@ -146,11 +319,13 @@ fun HealthScreen(vm: MainViewModel, onAskCoach: () -> Unit, onOpenSettings: () -
     val stepGoal by vm.stepGoal.collectAsStateWithLifecycle()
     val sleepGoal by vm.sleepGoal.collectAsStateWithLifecycle()
     val heightCm by vm.heightCm.collectAsStateWithLifecycle()
+    val measurements by vm.measurements.collectAsStateWithLifecycle()
     val todayFood by vm.food.collectAsStateWithLifecycle()
     var range by rememberSaveable { mutableStateOf(7) }
     var showWeight by remember { mutableStateOf(false) }
     var showGoal by remember { mutableStateOf(false) }
     var showHeight by remember { mutableStateOf(false) }
+    var showMeasurement by remember { mutableStateOf(false) }
     val ctx = LocalContext.current
 
     val today = LocalDate.now()
@@ -173,7 +348,11 @@ fun HealthScreen(vm: MainViewModel, onAskCoach: () -> Unit, onOpenSettings: () -
     val td = byDate[today.toString()]
     val eatenToday = todayFood.filter { !it.planned && it.date == today.toString() }.sumOf { it.kcal }
     val burnedToday = (td?.kcalBurned ?: 0.0).roundToInt()
-    val ready = remember(daily, workouts, ctx, sleepGoal) { readiness(ctx, daily, workouts, sleepGoal.toLong()) }
+    // Readiness is only meaningful with sleep from last night; older sleep is shown with its date in the sleep card.
+    val freshSleep = lastSleep?.takeIf { isFreshSleep(it, today) }
+    val ready = remember(daily, workouts, ctx, sleepGoal, freshSleep?.date) {
+        if (freshSleep != null) readiness(ctx, daily, workouts, sleepGoal.toLong()) else null
+    }
     val debt = remember(daily, sleepGoal) { sleepDebtMin(daily, need = sleepGoal.toLong()) }
     val consistency = remember(daily) { sleepConsistency(daily) }
     val insight = remember(daily, workouts, ctx) { sleepTrainingInsight(ctx, daily, workouts) }
@@ -264,6 +443,13 @@ fun HealthScreen(vm: MainViewModel, onAskCoach: () -> Unit, onOpenSettings: () -
                         val slices = stageSlices(ctx, lastSleep)
                         val total = slices.sumOf { it.minutes }.coerceAtLeast(1L)
                         val score = sleepScore(lastSleep, sleepGoal.toLong())
+                        if (!isFreshSleep(lastSleep, today)) {
+                            Text(
+                                stringResource(R.string.health_sleep_old, shortDay(lastSleep.date, loc)),
+                                color = Orange, fontSize = 11.sp, fontWeight = FontWeight.SemiBold
+                            )
+                            Text(stringResource(R.string.health_sleep_stale_note), color = Muted, fontSize = 10.sp)
+                        }
                         var sleepSel by remember(lastSleep.date) { mutableStateOf<Int?>(null) }
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                             Donut(slices, Modifier.size(130.dp), selected = sleepSel, onSelect = { sleepSel = it }) {
@@ -306,6 +492,7 @@ fun HealthScreen(vm: MainViewModel, onAskCoach: () -> Unit, onOpenSettings: () -
                             )
                         }
                         sleepParts(ctx, lastSleep, sleepGoal.toLong()).forEach { ScoreBar(it.label, it.points, it.max, Purple) }
+                        if (!hasSleepStages(lastSleep)) Text(stringResource(R.string.insight_missing_stages_note), color = Muted, fontSize = 10.sp)
                         HorizontalDivider()
                         Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
                             Stat(stringResource(R.string.health_sleep_debt), if (debt == 0L) stringResource(R.string.health_none) else hm(debt))
@@ -385,8 +572,10 @@ fun HealthScreen(vm: MainViewModel, onAskCoach: () -> Unit, onOpenSettings: () -
             // ---- Heart rate ----
             item {
                 AppCard(stringResource(R.string.health_lowest_hr), Pink) {
-                    LineChart(lowHr, readout, axis, Pink, format = { ctx.getString(R.string.health_bpm_value, it.roundToInt()) }, zeroBased = false, height = 110.dp)
-                    val logged = lowHr.filterNotNull()
+                    val hrChart = if (range >= 30) weeklyBuckets(ctx, days, lowHr) else Triple(lowHr, readout, axis)
+                    if (range >= 30) Text(stringResource(R.string.health_hr_weekly_avg).trim(), color = Muted, fontSize = 11.sp)
+                    LineChart(hrChart.first, hrChart.second, hrChart.third, Pink, format = { ctx.getString(R.string.health_bpm_value, it.roundToInt()) }, zeroBased = false, height = 110.dp)
+                    val logged = hrChart.first.filterNotNull()
                     if (logged.isNotEmpty()) Text(
                         stringResource(R.string.health_avg_bpm_note, logged.average().roundToInt()),
                         color = Muted, fontSize = 12.sp
@@ -403,8 +592,8 @@ fun HealthScreen(vm: MainViewModel, onAskCoach: () -> Unit, onOpenSettings: () -
                 val fatByDay = body.filter { it.fatPct != null }
                     .groupBy { Instant.ofEpochMilli(it.ts).atZone(zone).toLocalDate() }
                     .mapValues { (_, l) -> l.maxByOrNull { it.ts }!!.fatPct!!.toFloat() }
-                val span = if (range >= 90) 90 else 30
-                val spanDays = (span - 1 downTo 0).map { today.minusDays(it.toLong()) }
+                val span = range
+                val spanDays = days
                 val weights = spanDays.map { byDay[it] }
                 val fats = spanDays.map { fatByDay[it] }
                 val latest = body.firstOrNull { it.weightKg != null }
@@ -440,8 +629,7 @@ fun HealthScreen(vm: MainViewModel, onAskCoach: () -> Unit, onOpenSettings: () -
                             }
                         }
                         LineChart(
-                            weights, spanDays.map { it.format(DateTimeFormatter.ofPattern("EEE d MMM", loc)) },
-                            spanDays.map { it.format(DateTimeFormatter.ofPattern("d/M")) }, Blue,
+                            weights, readout, axis, Blue,
                             format = { "%.1f kg".format(it) }, zeroBased = false
                         )
                         val first = weights.firstOrNull { it != null }
@@ -516,6 +704,14 @@ fun HealthScreen(vm: MainViewModel, onAskCoach: () -> Unit, onOpenSettings: () -
                 }
             }
         }
+        // ---- Body measurements (always visible, also for the first entry) ----
+        item {
+            MeasurementsCard(
+                measurements, days, readout, axis, range,
+                onAdd = { showMeasurement = true },
+                onDelete = { vm.deleteMeasurement(it) }
+            )
+        }
         item { TargetCalculatorCard(vm) }
     }
 
@@ -531,4 +727,5 @@ fun HealthScreen(vm: MainViewModel, onAskCoach: () -> Unit, onOpenSettings: () -
             Text(stringResource(R.string.health_height_hint), color = Muted, fontSize = 12.sp)
         }
     }
+    if (showMeasurement) MeasurementSheet(vm, onDismiss = { showMeasurement = false })
 }

@@ -11,7 +11,10 @@
     <string name="train_routines_title">ROUTINEN</string>
     <string name="train_new">+ Neu</string>
     <string name="train_routines_empty">Speichere deine gewohnten Einheiten als Routine und starte sie mit einem Tipp.</string>
-    <string name="train_exercises_count">Übungen: %1$d</string>
+    <plurals name="train_exercises_count">
+        <item quantity="one">%1$d Übung</item>
+        <item quantity="other">%1$d Übungen</item>
+    </plurals>
     <string name="train_start">Start</string>
     <string name="train_deleted_routine">Routine %1$s gelöscht</string>
     <string name="train_deleted_workout">%1$s gelöscht</string>
@@ -74,9 +77,15 @@
     <string name="train_sort_name">Name</string>
     <string name="train_alltime_title">GESAMT</string>
     <string name="train_this_month">Dieser Monat</string>
-    <string name="train_month_value">%1$d Einheiten · %2$s</string>
+    <plurals name="train_month_value">
+        <item quantity="one">%1$d Einheit · %2$s</item>
+        <item quantity="other">%1$d Einheiten · %2$s</item>
+    </plurals>
     <string name="train_top_workout">Am häufigsten: %1$s</string>
-    <string name="train_week_goal">%1$d / %2$d Einheiten diese Woche</string>
+    <plurals name="train_week_goal">
+        <item quantity="one">%1$d / %2$d Einheit diese Woche</item>
+        <item quantity="other">%1$d / %2$d Einheiten diese Woche</item>
+    </plurals>
     <plurals name="train_streak_weeks">
         <item quantity="one">🔥 %1$d Woche in Folge</item>
         <item quantity="other">🔥 %1$d Wochen in Folge</item>
@@ -103,4 +112,13 @@
     <string name="ex_suggest_gap">%1$d Tage seit dem letzten Mal — starte ca. 10 %% leichter: %2$s %3$s x 8 (RPE 7).</string>
     <string name="ex_suggest_increase">Alle Sätze erreichten %1$d Wdh. — steigere auf %2$s %3$s und ziele auf 3x8 bei RPE 8.</string>
     <string name="ex_suggest_keep">Behalte %1$s %2$s und füge eine Wdh. pro Satz hinzu (Ziel %3$d+), RPE 8 — höre 1–2 Wdh. vor dem Versagen auf.</string>
+    <string name="ex_records_title">PERSÖNLICHE REKORDE</string>
+    <string name="ex_record_e1rm">%1$s %2$s · gesch. 1RM</string>
+    <string name="ex_record_reps">%1$d Wdh.</string>
+    <string name="ex_best_reps">Bestes Set: %1$d Wdh.</string>
+    <string name="ex_volume_trend">Volumen pro Einheit</string>
+    <string name="ex_reps_trend">Bestes Set · Wdh.</string>
+    <string name="train_edit_routine">Routine bearbeiten</string>
+    <string name="train_copy_routine">Routine duplizieren</string>
+    <string name="train_distance_km">Distanz km (opt.)</string>
 </resources>

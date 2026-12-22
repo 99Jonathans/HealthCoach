@@ -174,9 +174,19 @@ object Repo {
         try { HealthWidget().updateAll(ctx) } catch (ex: CancellationException) { throw ex } catch (ex: Exception) { }
     }
 
+    /** Keeps the dish header in sync with its ingredient rows (weight total, meal, delete when empty). */
+    private suspend fun syncDish(dao: HealthDao, dishId: Long) {
+        if (dishId <= 0L) return
+        val dish = dao.dishById(dishId) ?: return
+        val items = dao.foodsOfDish(dishId)
+        if (items.isEmpty()) dao.deleteDish(dishId)
+        else dao.updateDish(dish.copy(grams = items.sumOf { it.grams }, meal = items.first().meal))
+    }
+
     suspend fun addFood(ctx: Context, f: Food): Long {
         val dao = AppDb.get(ctx).dao()
         val id = dao.addFood(f)
+        syncDish(dao, f.dishId)
         HcExport.pushFood(ctx, dao, id)
         refreshWidget(ctx)
         return id
@@ -184,15 +194,20 @@ object Repo {
 
     suspend fun updateFood(ctx: Context, f: Food) {
         val dao = AppDb.get(ctx).dao()
-        dao.updateFood(f.copy(hcId = dao.foodById(f.id)?.hcId)) // keep the Health Connect link
+        val old = dao.foodById(f.id)
+        dao.updateFood(f.copy(hcId = old?.hcId)) // keep the Health Connect link
+        syncDish(dao, f.dishId)
+        if (old != null && old.dishId != f.dishId) syncDish(dao, old.dishId)
         HcExport.pushFood(ctx, dao, f.id)
         refreshWidget(ctx)
     }
 
     suspend fun deleteFood(ctx: Context, f: Food) {
         val dao = AppDb.get(ctx).dao()
-        HcExport.removeFood(ctx, dao.foodById(f.id) ?: f)
+        val old = dao.foodById(f.id) ?: f
+        HcExport.removeFood(ctx, old)
         dao.deleteFood(f.id)
+        syncDish(dao, old.dishId)
         refreshWidget(ctx)
     }
 

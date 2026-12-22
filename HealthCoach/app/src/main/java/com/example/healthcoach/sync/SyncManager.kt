@@ -50,8 +50,9 @@ object SyncManager {
     }
 
     fun schedule(ctx: Context) {
+        // Health Connect is local, so hourly sync must also run offline.
         val req = PeriodicWorkRequestBuilder<SyncWorker>(1, TimeUnit.HOURS)
-            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.NOT_REQUIRED).build())
             .build()
         WorkManager.getInstance(ctx).enqueueUniquePeriodicWork("auto_sync", ExistingPeriodicWorkPolicy.KEEP, req)
     }

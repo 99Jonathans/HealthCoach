@@ -25,7 +25,7 @@
     <string name="health_needs_nights">needs 4+ nights</string>
     <string name="health_no_debt">No sleep debt over the last 7 nights — you are well rested.</string>
     <string name="health_debt_short">You are %1$s short of %3$s over the last %2$d nights — aim for an earlier bedtime.</string>
-    <string name="health_regular">Bedtime and duration are regular — good sleep hygiene.</string>
+    <string name="health_regular">Your sleep duration is regular — good sleep hygiene.</string>
     <string name="health_varies">Your sleep varies a little. A fixed wake-up time helps.</string>
     <string name="health_irregular">Your sleep is irregular — keep a steady sleep window.</string>
     <string name="health_sleep_duration">Sleep duration · goal %1$s</string>
@@ -96,4 +96,26 @@
     <string name="health_hc_workout_button">Write</string>
     <string name="health_hc_workout_done">%1$d workouts written to Health Connect.</string>
     <string name="health_hc_workout_no_perm">Health Connect write permission is missing.</string>
+    <string name="health_sleep_old">Last recorded sleep · %1$s</string>
+    <string name="health_sleep_stale_note">This sleep is older than last night. Sleep score, sleep debt and readiness use it as the latest value.</string>
+    <string name="health_vitals_hrv">HRV</string>
+    <string name="health_hr_weekly_avg">" · weekly avg"</string>
+    <string name="health_measurements">BODY MEASUREMENTS</string>
+    <string name="health_measurements_none">No measurements yet — add waist, hip, chest, neck or arm to see your trend.</string>
+    <string name="health_measurement_add">+ Add measurement</string>
+    <string name="health_measurement_sheet_title">Body measurements (cm)</string>
+    <string name="health_measurement_hint">Enter at least one value. All fields are optional.</string>
+    <string name="health_measurement_waist">Waist</string>
+    <string name="health_measurement_hip">Hip</string>
+    <string name="health_measurement_chest">Chest</string>
+    <string name="health_measurement_neck">Neck</string>
+    <string name="health_measurement_arm">Arm</string>
+    <string name="health_measurement_latest">Latest</string>
+    <string name="health_measurement_cm">%1$s cm</string>
+    <string name="health_measurement_error_empty">Enter at least one value.</string>
+    <string name="health_measurement_delete_title">Delete measurement?</string>
+    <string name="health_measurement_delete_text">The measurement from %1$s is removed.</string>
+    <string name="health_measurement_trend">Trend · %1$s</string>
+    <string name="widget_water_line">💧 %1$d / %2$d ml</string>
+    <string name="en_applied_ok">Targets applied</string>
 </resources>

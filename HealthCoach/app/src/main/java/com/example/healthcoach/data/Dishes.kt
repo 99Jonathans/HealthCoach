@@ -69,6 +69,17 @@ fun scaledTo(src: Food, newGrams: Int): Food {
     )
 }
 
+/** Rescales a food entry by [factor] (e.g. 0.5 for half a portion); grams stay unknown when they were 0. */
+fun scaleFood(f: Food, factor: Double): Food {
+    if (factor <= 0.0 || factor == 1.0) return f
+    fun s(v: Int) = (v * factor).roundToInt().coerceAtLeast(0)
+    return f.copy(
+        kcal = s(f.kcal), protein = s(f.protein), carbs = s(f.carbs), fat = s(f.fat),
+        fiber = s(f.fiber), sugar = s(f.sugar), sodium = s(f.sodium),
+        grams = if (f.grams > 0) (f.grams * factor).roundToInt().coerceIn(1, 5000) else 0
+    )
+}
+
 /** Parses "Bio Joghurt 150 g" / "Apfel 120g" into ("Bio Joghurt", 150). */
 fun splitAmount(text: String): Pair<String, Int>? {
     val m = Regex("""^(.*?)\s*\(?\s*(\d{1,4})\s*(?:g|gr|gramm|grams|ml)\s*\)?\s*$""", RegexOption.IGNORE_CASE)

@@ -27,7 +27,14 @@ interface HealthDao {
     /** Last 8 distinct eaten foods (by name, planned entries skipped) for quick-add. */
     @Query("SELECT * FROM food WHERE id IN (SELECT MAX(id) FROM food WHERE planned = 0 GROUP BY text) ORDER BY id DESC LIMIT 8")
     fun recentFoods(): Flow<List<Food>>
-    @Query("SELECT DISTINCT date FROM food WHERE date >= :from") fun foodDays(from: String): Flow<List<String>>
+    @Query("SELECT DISTINCT date FROM food WHERE planned = 0 AND date >= :from") fun foodDays(from: String): Flow<List<String>>
+
+    // ---- body measurements ----
+    @Insert suspend fun addMeasurement(m: Measurement): Long
+    @Query("SELECT * FROM measurement ORDER BY ts DESC, id DESC") fun measurements(): Flow<List<Measurement>>
+    @Query("SELECT * FROM measurement ORDER BY ts ASC, id ASC") suspend fun allMeasurements(): List<Measurement>
+    @Query("DELETE FROM measurement WHERE id = :id") suspend fun deleteMeasurement(id: Long)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun restoreMeasurements(l: List<Measurement>)
 
     // ---- dishes ----
     @Insert suspend fun addDish(d: Dish): Long
@@ -112,6 +119,7 @@ interface HealthDao {
     @Query("SELECT * FROM routine ORDER BY createdTs DESC, id DESC") fun routines(): Flow<List<Routine>>
     @Query("SELECT * FROM routine") suspend fun allRoutines(): List<Routine>
     @Query("DELETE FROM routine WHERE id = :id") suspend fun deleteRoutine(id: Long)
+    @Query("UPDATE routine SET name = :name, items = :items WHERE id = :id") suspend fun updateRoutine(id: Long, name: String, items: String)
 
     // ---- intermittent fasting ----
     @Insert suspend fun addFast(f: Fast): Long
@@ -135,6 +143,7 @@ interface HealthDao {
     @Query("SELECT * FROM meal_plan WHERE date >= :from AND date <= :to ORDER BY date, id") fun planBetween(from: String, to: String): Flow<List<PlanEntry>>
     @Query("SELECT * FROM meal_plan ORDER BY date, id") suspend fun allPlan(): List<PlanEntry>
     @Query("DELETE FROM meal_plan WHERE id = :id") suspend fun deletePlan(id: Long)
+    @Query("DELETE FROM meal_plan WHERE date >= :from AND date <= :to") suspend fun deletePlanBetween(from: String, to: String)
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun restorePlan(l: List<PlanEntry>)
 
     // ---- shopping list ----

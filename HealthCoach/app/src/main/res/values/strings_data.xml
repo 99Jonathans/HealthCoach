@@ -38,6 +38,7 @@
     <string name="data_recipe_import_failed">Recipe import failed: %1$s</string>
     <string name="data_restore_failed">Restore failed: %1$s</string>
     <string name="data_weight_saved">Weight saved</string>
+    <string name="data_measurement_saved">Measurements saved</string>
     <string name="data_monthly_report_ready">Monthly report ready</string>
     <string name="data_weekly_report_ready">Weekly report ready</string>
     <string name="data_fast_started">Fast started</string>
@@ -70,9 +71,9 @@
     <string name="data_csv_no_date_column">CSV import: no date column found</string>
     <string name="data_csv_bad_date_format">CSV import: couldn\'t recognise the date format</string>
     <string name="data_csv_result_base">CSV import: %1$d workouts</string>
-    <string name="data_csv_result_perset_suffix">" (per-set rows grouped)"</string>
+    <string name="data_csv_result_perset_suffix"> (per-set rows grouped)</string>
     <string name="data_csv_result_skipped_suffix">, %1$d unreadable rows skipped</string>
-    <string name="data_csv_result_columns">" · date=%1$s name=%2$s duration=%3$s description=%4$s"</string>
+    <string name="data_csv_result_columns"> · date=%1$s name=%2$s duration=%3$s description=%4$s</string>
     <string name="data_csv_no_valid_rows">CSV import: no valid rows found</string>
 
     <!-- Coach -->
@@ -84,7 +85,7 @@
     <string name="data_coach_targets_updated">🎯 Targets updated: %1$d kcal, P %2$d / C %3$d / F %4$d g</string>
     <string name="data_coach_water_logged">💧 Water logged: +%1$d ml</string>
     <string name="data_coach_workout_logged">🏋 Workout logged: %1$s</string>
-    <string name="data_coach_workout_minutes">" (%1$d min)"</string>
+    <string name="data_coach_workout_minutes"> (%1$d min)</string>
     <string name="data_ai_no_key">No AI key configured. Enter your key in Settings → AI connection (or add AI_API_KEY to local.properties and rebuild).</string>
     <string name="data_ai_rate_limit">The AI is getting too many requests right now. Wait a few seconds and tap Retry.</string>
     <string name="data_ai_bad_key">The AI rejected your API key. Check AI_API_KEY in local.properties.</string>

@@ -138,6 +138,7 @@ class AutoBackupWorker(ctx: Context, p: WorkerParameters) : CoroutineWorker(ctx,
         if (AutoBackup.enabled(applicationContext)) AutoBackup.run(applicationContext)
         Result.success()
     } catch (e: Exception) {
-        Result.retry()
+        // A removed cloud folder / revoked permission would otherwise retry forever.
+        if (runAttemptCount < 3) Result.retry() else Result.failure()
     }
 }

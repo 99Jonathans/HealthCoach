@@ -32,9 +32,11 @@ import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 import androidx.work.*
 import com.example.healthcoach.R
+import com.example.healthcoach.Targets
 import com.example.healthcoach.data.AppDb
 import com.example.healthcoach.data.Repo
 import com.example.healthcoach.data.Tokens
+import com.example.healthcoach.data.forTrainingDay
 import com.example.healthcoach.data.habitFoods
 import com.example.healthcoach.data.suggestedMeal
 import com.example.healthcoach.data.waterGoalMl
@@ -56,8 +58,11 @@ class HealthWidget : GlanceAppWidget() {
         val today = LocalDate.now().toString()
         val food = dao.foodOnList(today)
         val eaten = food.filter { !it.planned }
+        // Same protein rule as the app: a logged workout today raises the protein target.
+        val trainingToday = runCatching { dao.allWorkoutsList().any { it.date == today } }.getOrDefault(false)
+        val proteinTarget = Targets(protein = t.long("t_protein").toInt()).forTrainingDay(trainingToday).protein
         val s = Snap(
-            eaten.sumOf { it.kcal }, t.long("t_kcal").toInt(), eaten.sumOf { it.protein }, t.long("t_protein").toInt(),
+            eaten.sumOf { it.kcal }, t.long("t_kcal").toInt(), eaten.sumOf { it.protein }, proteinTarget,
             dao.waterTotalNow(today), waterGoalMl(context), food.filter { it.planned }.sumOf { it.kcal }
         )
         val over = s.kcalT > 0 && s.kcal > s.kcalT
@@ -78,7 +83,8 @@ class HealthWidget : GlanceAppWidget() {
         }
         val usualBtn = context.getString(R.string.widget_usual_btn)
         val plannedLine = if (s.plannedKcal > 0) context.getString(R.string.widget_planned, s.plannedKcal) else null
-        provideContent { WidgetContent(s, ring, kcalLine, targetLine, plannedLine, proteinLine, logFoodLabel, usualLine, usualBtn) }
+        val waterLine = context.getString(R.string.widget_water_line, s.water, s.waterGoal)
+        provideContent { WidgetContent(s, ring, kcalLine, targetLine, plannedLine, proteinLine, logFoodLabel, usualLine, usualBtn, waterLine) }
     }
 
     companion object {
@@ -109,7 +115,7 @@ private fun ringBitmap(progress: Float, color: Int, size: Int = 240): Bitmap {
 @Composable
 private fun WidgetContent(
     s: Snap, ring: Bitmap, kcalLine: String, targetLine: String, plannedLine: String?, proteinLine: String, logFoodLabel: String,
-    usualLine: String?, usualBtn: String
+    usualLine: String?, usualBtn: String, waterLine: String
 ) {
     val text = ColorProvider(Color(0xFFEEF2F6))
     val muted = ColorProvider(Color(0xFF8C97A8))
@@ -154,7 +160,7 @@ private fun WidgetContent(
         Spacer(GlanceModifier.height(10.dp))
         Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(
-                "\uD83D\uDCA7 ${s.water} / ${s.waterGoal} ml", modifier = GlanceModifier.defaultWeight(),
+                waterLine, modifier = GlanceModifier.defaultWeight(),
                 style = TextStyle(color = text, fontSize = 13.sp)
             )
             Box(
@@ -171,6 +177,12 @@ private fun WidgetContent(
                 Text("+250 ml", style = TextStyle(color = ColorProvider(Color.Black), fontSize = 13.sp, fontWeight = FontWeight.Bold))
             }
         }
+        Spacer(GlanceModifier.height(6.dp))
+        LinearProgressIndicator(
+            progress = if (s.waterGoal > 0) (s.water.toFloat() / s.waterGoal).coerceIn(0f, 1f) else 0f,
+            modifier = GlanceModifier.fillMaxWidth().height(5.dp),
+            color = ColorProvider(Color(0xFF82B8F0)), backgroundColor = ColorProvider(Color(0x3382B8F0))
+        )
     }
 }
 

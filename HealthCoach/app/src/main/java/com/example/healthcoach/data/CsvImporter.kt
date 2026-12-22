@@ -101,13 +101,16 @@ object CsvImporter {
         }
     }
 
-    private fun idFor(dt: LocalDateTime, name: String): Long =
-        (1L shl 40) + ("csv|$dt|$name".hashCode().toLong() and 0xFFFFFFFFL)
+    private fun idFor(dt: LocalDateTime, name: String, occurrence: Int = 0): Long {
+        // The occurrence suffix keeps two same-day, same-name workouts apart while staying stable on re-import.
+        val key = "csv|$dt|$name" + if (occurrence > 0) "#$occurrence" else ""
+        return (1L shl 40) + (key.hashCode().toLong() and 0xFFFFFFFFL)
+    }
 
-    private fun mk(dt: LocalDateTime, name: String, dur: Int, kcal: Double, desc: String) = Workout(
-        id = idFor(dt, name), date = dt.toLocalDate().toString(),
+    private fun mk(dt: LocalDateTime, name: String, dur: Int, kcal: Double, desc: String, occurrence: Int = 0) = Workout(
+        id = idFor(dt, name, occurrence), date = dt.toLocalDate().toString(),
         startTs = dt.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli(),
-        name = name.take(80), type = "WeightTraining", durationMin = dur, distanceKm = 0.0,
+        name = name.take(80), type = "WeightTraining", durationMin = dur.coerceIn(0, 600), distanceKm = 0.0,
         kcal = kcal, avgHr = 0.0, description = desc.take(2000), source = "csv"
     )
 
@@ -183,35 +186,51 @@ object CsvImporter {
         val out = ArrayList<Workout>()
         var skipped = 0
         if (!perSet) {
+            val occurrences = HashMap<String, Int>()
             for (r in data) {
                 val dt = parseDt(fmt, cell(r, dateCol)) ?: run { skipped++; null } ?: continue
+                val name = cell(r, nameCol).ifBlank { "Workout" }
+                val key = "${dt.toLocalDate()}|${dt.toLocalTime()}|$name"
+                val occ = occurrences.getOrPut(key) { 0 }
+                occurrences[key] = occ + 1
                 out += mk(
-                    dt, cell(r, nameCol).ifBlank { "Workout" }, minutes(cell(r, durCol), durHdr),
-                    num(cell(r, kcalCol)), cell(r, descCol)
+                    dt, name, minutes(cell(r, durCol), durHdr),
+                    num(cell(r, kcalCol)), cell(r, descCol), occ
                 )
             }
         } else {
             val groups = LinkedHashMap<String, Group>()
+            var lastExercise = ""
+            var lastName = "Workout"
+            val lbToKg = 0.45359237
             for (r in data) {
                 val dt = parseDt(fmt, cell(r, dateCol)) ?: run { skipped++; null } ?: continue
-                val name = cell(r, nameCol).ifBlank { "Workout" }
+                val rawName = cell(r, nameCol)
+                if (rawName.isNotBlank()) lastName = rawName
+                val name = rawName.ifBlank { lastName }
                 val g = groups.getOrPut("${dt.toLocalDate()}|$name") { Group(dt, name) }
+                // Per-set exports often leave the exercise/date/name cells blank on follow-up rows.
+                val rawEx = cell(r, exCol)
+                if (rawEx.isNotBlank()) lastExercise = rawEx
+                val exName = rawEx.ifBlank { lastExercise }.ifBlank { "Exercise" }
                 val w = num(cell(r, weightCol)); val reps = num(cell(r, repsCol))
-                val ws = if (w % 1.0 == 0.0) w.toInt().toString() else "%.1f".format(w)
+                // Weights in lb are converted to kg so every volume, PR and suggestion uses one unit.
+                val wKg = if (unit == "lb") w * lbToKg else w
+                val ws = if (wKg % 1.0 == 0.0) wKg.toInt().toString() else String.format(Locale.US, "%.1f", wKg)
                 val set = when {
-                    w > 0 && reps > 0 -> "${ws}x${reps.toInt()}"
+                    wKg > 0 && reps > 0 -> "${ws}x${reps.toInt()}"
                     reps > 0 -> "${reps.toInt()} reps"
-                    w > 0 -> ws
+                    wKg > 0 -> ws
                     else -> "set"
                 }
-                g.exercises.getOrPut(cell(r, exCol).ifBlank { "Exercise" }) { mutableListOf() }.add(set)
-                g.volume += w * reps
+                g.exercises.getOrPut(exName) { mutableListOf() }.add(set)
+                g.volume += wKg * reps
                 g.dur = max(g.dur, minutes(cell(r, durCol), durHdr))
                 g.kcal = max(g.kcal, num(cell(r, kcalCol)))
             }
             for (g in groups.values) {
                 val desc = g.exercises.entries.joinToString("; ") { (k, v) -> "$k: ${v.joinToString(", ")}" } +
-                    if (g.volume > 0) "; total volume ${g.volume.roundToInt()} $unit" else ""
+                    if (g.volume > 0) "; total volume ${g.volume.roundToInt()} kg" else ""
                 out += mk(g.dt, g.name, g.dur, g.kcal, desc)
             }
         }

@@ -27,4 +27,16 @@
     <string name="live_stat_time">Zeit</string>
     <string name="live_empty_hint">Füge unten deine Übungen hinzu. Tippe nach einem Satz auf den Kreis, um ihn als erledigt zu markieren. Dann startet die Pause.</string>
     <string name="live_close">Schließen</string>
+    <string name="live_remove_set">Satz entfernen</string>
+    <string name="live_last_time">Letztes Mal: %1$s · %2$s</string>
+    <string name="live_use_last">Übernehmen</string>
+    <string name="live_restored">Laufendes Training wiederhergestellt</string>
+    <string name="live_library">Übungsbibliothek</string>
+    <string name="live_group_chest">Brust</string>
+    <string name="live_group_back">Rücken</string>
+    <string name="live_group_legs">Beine</string>
+    <string name="live_group_shoulders">Schultern</string>
+    <string name="live_group_arms">Arme</string>
+    <string name="live_group_core">Rumpf</string>
+    <string name="live_group_cardio">Cardio</string>
 </resources>

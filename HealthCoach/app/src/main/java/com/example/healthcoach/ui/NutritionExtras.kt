@@ -25,6 +25,7 @@ import com.example.healthcoach.data.MEALS
 import com.example.healthcoach.data.Portion
 import com.example.healthcoach.data.Product
 import com.example.healthcoach.data.mealLabel
+import com.example.healthcoach.data.normalizeMeal
 import com.example.healthcoach.data.suggestedMeal
 import kotlin.math.roundToInt
 
@@ -87,13 +88,14 @@ fun WaterCard(ml: Int, goal: Int, onAdd: (Int) -> Unit, onUndo: () -> Unit, onSe
 @Composable
 fun PortionDialog(
     p: Product, initialGrams: Int? = null, savedPortions: List<Portion> = emptyList(),
+    defaultMeal: String = suggestedMeal(),
     onSavePortion: (String, Int) -> Unit = { _, _ -> }, onDeletePortion: (Portion) -> Unit = {},
     onDismiss: () -> Unit,
     onSave: (String, Int, Int, Int, Int, Int, Int, Int, Int, String) -> Unit
 ) {
     val ctx = LocalContext.current
     var grams by remember(p, initialGrams) { mutableStateOf((initialGrams ?: p.servingG ?: 100).toString()) }
-    var meal by remember { mutableStateOf(suggestedMeal()) }
+    var meal by remember(p, defaultMeal) { mutableStateOf(normalizeMeal(defaultMeal) ?: suggestedMeal()) }
     var portionLabel by remember { mutableStateOf("") }
     // Editable per-100 g values (correct wrong OpenFoodFacts or label values before saving).
     var editValues by remember { mutableStateOf(false) }
@@ -118,6 +120,11 @@ fun PortionDialog(
             )
         }
     ) {
+        // Meal first: it is the most important choice before saving and should not hide below the fold.
+        Text(stringResource(R.string.food_detail_meal), color = Muted, fontSize = 11.sp)
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            MEALS.forEach { m -> FilterChip(selected = meal == m, onClick = { meal = m }, label = { Text(mealLabel(ctx, m)) }) }
+        }
         Text(
             stringResource(
                 R.string.nut_per_100g,
@@ -188,9 +195,6 @@ fun PortionDialog(
                 onClick = { onSavePortion(portionLabel.trim(), g); portionLabel = "" },
                 enabled = portionLabel.isNotBlank() && g > 0
             ) { Text(stringResource(R.string.nut_portion_save)) }
-        }
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            MEALS.forEach { m -> FilterChip(selected = meal == m, onClick = { meal = m }, label = { Text(mealLabel(ctx, m)) }) }
         }
         Text(
             stringResource(

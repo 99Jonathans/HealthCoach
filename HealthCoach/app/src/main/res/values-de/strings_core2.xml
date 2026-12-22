@@ -17,6 +17,19 @@
     <string name="ai_test_failed">Verbindung fehlgeschlagen: %1$s</string>
     <string name="set_ai_custom">Eigene Einstellungen aktiv</string>
     <string name="set_ai_build">Build-Standard aktiv</string>
+    <string name="set_ai_presets">Schnelleinrichtung</string>
+    <string name="set_ai_preset_gemini">Gemini (Standard)</string>
+    <string name="set_ai_preset_openai">OpenAI</string>
+    <string name="set_ai_preset_openrouter">OpenRouter</string>
+    <string name="set_ai_preset_groq">Groq</string>
+    <string name="set_ai_preset_local">Ollama (lokal)</string>
+    <string name="set_ai_show_key">Key anzeigen</string>
+    <string name="set_ai_hide_key">Key verbergen</string>
+    <string name="set_ai_bad_url">Gib eine gültige URL ein, die mit https:// oder http:// beginnt</string>
+    <string name="set_ai_cleartext_hint">Android blockiert unverschlüsselte http://-Verbindungen in dieser App. Nutze eine https://-Adresse.</string>
+    <string name="set_ai_test_draft_hint">Der Test nutzt die Werte aus den Feldern; Speichern legt sie fest.</string>
+    <string name="set_ai_reset_confirm_title">KI-Einstellungen zurücksetzen?</string>
+    <string name="set_ai_reset_confirm_text">Gespeicherter Key, Basis-URL und Modell werden entfernt. Die App nutzt danach die Build-Standardwerte.</string>
 
     <!-- Hilfe und Über -->
     <string name="set_about_title">Hilfe &amp; Über</string>
@@ -26,11 +39,11 @@
     <string name="set_help_ai_title">KI-Coach</string>
     <string name="set_help_ai_text">Jeder Tab hat einen eigenen Coach. Die KI braucht Internet und einen Key unter KI-Verbindung. Sie kann Essen, Wasser, Gewicht und Training loggen, aber nie aus Berichten.</string>
     <string name="set_help_backup_title">Backup</string>
-    <string name="set_help_backup_text">Erstelle oft ein JSON-Backup. Das tägliche Auto-Backup liegt in Android/data/com.example.healthcoach/files/backups. Fotos sind nicht im Backup.</string>
+    <string name="set_help_backup_text">Erstelle oft ein Backup. .hcb-Archive und das tägliche Auto-Backup enthalten Chat-Fotos; ein Backup-Passwort verschlüsselt alles. Ohne gewählten Ordner liegen Backups in Android/data/com.example.healthcoach/files/backups.</string>
     <string name="set_help_health_title">Health Connect</string>
     <string name="set_help_health_text">Verbinde Health Connect in den Einstellungen, um Schlaf, Schritte, Puls, Training, Gewicht und Körperfett zu holen. Essen und Wasser können zurückgeschrieben werden.</string>
     <string name="set_help_privacy_title">Datenschutz</string>
-    <string name="set_help_privacy_text">Alle Gesundheitsdaten bleiben auf diesem Handy. Nur KI-Anfragen senden die nötigen Daten an deinen KI-Anbieter. Es gibt keine Cloud und kein Tracking.</string>
+    <string name="set_help_privacy_text">Alle Gesundheitsdaten bleiben auf diesem Handy. Nur KI-Anfragen senden die nötigen Daten an deinen KI-Anbieter. Der KI-Key wird verschlüsselt gespeichert und nie in Backups geschrieben. Es gibt keine Cloud und kein Tracking.</string>
     <string name="set_about_replay">Einführung erneut anzeigen</string>
     <string name="set_about_done">Die Einführung erscheint beim nächsten Öffnen der App.</string>
     <string name="set_about_licenses">Open Source: Kotlin, Jetpack Compose, Room, WorkManager, OkHttp, Glance, CameraX, ML Kit, PDFBox Android.</string>

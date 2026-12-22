@@ -20,6 +20,7 @@ import com.example.healthcoach.data.Progress
 import com.example.healthcoach.data.fmtW
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
+import kotlin.math.roundToInt
 
 private val SHORT = DateTimeFormatter.ofPattern("d MMM")
 private val LONG = DateTimeFormatter.ofPattern("EEE d MMM")
@@ -61,10 +62,41 @@ fun ExerciseCard(progress: Progress, unit: String, onOpen: (ExerciseHistory) -> 
     }
 }
 
+/** Compact board with the best lifts (estimated 1RM) and best bodyweight sets (reps). */
+@Composable
+fun RecordsCard(progress: Progress, unit: String, onOpen: (ExerciseHistory) -> Unit) {
+    val records = progress.exercises
+        .filter { it.hasWeight || it.bestReps > 0 }
+        .sortedWith(
+            compareByDescending<ExerciseHistory> { it.bestE1rm }
+                .thenByDescending { it.bestReps }
+                .thenBy { it.name.lowercase() }
+        )
+        .take(5)
+    if (records.isEmpty()) return
+    AppCard(stringResource(R.string.ex_records_title), Gold) {
+        records.forEach { h ->
+            Row(
+                Modifier.fillMaxWidth().clickable { onOpen(h) }.padding(vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(h.name, Modifier.weight(1f), fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1)
+                Text(
+                    if (h.bestE1rm > 0) stringResource(R.string.ex_record_e1rm, fmtW(h.bestE1rm), unit)
+                    else stringResource(R.string.ex_record_reps, h.bestReps),
+                    color = Gold, fontSize = 12.sp, fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
+    }
+}
+
 @Composable
 fun ExerciseDialog(h: ExerciseHistory, unit: String, onDismiss: () -> Unit) {
     val ctx = LocalContext.current
     val recent = h.sessions.takeLast(12)
+    val axis = recent.map { LocalDate.parse(it.date).format(DateTimeFormatter.ofPattern("d/M")) }
+    val labels = recent.map { LocalDate.parse(it.date).format(LONG) }
     AlertDialog(
         onDismissRequest = onDismiss,
         confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_close)) } },
@@ -76,15 +108,28 @@ fun ExerciseDialog(h: ExerciseHistory, unit: String, onDismiss: () -> Unit) {
                     Stat(stringResource(R.string.ex_heaviest), if (h.bestWeight > 0) "${fmtW(h.bestWeight)} $unit" else "\u2014")
                     Stat(stringResource(R.string.ex_sessions), "${h.sessions.size}")
                 }
+                if (h.bestReps > 0) Text(ctx.getString(R.string.ex_best_reps, h.bestReps), color = Muted, fontSize = 12.sp)
                 if (h.bestVolume > 0) Text(ctx.getString(R.string.ex_best_volume, h.bestVolume, unit), color = Muted, fontSize = 12.sp)
                 Text(ExerciseStats.suggest(ctx, h, unit), color = Green, fontSize = 13.sp)
                 if (recent.size >= 2 && recent.any { it.e1rm > 0 }) {
                     SectionTitle(stringResource(R.string.ex_trend))
                     LineChart(
                         recent.map { it.e1rm.toFloat().takeIf { v -> v > 0f } },
-                        recent.map { LocalDate.parse(it.date).format(LONG) },
-                        recent.map { LocalDate.parse(it.date).format(DateTimeFormatter.ofPattern("d/M")) },
-                        Green, format = { "${fmtW(it.toDouble())} $unit" }, zeroBased = false, height = 110.dp
+                        labels, axis, Green, format = { "${fmtW(it.toDouble())} $unit" }, zeroBased = false, height = 110.dp
+                    )
+                }
+                if (recent.size >= 2 && recent.any { it.volume > 0 }) {
+                    SectionTitle(stringResource(R.string.ex_volume_trend))
+                    BarChart(
+                        recent.map { it.volume.toFloat() }, labels, axis, Purple,
+                        { "%,d $unit".format(it.roundToInt()) }, height = 110.dp
+                    )
+                }
+                if (recent.size >= 2 && recent.none { it.e1rm > 0 } && recent.any { it.bestReps > 0 }) {
+                    SectionTitle(stringResource(R.string.ex_reps_trend))
+                    LineChart(
+                        recent.map { it.bestReps.toFloat() }, labels, axis, Orange,
+                        format = { ctx.getString(R.string.ex_reps, it.roundToInt()) }, zeroBased = false, height = 110.dp
                     )
                 }
                 HorizontalDivider()
@@ -95,7 +140,10 @@ fun ExerciseDialog(h: ExerciseHistory, unit: String, onDismiss: () -> Unit) {
                             LocalDate.parse(s.date).format(SHORT) + if (s.date in h.prDates) "  \uD83C\uDFC6" else "",
                             color = Muted, fontSize = 13.sp
                         )
-                        Text(s.text(ctx), Modifier.weight(1f).padding(start = 12.dp), fontSize = 13.sp, maxLines = 2)
+                        Text(
+                            s.text(ctx) + if (s.volume > 0) "  \u00B7 ${s.volume} $unit" else "",
+                            Modifier.weight(1f).padding(start = 12.dp), fontSize = 13.sp, maxLines = 2
+                        )
                     }
                 }
             }

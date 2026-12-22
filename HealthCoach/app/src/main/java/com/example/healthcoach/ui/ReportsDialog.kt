@@ -39,6 +39,7 @@ fun ReportsDialog(reports: List<Report>, onDelete: (Long) -> Unit, onDismiss: ()
     val shown = remember(reports, kind, sort) { sortReports(filterReports(reports, kind), sort) }
     var open by remember { mutableStateOf(reports.firstOrNull()?.id) }
     var copied by remember { mutableStateOf<Long?>(null) }
+    var askDelete by remember { mutableStateOf<Report?>(null) }
     val ctx = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val fmt = DateTimeFormatter.ofPattern("d MMM yyyy")
@@ -87,11 +88,11 @@ fun ReportsDialog(reports: List<Report>, onDelete: (Long) -> Unit, onDismiss: ()
                                 Text(reportTitle, fontWeight = FontWeight.SemiBold)
                                 Text(stringResource(R.string.report_created, created.format(fmt)), color = Muted, fontSize = 11.sp)
                             }
-                            IconButton(onClick = { onDelete(r.id) }) { Icon(Icons.Filled.Delete, stringResource(R.string.report_delete), tint = Muted) }
+                            IconButton(onClick = { askDelete = r }) { Icon(Icons.Filled.Delete, stringResource(R.string.report_delete), tint = Muted) }
                         }
                         AnimatedVisibility(open == r.id) {
                             Column {
-                                Text(r.text, fontSize = 14.sp, modifier = Modifier.padding(top = 4.dp))
+                                Text(formatMarkdown(r.text), fontSize = 14.sp, modifier = Modifier.padding(top = 4.dp))
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                     TextButton(
                                         onClick = { clipboard.setText(AnnotatedString(r.text)); copied = r.id },
@@ -117,4 +118,17 @@ fun ReportsDialog(reports: List<Report>, onDelete: (Long) -> Unit, onDismiss: ()
             }
         }
     )
+    askDelete?.let { r ->
+        AlertDialog(
+            onDismissRequest = { askDelete = null },
+            title = { Text(stringResource(R.string.report_delete_title)) },
+            text = { Text(stringResource(R.string.report_delete_confirm)) },
+            confirmButton = {
+                TextButton(onClick = { onDelete(r.id); if (open == r.id) open = null; askDelete = null }) {
+                    Text(stringResource(R.string.common_delete))
+                }
+            },
+            dismissButton = { TextButton(onClick = { askDelete = null }) { Text(stringResource(R.string.common_cancel)) } }
+        )
+    }
 }

@@ -125,6 +125,17 @@ val MIGRATION_10_11 = object : Migration(10, 11) {
     }
 }
 
+/** v12 -> v13: body measurements (waist, hip, chest, neck, arm). Keeps all data. */
+val MIGRATION_12_13 = object : Migration(12, 13) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS measurement (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                "date TEXT NOT NULL, ts INTEGER NOT NULL, waistCm REAL NOT NULL, hipCm REAL NOT NULL, " +
+                "chestCm REAL NOT NULL, neckCm REAL NOT NULL, armCm REAL NOT NULL)"
+        )
+    }
+}
+
 /** v11 -> v12: dishes (meal -> dish -> ingredients) and the dish link on food entries. Keeps all data. */
 val MIGRATION_11_12 = object : Migration(11, 12) {
     override fun migrate(db: SupportSQLiteDatabase) {
@@ -141,9 +152,9 @@ val MIGRATION_11_12 = object : Migration(11, 12) {
     entities = [
         Daily::class, Body::class, Workout::class, Food::class, Dish::class, Chat::class, WaterEntry::class, Report::class,
         CustomFood::class, MealTemplate::class, ChatThread::class, Routine::class, Fast::class, Portion::class,
-        PlanEntry::class, ShoppingItem::class, CachedProduct::class
+        PlanEntry::class, ShoppingItem::class, CachedProduct::class, Measurement::class
     ],
-    version = 12,
+    version = 13,
     exportSchema = false
 )
 abstract class AppDb : RoomDatabase() {
@@ -153,7 +164,7 @@ abstract class AppDb : RoomDatabase() {
         @Volatile private var inst: AppDb? = null
         fun get(c: Context): AppDb = inst ?: synchronized(this) {
             inst ?: Room.databaseBuilder(c.applicationContext, AppDb::class.java, "health.db")
-                .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12)
+                .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13)
                 .fallbackToDestructiveMigration()
                 .build().also { inst = it }
         }

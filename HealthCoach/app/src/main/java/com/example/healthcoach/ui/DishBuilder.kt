@@ -145,6 +145,9 @@ fun DishBuilderDialog(
     val totalP = rows.sumOf { rInt(it.protein) }
     val totalC = rows.sumOf { rInt(it.carbs) }
     val totalF = rows.sumOf { rInt(it.fat) }
+    val totalFib = rows.sumOf { rInt(it.fiber) }
+    val totalSug = rows.sumOf { rInt(it.sugar) }
+    val totalSod = rows.sumOf { rInt(it.sodium) }
     val totalGrams = rows.sumOf { rInt(it.grams) }
 
     AppSheet(
@@ -208,10 +211,14 @@ fun DishBuilderDialog(
                         Text(stringResource(R.string.dish_ingredient_add), fontSize = 13.sp, maxLines = 1)
                     }
                 }
-                OutlinedButton(
-                    onClick = { addManual() }, enabled = input.isNotBlank() && !looking,
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp)
-                ) { Icon(Icons.Filled.Add, stringResource(R.string.dish_manual_add), Modifier.size(18.dp)) }
+            }
+            OutlinedButton(
+                onClick = { addManual() }, enabled = input.isNotBlank() && !looking,
+                modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(horizontal = 10.dp, vertical = 7.dp)
+            ) {
+                Icon(Icons.Filled.Add, null, Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(stringResource(R.string.dish_manual_add), fontSize = 12.5.sp, maxLines = 1)
             }
             message?.let { Text(it, color = Orange, fontSize = 11.5.sp) }
             if (custom.isNotEmpty() || recent.isNotEmpty()) {
@@ -296,6 +303,17 @@ fun DishBuilderDialog(
                             rows = rows.mapIndexed { idx, x -> if (idx == i) x.copy(fat = v) else x }
                         }
                     }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        NumField(stringResource(R.string.dish_fiber_short), r.fiber, Modifier.weight(1f)) { v ->
+                            rows = rows.mapIndexed { idx, x -> if (idx == i) x.copy(fiber = v) else x }
+                        }
+                        NumField(stringResource(R.string.dish_sugar_short), r.sugar, Modifier.weight(1f)) { v ->
+                            rows = rows.mapIndexed { idx, x -> if (idx == i) x.copy(sugar = v) else x }
+                        }
+                        NumField(stringResource(R.string.dish_sodium_short), r.sodium, Modifier.weight(1f)) { v ->
+                            rows = rows.mapIndexed { idx, x -> if (idx == i) x.copy(sodium = v) else x }
+                        }
+                    }
                 }
             }
         }
@@ -315,6 +333,10 @@ fun DishBuilderDialog(
                     Text(
                         stringResource(R.string.nut_macros_short, totalP, totalC, totalF),
                         color = Muted, fontSize = 12.sp
+                    )
+                    if (totalFib > 0 || totalSug > 0 || totalSod > 0) Text(
+                        stringResource(R.string.nut_totals_extra, totalFib, totalSug, totalSod),
+                        color = Muted, fontSize = 11.sp
                     )
                 }
             }

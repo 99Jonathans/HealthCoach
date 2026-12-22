@@ -153,6 +153,9 @@ fun ChatScreen(vm: MainViewModel) {
     val allPersonas = personas()
     val persona = allPersonas.firstOrNull { it.id == ctxId } ?: allPersonas.first()
     val style = styles[ctxId] ?: "normal"
+    val selectedDay by vm.selectedDate.collectAsStateWithLifecycle()
+    // When the Nutrition tab shows a past day, messages sent from here belong to that day.
+    val dateOverride = selectedDay.takeIf { it != java.time.LocalDate.now() }?.toString()
     val ctx = LocalContext.current
     val haptic = LocalHapticFeedback.current
     val clipboard = LocalClipboardManager.current
@@ -170,6 +173,7 @@ fun ChatScreen(vm: MainViewModel) {
     var threadQuery by remember { mutableStateOf("") }
     val state = rememberLazyListState()
     val lastId = msgs.lastOrNull()?.id
+    val lastAssistantId = msgs.lastOrNull { it.role == "assistant" }?.id
     val rawTitle = threads.firstOrNull { it.id == active }?.title ?: NEW_CHAT_SENTINEL
     val activeTitle = if (rawTitle == NEW_CHAT_SENTINEL) stringResource(R.string.chat_new_title) else rawTitle
 
@@ -239,13 +243,23 @@ fun ChatScreen(vm: MainViewModel) {
     }
     fun pickFile() = filePicker.launch(arrayOf("*/*"))
 
-    LaunchedEffect(msgs.size, thinking, ctxId, active) {
+    fun atBottom(): Boolean {
+        val info = state.layoutInfo
+        val lastVisible = info.visibleItemsInfo.lastOrNull()?.index ?: return true
+        return lastVisible >= info.totalItemsCount - 2
+    }
+    // Switching chats always jumps to the newest message; new content only follows when already at the end.
+    LaunchedEffect(ctxId, active) {
         val n = state.layoutInfo.totalItemsCount
-        if (n > 0) state.animateScrollToItem(n - 1)
+        if (n > 0) state.scrollToItem(n - 1)
+    }
+    LaunchedEffect(msgs.size, thinking) {
+        val n = state.layoutInfo.totalItemsCount
+        if (n > 0 && atBottom()) state.animateScrollToItem(n - 1)
     }
     LaunchedEffect(streaming) {
         val n = state.layoutInfo.totalItemsCount
-        if (streaming != null && n > 0) state.scrollToItem(n - 1)
+        if (streaming != null && n > 0 && atBottom()) state.scrollToItem(n - 1)
     }
 
     Column(Modifier.fillMaxSize().imePadding()) {
@@ -337,7 +351,7 @@ fun ChatScreen(vm: MainViewModel) {
                     }
                     persona.suggestions.forEach { s ->
                         Surface(
-                            onClick = { vm.send(s, meal) }, shape = RoundedCornerShape(16.dp),
+                            onClick = { vm.send(s, meal, dateOverride = dateOverride) }, shape = RoundedCornerShape(16.dp),
                             color = Surf, border = BorderStroke(1.dp, Line)
                         ) {
                             Row(
@@ -357,13 +371,17 @@ fun ChatScreen(vm: MainViewModel) {
             }
             items(msgs, key = { it.id }) { m ->
                 val canRetry = m.id == lastId && m.role == "assistant" && m.content.startsWith(WARN_PREFIX) && !thinking
+                val canEdit = m.role == "user" && !(m.imagePath != null && m.content.startsWith("\uD83D\uDCF7"))
                 Bubble(
                     m, busy = thinking,
-                    onRetry = if (canRetry) ({ vm.retry(meal) }) else null,
-                    onEdit = { editing = m },
+                    onRetry = if (canRetry) ({ vm.retry(meal, dateOverride) }) else null,
+                    onEdit = if (canEdit) ({ editing = m }) else null,
                     onDelete = { vm.deleteMessage(m) },
-                    onCopy = { clipboard.setText(AnnotatedString(m.content)); vm.say(ctx.getString(R.string.chat_copied)) },
-                    onRegenerate = { vm.regenerate(m) }
+                    onCopy = {
+                        val copy = if (m.role == "assistant") m.content.removePrefix(WARN_PREFIX).trimStart() else m.content
+                        clipboard.setText(AnnotatedString(copy)); vm.say(ctx.getString(R.string.chat_copied))
+                    },
+                    onRegenerate = if (m.role == "assistant" && m.id == lastAssistantId && !thinking) ({ vm.regenerate(m) }) else null
                 )
             }
             if (thinking) item {
@@ -472,11 +490,13 @@ fun ChatScreen(vm: MainViewModel) {
                 FilledIconButton(
                     onClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        vm.send(input, meal, image, file?.uri)
+                        vm.send(input, meal, image, file?.uri, dateOverride)
                         input = ""; image = null; file = null
                     },
                     enabled = input.isNotBlank() || image != null || file != null,
-                    colors = IconButtonDefaults.filledIconButtonColors(containerColor = Green, contentColor = Color(0xFF06140F))
+                    colors = IconButtonDefaults.filledIconButtonColors(
+                        containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary
+                    )
                 ) { Icon(Icons.AutoMirrored.Filled.Send, stringResource(R.string.chat_send)) }
             }
         }
@@ -602,10 +622,13 @@ internal fun StreamBubble(text: String) {
 @Composable
 fun Bubble(
     m: Chat, busy: Boolean, onRetry: (() -> Unit)?, onEdit: (() -> Unit)?, onDelete: () -> Unit,
-    onCopy: () -> Unit, onRegenerate: () -> Unit
+    onCopy: () -> Unit, onRegenerate: (() -> Unit)?
 ) {
     val mine = m.role == "user"
     val error = !mine && m.content.startsWith(WARN_PREFIX)
+    val mineBg = MaterialTheme.colorScheme.primaryContainer
+    val mineFg = MaterialTheme.colorScheme.onPrimaryContainer
+    val mineBorder = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
     var menu by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(
         topStart = if (mine) 20.dp else 6.dp, topEnd = 20.dp,
@@ -617,8 +640,8 @@ fun Bubble(
         if (!mine) { PersonaAvatar(error); Spacer(Modifier.width(8.dp)) }
         Box {
             Surface(
-                color = when { mine -> Color(0xFF1A3B32); error -> Warn.copy(alpha = 0.12f); else -> Surf },
-                border = if (mine) BorderStroke(1.dp, Green.copy(alpha = 0.28f)) else BorderStroke(1.dp, if (error) Warn.copy(alpha = 0.35f) else Line),
+                color = when { mine -> mineBg; error -> Warn.copy(alpha = 0.12f); else -> Surf },
+                border = if (mine) BorderStroke(1.dp, mineBorder) else BorderStroke(1.dp, if (error) Warn.copy(alpha = 0.35f) else Line),
                 shape = shape,
                 modifier = Modifier.widthIn(max = 312.dp).combinedClickable(onClick = { menu = true }, onLongClick = { menu = true })
             ) {
@@ -640,7 +663,7 @@ fun Bubble(
                         }
                     }
                     if (display.isNotBlank()) {
-                        if (mine) Text(display, fontSize = 15.sp)
+                        if (mine) Text(display, fontSize = 15.sp, color = mineFg)
                         else Text(formatMarkdown(display), fontSize = 15.sp)
                     }
                     if (onRetry != null) {
@@ -654,7 +677,7 @@ fun Bubble(
             }
             DropdownMenu(menu, { menu = false }) {
                 if (mine && onEdit != null) DropdownMenuItem(text = { Text(stringResource(R.string.common_edit)) }, enabled = !busy, onClick = { menu = false; onEdit() })
-                if (!mine) DropdownMenuItem(text = { Text(stringResource(R.string.chat_regenerate)) }, enabled = !busy, onClick = { menu = false; onRegenerate() })
+                if (!mine && onRegenerate != null) DropdownMenuItem(text = { Text(stringResource(R.string.chat_regenerate)) }, enabled = !busy, onClick = { menu = false; onRegenerate() })
                 DropdownMenuItem(text = { Text(stringResource(R.string.chat_copy)) }, onClick = { menu = false; onCopy() })
                 DropdownMenuItem(text = { Text(stringResource(R.string.common_delete), color = Warn) }, enabled = !busy, onClick = { menu = false; onDelete() })
             }

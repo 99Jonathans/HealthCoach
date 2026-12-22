@@ -103,6 +103,7 @@ fun DashboardScreen(vm: MainViewModel, onNavigate: (Int) -> Unit, onOpenSettings
     val todayStr = today.toString()
     val td = daily.firstOrNull { it.date == todayStr }
     val lastSleep = daily.firstOrNull { it.sleepMin > 0 } // list is newest first
+    val freshSleep = lastSleep?.takeIf { isFreshSleep(it, today) }
     val todays = workouts.filter { it.date == todayStr }
     val weekStart = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)).toString()
     val weekSessions = workouts.count { it.date >= weekStart }
@@ -156,7 +157,8 @@ fun DashboardScreen(vm: MainViewModel, onNavigate: (Int) -> Unit, onOpenSettings
         )
     }
     val backupDays = if (lastBackup > 0L) ((System.currentTimeMillis() - lastBackup) / 86_400_000L).toInt() else null
-    val hasAnyData = food.isNotEmpty() || workouts.isNotEmpty() || reports.isNotEmpty()
+    val hasAnyData = food.isNotEmpty() || workouts.isNotEmpty() || reports.isNotEmpty() ||
+        daily.isNotEmpty() || body.isNotEmpty() || weekWater.isNotEmpty()
 
     PullToRefreshBox(isRefreshing = syncing, onRefresh = { vm.sync() }, modifier = Modifier.fillMaxSize()) {
         LazyColumn(
@@ -172,7 +174,7 @@ fun DashboardScreen(vm: MainViewModel, onNavigate: (Int) -> Unit, onOpenSettings
                     ScreenHeader(
                         greeting, today.format(DateTimeFormatter.ofPattern(android.text.format.DateFormat.getBestDateTimePattern(java.util.Locale.getDefault(), "EEEEdMMMM"), java.util.Locale.getDefault())) + " \u00B7 " + syncText
                     ) {
-                        if (streak >= 2) AssistChip(onClick = {}, label = { Text("\uD83D\uDD25 $streak", fontSize = 12.sp) })
+                        if (streak >= 2) AssistChip(onClick = { onNavigate(1) }, label = { Text("\uD83D\uDD25 $streak", fontSize = 12.sp) })
                         if (syncing) CircularProgressIndicator(Modifier.padding(horizontal = 12.dp).size(22.dp), strokeWidth = 2.dp)
                         else IconButton(onClick = { vm.sync() }) { Icon(Icons.Filled.Refresh, stringResource(R.string.dash_sync)) }
                         IconButton(onClick = onOpenSettings) { Icon(Icons.Filled.Settings, stringResource(R.string.ui_sources_settings)) }
@@ -319,7 +321,7 @@ fun DashboardScreen(vm: MainViewModel, onNavigate: (Int) -> Unit, onOpenSettings
             item {
                 WeeklyReviewCard(review, onAction = { type ->
                     when (type) {
-                        ReviewActionType.ADJUST_TARGETS -> onOpenSettings()
+                        ReviewActionType.ADJUST_TARGETS -> onNavigate(1)
                         ReviewActionType.PLAN_MEALS, ReviewActionType.PROTEIN -> vm.openPlan()
                         ReviewActionType.TRAIN -> onNavigate(2)
                         ReviewActionType.SLEEP, ReviewActionType.HYDRATE -> onNavigate(3)
@@ -383,21 +385,31 @@ fun DashboardScreen(vm: MainViewModel, onNavigate: (Int) -> Unit, onOpenSettings
                             color = Muted, fontSize = 13.sp
                         )
                     } else {
-                        val w = todays.first()
-                        val p = parseWorkout(w.description)
-                        Text(w.name, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                        Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-                            Stat(stringResource(R.string.dash_stat_duration), if (w.durationMin > 0) "${w.durationMin} min" else "\u2014")
-                            if (p.volume > 0) Stat(stringResource(R.string.dash_stat_volume), "%,d ${p.unit}".format(p.volume))
-                            if (todays.size > 1) Stat(stringResource(R.string.dash_stat_sessions), "${todays.size}")
+                        todays.take(3).forEachIndexed { idx, w ->
+                            val p = parseWorkout(w.description)
+                            if (idx > 0) Spacer(Modifier.height(8.dp))
+                            Text(w.name, fontSize = if (idx == 0) 18.sp else 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                            Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                                Stat(stringResource(R.string.dash_stat_duration), if (w.durationMin > 0) "${w.durationMin} min" else "\u2014")
+                                if (p.volume > 0) Stat(stringResource(R.string.dash_stat_volume), "%,d ${p.unit}".format(p.volume))
+                                if (idx == 0 && todays.size > 1) Stat(stringResource(R.string.dash_stat_sessions), "${todays.size}")
+                            }
                         }
+                        if (todays.size > 3) Text(
+                            stringResource(R.string.dash_more_workouts, todays.size - 3), color = Muted, fontSize = 12.sp
+                        )
                     }
                 }
             }
 
-            // Last night's sleep
+            // Last night's sleep (older sessions show their actual date instead of "last night")
             item {
-                AppCard(stringResource(R.string.dash_last_sleep), Purple, onClick = { onNavigate(3) }, enterIndex = 4) {
+                val staleSleep = lastSleep != null && !isFreshSleep(lastSleep, today)
+                val sleepTitle = if (staleSleep && lastSleep != null) {
+                    val d = runCatching { LocalDate.parse(lastSleep.date).format(DateTimeFormatter.ofPattern("d MMM")) }.getOrDefault(lastSleep.date)
+                    stringResource(R.string.dash_sleep_old, d)
+                } else stringResource(R.string.dash_last_sleep)
+                AppCard(sleepTitle, Purple, onClick = { onNavigate(3) }, enterIndex = 4) {
                     if (lastSleep == null) Text(stringResource(R.string.dash_no_sleep), color = Muted, fontSize = 13.sp)
                     else {
                         val score = sleepScore(lastSleep, sleepGoal.toLong())
@@ -423,7 +435,11 @@ fun DashboardScreen(vm: MainViewModel, onNavigate: (Int) -> Unit, onOpenSettings
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     QuickStat(Icons.Filled.DirectionsWalk, stringResource(R.string.dash_steps), "%,d".format(td?.steps ?: 0L), Green, Modifier.weight(1f)) { onNavigate(3) }
                     QuickStat(Icons.Filled.MonitorWeight, stringResource(R.string.dash_weight), weight?.let { "%.1f kg".format(it) } ?: "\u2014", Blue, Modifier.weight(1f)) { onNavigate(3) }
-                    QuickStat(Icons.Filled.Favorite, stringResource(R.string.dash_readiness), readiness(ctx, daily, workouts, sleepGoal.toLong())?.let { "${it.score}/100" } ?: "\u2014", Pink, Modifier.weight(1f)) { onNavigate(3) }
+                    QuickStat(
+                        Icons.Filled.Favorite, stringResource(R.string.dash_readiness),
+                        if (freshSleep != null) readiness(ctx, daily, workouts, sleepGoal.toLong())?.let { "${it.score}/100" } ?: "\u2014" else "\u2014",
+                        Pink, Modifier.weight(1f)
+                    ) { onNavigate(3) }
                 }
             }
         }
@@ -454,7 +470,7 @@ private fun TodayNutritionCard(
                     color = if (over) Warn else Green, fontSize = 14.sp, fontWeight = FontWeight.SemiBold
                 )
                 if (plannedKcal > 0) Text(
-                    stringResource(R.string.dash_planned_free, "%,d".format(plannedKcal), "%,d".format(t.kcal - eaten - plannedKcal)),
+                    stringResource(R.string.dash_planned_free, "%,d".format(plannedKcal), "%,d".format((t.kcal - eaten - plannedKcal).coerceAtLeast(0))),
                     color = Blue, fontSize = 11.sp
                 )
                 if (trainingBonus > 0) Text(
@@ -482,7 +498,6 @@ private fun TodayNutritionCard(
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            NutrientMini(stringResource(R.string.nut_fiber), "$fiber / ${t.fiber} g", if (t.fiber > 0) fiber.toFloat() / t.fiber else 0f, Green, Modifier.weight(1f))
             NutrientMini(
                 stringResource(R.string.nut_sugar), "$sugar / ${t.sugar} g",
                 if (t.sugar > 0) sugar.toFloat() / t.sugar else 0f,

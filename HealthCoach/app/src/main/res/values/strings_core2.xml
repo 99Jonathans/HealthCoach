@@ -17,6 +17,19 @@
     <string name="ai_test_failed">Connection failed: %1$s</string>
     <string name="set_ai_custom">Own settings active</string>
     <string name="set_ai_build">Build defaults active</string>
+    <string name="set_ai_presets">Quick setup</string>
+    <string name="set_ai_preset_gemini">Gemini (default)</string>
+    <string name="set_ai_preset_openai">OpenAI</string>
+    <string name="set_ai_preset_openrouter">OpenRouter</string>
+    <string name="set_ai_preset_groq">Groq</string>
+    <string name="set_ai_preset_local">Ollama (local)</string>
+    <string name="set_ai_show_key">Show key</string>
+    <string name="set_ai_hide_key">Hide key</string>
+    <string name="set_ai_bad_url">Enter a valid URL starting with https:// or http://</string>
+    <string name="set_ai_cleartext_hint">Android blocks unencrypted http:// connections in this app. Use an https:// endpoint.</string>
+    <string name="set_ai_test_draft_hint">Test uses the values currently in the fields; Save stores them.</string>
+    <string name="set_ai_reset_confirm_title">Reset AI settings?</string>
+    <string name="set_ai_reset_confirm_text">The stored key, base URL and model are removed. The app then uses the build defaults.</string>
 
     <!-- Help and about -->
     <string name="set_about_title">Help &amp; about</string>
@@ -26,11 +39,11 @@
     <string name="set_help_ai_title">AI coach</string>
     <string name="set_help_ai_text">Each tab has its own coach. The AI needs an internet connection and a key in AI connection. It can log food, water, weight and workouts, but never from reports.</string>
     <string name="set_help_backup_title">Backup</string>
-    <string name="set_help_backup_text">Create a JSON backup often. The daily automatic backup is stored in Android/data/com.example.healthcoach/files/backups. Photos are not part of the backup.</string>
+    <string name="set_help_backup_text">Create a backup often. .hcb archives and the daily automatic backup include chat photos; a backup password encrypts everything. Without a chosen folder, backups are stored in Android/data/com.example.healthcoach/files/backups.</string>
     <string name="set_help_health_title">Health Connect</string>
     <string name="set_help_health_text">Connect Health Connect in Settings to sync sleep, steps, heart rate, workouts, weight and body fat. Food and water can be written back if you switch it on.</string>
     <string name="set_help_privacy_title">Privacy</string>
-    <string name="set_help_privacy_text">All health data stays on this phone. Only AI requests send the needed data to your AI provider. There is no cloud sync and no tracking.</string>
+    <string name="set_help_privacy_text">All health data stays on this phone. Only AI requests send the needed data to your AI provider. The AI key is stored encrypted and never written to backups. There is no cloud sync and no tracking.</string>
     <string name="set_about_replay">Show introduction again</string>
     <string name="set_about_done">Introduction will show the next time you open the app.</string>
     <string name="set_about_licenses">Open source: Kotlin, Jetpack Compose, Room, WorkManager, OkHttp, Glance, CameraX, ML Kit, PDFBox Android.</string>

@@ -2,6 +2,7 @@ package com.example.healthcoach.ui
 
 import android.Manifest
 import android.content.Intent
+import android.net.Uri
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -9,6 +10,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
@@ -45,15 +47,27 @@ private fun SwitchRow(title: String, sub: String, checked: Boolean, onChange: (B
     }
 }
 
+/** Short display name of a SAF tree folder, e.g. "primary:Download/LiftOff" -> "Download/LiftOff". */
+private fun treeDisplayName(uriString: String): String {
+    val seg = Uri.parse(uriString).lastPathSegment ?: return uriString
+    val decoded = runCatching { java.net.URLDecoder.decode(seg, "UTF-8") }.getOrDefault(seg)
+    return decoded.substringAfterLast(':').ifBlank { decoded }.substringAfterLast('/').ifBlank { decoded }
+}
+
 /** LiftOff has no public API and no Health Connect support: offer share target, watched folder and CSV import. */
 @Composable
 fun LiftOffCard() {
     val ctx = LocalContext.current
     val t = remember { Tokens(ctx) }
-    var folder by remember { mutableStateOf(t.str("watch_folder")) }
+    var folder by remember { mutableStateOf(t.str("watch_folder")?.takeIf { it.isNotBlank() }) }
     var last by remember { mutableStateOf(t.str("wf_last")) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) {
+            val old = t.str("watch_folder")
+            if (!old.isNullOrBlank() && old != uri.toString()) {
+                // Do not keep access to the old folder when the user picks a new one.
+                runCatching { ctx.contentResolver.releasePersistableUriPermission(Uri.parse(old), Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+            }
             runCatching {
                 ctx.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
@@ -71,11 +85,14 @@ fun LiftOffCard() {
         if (folder == null) {
             Button(onClick = { picker.launch(null) }, Modifier.fillMaxWidth()) { Text(stringResource(R.string.set_choose_folder)) }
         } else {
-            Text(stringResource(R.string.set_folder_set), color = Green, fontSize = 12.sp)
+            Text(stringResource(R.string.set_folder_current, treeDisplayName(folder.orEmpty())), color = Green, fontSize = 12.sp)
             last?.takeIf { it.isNotBlank() }?.let { Text(it, color = Muted, fontSize = 11.sp) }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = { picker.launch(null) }) { Text(stringResource(R.string.set_change_folder)) }
                 TextButton(onClick = {
+                    folder?.let { f ->
+                        runCatching { ctx.contentResolver.releasePersistableUriPermission(Uri.parse(f), Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+                    }
                     WatchFolder.cancel(ctx); t.put("watch_folder", ""); folder = null; last = null
                 }) { Text(stringResource(R.string.set_stop_watching)) }
             }
@@ -119,7 +136,10 @@ private fun TimeDialog(initial: Int, onDismiss: () -> Unit, onPick: (Int) -> Uni
     val st = rememberTimePickerState(initial / 60, initial % 60, is24Hour = true)
     Dialog(onDismissRequest = onDismiss) {
         Surface(shape = CardShape, color = Surf2) {
-            Column(Modifier.padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(
+                Modifier.padding(20.dp).verticalScroll(rememberScrollState()),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
                 TimePicker(state = st)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_cancel)) }

@@ -7,6 +7,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material3.*
@@ -16,6 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -50,17 +52,40 @@ private fun LibraryRow(
     }
 }
 
-/** Favorite foods + meal templates; tap + to log, delete shows an Undo in the snackbar. */
+@Composable
+private fun UndoBanner(text: String, onUndo: () -> Unit) {
+    Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(10.dp), color = Surf2.copy(alpha = 0.7f)) {
+        Row(
+            Modifier.fillMaxWidth().padding(start = 10.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text, Modifier.weight(1f), fontSize = 12.sp, maxLines = 1,
+                overflow = TextOverflow.Ellipsis, color = TextPrimary
+            )
+            TextButton(onClick = onUndo, contentPadding = PaddingValues(horizontal = 8.dp)) {
+                Text(stringResource(R.string.common_undo), fontSize = 12.sp)
+            }
+        }
+    }
+}
+
+/** Favorite foods + meal templates; tap + to log, delete shows an inline Undo (visible inside the dialog). */
 @Composable
 fun MyFoodsDialog(
     custom: List<CustomFood>, templates: List<MealTemplate>, recipes: List<SavedRecipe>,
     onToggleFavorite: (CustomFood) -> Unit,
     onLogCustom: (CustomFood) -> Unit, onDeleteCustom: (CustomFood) -> Unit,
+    onRestoreCustom: (CustomFood) -> Unit = {},
     onLogRecipe: (SavedRecipe, Double) -> Unit, onDeleteRecipe: (SavedRecipe) -> Unit,
     onApplyTemplate: (MealTemplate) -> Unit, onDeleteTemplate: (MealTemplate) -> Unit,
+    onRestoreTemplate: (MealTemplate) -> Unit = {},
     onNewRecipe: () -> Unit, onNewRecipeAi: () -> Unit, onDismiss: () -> Unit
 ) {
     val ctx = LocalContext.current
+    var query by remember { mutableStateOf("") }
+    var undoC by remember { mutableStateOf<CustomFood?>(null) }
+    var undoT by remember { mutableStateOf<MealTemplate?>(null) }
     AlertDialog(
         onDismissRequest = onDismiss,
         confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_close)) } },
@@ -70,6 +95,12 @@ fun MyFoodsDialog(
                 Column {
                     TextButton(onClick = onNewRecipe, contentPadding = PaddingValues(0.dp)) { Text(stringResource(R.string.nut_new_recipe)) }
                     TextButton(onClick = onNewRecipeAi, contentPadding = PaddingValues(0.dp)) { Text(stringResource(R.string.nut_new_recipe_ai)) }
+                }
+                undoC?.let { c ->
+                    UndoBanner(ctx.getString(R.string.nut_removed_food, c.name)) { onRestoreCustom(c); undoC = null }
+                }
+                undoT?.let { t ->
+                    UndoBanner(ctx.getString(R.string.nut_removed_food, t.name)) { onRestoreTemplate(t); undoT = null }
                 }
                 HorizontalDivider()
                 SectionTitle(stringResource(R.string.plan_recipes_title))
@@ -115,20 +146,29 @@ fun MyFoodsDialog(
                             R.string.nut_template_sub,
                             mealLabel(ctx, t.meal), items.size, items.sumOf { it.kcal }.toString()
                         ),
-                        { onApplyTemplate(t) }, { onDeleteTemplate(t) }
+                        { onApplyTemplate(t) }, { undoC = null; undoT = t; onDeleteTemplate(t) }
                     )
                 }
                 HorizontalDivider()
                 SectionTitle(stringResource(R.string.nut_favorite_foods))
-                if (custom.isEmpty())
+                if (custom.isEmpty()) {
                     Text(stringResource(R.string.nut_favorites_empty), color = Muted, fontSize = 13.sp)
-                custom.forEach { c ->
-                    val macro = stringResource(R.string.nut_macros_full, c.kcal.toString(), c.protein, c.carbs, c.fat) +
-                        if (c.fiber > 0) stringResource(R.string.nut_fiber_suffix, c.fiber) else ""
-                    LibraryRow(
-                        c.name, macro, { onLogCustom(c) }, { onDeleteCustom(c) },
-                        favorite = c.favorite, onToggleFavorite = { onToggleFavorite(c) }
+                } else {
+                    OutlinedTextField(
+                        query, { query = it.take(40) }, Modifier.fillMaxWidth(), singleLine = true,
+                        label = { Text(stringResource(R.string.nut_search_food)) },
+                        leadingIcon = { Icon(Icons.Filled.Search, null, tint = Muted) }
                     )
+                    val matches = custom.filter { query.isBlank() || it.name.contains(query.trim(), ignoreCase = true) }
+                    if (matches.isEmpty()) Text(stringResource(R.string.nut_my_foods_empty_search), color = Muted, fontSize = 13.sp)
+                    matches.forEach { c ->
+                        val macro = stringResource(R.string.nut_macros_full, c.kcal.toString(), c.protein, c.carbs, c.fat) +
+                            if (c.fiber > 0) stringResource(R.string.nut_fiber_suffix, c.fiber) else ""
+                        LibraryRow(
+                            c.name, macro, { onLogCustom(c) }, { undoT = null; undoC = c; onDeleteCustom(c) },
+                            favorite = c.favorite, onToggleFavorite = { onToggleFavorite(c) }
+                        )
+                    }
                 }
             }
         }

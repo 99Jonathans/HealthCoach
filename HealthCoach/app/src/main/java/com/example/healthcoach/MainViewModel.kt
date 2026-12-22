@@ -53,7 +53,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val todayKey = MutableStateFlow(LocalDate.now().toString())
     val daily = dao.dailyFlow(LocalDate.now().minusDays(89).toString()).state(emptyList())
     val body = dao.bodyFlow().state(emptyList())
-    val allWorkouts = dao.workoutsFlow(LocalDate.now().minusDays(400).toString()).state(emptyList())
+    val allWorkouts = dao.workoutsFlow("0000-01-01").state(emptyList())
+    /** Body measurements (waist, hip, chest, neck, arm) newest first. */
+    val measurements = dao.measurements().state(emptyList())
     /** food of the real "today" (Today tab, streak) */
     val food = todayKey.flatMapLatest { dao.foodOn(it) }.state(emptyList())
     /** food and water of the last 7 days (weekly recap on Today) */
@@ -91,6 +93,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val fastHistory = dao.fastHistory().state(emptyList())
     val fastGoalMin = MutableStateFlow(readFastGoal())
     val onboarded = MutableStateFlow(tokens.long("onboarded") == 1L)
+    /** Theme choice: "system" | "light" | "dark". */
+    val themeMode = MutableStateFlow(tokens.str("theme_mode")?.takeIf { it in setOf("system", "light", "dark") } ?: "system")
+    /** Last meal the user logged to (used as the default in portion and product dialogs). */
+    val lastMeal = MutableStateFlow(tokens.str("last_meal")?.takeIf { normalizeMeal(it) != null } ?: suggestedMeal())
     /** one-off navigation requests from shortcuts / widget */
     val pendingTab = MutableStateFlow<Int?>(null)
     val openPhoto = MutableStateFlow(false)
@@ -131,6 +137,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val briefingError = MutableStateFlow<String?>(null)
     val syncStep = MutableStateFlow("")
     private var sendJob: Job? = null
+    private var replyGen = 0
 
     // ---- nutrition helpers ----
     val busy = MutableStateFlow<String?>(null)       // "Analysing your meal..." overlay
@@ -185,6 +192,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun say(m: String) { messages.tryEmit(m) }
 
+    fun saveThemeMode(mode: String) {
+        val v = mode.takeIf { it in setOf("system", "light", "dark") } ?: "system"
+        tokens.put("theme_mode", v)
+        themeMode.value = v
+    }
+    fun rememberMeal(meal: String) {
+        val m = normalizeMeal(meal) ?: return
+        if (lastMeal.value != m) { tokens.put("last_meal", m); lastMeal.value = m }
+    }
+
     fun completeOnboarding() { tokens.put("onboarded", 1L); onboarded.value = true }
     /** Shows the first-run onboarding again (Help card in Settings). */
     fun resetOnboarding() { tokens.put("onboarded", 0L); onboarded.value = false }
@@ -197,7 +214,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- AI settings ----
     fun saveAiSettings(key: String, baseUrl: String, model: String) {
-        AiConfig.save(ctx, key, baseUrl, model)
+        // An empty key field keeps the previously stored own key ("Reset to build defaults" clears it).
+        val effectiveKey = if (key.isBlank()) tokens.str("ai_key").orEmpty() else key
+        AiConfig.save(ctx, effectiveKey, baseUrl, model)
         aiSettings.value = AiConfig.read(ctx)
         aiTestResult.value = null
     }
@@ -206,17 +225,30 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         aiSettings.value = AiConfig.read(ctx)
         aiTestResult.value = null
     }
-    fun testAi() = viewModelScope.launch {
+    /** Tests the connection with the values currently typed in the AI settings (they do not need to be saved). */
+    fun testAi(key: String = "", baseUrl: String = "", model: String = "") = viewModelScope.launch {
         if (aiTesting.value) return@launch
         aiTesting.value = true; aiTestResult.value = null
-        aiTestResult.value = try {
-            ctx.getString(R.string.ai_test_ok, coach.testConnection())
+        try {
+            val saved = AiConfig.read(ctx)
+            val useBase = if (baseUrl.isBlank()) saved.baseUrl else AiConfig.normalizeBaseUrl(baseUrl)
+            if (!AiConfig.isValidBaseUrl(useBase)) {
+                aiTestResult.value = ctx.getString(R.string.ai_test_failed, ctx.getString(R.string.set_ai_bad_url))
+                return@launch
+            }
+            val draft = AiSettings(
+                apiKey = key.trim().ifBlank { saved.apiKey },
+                baseUrl = useBase,
+                model = model.trim().ifBlank { saved.model }
+            )
+            aiTestResult.value = ctx.getString(R.string.ai_test_ok, Coach(ctx, draft).testConnection())
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            ctx.getString(R.string.ai_test_failed, coach.friendly(e))
+            aiTestResult.value = ctx.getString(R.string.ai_test_failed, coach.friendly(e))
+        } finally {
+            aiTesting.value = false
         }
-        aiTesting.value = false
     }
     fun saveWaterGoal(ml: Int) {
         val v = ml.coerceIn(500, 10000)
@@ -305,8 +337,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun importSharedUri(uri: Uri) = viewModelScope.launch {
         val msg = try {
             withContext(Dispatchers.IO) {
-                val text = ctx.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
-                    ?: error(ctx.getString(R.string.data_could_not_open_shared_file))
+                val text = ctx.contentResolver.openInputStream(uri)?.use { ins ->
+                    val out = java.io.ByteArrayOutputStream()
+                    val buf = ByteArray(16 * 1024)
+                    while (true) {
+                        val n = ins.read(buf)
+                        if (n <= 0) break
+                        if (out.size() + n > 4 * 1024 * 1024) error(ctx.getString(R.string.data_file_unreadable))
+                        out.write(buf, 0, n)
+                    }
+                    out.toString("UTF-8")
+                } ?: error(ctx.getString(R.string.data_could_not_open_shared_file))
                 SharedImport.importInto(ctx, text)
             }
         } catch (e: Exception) {
@@ -330,21 +371,35 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (coachContext.value == c) activeThread.value = id
     }
 
+    /** Stops a running reply right away; the old job saves its partial answer in its own thread. */
+    private fun cancelReply() {
+        if (!thinking.value && sendJob?.isActive != true) return
+        replyGen++
+        sendJob?.cancel()
+        thinking.value = false
+        streaming.value = null
+    }
+
     fun setCoachContext(c: String) {
         if (coachContext.value == c && activeThread.value != 0L) return
-        if (coachContext.value != c) activeThread.value = 0L
+        if (coachContext.value != c) { cancelReply(); activeThread.value = 0L }
         coachContext.value = c
         openContext(c)
     }
-    fun selectThread(id: Long) { activeThread.value = id; tokens.put("thread_${coachContext.value}", id) }
+    fun selectThread(id: Long) {
+        if (id != activeThread.value) cancelReply()
+        activeThread.value = id; tokens.put("thread_${coachContext.value}", id)
+    }
 
     fun newChat() = viewModelScope.launch {
+        cancelReply()
         val id = dao.addThread(ChatThread(title = "New chat", createdTs = System.currentTimeMillis(), context = coachContext.value))
-        selectThread(id)
+        activeThread.value = id; tokens.put("thread_${coachContext.value}", id)
     }
     fun renameThread(id: Long, title: String) = viewModelScope.launch { dao.renameThread(id, title.trim().take(40)) }
     fun deleteThread(id: Long) = viewModelScope.launch {
-        if (activeThread.value == id) { sendJob?.cancel(); sendJob?.join() }
+        if (activeThread.value == id) { cancelReply(); sendJob?.join() }
+        tokens.put("thread_mem_$id", "")
         dao.imagePathsOf(id).forEach { runCatching { File(it).delete() } }
         dao.deleteChatsOf(id)
         dao.deleteThread(id)
@@ -365,43 +420,65 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Runs one (streamed) assistant turn for the last user message of the thread; [stopReply] cancels it. */
     private fun launchReply(
         ctxId: String, meal: String?, resolveThread: suspend () -> Long, dateOverride: String? = null,
-        prepare: suspend (Long) -> Boolean = { true }
+        clearPending: Boolean = false, prepare: suspend (Long) -> Boolean = { true }
     ) {
         if (thinking.value) return
+        val gen = ++replyGen
         sendJob = viewModelScope.launch {
             thinking.value = true
             streaming.value = null
-            pendingItems.value = null
             var threadId = 0L
+            var prepared = false
+            var lastPartial: String? = null
             try {
                 threadId = resolveThread()
                 if (threadId == 0L) return@launch
                 if (!prepare(threadId)) return@launch
+                prepared = true
+                if (clearPending) pendingItems.value = null
                 coach.reply(
-                    threadId, ctxId, meal, styleOf(ctxId), { partial -> streaming.value = coach.stripTags(partial) }, dateOverride,
-                    onItems = { items -> pendingItems.value = items }
+                    threadId, ctxId, meal, styleOf(ctxId),
+                    { partial ->
+                        val clean = coach.stripTags(partial)
+                        lastPartial = clean
+                        if (gen == replyGen) streaming.value = clean
+                    },
+                    dateOverride,
+                    onItems = { items -> if (gen == replyGen) pendingItems.value = items }
                 )
-                targets.value = readTargets() // the coach may have changed targets
+                if (gen == replyGen) targets.value = readTargets() // the coach may have changed targets
             } catch (e: CancellationException) {
-                val partial = streaming.value
-                if (threadId != 0L && !partial.isNullOrBlank()) withContext(NonCancellable) {
-                    dao.addChat(Chat(role = "assistant", content = partial.trimEnd() + " " + ctx.getString(R.string.data_stopped_suffix), ts = System.currentTimeMillis(), context = ctxId, threadId = threadId))
+                // Keep the partial text in the thread it belongs to and make it retryable.
+                if (threadId != 0L && prepared) withContext(NonCancellable) {
+                    val partial = lastPartial?.trim().orEmpty()
+                    val stopped = if (partial.isBlank()) ctx.getString(R.string.data_stopped_suffix)
+                    else partial + " " + ctx.getString(R.string.data_stopped_suffix)
+                    dao.addChat(
+                        Chat(
+                            role = "assistant", content = "\u26A0\uFE0F " + stopped, ts = System.currentTimeMillis(),
+                            context = ctxId, threadId = threadId
+                        )
+                    )
                 }
                 throw e
+            } catch (e: Exception) {
+                messages.tryEmit(coach.friendly(e))
             } finally {
-                streaming.value = null
-                thinking.value = false
+                if (gen == replyGen) {
+                    streaming.value = null
+                    thinking.value = false
+                }
             }
         }
     }
 
-    fun stopReply() { sendJob?.cancel() }
+    fun stopReply() { cancelReply() }
 
     /** Sends a chat message with an optional photo ([image]) or any attached [file] (image, PDF, DOCX, text). */
     fun send(text: String, meal: String? = null, image: Uri? = null, file: Uri? = null, dateOverride: String? = null) {
         if (text.isBlank() && image == null && file == null) return
         val ctxId = coachContext.value
-        launchReply(ctxId, meal, dateOverride = dateOverride, resolveThread = {
+        launchReply(ctxId, meal, dateOverride = dateOverride, clearPending = true, resolveThread = {
             val current = activeThread.value
             val id = current.takeIf { it != 0L && dao.threadById(it)?.context == ctxId } ?: ensureThread(ctxId)
             if (activeThread.value != id) { activeThread.value = id; tokens.put("thread_$ctxId", id) }
@@ -452,8 +529,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun retry(meal: String? = null, dateOverride: String? = null) {
         val ctxId = coachContext.value
         launchReply(ctxId, meal, dateOverride = dateOverride, resolveThread = { activeThread.value }) { thread ->
-            dao.recentChat(thread, 8).firstOrNull { it.role == "assistant" && it.content.startsWith("\u26A0\uFE0F") }
-                ?.let { dao.deleteChat(it.id) }
+            // Remove the newest error / stopped bubble, then answer the last user message again.
+            dao.recentChat(thread, 8).firstOrNull { it.role == "assistant" }
+                ?.takeIf { it.content.startsWith("\u26A0\uFE0F") }?.let { dao.deleteChat(it.id) }
             true
         }
     }
@@ -464,6 +542,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         launchReply(m.context, null, resolveThread = { m.threadId }) {
             dao.setChatText(m.id, newText.trim())
             dao.deleteChatsAfter(m.threadId, m.id)
+            tokens.put("thread_mem_${m.threadId}", "")
             true
         }
     }
@@ -471,12 +550,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Regenerate an assistant message: it and everything after it is removed, then the question is answered again. */
     fun regenerate(m: Chat) {
         if (m.role != "assistant") return
-        launchReply(m.context, null, resolveThread = { m.threadId }) { dao.deleteChatsFrom(m.threadId, m.id); true }
+        launchReply(m.context, null, resolveThread = { m.threadId }) {
+            dao.deleteChatsFrom(m.threadId, m.id)
+            tokens.put("thread_mem_${m.threadId}", "")
+            true
+        }
     }
 
     fun deleteMessage(m: Chat) = viewModelScope.launch {
         m.imagePath?.let { runCatching { File(it).delete() } }
         dao.deleteChat(m.id)
+        tokens.put("thread_mem_${m.threadId}", "")
     }
 
     fun loadBriefing() = viewModelScope.launch {
@@ -504,8 +588,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         reportLoading.value = true
         try {
             val text = if (monthly) coach.monthlyReport() else coach.weeklyReport()
-            val start = if (monthly) LocalDate.now().withDayOfMonth(1).toString() else LocalDate.now().minusDays(6).toString()
-            dao.addReport(Report(weekStart = start, createdTs = System.currentTimeMillis(), text = text, kind = if (monthly) "monthly" else "weekly"))
+            val start = if (monthly) LocalDate.now().withDayOfMonth(1).toString() else weekStart(LocalDate.now()).toString()
+            val kind = if (monthly) "monthly" else "weekly"
+            dao.deleteReportByDay(kind, start) // one report per week / month: a new one replaces the old one
+            dao.addReport(Report(weekStart = start, createdTs = System.currentTimeMillis(), text = text, kind = kind))
             messages.tryEmit(ctx.getString(if (monthly) R.string.data_monthly_report_ready else R.string.data_weekly_report_ready))
         } catch (e: Exception) {
             messages.tryEmit(coach.friendly(e))
@@ -528,11 +614,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         meal: String = suggestedMeal(), date: LocalDate = selectedDate.value, fiber: Int = 0,
         sugar: Int = 0, sodium: Int = 0, grams: Int = 0, planned: Boolean = false
     ) = viewModelScope.launch {
+        rememberMeal(meal)
         Repo.addFood(
             ctx,
             Food(
                 date = date.toString(), text = name, kcal = kcal, protein = protein, carbs = carbs, fat = fat,
-                fiber = fiber, meal = meal, sugar = sugar, sodium = sodium, grams = grams.coerceIn(0, 5000),
+                fiber = fiber, meal = meal, sugar = sugar, sodium = sodium, grams = grams.coerceIn(0, 10000),
                 planned = planned
             )
         )
@@ -549,7 +636,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         messages.tryEmit(ctx.getString(if (planned) R.string.data_food_marked_planned else R.string.data_food_marked_eaten, f.text))
     }
     fun deleteFood(f: Food) = viewModelScope.launch { Repo.deleteFood(ctx, f) }
-    fun restoreFood(f: Food) = viewModelScope.launch { Repo.addFood(ctx, f.copy(id = 0, hcId = null)) }
+    fun restoreFood(f: Food) = viewModelScope.launch {
+        // An ingredient whose dish no longer exists becomes a normal standalone entry.
+        val dishOk = f.dishId <= 0L || dao.dishById(f.dishId) != null
+        Repo.addFood(ctx, f.copy(id = 0, hcId = null, dishId = if (dishOk) f.dishId else 0L))
+    }
 
     /** Copies food rows (and their dishes) to [date], optionally into another meal; returns the number of copied rows. */
     private suspend fun copyEntries(entries: List<Food>, date: LocalDate, mealOverride: String? = null, planned: Boolean? = null): Int {
@@ -588,7 +679,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun copyYesterday() = viewModelScope.launch {
         val target = selectedDate.value
-        val src = dao.foodOnList(target.minusDays(1).toString())
+        // Only eaten entries are copied; planned entries of the previous day stay planned plans.
+        val src = dao.foodOnList(target.minusDays(1).toString()).filter { !it.planned }
         if (src.isEmpty()) { messages.tryEmit(ctx.getString(R.string.data_nothing_previous_day)); return@launch }
         copyEntries(src, target, planned = false)
         messages.tryEmit(ctx.getString(R.string.data_copied_entries, src.size))
@@ -632,6 +724,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun setFastGoal(min: Int) {
         val v = min.coerceIn(600, 1380)
         tokens.put("fast_goal", v.toLong()); fastGoalMin.value = v
+        viewModelScope.launch { dao.activeFastNow()?.let { FastReminder.schedule(ctx, it.copy(goalMin = v)) } }
     }
     fun deleteFast(f: Fast) = viewModelScope.launch { dao.deleteFast(f.id) }
 
@@ -649,6 +742,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** When the Nutrition tab shows a past day, AI logging from there belongs to that day. */
     private fun viewedDateOverride(): String? =
         selectedDate.value.takeIf { it != LocalDate.now() }?.toString()
+
+    private fun pendingReadyText(list: List<FoodMatch>): String {
+        val dishes = list.map { it.dishKey }.filter { it.isNotBlank() }.distinct().size
+        return if (dishes > 0) ctx.getString(R.string.data_coach_dishes_ready, dishes, list.size)
+        else ctx.getString(R.string.data_coach_items_ready, list.size)
+    }
 
     // AI photo logging: the AI names <item> products, the app looks them up and shows the confirmation card.
     fun logPhoto(uri: Uri, meal: String? = null) = viewModelScope.launch {
@@ -668,12 +767,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val pending = pendingItems.value
             messages.tryEmit(
                 when {
-                    pending != null && pending.isNotEmpty() -> ctx.getString(R.string.data_coach_items_ready, pending.size)
+                    pending != null && pending.isNotEmpty() -> pendingReadyText(pending)
                     logged.isNotEmpty() -> logged.joinToString(" \u00B7 ")
                     reply != null -> ctx.getString(R.string.data_photo_analysed_see_chat)
                     else -> ctx.getString(R.string.data_photo_analysis_failed)
                 }
             )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            messages.tryEmit(coach.friendly(e))
         } finally {
             busy.value = null
         }
@@ -762,7 +865,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun saveRecipeFull(
         name: String, servings: Int, kcal: Int, protein: Int, carbs: Int, fat: Int, fiber: Int, input: String?
     ) = viewModelScope.launch {
-        dao.addCustom(CustomFood(name = name, kcal = kcal, protein = protein, carbs = carbs, fat = fat, fiber = fiber))
+        if (name.isBlank()) return@launch
+        // Overwriting a recipe with the same name updates the entry instead of adding a duplicate to My foods.
+        if (dao.customFoodsNow().none { it.name.equals(name, ignoreCase = true) }) {
+            dao.addCustom(CustomFood(name = name, kcal = kcal, protein = protein, carbs = carbs, fat = fat, fiber = fiber))
+        }
         val list = recipes.value.filterNot { it.name.equals(name, ignoreCase = true) } + SavedRecipe(
             name = name, servings = servings.coerceIn(1, 50), kcal = kcal, protein = protein, carbs = carbs,
             fat = fat, fiber = fiber, text = input?.trim().orEmpty().take(12_000), createdTs = System.currentTimeMillis()
@@ -805,13 +912,39 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun shiftPlanWeek(delta: Int) { planWeekStart.value = planWeekStart.value.plusWeeks(delta.toLong()) }
     fun planWeekToday() { planWeekStart.value = weekStart(LocalDate.now()) }
 
+    private fun mergeAmount(a: String, b: String): String? {
+        val re = Regex("""^(\d+(?:[.,]\d+)?)\s*([A-Za-zÄÖÜäöüß.]*)$""")
+        val ma = re.matchEntire(a.trim()) ?: return null
+        val mb = re.matchEntire(b.trim()) ?: return null
+        if (ma.groupValues[2].lowercase() != mb.groupValues[2].lowercase()) return null
+        val va = ma.groupValues[1].replace(',', '.').toDoubleOrNull() ?: return null
+        val vb = mb.groupValues[1].replace(',', '.').toDoubleOrNull() ?: return null
+        val sum = va + vb
+        val num = if (sum % 1.0 == 0.0) sum.toLong().toString()
+        else String.format(java.util.Locale.US, "%.1f", sum).trimEnd('0').trimEnd('.')
+        return listOf(num, ma.groupValues[2]).filter { it.isNotBlank() }.joinToString(" ")
+    }
+
     private suspend fun addShoppingFromRecipe(text: String) {
         val parsed = parseRecipeIngredients(text)
         if (parsed.isEmpty()) return
-        val existing = dao.allShopping().filter { !it.done }.map { it.name.lowercase() }.toSet()
+        val open = dao.allShopping().filter { !it.done }.toMutableList()
         val now = System.currentTimeMillis()
         parsed.forEach { ing ->
-            if (ing.name.lowercase() !in existing) dao.addShopping(ShoppingItem(name = ing.name, amount = ing.amount, createdTs = now, fromPlan = true))
+            val key = ing.name.lowercase()
+            val existing = open.firstOrNull { it.name.lowercase() == key }
+            if (existing == null) {
+                dao.addShopping(ShoppingItem(name = ing.name, amount = ing.amount, createdTs = now, fromPlan = true))
+                open += ShoppingItem(id = -1, name = ing.name, amount = ing.amount, createdTs = now, fromPlan = true)
+            } else if (existing.id > 0 && ing.amount.isNotBlank()) {
+                // Same ingredient and same unit twice (e.g. two recipes with tomatoes): add the amounts together.
+                val merged = mergeAmount(existing.amount, ing.amount)
+                if (merged != null && merged != existing.amount) {
+                    dao.upsertShopping(existing.copy(amount = merged))
+                    val idx = open.indexOf(existing)
+                    if (idx >= 0) open[idx] = existing.copy(amount = merged)
+                }
+            }
         }
     }
 
@@ -846,6 +979,33 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun deletePlanEntry(p: PlanEntry) = viewModelScope.launch { dao.deletePlan(p.id) }
+
+    /** Deletes every plan entry of the shown week. */
+    fun clearPlanWeek() = viewModelScope.launch {
+        val ws = planWeekStart.value
+        val count = dao.planBetween(ws.toString(), ws.plusDays(6).toString()).first().size
+        if (count == 0) { messages.tryEmit(ctx.getString(R.string.plan_clear_none)); return@launch }
+        dao.deletePlanBetween(ws.toString(), ws.plusDays(6).toString())
+        messages.tryEmit(ctx.getString(R.string.plan_clear_done, count))
+    }
+
+    /** Copies all entries of the previous week into the shown week (skipping slots that already have an entry). */
+    fun copyPreviousPlanWeek() = viewModelScope.launch {
+        val ws = planWeekStart.value
+        val prev = ws.minusWeeks(1)
+        val source = dao.planBetween(prev.toString(), prev.plusDays(6).toString()).first()
+        if (source.isEmpty()) { messages.tryEmit(ctx.getString(R.string.plan_copy_none)); return@launch }
+        val current = dao.planBetween(ws.toString(), ws.plusDays(6).toString()).first()
+        val taken = current.map { it.date to it.meal }.toSet()
+        var added = 0
+        for (p in source) {
+            val d = ws.plusDays(java.time.temporal.ChronoUnit.DAYS.between(prev, LocalDate.parse(p.date)))
+            if ((d.toString() to p.meal) in taken) continue
+            dao.addPlan(p.copy(id = 0, date = d.toString()))
+            added++
+        }
+        messages.tryEmit(if (added > 0) ctx.getString(R.string.plan_copy_done, added) else ctx.getString(R.string.plan_copy_none))
+    }
 
     /** Moves a planned entry into the diary as eaten on the same date and meal. */
     fun planEntryEaten(p: PlanEntry) = viewModelScope.launch {
@@ -912,6 +1072,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
     fun deleteShoppingItem(s: ShoppingItem) = viewModelScope.launch { dao.deleteShopping(s.id) }
     fun clearDoneShopping() = viewModelScope.launch { dao.clearDoneShopping() }
+    /** Removes only the shopping items that were added from the meal plan (keeps hand-added items). */
+    fun clearPlanShopping() = viewModelScope.launch {
+        dao.clearPlanShopping()
+        messages.tryEmit(ctx.getString(R.string.shop_clear_planned_done))
+    }
     /** Adds the ingredients of every planned recipe of the shown week to the shopping list. */
     fun fillShoppingFromPlan() = viewModelScope.launch {
         val ws = planWeekStart.value
@@ -946,8 +1111,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         Repo.addMatches(ctx, list)
         messages.tryEmit(
             when {
-                dishes > 0 && planned < list.size -> ctx.getString(R.string.ai_items_logged_dishes, list.size, dishes)
+                planned == list.size && dishes > 0 -> ctx.getString(R.string.ai_items_planned_dishes, list.size, dishes)
                 planned == list.size -> ctx.getString(R.string.ai_items_planned, list.size)
+                dishes > 0 -> ctx.getString(R.string.ai_items_logged_dishes, list.size, dishes)
                 else -> ctx.getString(R.string.ai_items_logged, list.size)
             }
         )
@@ -961,6 +1127,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (items.isEmpty()) return@launch
         val date = selectedDate.value.toString()
         val m = normalizeMeal(meal) ?: meal
+        rememberMeal(m)
         val dishName = name.trim().take(70).ifBlank { items.first().text.take(70) }
         val dishId = dao.addDish(
             Dish(
@@ -981,7 +1148,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val m = normalizeMeal(meal) ?: meal
         val dishName = name.trim().take(70).ifBlank { dish.name }
         val old = dao.foodsOfDish(dish.id).associateBy { it.id }
-        dao.updateDish(dish.copy(name = dishName, meal = m, grams = items.sumOf { it.grams.coerceAtLeast(0) }))
+        val updated = dish.copy(name = dishName, meal = m, grams = items.sumOf { it.grams.coerceAtLeast(0) })
+        // A synthetic dish built from grouped rows may not exist in the dish table yet.
+        if (dao.dishById(dish.id) == null) dao.restoreDishes(listOf(updated)) else dao.updateDish(updated)
         items.forEach { g ->
             if (g.id > 0 && old.containsKey(g.id)) {
                 Repo.updateFood(ctx, g.copy(date = dish.date, meal = m, planned = planned, dishId = dish.id))
@@ -1006,12 +1175,26 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         messages.tryEmit(ctx.getString(if (planned) R.string.dish_marked_planned else R.string.dish_marked_eaten, dish.name))
     }
 
-    /** Copies a dish with all ingredients to today as eaten – handy to repeat a favorite meal. */
-    fun logDishAgain(dish: Dish) = viewModelScope.launch {
+    /** Copies a dish with all ingredients to [date] (default today) as eaten, optionally in another meal and scaled. */
+    fun logDishAgain(dish: Dish, date: LocalDate = LocalDate.now(), meal: String? = null, portions: Double = 1.0) = viewModelScope.launch {
         val items = dao.foodsOfDish(dish.id)
         if (items.isEmpty()) return@launch
-        copyEntries(items, LocalDate.now(), mealOverride = dish.meal, planned = false)
+        val targetMeal = normalizeMeal(meal) ?: meal ?: dish.meal
+        rememberMeal(targetMeal)
+        val scaled = items.map { scaleFood(it, portions) }
+        copyEntries(scaled, date, mealOverride = targetMeal, planned = false)
         messages.tryEmit(ctx.getString(R.string.dish_logged_again, dish.name))
+    }
+
+    /** Saves a logged dish as a reusable recipe (dish totals and its ingredients). */
+    fun saveDishAsRecipe(dish: Dish) = viewModelScope.launch {
+        val items = dao.foodsOfDish(dish.id)
+        if (items.isEmpty()) return@launch
+        val t = dishTotals(items)
+        val text = items.joinToString("\n") { f ->
+            f.text + (if (f.grams > 0) " (${f.grams} g)" else "") + " \u2013 ${f.kcal} kcal"
+        }
+        saveRecipeFull(dish.name, 1, t.kcal, t.protein, t.carbs, t.fat, t.fiber, input = text)
     }
 
     /** Looks up a typed ingredient for the dish builder (online, history, remembered products) and returns the best match. */
@@ -1028,7 +1211,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     // ---- training ----
-    fun logWorkout(name: String, minutes: Int, kcal: Int, notes: String, daysAgo: Int) = viewModelScope.launch {
+    fun logWorkout(name: String, minutes: Int, kcal: Int, notes: String, daysAgo: Int, distanceKm: Double = 0.0) = viewModelScope.launch {
         val nowMs = System.currentTimeMillis()
         val day = LocalDate.now().minusDays(daysAgo.toLong())
         val start = if (daysAgo == 0) nowMs else day.atTime(LocalTime.now().withSecond(0).withNano(0))
@@ -1037,7 +1220,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             listOf(
                 Workout(
                     id = (1L shl 42) + nowMs, date = day.toString(), startTs = start, name = name, type = "Workout",
-                    durationMin = minutes, distanceKm = 0.0, kcal = kcal.toDouble(), avgHr = 0.0,
+                    durationMin = minutes, distanceKm = distanceKm.coerceIn(0.0, 1000.0), kcal = kcal.toDouble(), avgHr = 0.0,
                     description = notes.lines().map { it.trim() }.filter { it.isNotEmpty() }.joinToString("; "), source = "manual"
                 )
             )
@@ -1057,6 +1240,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
     fun deleteRoutine(r: Routine) = viewModelScope.launch { dao.deleteRoutine(r.id) }
     fun restoreRoutine(r: Routine) = viewModelScope.launch { dao.restoreRoutines(listOf(r)) }
+    /** Renames a routine and replaces its exercise lines. */
+    fun updateRoutine(r: Routine, name: String, items: String) = viewModelScope.launch {
+        val clean = items.lines().map { it.trim() }.filter { it.isNotEmpty() }.joinToString("\n")
+        if (name.isBlank() || clean.isBlank()) return@launch
+        dao.updateRoutine(r.id, name.trim().take(60), clean)
+        messages.tryEmit(ctx.getString(R.string.data_routine_saved, name.trim().take(40)))
+    }
+    /** Adds a copy of a routine under a new name. */
+    fun duplicateRoutine(r: Routine) = viewModelScope.launch {
+        dao.addRoutine(Routine(name = (r.name + " 2").take(60), createdTs = System.currentTimeMillis(), items = r.items))
+        messages.tryEmit(ctx.getString(R.string.data_routine_saved, (r.name + " 2").take(40)))
+    }
 
     // ---- favorites / templates / voice / backup ----
     fun saveFavorite(name: String, kcal: Int, protein: Int, carbs: Int, fat: Int, fiber: Int) = viewModelScope.launch {
@@ -1110,12 +1305,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val pending = pendingItems.value
             messages.tryEmit(
                 when {
-                    pending != null && pending.isNotEmpty() -> ctx.getString(R.string.data_coach_items_ready, pending.size)
+                    pending != null && pending.isNotEmpty() -> pendingReadyText(pending)
                     logged.isNotEmpty() -> logged.joinToString(" \u00B7 ")
                     reply != null -> ctx.getString(R.string.data_voice_heard, text.take(40))
                     else -> ctx.getString(R.string.data_voice_ai_unreachable)
                 }
             )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            messages.tryEmit(coach.friendly(e))
         } finally {
             busy.value = null
         }
@@ -1194,6 +1393,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             restoreNeedsPassword.value = true
             askPassword = true
             ""
+        } catch (e: BackupWrongPassword) {
+            pendingRestore = uri to replace
+            restoreNeedsPassword.value = true
+            askPassword = true
+            ""
         } catch (e: Exception) {
             ctx.getString(R.string.data_restore_failed, e.message?.take(100).orEmpty())
         }
@@ -1204,7 +1408,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun wipeAllData() = viewModelScope.launch {
         sendJob?.cancel(); sendJob?.join()
         try {
-            Backup.wipeAll(ctx)
+            Backup.wipeAll(ctx, includeBackups = true)
         } catch (e: Exception) {
             messages.tryEmit(ctx.getString(R.string.data_wipe_failed, e.message?.take(100).orEmpty()))
             return@launch
@@ -1221,6 +1425,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun reloadFromTokens() {
+        onboarded.value = tokens.long("onboarded") == 1L
+        themeMode.value = tokens.str("theme_mode")?.takeIf { it in setOf("system", "light", "dark") } ?: "system"
+        lastMeal.value = tokens.str("last_meal")?.takeIf { normalizeMeal(it) != null } ?: suggestedMeal()
+        briefing.value = if (tokens.str("briefing_date") == LocalDate.now().toString()) tokens.str("briefing_text") else null
         targets.value = readTargets()
         profile.value = tokens.str("profile") ?: ""
         waterGoal.value = waterGoalMl(ctx)
@@ -1261,10 +1469,29 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         messages.tryEmit(ctx.getString(R.string.data_weight_saved))
     }
 
+    /** Saves body measurements in cm (null or <= 0 = not measured); ignores rows without any value. */
+    fun addMeasurement(
+        date: LocalDate = LocalDate.now(), waist: Double? = null, hip: Double? = null,
+        chest: Double? = null, neck: Double? = null, arm: Double? = null
+    ) = viewModelScope.launch {
+        fun v(x: Double?): Double = x?.takeIf { it.isFinite() && it in 20.0..300.0 } ?: 0.0
+        val m = Measurement(
+            date = date.toString(),
+            ts = if (date == LocalDate.now()) System.currentTimeMillis()
+            else date.atTime(12, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli(),
+            waistCm = v(waist), hipCm = v(hip), chestCm = v(chest), neckCm = v(neck), armCm = v(arm)
+        )
+        if (m.waistCm == 0.0 && m.hipCm == 0.0 && m.chestCm == 0.0 && m.neckCm == 0.0 && m.armCm == 0.0) return@launch
+        dao.addMeasurement(m)
+        messages.tryEmit(ctx.getString(R.string.data_measurement_saved))
+    }
+    fun deleteMeasurement(m: Measurement) = viewModelScope.launch { dao.deleteMeasurement(m.id) }
+
     fun saveProfile(s: String) { profile.value = s; tokens.put("profile", s) }
     /** Clears every chat thread (used by Settings). */
     fun clearChat() = viewModelScope.launch {
-        sendJob?.cancel(); sendJob?.join()
+        cancelReply(); sendJob?.join()
+        dao.allThreads().forEach { runCatching { tokens.put("thread_mem_${it.id}", "") } }
         dao.clearChat()
         dao.clearThreads()
         File(ctx.filesDir, "chat_images").deleteRecursively()

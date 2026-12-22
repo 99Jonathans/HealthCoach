@@ -9,13 +9,17 @@ import kotlin.math.roundToInt
 
 fun fmtW(w: Double) = if (w % 1.0 == 0.0) w.toInt().toString() else "%.1f".format(w)
 
-class SetEntry(val weight: Double, val reps: Int) {
+data class SetEntry(val weight: Double, val reps: Int) {
     /** Epley estimated one-rep max (0 for bodyweight / unknown weight). */
     val e1rm: Double get() = if (weight <= 0.0) 0.0 else if (reps <= 1) weight else weight * (1 + reps / 30.0)
 }
 
 class Session(val date: String, val workoutName: String, val sets: List<SetEntry>) {
     val e1rm: Double get() = sets.maxOfOrNull { it.e1rm } ?: 0.0
+    /** Total volume of the session in kg (sum of weight x reps, rounded). */
+    val volume: Int get() = sets.sumOf { it.weight * it.reps }.roundToInt()
+    /** Best set by reps (used for bodyweight exercises). */
+    val bestReps: Int get() = sets.maxOfOrNull { it.reps } ?: 0
     fun text(ctx: Context): String = sets.joinToString(", ") {
         if (it.weight > 0) "${fmtW(it.weight)}x${it.reps}" else ctx.getString(R.string.ex_reps, it.reps)
     }
@@ -24,27 +28,33 @@ class Session(val date: String, val workoutName: String, val sets: List<SetEntry
 class ExerciseHistory(
     val name: String, val sessions: List<Session>, val bestE1rm: Double, val bestWeight: Double, val prDates: Set<String>,
     /** best session volume (sum of weight x reps), 0 when only bodyweight */
-    val bestVolume: Int = 0
+    val bestVolume: Int = 0,
+    /** best set reps (bodyweight exercises), 0 when no bodyweight sets exist */
+    val bestReps: Int = 0
 ) {
     val last: Session get() = sessions.last()
+    /** True when this exercise has been trained with added weight at least once. */
+    val hasWeight: Boolean get() = bestE1rm > 0.0 || bestWeight > 0.0
 }
 
 class Progress(val exercises: List<ExerciseHistory>, val prByWorkout: Map<Long, List<String>>)
 
 /** Derives "last time", PRs and progression hints from workout descriptions ("Bench Press: 80x8, 80x8; ..."). */
 object ExerciseStats {
-    private val SET = Regex("""(\d+(?:[.,]\d+)?)\s*[x\u00D7]\s*(\d+)""")
-    private val REPS = Regex("""(\d+)\s*reps?""", RegexOption.IGNORE_CASE)
+    // One token per set: "80x8", "82,5 x 6", "x10" (bodyweight), "10 reps" (bodyweight). Reps 1..1000.
+    private val TOKEN = Regex("""(?<![A-Za-z])(?:(\d+(?:[.,]\d+)?)?\s*[x×]\s*(\d{1,4})|(\d{1,4})\s*reps?)(?!\d)""", RegexOption.IGNORE_CASE)
 
-    fun parseSets(text: String): List<SetEntry> {
-        val sets = SET.findAll(text).mapNotNull { m ->
-            val w = m.groupValues[1].replace(',', '.').toDoubleOrNull()
-            val r = m.groupValues[2].toIntOrNull()
-            if (w != null && r != null && r in 1..100) SetEntry(w, r) else null
-        }.toList()
-        if (sets.isNotEmpty()) return sets
-        return REPS.findAll(text).mapNotNull { m -> m.groupValues[1].toIntOrNull()?.let { SetEntry(0.0, it) } }.toList()
-    }
+    fun parseSets(text: String): List<SetEntry> = TOKEN.findAll(text).mapNotNull { m ->
+        if (m.groupValues[3].isNotEmpty()) {
+            val r = m.groupValues[3].toIntOrNull() ?: return@mapNotNull null
+            if (r in 1..1000) SetEntry(0.0, r) else null
+        } else {
+            val r = m.groupValues[2].toIntOrNull() ?: return@mapNotNull null
+            if (r !in 1..1000) return@mapNotNull null
+            val w = m.groupValues[1].replace(',', '.').toDoubleOrNull() ?: 0.0
+            if (w < 0.0 || w > 1000.0) null else SetEntry(w, r)
+        }
+    }.toList()
 
     fun build(workouts: List<Workout>): Progress {
         val byKey = LinkedHashMap<String, MutableList<Session>>()
@@ -54,7 +64,10 @@ object ExerciseStats {
         val best = HashMap<String, Double>()
         val bestW = HashMap<String, Double>()
         val bestVol = HashMap<String, Int>()
-        for (w in workouts.sortedBy { it.startTs }) {
+        val bestReps = HashMap<String, Int>()
+        // Deterministic order: start time, then date and id.
+        val ordered = workouts.sortedWith(compareBy<Workout> { it.startTs }.thenBy { it.date }.thenBy { it.id })
+        for (w in ordered) {
             val seen = LinkedHashMap<String, MutableList<SetEntry>>()
             for ((name, sets) in parseWorkout(w.description).exercises) {
                 val key = name.trim().lowercase()
@@ -66,7 +79,7 @@ object ExerciseStats {
                 if (sets.isEmpty()) continue
                 val s = Session(w.date, w.name, sets)
                 byKey.getOrPut(key) { mutableListOf() }.add(s)
-                val vol = sets.sumOf { (it.weight * it.reps).toInt() }
+                val vol = sets.sumOf { it.weight * it.reps }.roundToInt()
                 if (vol > (bestVol[key] ?: 0)) bestVol[key] = vol
                 if (s.e1rm > 0) {
                     val prev = best[key]
@@ -76,12 +89,24 @@ object ExerciseStats {
                     }
                     best[key] = max(prev ?: 0.0, s.e1rm)
                     bestW[key] = max(bestW[key] ?: 0.0, sets.maxOf { it.weight })
+                } else {
+                    // Bodyweight exercise (e.g. "Pull-ups: x10, x8"): PR = most reps in one set.
+                    val reps = sets.maxOf { it.reps }
+                    val prev = bestReps[key]
+                    if (prev != null && reps > prev) {
+                        prs.getOrPut(key) { mutableSetOf() }.add(w.date)
+                        prByWorkout.getOrPut(w.id) { mutableListOf() }.add(names[key] ?: key)
+                    }
+                    bestReps[key] = max(prev ?: 0, reps)
                 }
             }
         }
         val list = byKey.map { (k, v) ->
-            ExerciseHistory(names[k] ?: k, v, best[k] ?: 0.0, bestW[k] ?: 0.0, prs[k] ?: emptySet(), bestVol[k] ?: 0)
-        }.sortedByDescending { it.last.date }
+            ExerciseHistory(
+                names[k] ?: k, v, best[k] ?: 0.0, bestW[k] ?: 0.0, prs[k] ?: emptySet(),
+                bestVolume = bestVol[k] ?: 0, bestReps = bestReps[k] ?: 0
+            )
+        }.sortedWith(compareByDescending<ExerciseHistory> { it.last.date }.thenBy { it.name.lowercase() })
         return Progress(list, prByWorkout)
     }
 

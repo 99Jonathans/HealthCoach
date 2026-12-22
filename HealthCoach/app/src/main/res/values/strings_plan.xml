@@ -14,4 +14,19 @@
     <string name="plan_custom_amount">+ Custom amount</string>
     <string name="plan_custom_amount_title">Custom water amount</string>
     <string name="plan_custom_amount_label">Amount (ml)</string>
+    <string name="plan_clear_week">Clear week</string>
+    <string name="plan_clear_confirm_title">Clear this week?</string>
+    <string name="plan_clear_confirm_text">All planned meals of this week are removed. Your diary and shopping list stay.</string>
+    <string name="plan_clear_none">No planned meals in this week</string>
+    <string name="plan_clear_done">Removed %1$d planned meals</string>
+    <string name="plan_copy_prev">Copy last week</string>
+    <string name="plan_copy_none">Nothing to copy</string>
+    <string name="plan_copy_done">Copied %1$d meals from last week</string>
+    <string name="plan_week_totals">Planned per day: %1$d kcal · P %2$d g · C %3$d g · F %4$d g</string>
+    <string name="plan_week_totals_day">This day: %1$d kcal · P %2$d g · C %3$d g · F %4$d g</string>
+    <string name="plan_edit_portions">Portions: %1$s</string>
+    <string name="plan_set_servings">Change portions</string>
+    <string name="plan_servings_pick_title">Portions for %1$s</string>
+    <string name="shop_clear_planned">Remove planned</string>
+    <string name="shop_clear_planned_done">Planned shopping items removed</string>
 </resources>

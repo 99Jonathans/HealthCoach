@@ -78,7 +78,7 @@ class BackupTest {
         val file = File(ctx.cacheDir, "backup-dishes.json")
         file.delete()
         Backup.exportJson(ctx, Uri.fromFile(file))
-        assertTrue(file.readText().contains("\"schema\":11"))
+        assertTrue(file.readText().contains("\"schema\":12"))
         runBlocking(Dispatchers.IO) { AppDb.get(ctx).clearAllTables() }
         clearPrefs()
         Backup.restoreJson(ctx, Uri.fromFile(file))
@@ -335,9 +335,10 @@ class BackupTest {
         val file = File(ctx.cacheDir, "backup-locked.hcb")
         file.delete()
         Backup.exportAny(ctx, Uri.fromFile(file))
-        val (json, _) = BackupArchive.readZip(file.readBytes())!!
-        assertTrue(BackupCrypto.isEncrypted(json))
-        assertTrue(!json.contains("Oats"))
+        // A protected archive is one encrypted envelope (the ZIP with photos is encrypted as a whole).
+        val envelope = file.readText()
+        assertTrue(BackupCrypto.isEncrypted(envelope))
+        assertTrue(!envelope.contains("Oats"))
 
         runBlocking(Dispatchers.IO) { AppDb.get(ctx).clearAllTables() }
         Tokens(ctx).put("backup_pw", "")
@@ -348,11 +349,7 @@ class BackupTest {
         try {
             Backup.restoreAny(ctx, Uri.fromFile(file), replace = true, password = "wrong")
             fail("expected wrong password error")
-        } catch (e: BackupPasswordRequired) {
-            fail("a wrong password must not trigger another password prompt")
-        } catch (e: IllegalArgumentException) {
-            assertTrue(e.message!!.isNotBlank())
-        }
+        } catch (e: BackupWrongPassword) { /* the UI asks for the password again */ }
 
         Backup.restoreAny(ctx, Uri.fromFile(file), replace = true, password = "s3cret!")
         assertEquals(3, dao.allFood().size)

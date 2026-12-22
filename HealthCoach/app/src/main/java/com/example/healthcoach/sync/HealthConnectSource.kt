@@ -22,6 +22,31 @@ import java.time.LocalDate
 import java.time.ZoneId
 import kotlin.math.abs
 
+/** Daily values read in one sync. A null field means "source failed / not read" and keeps the stored value. */
+internal data class SleepPatch(val asleep: Long, val deep: Long, val rem: Long, val light: Long, val awake: Long)
+internal data class VitalsPatch(val hrv: Double? = null, val spo2: Double? = null, val resp: Double? = null, val rhr: Long? = null)
+internal data class DayPatch(
+    val date: String,
+    val kcalBurned: Double? = null, val avgHr: Long? = null, val minHr: Long? = null, val maxHr: Long? = null,
+    val steps: Long? = null, val sleep: SleepPatch? = null, val vitals: VitalsPatch? = null
+)
+
+/** Merges freshly read values into the stored day; failed sources (null) never wipe existing data. */
+internal fun mergeDaily(existing: Daily?, patch: DayPatch): Daily {
+    val e = existing ?: Daily(date = patch.date)
+    return Daily(
+        date = patch.date,
+        steps = patch.steps ?: e.steps,
+        kcalBurned = patch.kcalBurned ?: e.kcalBurned,
+        avgHr = patch.avgHr ?: e.avgHr, minHr = patch.minHr ?: e.minHr, maxHr = patch.maxHr ?: e.maxHr,
+        sleepMin = patch.sleep?.asleep ?: e.sleepMin, deepMin = patch.sleep?.deep ?: e.deepMin,
+        remMin = patch.sleep?.rem ?: e.remMin, lightMin = patch.sleep?.light ?: e.lightMin,
+        awakeMin = patch.sleep?.awake ?: e.awakeMin,
+        hrvMs = patch.vitals?.hrv ?: e.hrvMs, spo2 = patch.vitals?.spo2 ?: e.spo2,
+        respRate = patch.vitals?.resp ?: e.respRate, restingHr = patch.vitals?.rhr ?: e.restingHr
+    )
+}
+
 /**
  * Reads everything from Health Connect: Pixel Watch 2 (via the Fitbit app) and the scale app
  * (e.g. Withings -> Health Connect) for weight / body fat.
@@ -38,8 +63,10 @@ class HealthConnectSource(private val ctx: Context, private val dao: HealthDao) 
             HealthPermission.getReadPermission(StepsRecord::class),
             HealthPermission.getReadPermission(TotalCaloriesBurnedRecord::class)
         )
-        /** Optional: workouts tracked by the watch. */
-        val EXERCISE = setOf(HealthPermission.getReadPermission(ExerciseSessionRecord::class))
+        private val P_EXERCISE = HealthPermission.getReadPermission(ExerciseSessionRecord::class)
+        private val P_DISTANCE = HealthPermission.getReadPermission(DistanceRecord::class)
+        /** Optional: workouts tracked by the watch (incl. distance). */
+        val EXERCISE = setOf(P_EXERCISE, P_DISTANCE)
         /** Optional: weight and body fat (replaces the Withings cloud API). */
         val BODY = setOf(P_WEIGHT, P_FAT)
         private val P_HRV = HealthPermission.getReadPermission(HeartRateVariabilityRmssdRecord::class)
@@ -106,16 +133,24 @@ class HealthConnectSource(private val ctx: Context, private val dao: HealthDao) 
         else -> "Workout"
     }
 
-    /** Workouts recorded by the watch. Stored with negative ids. */
-    private suspend fun syncExercise(first: LocalDate, zone: ZoneId) {
+    /** Workouts recorded by the watch. Stored with negative ids. Sessions already written back from a manual
+     * workout (same start time within 2 minutes) are skipped so write-back does not create duplicates. */
+    private suspend fun syncExercise(first: LocalDate, zone: ZoneId, readDistance: Boolean = true) {
+        val manualStarts = runCatching {
+            dao.allWorkoutsList().filter { it.source == "manual" }.map { it.startTs }
+        }.getOrDefault(emptyList())
         val sessions = readAll<ExerciseSessionRecord>(first.atStartOfDay(zone).toInstant(), Instant.now())
+            .filter { s ->
+                val start = s.startTime.toEpochMilli()
+                manualStarts.none { abs(it - start) < 120_000L }
+            }
         val rows = sessions.map { s ->
-            val agg = client.aggregate(
-                AggregateRequest(
-                    metrics = setOf(TotalCaloriesBurnedRecord.ENERGY_TOTAL, HeartRateRecord.BPM_AVG),
-                    timeRangeFilter = TimeRangeFilter.between(s.startTime, s.endTime)
-                )
-            )
+            val metrics = buildSet {
+                add(TotalCaloriesBurnedRecord.ENERGY_TOTAL)
+                add(HeartRateRecord.BPM_AVG)
+                if (readDistance) add(DistanceRecord.DISTANCE_TOTAL)
+            }
+            val agg = client.aggregate(AggregateRequest(metrics = metrics, timeRangeFilter = TimeRangeFilter.between(s.startTime, s.endTime)))
             val type = typeName(s.exerciseType)
             Workout(
                 id = -abs(s.metadata.id.hashCode().toLong()) - 1,
@@ -124,7 +159,7 @@ class HealthConnectSource(private val ctx: Context, private val dao: HealthDao) 
                 name = s.title?.takeIf { it.isNotBlank() } ?: type,
                 type = type,
                 durationMin = Duration.between(s.startTime, s.endTime).toMinutes().toInt(),
-                distanceKm = 0.0,
+                distanceKm = if (readDistance) runCatching { agg[DistanceRecord.DISTANCE_TOTAL]?.inKilometers ?: 0.0 }.getOrDefault(0.0) else 0.0,
                 kcal = agg[TotalCaloriesBurnedRecord.ENERGY_TOTAL]?.inKilocalories ?: 0.0,
                 avgHr = (agg[HeartRateRecord.BPM_AVG] ?: 0L).toDouble(),
                 description = s.notes.orEmpty(),
@@ -195,27 +230,40 @@ class HealthConnectSource(private val ctx: Context, private val dao: HealthDao) 
      * Recovery values per local day. Every record type is optional: missing permissions or errors
      * simply leave that metric at 0 and never break the rest of the sync.
      */
-    private suspend fun vitalsByDay(g: Set<String>, first: LocalDate, zone: ZoneId): Map<LocalDate, Vitals> {
+    private class VitalsResult(
+        val map: Map<LocalDate, Vitals>, val hrvOk: Boolean, val spo2Ok: Boolean, val respOk: Boolean, val rhrOk: Boolean
+    )
+
+    private suspend fun vitalsByDay(g: Set<String>, first: LocalDate, zone: ZoneId): VitalsResult {
         val from = first.atStartOfDay(zone).toInstant()
         val to = Instant.now()
         val out = HashMap<LocalDate, Vitals>()
         fun day(t: Instant): LocalDate = t.atZone(zone).toLocalDate()
-        if (P_HRV in g) runCatching { readAll<HeartRateVariabilityRmssdRecord>(from, to) }.getOrDefault(emptyList()).forEach { r ->
-            if (r.heartRateVariabilityMillis > 0.0 && r.heartRateVariabilityMillis.isFinite())
-                out.getOrPut(day(r.time)) { Vitals() }.hrv += r.heartRateVariabilityMillis
-        }
-        if (P_SPO2 in g) runCatching { readAll<OxygenSaturationRecord>(from, to) }.getOrDefault(emptyList()).forEach { r ->
-            val v = r.percentage.value
-            if (v > 0.0 && v.isFinite()) out.getOrPut(day(r.time)) { Vitals() }.spo2 += v
-        }
-        if (P_RESP in g) runCatching { readAll<RespiratoryRateRecord>(from, to) }.getOrDefault(emptyList()).forEach { r ->
-            val v = r.rate
-            if (v > 0.0 && v.isFinite()) out.getOrPut(day(r.time)) { Vitals() }.resp += v
-        }
-        if (P_RHR in g) runCatching { readAll<RestingHeartRateRecord>(from, to) }.getOrDefault(emptyList()).forEach { r ->
-            if (r.beatsPerMinute > 0) out.getOrPut(day(r.time)) { Vitals() }.rhr += r.beatsPerMinute
-        }
-        return out
+        var hrvOk = false; var spo2Ok = false; var respOk = false; var rhrOk = false
+        if (P_HRV in g) hrvOk = runCatching {
+            readAll<HeartRateVariabilityRmssdRecord>(from, to).forEach { r ->
+                if (r.heartRateVariabilityMillis > 0.0 && r.heartRateVariabilityMillis.isFinite())
+                    out.getOrPut(day(r.time)) { Vitals() }.hrv += r.heartRateVariabilityMillis
+            }
+        }.isSuccess
+        if (P_SPO2 in g) spo2Ok = runCatching {
+            readAll<OxygenSaturationRecord>(from, to).forEach { r ->
+                val v = r.percentage.value
+                if (v > 0.0 && v.isFinite()) out.getOrPut(day(r.time)) { Vitals() }.spo2 += v
+            }
+        }.isSuccess
+        if (P_RESP in g) respOk = runCatching {
+            readAll<RespiratoryRateRecord>(from, to).forEach { r ->
+                val v = r.rate
+                if (v > 0.0 && v.isFinite()) out.getOrPut(day(r.time)) { Vitals() }.resp += v
+            }
+        }.isSuccess
+        if (P_RHR in g) rhrOk = runCatching {
+            readAll<RestingHeartRateRecord>(from, to).forEach { r ->
+                if (r.beatsPerMinute > 0) out.getOrPut(day(r.time)) { Vitals() }.rhr += r.beatsPerMinute
+            }
+        }.isSuccess
+        return VitalsResult(out, hrvOk, spo2Ok, respOk, rhrOk)
     }
 
     /** Calories + heart rate of one day. Steps are NOT aggregated here (see stepsPerDay). */
@@ -251,41 +299,50 @@ class HealthConnectSource(private val ctx: Context, private val dao: HealthDao) 
         return coroutineScope {
             onProgress(ctx.getString(R.string.data_progress_reading))
             val gate = Semaphore(6)
-            // Each independent source is isolated: one failing source never blocks the others.
-            val sleepD = async { runCatching { sleepByDay(first, zone) }.getOrDefault(emptyMap()) }
-            val stepsD = async { runCatching { stepsPerDay(first, zone) }.getOrDefault(emptyMap()) }
+            // Each independent source is isolated: one failing source never blocks the others and
+            // never overwrites stored values with zeros (null = keep the stored value).
+            val sleepD = async { runCatching { sleepByDay(first, zone) }.getOrNull() }
+            val stepsD = async { runCatching { stepsPerDay(first, zone) }.getOrNull() }
             val aggD = (0 until days).map { i ->
                 val d = today.minusDays(i.toLong())
                 d to async {
                     gate.withPermit {
-                        runCatching { dayAgg(d) }.getOrElse { DayAgg(0.0, 0, 0, 0) }
+                        runCatching { dayAgg(d) }.getOrNull()
                     }
                 }
             }
-            val exD = if (g.containsAll(EXERCISE)) async { runCatching { syncExercise(first, zone) }.exceptionOrNull() } else null
+            val exD = if (P_EXERCISE in g) async {
+                runCatching { syncExercise(first, zone, readDistance = P_DISTANCE in g) }.exceptionOrNull()
+            } else null
             val bodyD = if (P_WEIGHT in g || P_FAT in g) async { runCatching { syncBody(g, bodyDays) }.exceptionOrNull() } else null
-            val vitalsD: kotlinx.coroutines.Deferred<Map<LocalDate, Vitals>>? =
-                if (g.any { it in METRICS }) async { runCatching { vitalsByDay(g, first, zone) }.getOrDefault(emptyMap<LocalDate, Vitals>()) } else null
+            val vitalsD: kotlinx.coroutines.Deferred<VitalsResult?>? =
+                if (g.any { it in METRICS }) async { runCatching { vitalsByDay(g, first, zone) }.getOrNull() } else null
 
             val sleep = sleepD.await()
             val steps = stepsD.await()
-            val vitals = vitalsD?.await() ?: emptyMap()
+            val vitals = vitalsD?.await()
+            val existing = runCatching { dao.dailySince(first.toString()).associateBy { it.date } }
+                .getOrDefault(emptyMap<String, Daily>())
             onProgress(ctx.getString(R.string.data_progress_saving))
             for ((d, deferred) in aggD) {
                 val a = deferred.await()
-                val sl = sleep[d] ?: Sl()
-                val v = vitals[d]
-                dao.upsertDaily(
-                    Daily(
-                        date = d.toString(), steps = steps[d] ?: 0L, kcalBurned = a.kcal,
-                        avgHr = a.avg, minHr = a.min, maxHr = a.max,
-                        sleepMin = sl.asleep, deepMin = sl.deep, remMin = sl.rem, lightMin = sl.light, awakeMin = sl.awake,
-                        hrvMs = v?.let { avgPositive(it.hrv) } ?: 0.0,
-                        spo2 = v?.let { avgPositive(it.spo2) } ?: 0.0,
-                        respRate = v?.let { avgPositive(it.resp) } ?: 0.0,
-                        restingHr = v?.rhr?.takeIf { it.isNotEmpty() }?.let { l -> (l.average()).toLong() } ?: 0L
-                    )
+                val sl = sleep?.get(d)
+                val v = vitals?.map?.get(d)
+                val patch = DayPatch(
+                    date = d.toString(),
+                    kcalBurned = a?.kcal, avgHr = a?.avg, minHr = a?.min, maxHr = a?.max,
+                    steps = steps?.get(d),
+                    sleep = sleep?.let { SleepPatch(sl?.asleep ?: 0L, sl?.deep ?: 0L, sl?.rem ?: 0L, sl?.light ?: 0L, sl?.awake ?: 0L) },
+                    vitals = vitals?.let { vr ->
+                        VitalsPatch(
+                            hrv = if (vr.hrvOk) avgPositive(v?.hrv ?: emptyList()) else null,
+                            spo2 = if (vr.spo2Ok) avgPositive(v?.spo2 ?: emptyList()) else null,
+                            resp = if (vr.respOk) avgPositive(v?.resp ?: emptyList()) else null,
+                            rhr = if (vr.rhrOk) (v?.rhr?.takeIf { it.isNotEmpty() }?.let { l -> l.average().toLong() } ?: 0L) else null
+                        )
+                    }
                 )
+                dao.upsertDaily(mergeDaily(existing[d.toString()], patch))
             }
             onProgress(ctx.getString(R.string.data_progress_workouts_weight))
             exD?.await()?.let { throw it }

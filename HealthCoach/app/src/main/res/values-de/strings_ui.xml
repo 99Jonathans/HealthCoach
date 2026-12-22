@@ -178,4 +178,14 @@
     <string name="dash_adapt_apply">Übernehmen</string>
     <string name="dash_adapt_later">Später</string>
     <string name="dash_adapt_applied">Kalorienziel auf %1$d kcal gesetzt</string>
+    <string name="onb_ai_inapp_hint">Du kannst einen Schlüssel auch später in der App eintragen und testen: Einstellungen → KI-Verbindung.</string>
+    <string name="dash_sleep_old">LETZTER SCHLAF · %1$s</string>
+    <string name="dash_more_workouts">+%1$d weitere heute</string>
+    <string name="insight_no_stage_data">(keine Phasendaten)</string>
+    <string name="insight_missing_stages_note">Diese Schlaf-Sitzung enthält keine Schlafphasen. Der Score nutzt nur Dauer und Effizienz; der regenerative Anteil bekommt die neutrale Hälfte.</string>
+    <string name="chart_stage_asleep">Geschlafen</string>
+    <string name="chart_macro_max">max. %1$d g</string>
+    <string name="report_delete_title">Bericht löschen?</string>
+    <string name="report_delete_confirm">Dieser Bericht wird dauerhaft entfernt.</string>
+    <string name="onb_hc_bg_button">Hintergrund-Abgleich erlauben</string>
 </resources>

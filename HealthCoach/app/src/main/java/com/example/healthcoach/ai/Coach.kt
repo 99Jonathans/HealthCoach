@@ -32,9 +32,10 @@ import kotlin.math.roundToInt
  * The model answers in the user's language, understands questions vs. log requests, and changes app data
  * (also for past days) through tags at the end of its reply. All data changes go through [Repo].
  */
-class Coach(private val ctx: Context) {
+class Coach(private val ctx: Context, private val settingsOverride: AiSettings? = null) {
     private val dao = AppDb.get(ctx).dao()
     private val tokens = Tokens(ctx)
+    private fun cfg(): AiSettings = settingsOverride ?: AiConfig.read(ctx)
 
     private fun tag(name: String) = Regex("<$name>(.*?)</$name>", RegexOption.DOT_MATCHES_ALL)
     private val addTag = tag("food")
@@ -73,10 +74,20 @@ class Coach(private val ctx: Context) {
 
     private fun dateContext(today: LocalDate): String {
         val days = listOf("Today", "Yesterday", "2 days ago", "3 days ago", "4 days ago", "5 days ago", "6 days ago")
-        return (0..6).joinToString("\n") { i ->
+        val past = (0..6).joinToString("\n") { i ->
             val d = today.minusDays(i.toLong())
             "${days[i]}: ${d.format(DateTimeFormatter.ISO_LOCAL_DATE)} (${d.dayOfWeek.name.lowercase().replaceFirstChar { it.uppercase() }})"
         }
+        val upcoming = (1..7).joinToString("\n") { i ->
+            val d = today.plusDays(i.toLong())
+            val name = when (i) {
+                1 -> "Tomorrow"
+                2 -> "Day after tomorrow"
+                else -> "+$i days"
+            }
+            "$name: ${d.format(DateTimeFormatter.ISO_LOCAL_DATE)} (${d.dayOfWeek.name.lowercase().replaceFirstChar { it.uppercase() }})"
+        }
+        return past + "\nUPCOMING (ONLY for planned food with \"planned\":true; explicit ISO dates up to 30 days ahead are allowed):\n" + upcoming
     }
 
     suspend fun buildSystemPrompt(
@@ -130,7 +141,7 @@ Never explain or show the tag syntax to the user; describe the change in plain w
    RULES for <item>: "desc" is the specific product name WITHOUT weight, brand and store (e.g. "Bio Joghurt Natur", "Vollkornbrot"); put a brand in "brand" and a shop in "store" when the user names one (e.g. "Migros", "Coop", "Denner"); "grams" is the eaten amount in grams (drinks in ml) — always include it; "estKcal", "estProtein", "estCarbs", "estFat" are your rough estimate for exactly that portion and are used ONLY as fallback when no product is found online or in the history (always include them); never merge several products into one entry; if the user only PLANS a meal or food for later (not eaten yet), set "planned":true (planned food has its own date, e.g. tomorrow, and does not count as eaten today). Tell the user in one short sentence that the products were looked up and need a quick confirmation. Never emit <food> tags.
    DISH RULE (preferred for composed meals): whenever the user names a composed meal or dish (e.g. "Spaghetti Bolognese", "Chicken bowl", "my breakfast with oats and yoghurt") emit ONE <dish> tag instead of separate <item> tags. "name" is the dish name; "ingredients" lists 2-6 ingredients, each an object with the same fields as <item> (desc, brand, store, grams, estKcal, estProtein, estCarbs, estFat) — each ingredient with its own portion and its own rough estimates. The app resolves every ingredient (online, in the history and remembered products) and shows the dish with all ingredients in the confirmation card, so the user can check and edit every part. Example:
    <dish>{"name":"Spaghetti Bolognese","meal":"lunch","planned":false,"ingredients":[{"desc":"Spaghetti","grams":120,"estKcal":430,"estProtein":14,"estCarbs":85,"estFat":2},{"desc":"Rinderhackfleisch","store":"Coop","grams":100,"estKcal":250,"estProtein":19,"estCarbs":0,"estFat":19},{"desc":"Tomatensauce","grams":150,"estKcal":60,"estProtein":2,"estCarbs":8,"estFat":2}]}</dish>
-2) Edit an existing food entry (use its #id from the FOOD LOG; include only fields that change; "date" moves it to another day; "grams" changes the weight; "planned":false marks a planned entry as eaten):
+2) Edit an existing food entry (use its #id from the FOOD LOG; include only fields that change; "date" moves it to another day; "grams" changes the weight and rescales kcal/protein/carbs/fat/fiber/sugar/sodium proportionally unless you send new values for them; "planned":false marks a planned entry as eaten):
    <edit_food>{"id":12,"date":"YYYY-MM-DD","desc":"...","grams":200,"planned":false,"meal":"lunch","kcal":0,"protein":0,"carbs":0,"fat":0,"fiber":0}</edit_food>
 3) Delete a food entry the user wants removed:
    <delete_food>{"id":12}</delete_food>
@@ -143,10 +154,10 @@ Never explain or show the tag syntax to the user; describe the change in plain w
 7) Delete a workout: <delete_workout>{"id":123}</delete_workout>
 8) Log body weight and optional body fat (date optional):
    <weight>{"kg":82.5,"fat":18.0,"date":"YYYY-MM-DD"}</weight>
-9) Set daily targets (include only fields that change; fiber/sugar/sodium are optional):
+9) Set daily targets (include only fields that change; ranges: kcal 800-6000 or 0, protein 0-400, carbs 0-800, fat 0-300, fiber 1-300, sugar 1-500, sodium 500-10000):
    <set_targets>{"kcal":2600,"protein":160,"carbs":280,"fat":80,"fiber":30,"sugar":50,"sodium":2300}</set_targets>
 $mealRule
-Tag rules: only use tags when the user clearly asks, reports or corrects something; never for hypotheticals or questions. All kcal / grams / ml are integers. Several tags in one reply are fine. Never use a future date. If an id is unclear, ask instead of guessing. If an existing entry is not in the data, say so; never invent ids. Never output <food> tags: new food always goes through <dish> (composed meals) or <item> (single products).
+Tag rules: only use tags when the user clearly asks, reports or corrects something; never for hypotheticals or questions. All kcal / grams / ml are integers. Several tags in one reply are fine. Never use a future date for eaten food, water, workouts, weight, edits or targets; only planned food (<item> or <dish> with "planned":true) may use a future date up to 30 days ahead. If an id is unclear, ask instead of guessing. If an existing entry is not in the data, say so; never invent ids. Never output <food> tags: new food always goes through <dish> (composed meals) or <item> (single products).
 """.trimIndent() else
             "No data-changing actions exist in this reply: never output <dish>, <item>, <food>, <edit_food>, <delete_food>, <set_targets>, <water>, <workout>, <edit_workout>, <delete_workout> or <weight> tags."
 
@@ -222,8 +233,8 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
 
     private suspend fun completion(payload: JsonObject): String {
         if (!Net.isOnline(ctx)) throw UnknownHostException("offline")
-        val req = Request.Builder().url(AiConfig.read(ctx).baseUrl.trimEnd('/') + "/chat/completions")
-            .header("Authorization", "Bearer ${AiConfig.read(ctx).apiKey}")
+        val req = Request.Builder().url(cfg().baseUrl.trimEnd('/') + "/chat/completions")
+            .header("Authorization", "Bearer ${cfg().apiKey}")
             .post(payload.toString().toRequestBody("application/json".toMediaType())).build()
         val res = Http.json(req).jsonObject
         val choice = res["choices"]?.jsonArray?.firstOrNull()?.jsonObject ?: error("The AI returned no answer")
@@ -251,7 +262,8 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
             }
             return null
         }
-        fun JsonObject.date(): LocalDate = AiActions.resolveDate(this["date"].str(), today, defaultDate)
+        fun JsonObject.date(planned: Boolean = false): LocalDate =
+            AiActions.resolveDate(this["date"].str(), today, defaultDate, maxFutureDays = if (planned) 30 else 0)
         // "Chicken (200 g)" or "Chicken 200 g" -> ("Chicken", 200); plain names stay unchanged.
         fun weightEnd(rawName: String): Pair<String, Int>? {
             val m = Regex("""^(.*?)\s*\(?\s*(\d{1,4})\s*(?:g|ml)\s*\)?\s*$""", RegexOption.IGNORE_CASE)
@@ -266,7 +278,8 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
         // the app looks each product up and the user confirms before anything is saved.
         val resolvedItems = mutableListOf<FoodMatch>()
         suspend fun resolveItem(j: JsonObject, dishName: String = "", dishKey: String = ""): FoodMatch? {
-            val date = j.date()
+            val planned = (j["planned"] as? JsonPrimitive)?.booleanOrNull ?: false
+            val date = j.date(planned)
             val rawName = (j["desc"].str() ?: j["text"].str() ?: j["name"].str() ?: "").trim()
             if (rawName.isBlank()) return null
             val taggedGrams = j.num("grams", "weight", "weight_g", "amount_g", "portion_g", "quantity_g") ?: 0
@@ -282,16 +295,15 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
                 estFat = j.num("estFat", "fat") ?: 0
             )
             val meal = mealOverride ?: normalizeMeal(j["meal"].str()) ?: suggestedMeal()
-            val planned = (j["planned"] as? JsonPrimitive)?.booleanOrNull ?: false
             return FoodLookup.resolve(ctx, dao, q, date.toString(), meal, planned).copy(dishName = dishName, dishKey = dishKey)
         }
         var dishSeq = 0
         for (m in dishTag.findAll(raw)) {
             obj(m.groupValues[1])?.let { j ->
                 val name = (j["name"].str() ?: j["desc"].str() ?: j["title"].str() ?: "").trim().take(70)
-                val date = j.date()
                 val meal = mealOverride ?: normalizeMeal(j["meal"].str()) ?: suggestedMeal()
                 val planned = (j["planned"] as? JsonPrimitive)?.booleanOrNull ?: false
+                val date = j.date(planned)
                 val ingredients = (j["ingredients"]?.jsonArray ?: j["items"]?.jsonArray)
                     ?.mapNotNull { runCatching { it.jsonObject }.getOrNull() }.orEmpty()
                 val key = "dish_${dishSeq++}_${date}_$meal"
@@ -330,7 +342,9 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
         if (resolvedItems.isNotEmpty()) {
             if (onItems != null) {
                 onItems(resolvedItems)
-                notes += ctx.getString(R.string.data_coach_items_ready, resolvedItems.size)
+                val dishes = resolvedItems.map { it.dishKey }.filter { it.isNotBlank() }.distinct().size
+                notes += if (dishes > 0) ctx.getString(R.string.data_coach_dishes_ready, dishes, resolvedItems.size)
+                else ctx.getString(R.string.data_coach_items_ready, resolvedItems.size)
             } else {
                 // No confirmation UI attached (e.g. background voice log): save the best match directly.
                 Repo.addMatches(ctx, resolvedItems)
@@ -347,7 +361,8 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
         }
         for (m in addTag.findAll(raw)) {
             obj(m.groupValues[1])?.let { j ->
-                val date = j.date()
+                val planned = (j["planned"] as? JsonPrimitive)?.booleanOrNull ?: false
+                val date = j.date(planned)
                 val rawName = (j["desc"].str() ?: j["text"].str() ?: j["name"].str() ?: userText.take(60)).trim()
                 val taggedGrams = j.num("grams", "weight", "weight_g", "amount_g", "portion_g", "quantity_g") ?: 0
                 val fromName = if (taggedGrams <= 0) weightEnd(rawName) else null
@@ -362,7 +377,7 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
                     sodium = j.num("sodium", "sodium_mg", "salt_mg") ?: 0,
                     meal = mealOverride ?: normalizeMeal(j["meal"].str()) ?: suggestedMeal(),
                     grams = (if (taggedGrams > 0) taggedGrams else fromName?.second ?: 0).coerceIn(0, 5000),
-                    planned = (j["planned"] as? JsonPrimitive)?.booleanOrNull ?: false
+                    planned = planned
                 )
                 Repo.addFood(ctx, f)
                 val shown = noteText(f)
@@ -375,20 +390,25 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
             val j = obj(m.groupValues[1])
             val old = j?.get("id").lng().takeIf { it != 0L }?.let { dao.foodById(it) }
             if (j != null && old != null) {
-                val date = if (j["date"] != null) j.date() else LocalDate.parse(old.date)
+                val planned = (j["planned"] as? JsonPrimitive)?.booleanOrNull ?: old.planned
+                val date = if (j["date"] != null) j.date(planned) else LocalDate.parse(old.date)
                 val newGrams = j.num("grams", "weight", "weight_g", "amount_g", "portion_g", "quantity_g")
+                val grams = newGrams?.coerceIn(0, 5000) ?: old.grams
+                // A changed weight rescales the macros proportionally; explicit values in the tag win.
+                val factor = if (old.grams > 0 && newGrams != null && grams != old.grams) grams.toDouble() / old.grams else null
+                fun scaled(v: Int): Int = factor?.let { (v * it).roundToInt().coerceAtLeast(0) } ?: v
                 val n = old.copy(
                     date = date.toString(),
                     text = j["desc"].str() ?: j["text"].str() ?: j["name"].str() ?: old.text,
-                    kcal = j.num("kcal", "calories", "energy_kcal", "energy") ?: old.kcal,
-                    protein = j.num("protein", "proteins", "protein_g") ?: old.protein,
-                    carbs = j.num("carbs", "carbohydrates", "carbs_g", "carbohydrate") ?: old.carbs,
-                    fat = j.num("fat", "fats", "fat_g") ?: old.fat,
-                    fiber = j.num("fiber", "fibre", "fiber_g") ?: old.fiber,
-                    sugar = j.num("sugar", "sugars", "sugar_g") ?: old.sugar,
-                    sodium = j.num("sodium", "sodium_mg", "salt_mg") ?: old.sodium,
-                    grams = newGrams?.coerceIn(0, 5000) ?: old.grams,
-                    planned = (j["planned"] as? JsonPrimitive)?.booleanOrNull ?: old.planned,
+                    kcal = j.num("kcal", "calories", "energy_kcal", "energy") ?: scaled(old.kcal),
+                    protein = j.num("protein", "proteins", "protein_g") ?: scaled(old.protein),
+                    carbs = j.num("carbs", "carbohydrates", "carbs_g", "carbohydrate") ?: scaled(old.carbs),
+                    fat = j.num("fat", "fats", "fat_g") ?: scaled(old.fat),
+                    fiber = j.num("fiber", "fibre", "fiber_g") ?: scaled(old.fiber),
+                    sugar = j.num("sugar", "sugars", "sugar_g") ?: scaled(old.sugar),
+                    sodium = j.num("sodium", "sodium_mg", "salt_mg") ?: scaled(old.sodium),
+                    grams = grams,
+                    planned = planned,
                     meal = normalizeMeal(j["meal"].str()) ?: old.meal
                 )
                 Repo.updateFood(ctx, n)
@@ -406,10 +426,10 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
         }
         for (m in targetTag.findAll(raw)) {
             obj(m.groupValues[1])?.let { j ->
-                j.i("kcal")?.let { tokens.put("t_kcal", it.toLong()) }
-                j.i("protein")?.let { tokens.put("t_protein", it.toLong()) }
-                j.i("carbs")?.let { tokens.put("t_carbs", it.toLong()) }
-                j.i("fat")?.let { tokens.put("t_fat", it.toLong()) }
+                j.i("kcal")?.let { tokens.put("t_kcal", (if (it == 0) 0 else it.coerceIn(800, 6000)).toLong()) }
+                j.i("protein")?.let { tokens.put("t_protein", it.coerceIn(0, 400).toLong()) }
+                j.i("carbs")?.let { tokens.put("t_carbs", it.coerceIn(0, 800).toLong()) }
+                j.i("fat")?.let { tokens.put("t_fat", it.coerceIn(0, 300).toLong()) }
                 j.i("fiber")?.let { tokens.put("t_fiber", it.coerceIn(1, 300).toLong()) }
                 j.i("sugar")?.let { tokens.put("t_sugar", it.coerceIn(1, 500).toLong()) }
                 j.i("sodium")?.let { tokens.put("t_sodium", it.coerceIn(500, 10000).toLong()) }
@@ -438,8 +458,10 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
                 val zone = ZoneId.systemDefault()
                 val date = AiActions.resolveDate(j["date"].str(), today)
                 val start = date.atTime(LocalTime.now().withSecond(0).withNano(0)).atZone(zone).toInstant().toEpochMilli()
+                var workoutId = (1L shl 42) + start + (name.hashCode().toLong() and 0xFF)
+                while (dao.workoutById(workoutId) != null) workoutId += 1 // two identical workouts in one minute stay separate
                 val w = Workout(
-                    id = (1L shl 42) + start + (name.hashCode().toLong() and 0xFF),
+                    id = workoutId,
                     date = date.toString(), startTs = start, name = name.take(80), type = j["type"].str() ?: "Workout",
                     durationMin = (j["durationMin"].dbl()?.roundToInt() ?: 0).coerceIn(0, 600),
                     distanceKm = 0.0, kcal = (j["kcal"].dbl() ?: 0.0).coerceIn(0.0, 5000.0), avgHr = 0.0,
@@ -496,7 +518,8 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
             }
             reply = reply.replace(m.value, "")
         }
-        reply = reply.trim()
+        // Remove complete leftover tags and any unfinished tag at the end so raw syntax never reaches the chat.
+        reply = stripTags(reply).trim()
         return if (notes.isEmpty()) reply else reply + "\n\n" + notes.joinToString("\n")
     }
 
@@ -514,6 +537,10 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
                 ctx.getString(R.string.data_ai_timeout)
             m.contains("empty answer", true) || m.contains("no answer", true) ->
                 ctx.getString(R.string.data_ai_empty_answer)
+            m.contains("Could not read the photo", true) -> ctx.getString(R.string.data_could_not_read_photo)
+            m.contains("nutrition values", true) || m.contains("label has no calories", true) ->
+                ctx.getString(R.string.data_ai_no_label_values)
+            m.contains("returned no recipe", true) -> ctx.getString(R.string.data_ai_no_recipe)
             m.startsWith("HTTP 400") -> ctx.getString(R.string.data_ai_rejected, m.take(140))
             m.startsWith("HTTP 408") -> ctx.getString(R.string.data_ai_timed_out)
             else -> ctx.getString(R.string.data_ai_generic, m.take(160))
@@ -544,8 +571,8 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
     private suspend fun completionStream(payload: JsonObject, onDelta: (String) -> Unit): String {
         if (!Net.isOnline(ctx)) throw UnknownHostException("offline")
         val body = buildJsonObject { payload.forEach { (k, v) -> put(k, v) }; put("stream", true) }
-        val req = Request.Builder().url(AiConfig.read(ctx).baseUrl.trimEnd('/') + "/chat/completions")
-            .header("Authorization", "Bearer ${AiConfig.read(ctx).apiKey}")
+        val req = Request.Builder().url(cfg().baseUrl.trimEnd('/') + "/chat/completions")
+            .header("Authorization", "Bearer ${cfg().apiKey}")
             .header("Accept", "text/event-stream")
             .post(body.toString().toRequestBody("application/json".toMediaType())).build()
         val call = Http.client.newCall(req)
@@ -594,20 +621,24 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
         threadId: Long, context: String, meal: String?, style: String, onDelta: ((String) -> Unit)? = null,
         dateOverride: String? = null, onItems: ((List<FoodMatch>) -> Unit)? = null
     ): String? {
-        if (AiConfig.read(ctx).apiKey.isBlank()) {
+        if (cfg().apiKey.isBlank()) {
             storeError(threadId, context, ctx.getString(R.string.data_ai_no_key_short))
             return null
         }
         return try {
             val all = dao.recentChat(threadId, 100).reversed().filter { !it.content.startsWith("\u26A0\uFE0F") }
             val memoryKey = "thread_mem_$threadId"
-            var memory = tokens.str(memoryKey)
+            var memory: String? = null
             val history = if (all.size > 24) {
                 // Older messages are folded into a compact memory so the model stays within context.
                 memory = summarize(all.dropLast(16))
                 tokens.put(memoryKey, memory)
                 all.takeLast(16)
-            } else all
+            } else {
+                // Short threads use the full history; drop memory left over from edited or deleted messages.
+                tokens.put(memoryKey, "")
+                all
+            }
             val last = history.lastOrNull()
             val attachmentPath = if (last != null && last.role == "user") last.imagePath else null
             val image = if (attachmentPath != null && FileUtil.isImagePath(attachmentPath)) ImageUtil.fileBase64(attachmentPath) else null
@@ -615,7 +646,7 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
             val docText = if (attachmentPath != null && !FileUtil.isImagePath(attachmentPath)) FileUtil.readText(attachmentPath) else null
             val overrideDate = dateOverride
             val payload = buildJsonObject {
-                put("model", AiConfig.read(ctx).model)
+                put("model", cfg().model)
                 put("temperature", 0.4)
                 put("messages", buildJsonArray {
                     add(buildJsonObject {
@@ -667,7 +698,9 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
             } catch (e: IOException) {
                 currentCoroutineContext().ensureActive() // Stop pressed: do not fall back
                 val msg = e.message.orEmpty()
-                if (msg.startsWith("HTTP 401") || msg.startsWith("HTTP 403") || msg.startsWith("HTTP 429")) throw e
+                if (msg.startsWith("HTTP 401") || msg.startsWith("HTTP 403") || msg.startsWith("HTTP 429") ||
+                    e is java.net.SocketTimeoutException || e is java.io.InterruptedIOException
+                ) throw e
                 completion(payload) // endpoint without SSE support
             }
             val defaultDate = runCatching { LocalDate.parse(overrideDate.orEmpty()) }.getOrNull() ?: LocalDate.now()
@@ -694,9 +727,9 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
 
     /** Short "daily briefing" for the Today tab. Not stored in any chat thread. */
     suspend fun briefing(): String {
-        check(AiConfig.read(ctx).apiKey.isNotBlank()) { "No AI_API_KEY set in local.properties" }
+        check(cfg().apiKey.isNotBlank()) { "No AI_API_KEY set in local.properties" }
         val payload = buildJsonObject {
-            put("model", AiConfig.read(ctx).model)
+            put("model", cfg().model)
             put("temperature", 0.5)
             put("messages", buildJsonArray {
                 add(buildJsonObject { put("role", "system"); put("content", buildSystemPrompt("general", null, actions = false)) })
@@ -716,9 +749,9 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
 
     /** Structured monthly report over the last 30 days. Not stored in a chat thread; callers save it to reports. */
     suspend fun monthlyReport(): String {
-        check(AiConfig.read(ctx).apiKey.isNotBlank()) { "No AI_API_KEY set in local.properties" }
+        check(cfg().apiKey.isNotBlank()) { "No AI_API_KEY set in local.properties" }
         val payload = buildJsonObject {
-            put("model", AiConfig.read(ctx).model)
+            put("model", cfg().model)
             put("temperature", 0.4)
             put("messages", buildJsonArray {
                 add(buildJsonObject { put("role", "system"); put("content", buildSystemPrompt("general", null, actions = false)) })
@@ -739,9 +772,9 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
 
     /** Structured report over the last 7 days (sleep, training, nutrition, water). Not stored in a chat thread. */
     suspend fun weeklyReport(): String {
-        check(AiConfig.read(ctx).apiKey.isNotBlank()) { "No AI_API_KEY set in local.properties" }
+        check(cfg().apiKey.isNotBlank()) { "No AI_API_KEY set in local.properties" }
         val payload = buildJsonObject {
-            put("model", AiConfig.read(ctx).model)
+            put("model", cfg().model)
             put("temperature", 0.4)
             put("messages", buildJsonArray {
                 add(buildJsonObject { put("role", "system"); put("content", buildSystemPrompt("general", null, actions = false)) })
@@ -773,10 +806,10 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
      * Tolerant to field name variants the model may use (carbohydrates, fat_g, serving, ...).
      */
     suspend fun readLabel(imagePath: String): Product {
-        check(AiConfig.read(ctx).apiKey.isNotBlank()) { "No AI_API_KEY set in local.properties" }
+        check(cfg().apiKey.isNotBlank()) { "No AI_API_KEY set in local.properties" }
         val image = ImageUtil.fileBase64(imagePath) ?: error("Could not read the photo")
         val payload = buildJsonObject {
-            put("model", AiConfig.read(ctx).model)
+            put("model", cfg().model)
             put("temperature", 0.0)
             put("messages", buildJsonArray {
                 add(buildJsonObject {
@@ -832,10 +865,10 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
 
     /** Turns a recipe text or web page into per-serving nutrition values (estimates when missing). */
     suspend fun recipeFromText(input: String): RecipeDraft {
-        check(AiConfig.read(ctx).apiKey.isNotBlank()) { "No AI_API_KEY set in local.properties" }
+        check(cfg().apiKey.isNotBlank()) { "No AI_API_KEY set in local.properties" }
         val src = input.trim().take(14_000)
         val payload = buildJsonObject {
-            put("model", AiConfig.read(ctx).model)
+            put("model", cfg().model)
             put("temperature", 0.2)
             put("messages", buildJsonArray {
                 add(buildJsonObject {
@@ -870,9 +903,9 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
 
     /** Small test request to check the key, endpoint and model from the settings. */
     suspend fun testConnection(): String {
-        check(AiConfig.read(ctx).apiKey.isNotBlank()) { "AI_API_KEY is not set" }
+        check(cfg().apiKey.isNotBlank()) { "AI_API_KEY is not set" }
         val payload = buildJsonObject {
-            put("model", AiConfig.read(ctx).model)
+            put("model", cfg().model)
             put("temperature", 0.0)
             put("messages", buildJsonArray {
                 add(buildJsonObject { put("role", "user"); put("content", "Reply with the single word OK.") })

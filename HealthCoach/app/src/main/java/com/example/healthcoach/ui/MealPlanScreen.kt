@@ -63,6 +63,8 @@ fun MealPlanScreen(vm: MainViewModel, onBack: () -> Unit) {
     var tab by rememberSaveable { mutableStateOf(0) }
     var selectedDay by rememberSaveable { mutableStateOf(LocalDate.now().toString()) }
     var addFor by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var confirmClear by remember { mutableStateOf(false) }
+    var servingsFor by remember { mutableStateOf<PlanEntry?>(null) }
     val today = LocalDate.now()
     val weekDays = remember(weekStart) { (0..6).map { weekStart.plusDays(it.toLong()) } }
     // When switching weeks keep a day inside the shown week selected.
@@ -154,6 +156,37 @@ fun MealPlanScreen(vm: MainViewModel, onBack: () -> Unit) {
                         }
                     }
                 }
+                item {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = { vm.copyPreviousPlanWeek() }, Modifier.weight(1f),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
+                        ) { Text(stringResource(R.string.plan_copy_prev), fontSize = 11.5.sp, maxLines = 2) }
+                        OutlinedButton(
+                            onClick = { confirmClear = true }, Modifier.weight(1f),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
+                        ) { Text(stringResource(R.string.plan_clear_week), fontSize = 11.5.sp, maxLines = 2) }
+                    }
+                }
+                item {
+                    val weekK = entries.sumOf { it.kcal } / 7
+                    val weekP = entries.sumOf { it.protein } / 7
+                    val weekC = entries.sumOf { it.carbs } / 7
+                    val weekF = entries.sumOf { it.fat } / 7
+                    val daySum = entries.filter { it.date == selectedDay }
+                    Surface(shape = RoundedCornerShape(12.dp), color = Surf2.copy(alpha = 0.45f)) {
+                        Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(stringResource(R.string.plan_week_totals, weekK, weekP, weekC, weekF), color = Muted, fontSize = 11.sp)
+                            if (daySum.isNotEmpty()) Text(
+                                stringResource(
+                                    R.string.plan_week_totals_day, daySum.sumOf { it.kcal }, daySum.sumOf { it.protein },
+                                    daySum.sumOf { it.carbs }, daySum.sumOf { it.fat }
+                                ),
+                                color = TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Medium
+                            )
+                        }
+                    }
+                }
                 val day = LocalDate.parse(selectedDay)
                 val dayEntries = entries.filter { it.date == selectedDay }
                 if (dayEntries.isEmpty()) item {
@@ -164,7 +197,7 @@ fun MealPlanScreen(vm: MainViewModel, onBack: () -> Unit) {
                 items(listOf("breakfast", "lunch", "dinner", "snack")) { meal ->
                     MealSection(
                         vm = vm, date = day, meal = meal, entries = dayEntries.filter { it.meal == meal },
-                        onAdd = { addFor = selectedDay to meal }
+                        onAdd = { addFor = selectedDay to meal }, onEditServings = { servingsFor = it }
                     )
                 }
                 item { Spacer(Modifier.height(24.dp)) }
@@ -194,11 +227,49 @@ fun MealPlanScreen(vm: MainViewModel, onBack: () -> Unit) {
     addFor?.let { (dateStr, meal) ->
         AddPlanDialog(vm, LocalDate.parse(dateStr), meal, recipes, custom) { addFor = null }
     }
+    if (confirmClear) {
+        AlertDialog(
+            onDismissRequest = { confirmClear = false },
+            title = { Text(stringResource(R.string.plan_clear_confirm_title)) },
+            text = { Text(stringResource(R.string.plan_clear_confirm_text)) },
+            confirmButton = {
+                TextButton(onClick = { confirmClear = false; vm.clearPlanWeek() }) {
+                    Text(stringResource(R.string.plan_clear_week), color = Warn)
+                }
+            },
+            dismissButton = { TextButton(onClick = { confirmClear = false }) { Text(stringResource(R.string.common_cancel)) } }
+        )
+    }
+    servingsFor?.let { p ->
+        AlertDialog(
+            onDismissRequest = { servingsFor = null },
+            title = { Text(stringResource(R.string.plan_servings_pick_title, p.name), maxLines = 2, overflow = TextOverflow.Ellipsis) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(0.5, 1.0, 1.5, 2.0, 3.0).chunked(3).forEach { row ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            row.forEach { v ->
+                                FilterChip(
+                                    selected = p.servingsX100 == (v * 100).toInt(),
+                                    onClick = { vm.updatePlanServings(p, v); servingsFor = null },
+                                    label = { Text(com.example.healthcoach.data.servingsLabel((v * 100).toInt())) }
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { servingsFor = null }) { Text(stringResource(R.string.common_cancel)) } }
+        )
+    }
     }
 }
 
 @Composable
-private fun MealSection(vm: MainViewModel, date: LocalDate, meal: String, entries: List<PlanEntry>, onAdd: () -> Unit) {
+private fun MealSection(
+    vm: MainViewModel, date: LocalDate, meal: String, entries: List<PlanEntry>, onAdd: () -> Unit,
+    onEditServings: (PlanEntry) -> Unit = {}
+) {
     val accent = when (meal) {
         "breakfast" -> Orange
         "lunch" -> Green
@@ -220,13 +291,12 @@ private fun MealSection(vm: MainViewModel, date: LocalDate, meal: String, entrie
                         "${p.kcal} kcal · P ${p.protein} · C ${p.carbs} · F ${p.fat}",
                         color = Muted, fontSize = 11.sp
                     )
-                    if (p.servingsX100 != 100) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(
-                                stringResource(R.string.plan_servings, com.example.healthcoach.data.servingsLabel(p.servingsX100)),
-                                color = accent, fontSize = 11.sp, fontWeight = FontWeight.Medium
-                            )
-                        }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            stringResource(R.string.plan_edit_portions, com.example.healthcoach.data.servingsLabel(p.servingsX100)),
+                            color = accent, fontSize = 11.sp, fontWeight = FontWeight.Medium,
+                            modifier = Modifier.clickable { onEditServings(p) }
+                        )
                     }
                 }
                 IconButton(onClick = { vm.planEntryEaten(p) }, modifier = Modifier.size(36.dp)) {
@@ -315,6 +385,11 @@ private fun ShoppingTab(vm: MainViewModel, shopping: List<ShoppingItem>, onShare
                 if (shopping.any { it.done }) {
                     TextButton(onClick = { vm.clearDoneShopping() }, Modifier.weight(1f)) {
                         Text(stringResource(R.string.shop_clear_done), fontSize = 12.sp, maxLines = 1)
+                    }
+                }
+                if (shopping.any { it.fromPlan }) {
+                    TextButton(onClick = { vm.clearPlanShopping() }, Modifier.weight(1f)) {
+                        Text(stringResource(R.string.shop_clear_planned), fontSize = 12.sp, maxLines = 1)
                     }
                 }
                 Button(onClick = onShare, Modifier.weight(1f)) {

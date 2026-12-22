@@ -46,7 +46,15 @@ fun BackupCard(vm: MainViewModel) {
     var pwInput by remember { mutableStateOf("") }
     var restorePw by remember { mutableStateOf("") }
     var showPwDialog by remember { mutableStateOf(false) }
-    LaunchedEffect(needsPw) { if (needsPw) { restorePw = ""; showPwDialog = true } }
+    var pwSubmitted by remember { mutableStateOf(false) }
+    var pwWrong by remember { mutableStateOf(false) }
+    LaunchedEffect(needsPw) {
+        if (needsPw) {
+            if (pwSubmitted) pwWrong = true
+            restorePw = ""
+            showPwDialog = true
+        }
+    }
     val folderLabel = folder?.takeIf { it.isNotBlank() }?.let { AutoBackup.folderName(ctx) ?: it }
     val stale = lastMs == 0L || System.currentTimeMillis() - lastMs > 7L * 86_400_000L
 
@@ -118,7 +126,14 @@ fun BackupCard(vm: MainViewModel) {
             Text(stringResource(R.string.set_backup_now_zip))
         }
         OutlinedButton(
-            onClick = { restore.launch(arrayOf("application/zip", "application/json", "application/octet-stream", "text/plain")) },
+            onClick = {
+                restore.launch(
+                    arrayOf(
+                        "application/zip", "application/x-zip-compressed", "application/x-zip",
+                        "application/json", "application/octet-stream", "text/plain"
+                    )
+                )
+            },
             Modifier.fillMaxWidth()
         ) { Text(stringResource(R.string.set_restore_from)) }
 
@@ -179,13 +194,16 @@ fun BackupCard(vm: MainViewModel) {
     }
     if (showPwDialog) {
         AlertDialog(
-            onDismissRequest = { showPwDialog = false; restorePw = ""; vm.cancelRestorePassword() },
+            onDismissRequest = {
+                showPwDialog = false; restorePw = ""; pwSubmitted = false; pwWrong = false; vm.cancelRestorePassword()
+            },
             title = { Text(stringResource(R.string.set_backup_pw_dialog_title)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(stringResource(R.string.set_backup_pw_dialog_note), fontSize = 13.sp)
+                    if (pwWrong) Text(stringResource(R.string.set_backup_pw_dialog_wrong), color = Warn, fontSize = 12.sp)
                     OutlinedTextField(
-                        restorePw, { restorePw = it.take(80) }, Modifier.fillMaxWidth(), singleLine = true,
+                        restorePw, { restorePw = it.take(80); pwWrong = false }, Modifier.fillMaxWidth(), singleLine = true,
                         label = { Text(stringResource(R.string.set_backup_pw_label), maxLines = 1) },
                         visualTransformation = PasswordVisualTransformation(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password)
@@ -196,14 +214,17 @@ fun BackupCard(vm: MainViewModel) {
                 TextButton(
                     onClick = {
                         val p = restorePw
-                        showPwDialog = false; restorePw = ""
+                        // Keep the dialog state until the VM answers: a wrong password re-opens it with a hint.
+                        showPwDialog = false; restorePw = ""; pwSubmitted = true
                         vm.submitRestorePassword(p)
                     },
                     enabled = restorePw.isNotBlank()
                 ) { Text(stringResource(R.string.common_ok)) }
             },
             dismissButton = {
-                TextButton(onClick = { showPwDialog = false; restorePw = ""; vm.cancelRestorePassword() }) {
+                TextButton(onClick = {
+                    showPwDialog = false; restorePw = ""; pwSubmitted = false; pwWrong = false; vm.cancelRestorePassword()
+                }) {
                     Text(stringResource(R.string.common_cancel))
                 }
             }
@@ -216,7 +237,7 @@ fun BackupCard(vm: MainViewModel) {
 fun WipeCard(vm: MainViewModel) {
     var confirm by remember { mutableStateOf(false) }
     AppCard(stringResource(R.string.set_wipe_title), Warn) {
-        Text(stringResource(R.string.set_wipe_note), color = Muted, fontSize = 12.sp)
+        Text(stringResource(R.string.set_wipe_note_full), color = Muted, fontSize = 12.sp)
         OutlinedButton(onClick = { confirm = true }, Modifier.fillMaxWidth()) {
             Text(stringResource(R.string.set_wipe_button), color = Warn)
         }
@@ -225,7 +246,7 @@ fun WipeCard(vm: MainViewModel) {
         AlertDialog(
             onDismissRequest = { confirm = false },
             title = { Text(stringResource(R.string.set_wipe_confirm)) },
-            text = { Text(stringResource(R.string.set_wipe_confirm_note)) },
+            text = { Text(stringResource(R.string.set_wipe_confirm_note_full)) },
             confirmButton = {
                 TextButton(onClick = { vm.wipeAllData(); confirm = false }) {
                     Text(stringResource(R.string.set_wipe_yes), color = Warn)

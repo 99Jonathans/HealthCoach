@@ -9,6 +9,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -16,6 +17,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FitnessCenter
@@ -36,6 +38,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -91,6 +94,7 @@ fun TrainingScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: (
     var editWorkout by remember { mutableStateOf<Workout?>(null) }
     var routinePrefill by remember { mutableStateOf<Routine?>(null) }
     var showNewRoutine by remember { mutableStateOf(false) }
+    var editRoutine by remember { mutableStateOf<Routine?>(null) }
     var showLive by remember { mutableStateOf(false) }
     var liveRoutine by remember { mutableStateOf<Routine?>(null) }
     var query by remember { mutableStateOf("") }
@@ -214,22 +218,31 @@ fun TrainingScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: (
                             Text(stringResource(R.string.train_routines_empty), color = Muted, fontSize = 13.sp)
                         }
                         routines.forEach { r ->
+                            val exCount = r.items.lines().count { it.isNotBlank() }
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
                                     Text(r.name, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1)
-                                    Text(stringResource(R.string.train_exercises_count, r.items.lines().count { it.isNotBlank() }), color = Muted, fontSize = 12.sp)
+                                    Text(pluralStringResource(R.plurals.train_exercises_count, exCount, exCount), color = Muted, fontSize = 12.sp)
                                 }
                                 TextButton(onClick = { liveRoutine = r; showLive = true }, contentPadding = PaddingValues(horizontal = 6.dp)) {
                                     Text(stringResource(R.string.live_start), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                 }
-                                TextButton(onClick = { routinePrefill = r }) { Text(stringResource(R.string.train_start)) }
+                                TextButton(onClick = { routinePrefill = r }, contentPadding = PaddingValues(horizontal = 6.dp)) {
+                                    Text(stringResource(R.string.train_start), fontSize = 12.sp)
+                                }
+                                IconButton(onClick = { editRoutine = r }, modifier = Modifier.size(40.dp)) {
+                                    Icon(Icons.Filled.Edit, stringResource(R.string.train_edit_routine), tint = Muted, modifier = Modifier.size(20.dp))
+                                }
+                                IconButton(onClick = { vm.duplicateRoutine(r) }, modifier = Modifier.size(40.dp)) {
+                                    Icon(Icons.Filled.ContentCopy, stringResource(R.string.train_copy_routine), tint = Muted, modifier = Modifier.size(18.dp))
+                                }
                                 IconButton(onClick = {
                                     vm.deleteRoutine(r)
                                     scope.launch {
                                         if (snackbar.showSnackbar(ctx.getString(R.string.train_deleted_routine, r.name), actionLabel = ctx.getString(R.string.common_undo), duration = SnackbarDuration.Short) == SnackbarResult.ActionPerformed)
                                             vm.restoreRoutine(r)
                                     }
-                                }) { Icon(Icons.Filled.Delete, stringResource(R.string.train_delete_routine), tint = Muted) }
+                                }, modifier = Modifier.size(40.dp)) { Icon(Icons.Filled.Delete, stringResource(R.string.train_delete_routine), tint = Muted, modifier = Modifier.size(20.dp)) }
                             }
                         }
                     }
@@ -276,7 +289,7 @@ fun TrainingScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: (
                             Stat(stringResource(R.string.train_stat_time), stringResource(R.string.train_min, minutesOf(cur)))
                             Stat(stringResource(R.string.train_stat_volume), if (volumeOf(cur) > 0) "%,d $unit".format(volumeOf(cur)) else "\u2014")
                         }
-                        Text(stringResource(R.string.train_week_goal, summary.weekSessions, workoutGoal), color = Muted, fontSize = 12.sp)
+                        Text(pluralStringResource(R.plurals.train_week_goal, summary.weekSessions, summary.weekSessions, workoutGoal), color = Muted, fontSize = 12.sp)
                         LinearProgressIndicator(
                             progress = { if (workoutGoal > 0) (summary.weekSessions.toFloat() / workoutGoal).coerceIn(0f, 1f) else 0f },
                             modifier = Modifier.fillMaxWidth().height(6.dp), color = Orange,
@@ -299,7 +312,10 @@ fun TrainingScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: (
                             Stat(stringResource(R.string.train_stat_energy), if (summary.totalKcal > 0) "%,d kcal".format(summary.totalKcal) else "\u2014")
                         }
                         Text(
-                            stringResource(R.string.train_month_value, summary.thisMonthSessions, ctx.getString(R.string.train_min, summary.thisMonthMinutes)),
+                            pluralStringResource(
+                                R.plurals.train_month_value, summary.thisMonthSessions,
+                                summary.thisMonthSessions, ctx.getString(R.string.train_min, summary.thisMonthMinutes)
+                            ),
                             color = Muted, fontSize = 12.sp
                         )
                         if (summary.totalDistanceKm > 0) Text(stringResource(R.string.train_stat_distance, "%.1f km".format(summary.totalDistanceKm)), color = Muted, fontSize = 12.sp)
@@ -311,6 +327,7 @@ fun TrainingScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: (
                     }
                 }
                 item { ExerciseCard(progress, unit) { openEx = it } }
+                item { RecordsCard(progress, unit) { openEx = it } }
                 if (shownByWeek.isEmpty()) item {
                     Text(stringResource(R.string.train_no_match), color = Muted, fontSize = 13.sp)
                 }
@@ -352,26 +369,31 @@ fun TrainingScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: (
         )
     }
 
-    if (showLog) LogWorkoutDialog(onDismiss = { showLog = false }) { n, m, k, notes, ago -> vm.logWorkout(n, m, k, notes, ago) }
+    if (showLog) LogWorkoutDialog(onDismiss = { showLog = false }) { n, m, k, notes, ago, dist -> vm.logWorkout(n, m, k, notes, ago, dist) }
     routinePrefill?.let { r ->
         LogWorkoutDialog(
             onDismiss = { routinePrefill = null }, prefillName = r.name, prefillNotes = r.items
-        ) { n, m, k, notes, ago -> vm.logWorkout(n, m, k, notes, ago) }
+        ) { n, m, k, notes, ago, dist -> vm.logWorkout(n, m, k, notes, ago, dist) }
     }
     editWorkout?.let { w ->
         LogWorkoutDialog(
             onDismiss = { editWorkout = null }, initial = w, prefillName = w.name, prefillNotes = w.description
-        ) { n, m, k, notes, _ ->
-            vm.updateWorkout(w.copy(name = n, durationMin = m, kcal = k.toDouble(), description = notes))
+        ) { n, m, k, notes, _, dist ->
+            vm.updateWorkout(w.copy(name = n, durationMin = m, kcal = k.toDouble(), description = notes, distanceKm = dist))
         }
     }
     if (showNewRoutine) RoutineDialog(onDismiss = { showNewRoutine = false }, knownExercises = knownExercises) { name, items -> vm.saveRoutine(name, items) }
+    editRoutine?.let { r ->
+        RoutineDialog(onDismiss = { editRoutine = null }, knownExercises = knownExercises, initial = r) { name, items ->
+            vm.updateRoutine(r, name, items)
+        }
+    }
     if (showLive) {
         val r = liveRoutine
         LiveWorkoutDialog(
             vm, onDismiss = { showLive = false },
             prefillName = r?.name.orEmpty(), prefillItems = r?.items.orEmpty(),
-            knownExercises = knownExercises, onRest = { startRest(it) }
+            knownExercises = knownExercises, progress = progress.exercises, onRest = { startRest(it) }
         )
     }
     openEx?.let { ExerciseDialog(it, unit) { openEx = null } }
@@ -433,97 +455,121 @@ private fun WorkoutCard(
     }
 }
 
+/** Removes all complete "RPE n" tokens from a note so saving never appends a duplicate. */
+private fun stripRpeTokens(text: String): String =
+    text.split(';', '\n').map { it.trim() }
+        .filter { it.isNotEmpty() && !Regex("""^RPE\s*\d{1,2}$""", RegexOption.IGNORE_CASE).matches(it) }
+        .joinToString("; ")
+
 @Composable
 private fun LogWorkoutDialog(
     onDismiss: () -> Unit, initial: Workout? = null, prefillName: String = "", prefillNotes: String = "",
-    onSave: (String, Int, Int, String, Int) -> Unit
+    onSave: (String, Int, Int, String, Int, Double) -> Unit
 ) {
+    val rpeRegex = remember { Regex("""\bRPE\s*(\d{1,2})\b""", RegexOption.IGNORE_CASE) }
+    // Prefill the RPE field from an existing "RPE n" token instead of adding a second one on save.
+    val initialRpe = remember(initial?.id) {
+        rpeRegex.findAll(if (initial != null) initial.description else prefillNotes)
+            .mapNotNull { it.groupValues[1].toIntOrNull()?.takeIf { v -> v in 1..10 } }
+            .lastOrNull()?.toString().orEmpty()
+    }
     var name by remember { mutableStateOf(if (initial != null) initial.name else prefillName) }
     var minutes by remember { mutableStateOf(initial?.durationMin?.takeIf { it > 0 }?.toString() ?: "") }
     var kcal by remember { mutableStateOf(initial?.kcal?.takeIf { it > 0 }?.roundToInt()?.toString() ?: "") }
-    var notes by remember { mutableStateOf(if (initial != null) initial.description else prefillNotes) }
-    var rpe by remember { mutableStateOf("") }
+    var rpe by remember { mutableStateOf(initialRpe) }
+    var distance by remember {
+        mutableStateOf(
+            initial?.distanceKm?.takeIf { it > 0 }?.let { v ->
+                if (v % 1.0 == 0.0) v.toInt().toString() else String.format(java.util.Locale.US, "%.1f", v)
+            } ?: ""
+        )
+    }
+    var notes by remember { mutableStateOf(if (initial != null) stripRpeTokens(initial.description) else prefillNotes) }
     var daysAgo by remember {
         mutableStateOf(
             if (initial != null) runCatching { java.time.temporal.ChronoUnit.DAYS.between(LocalDate.parse(initial.date), LocalDate.now()).toInt() }.getOrDefault(0) else 0
         )
     }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(if (initial != null) R.string.train_edit_workout else R.string.train_log_workout)) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (initial == null) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        FilterChip(selected = daysAgo == 0, onClick = { daysAgo = 0 }, label = { Text(stringResource(R.string.train_today)) })
-                        FilterChip(selected = daysAgo == 1, onClick = { daysAgo = 1 }, label = { Text(stringResource(R.string.train_yesterday)) })
-                        FilterChip(selected = daysAgo == 2, onClick = { daysAgo = 2 }, label = { Text(stringResource(R.string.train_days_ago_2)) })
-                    }
-                } else {
-                    Text(stringResource(R.string.train_date_source, LocalDate.parse(initial.date).format(DAY_FMT), sourceLabel(initial.source)), color = Muted, fontSize = 12.sp)
-                }
-                OutlinedTextField(name, { name = it.take(60) }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.train_name_hint)) }, singleLine = true)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    NumField(stringResource(R.string.train_minutes), minutes, Modifier.weight(1f)) { minutes = it }
-                    NumField(stringResource(R.string.train_calories), kcal, Modifier.weight(1f)) { kcal = it }
-                    NumField(stringResource(R.string.train_rpe_opt), rpe, Modifier.weight(1f)) { rpe = it }
-                }
-                OutlinedTextField(
-                    notes, { notes = it.take(1000) }, Modifier.fillMaxWidth(), minLines = 3,
-                    label = { Text(stringResource(R.string.train_exercises_hint)) },
-                    placeholder = { Text(stringResource(R.string.train_exercises_placeholder)) }
-                )
+    AppSheet(
+        title = stringResource(if (initial != null) R.string.train_edit_workout else R.string.train_log_workout),
+        onDismiss = onDismiss,
+        confirmEnabled = name.isNotBlank(),
+        onConfirm = {
+            val base = stripRpeTokens(notes)
+            val rpeVal = rpe.toIntOrNull()?.takeIf { it in 1..10 }
+            val fullNotes = base.trim().let { b ->
+                if (rpeVal != null) (if (b.isBlank()) "RPE $rpeVal" else "$b; RPE $rpeVal") else b
             }
-        },
-        confirmButton = {
-            TextButton(
-                enabled = name.isNotBlank() && minutes.isNotEmpty(),
-                onClick = {
-                    val rpeVal = rpe.toIntOrNull()?.takeIf { it in 1..10 }
-                    val fullNotes = notes.trim().let { base ->
-                        if (rpeVal != null) (if (base.isBlank()) "RPE $rpeVal" else "$base; RPE $rpeVal") else base
-                    }
-                    onSave(name.trim(), minutes.toIntOrNull() ?: 0, kcal.toIntOrNull() ?: 0, fullNotes, daysAgo)
-                    onDismiss()
-                }
-            ) { Text(stringResource(R.string.common_save)) }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_cancel)) } }
-    )
+            val dist = distance.trim().replace(',', '.').toDoubleOrNull()?.coerceIn(0.0, 1000.0) ?: 0.0
+            onSave(name.trim(), minutes.toIntOrNull() ?: 0, kcal.toIntOrNull() ?: 0, fullNotes, daysAgo, dist)
+        }
+    ) {
+        if (initial == null) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FilterChip(selected = daysAgo == 0, onClick = { daysAgo = 0 }, label = { Text(stringResource(R.string.train_today)) })
+                FilterChip(selected = daysAgo == 1, onClick = { daysAgo = 1 }, label = { Text(stringResource(R.string.train_yesterday)) })
+                FilterChip(selected = daysAgo == 2, onClick = { daysAgo = 2 }, label = { Text(stringResource(R.string.train_days_ago_2)) })
+            }
+        } else {
+            Text(stringResource(R.string.train_date_source, LocalDate.parse(initial.date).format(DAY_FMT), sourceLabel(initial.source)), color = Muted, fontSize = 12.sp)
+        }
+        OutlinedTextField(name, { name = it.take(60) }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.train_name_hint)) }, singleLine = true)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            NumField(stringResource(R.string.train_minutes), minutes, Modifier.weight(1f)) { minutes = it }
+            NumField(stringResource(R.string.train_calories), kcal, Modifier.weight(1f)) { kcal = it }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(
+                distance, { v -> distance = v.filter { c -> c.isDigit() || c == '.' || c == ',' }.take(6) },
+                Modifier.weight(1f), singleLine = true,
+                label = { Text(stringResource(R.string.train_distance_km), maxLines = 1, fontSize = 12.sp) },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
+            )
+            OutlinedTextField(
+                rpe, { v -> rpe = v.filter(Char::isDigit).take(2) },
+                Modifier.weight(1f), singleLine = true,
+                label = { Text(stringResource(R.string.train_rpe_opt), maxLines = 1, fontSize = 12.sp) },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+            )
+        }
+        OutlinedTextField(
+            notes, { notes = it.take(1000) }, Modifier.fillMaxWidth(), minLines = 4,
+            label = { Text(stringResource(R.string.train_exercises_hint)) },
+            placeholder = { Text(stringResource(R.string.train_exercises_placeholder)) }
+        )
+    }
 }
 
 @Composable
-private fun RoutineDialog(onDismiss: () -> Unit, knownExercises: List<String> = emptyList(), onSave: (String, String) -> Unit) {
-    var name by remember { mutableStateOf("") }
-    var items by remember { mutableStateOf("") }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.train_new_routine)) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(name, { name = it.take(60) }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.train_routine_name)) }, singleLine = true)
-                OutlinedTextField(
-                    items, { items = it.take(1000) }, Modifier.fillMaxWidth(), minLines = 5,
-                    label = { Text(stringResource(R.string.train_routine_items)) },
-                    placeholder = { Text(stringResource(R.string.train_routine_placeholder)) }
-                )
-                if (knownExercises.isNotEmpty()) {
-                    Text(stringResource(R.string.live_suggestions), color = Muted, fontSize = 11.sp)
-                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        knownExercises.take(10).forEach { n ->
-                            AssistChip(
-                                onClick = { items = (if (items.isBlank()) "" else items.trimEnd() + "\n") + n + ": " },
-                                label = { Text(n, fontSize = 12.sp) }
-                            )
-                        }
-                    }
+private fun RoutineDialog(
+    onDismiss: () -> Unit, knownExercises: List<String> = emptyList(), initial: Routine? = null,
+    onSave: (String, String) -> Unit
+) {
+    var name by remember { mutableStateOf(initial?.name.orEmpty()) }
+    var items by remember { mutableStateOf(initial?.items.orEmpty()) }
+    AppSheet(
+        title = stringResource(if (initial != null) R.string.train_edit_routine else R.string.train_new_routine),
+        onDismiss = onDismiss,
+        confirmEnabled = name.isNotBlank() && items.isNotBlank(),
+        onConfirm = { onSave(name.trim(), items) }
+    ) {
+        OutlinedTextField(name, { name = it.take(60) }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.train_routine_name)) }, singleLine = true)
+        OutlinedTextField(
+            items, { items = it.take(1000) }, Modifier.fillMaxWidth(), minLines = 5,
+            label = { Text(stringResource(R.string.train_routine_items)) },
+            placeholder = { Text(stringResource(R.string.train_routine_placeholder)) }
+        )
+        if (knownExercises.isNotEmpty()) {
+            Text(stringResource(R.string.live_suggestions), color = Muted, fontSize = 11.sp)
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                knownExercises.take(10).forEach { n ->
+                    AssistChip(
+                        onClick = { items = (if (items.isBlank()) "" else items.trimEnd() + "\n") + n + ": " },
+                        label = { Text(n, fontSize = 12.sp) }
+                    )
                 }
-                Text(stringResource(R.string.train_routine_hint), color = Muted, fontSize = 11.sp)
             }
-        },
-        confirmButton = {
-            TextButton(enabled = name.isNotBlank() && items.isNotBlank(), onClick = { onSave(name.trim(), items); onDismiss() }) { Text(stringResource(R.string.common_save)) }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_cancel)) } }
-    )
+        }
+        Text(stringResource(R.string.train_routine_hint), color = Muted, fontSize = 11.sp)
+    }
 }

@@ -1,7 +1,13 @@
 package com.example.healthcoach.ui
 
 import android.Manifest
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.CameraSelector
@@ -15,6 +21,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
@@ -27,6 +34,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.example.healthcoach.R
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.text.style.TextAlign
+import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.google.mlkit.vision.barcode.BarcodeScannerOptions
@@ -41,13 +50,29 @@ import java.util.concurrent.atomic.AtomicBoolean
 fun BarcodeScannerScreen(onCode: (String) -> Unit, onClose: () -> Unit) {
     val ctx = LocalContext.current
     val owner = LocalLifecycleOwner.current
+    val activity = remember(ctx) { ctx.findActivity() }
     var granted by remember { mutableStateOf(ContextCompat.checkSelfPermission(ctx, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) }
-    val perm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted = it }
+    var denied by remember { mutableStateOf(false) }
+    val perm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        granted = ok
+        if (!ok) denied = true
+    }
     LaunchedEffect(Unit) { if (!granted) perm.launch(Manifest.permission.CAMERA) }
     val done = remember { AtomicBoolean(false) }
-    DisposableEffect(Unit) {
-        onDispose { runCatching { ProcessCameraProvider.getInstance(ctx).get().unbindAll() } }
+    val scanner = remember {
+        BarcodeScanning.getClient(
+            BarcodeScannerOptions.Builder()
+                .setBarcodeFormats(Barcode.FORMAT_EAN_13, Barcode.FORMAT_EAN_8, Barcode.FORMAT_UPC_A, Barcode.FORMAT_UPC_E)
+                .build()
+        )
     }
+    DisposableEffect(Unit) {
+        onDispose {
+            runCatching { scanner.close() }
+            runCatching { ProcessCameraProvider.getInstance(ctx).get().unbindAll() }
+        }
+    }
+    val canAskAgain = activity == null || ActivityCompat.shouldShowRequestPermissionRationale(activity, Manifest.permission.CAMERA)
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         if (granted) {
@@ -57,11 +82,6 @@ fun BarcodeScannerScreen(onCode: (String) -> Unit, onClose: () -> Unit) {
                 future.addListener({
                     val provider = future.get()
                     val preview = Preview.Builder().build().also { it.setSurfaceProvider(view.surfaceProvider) }
-                    val scanner = BarcodeScanning.getClient(
-                        BarcodeScannerOptions.Builder()
-                            .setBarcodeFormats(Barcode.FORMAT_EAN_13, Barcode.FORMAT_EAN_8, Barcode.FORMAT_UPC_A, Barcode.FORMAT_UPC_E)
-                            .build()
-                    )
                     val analysis = ImageAnalysis.Builder()
                         .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST).build()
                     analysis.setAnalyzer(ContextCompat.getMainExecutor(c)) { proxy ->
@@ -85,10 +105,35 @@ fun BarcodeScannerScreen(onCode: (String) -> Unit, onClose: () -> Unit) {
                 modifier = Modifier.align(Alignment.Center).offset(y = 120.dp)
             )
         } else {
-            Text(stringResource(R.string.scan_permission_needed), color = Color.White, modifier = Modifier.align(Alignment.Center).padding(24.dp))
+            Column(
+                Modifier.align(Alignment.Center).padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    stringResource(R.string.scan_permission_needed), color = Color.White,
+                    textAlign = TextAlign.Center
+                )
+                if (denied) {
+                    if (canAskAgain) {
+                        Button(onClick = { perm.launch(Manifest.permission.CAMERA) }) {
+                            Text(stringResource(R.string.scan_grant))
+                        }
+                    } else {
+                        Button(onClick = { openAppSettings(ctx) }) {
+                            Text(stringResource(R.string.scan_open_settings))
+                        }
+                    }
+                }
+            }
         }
         IconButton(onClick = onClose, Modifier.align(Alignment.TopEnd).padding(12.dp)) {
             Icon(Icons.Filled.Close, stringResource(R.string.scan_close), tint = Color.White)
         }
     }
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
 }

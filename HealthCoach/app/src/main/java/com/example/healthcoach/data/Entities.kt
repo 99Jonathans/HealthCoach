@@ -155,6 +155,15 @@ data class CachedProduct(
     val servingG: Int = 0, val lastUsedTs: Long = 0
 )
 
+/** Body measurements in cm (0 = not measured that day): waist, hip, chest, neck, upper arm. */
+@Entity(tableName = "measurement")
+data class Measurement(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val date: String, val ts: Long,
+    val waistCm: Double = 0.0, val hipCm: Double = 0.0, val chestCm: Double = 0.0,
+    val neckCm: Double = 0.0, val armCm: Double = 0.0
+)
+
 /** One intermittent fasting session. [endTs] is null while the fast is running. */
 @Entity(tableName = "fast")
 data class Fast(

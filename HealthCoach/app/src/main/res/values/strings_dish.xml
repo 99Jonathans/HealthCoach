@@ -26,7 +26,7 @@
     <string name="dish_updated">%1$s updated</string>
     <string name="dish_deleted">%1$s deleted</string>
     <string name="dish_again">Log again</string>
-    <string name="dish_logged_again">%1$s logged again for today</string>
+    <string name="dish_logged_again">%1$s logged again</string>
     <string name="dish_marked_eaten">%1$s marked as eaten</string>
     <string name="dish_marked_planned">%1$s marked as planned</string>
     <string name="dish_label">Dish</string>
@@ -36,6 +36,17 @@
     <string name="dish_detail_title">Dish details</string>
     <string name="dish_edit">Edit dish</string>
     <string name="dish_delete">Delete dish</string>
+    <string name="dish_delete_confirm_title">Delete dish?</string>
+    <string name="dish_delete_confirm_text">%1$s and all its ingredients will be removed from this day.</string>
+    <string name="dish_save_recipe">Save as recipe</string>
+    <string name="dish_again_details">Log again — when and how much?</string>
+    <string name="dish_again_date">Day</string>
+    <string name="dish_again_meal">Meal</string>
+    <string name="dish_again_portion">Portion</string>
+    <string name="dish_again_confirm">Log dish</string>
+    <string name="dish_fiber_short">Fiber g</string>
+    <string name="dish_sugar_short">Sugar g</string>
+    <string name="dish_sodium_short">Sodium mg</string>
     <string name="dish_eaten_action">Mark as eaten</string>
     <string name="dish_ingredient_field_name">Ingredient</string>
     <string name="dish_ingredient_grams">Grams</string>

@@ -34,6 +34,7 @@ import com.example.healthcoach.data.normalizeMeal
 import com.example.healthcoach.data.per100
 import com.example.healthcoach.data.portionScales
 import com.example.healthcoach.data.scaledTo
+import java.time.LocalDate
 
 @Composable
 internal fun MacroTile(label: String, value: String, accent: Color, modifier: Modifier = Modifier) {
@@ -132,13 +133,34 @@ fun FoodDetailDialog(
 
 /** Detail card for a dish: totals, macro tiles and every ingredient with its share of the dish calories. */
 @Composable
+@OptIn(ExperimentalLayoutApi::class)
 fun DishDetailDialog(
     dish: Dish, items: List<Food>, onDismiss: () -> Unit, onEdit: () -> Unit, onDelete: () -> Unit,
-    onEaten: () -> Unit, onAgain: () -> Unit, onIngredient: (Food) -> Unit
+    onEaten: () -> Unit, onAgain: (LocalDate, String, Double) -> Unit, onIngredient: (Food) -> Unit,
+    onSaveRecipe: () -> Unit = {}
 ) {
     val ctx = LocalContext.current
     val t = remember(items) { dishTotals(items) }
     val planned = items.isNotEmpty() && items.all { it.planned }
+    val today = LocalDate.now()
+    var confirmDelete by remember { mutableStateOf(false) }
+    var againOpen by remember { mutableStateOf(false) }
+    var againDate by remember { mutableStateOf(today) }
+    var againMeal by remember(dish.meal) { mutableStateOf(normalizeMeal(dish.meal) ?: dish.meal) }
+    var againPortions by remember { mutableStateOf(1.0) }
+    if (confirmDelete) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text(stringResource(R.string.dish_delete_confirm_title)) },
+            text = { Text(stringResource(R.string.dish_delete_confirm_text, dish.name)) },
+            confirmButton = {
+                TextButton(onClick = { confirmDelete = false; onDelete() }) {
+                    Text(stringResource(R.string.common_delete), color = Warn)
+                }
+            },
+            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text(stringResource(R.string.common_cancel)) } }
+        )
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_close)) } },
@@ -208,15 +230,46 @@ fun DishDetailDialog(
                     }
                 }
                 Text(stringResource(R.string.dish_ingredient_edit_hint), color = Muted, fontSize = 10.5.sp)
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (planned) FilledTonalButton(
-                        onClick = onEaten, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
-                    ) { Text(stringResource(R.string.dish_eaten_action), fontSize = 12.sp) }
-                    TextButton(onClick = onAgain, contentPadding = PaddingValues(horizontal = 6.dp)) {
+                if (planned) FilledTonalButton(
+                    onClick = onEaten, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                ) { Text(stringResource(R.string.dish_eaten_action), fontSize = 12.sp) }
+                if (againOpen) {
+                    Surface(shape = RoundedCornerShape(12.dp), color = Surf2.copy(alpha = 0.55f)) {
+                        Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(stringResource(R.string.dish_again_details), fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                            Text(stringResource(R.string.dish_again_date), color = Muted, fontSize = 10.5.sp)
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                FilterChip(selected = againDate == today, onClick = { againDate = today }, label = { Text(stringResource(R.string.nut_today), fontSize = 11.5.sp) })
+                                FilterChip(selected = againDate == today.minusDays(1), onClick = { againDate = today.minusDays(1) }, label = { Text(stringResource(R.string.nut_yesterday), fontSize = 11.5.sp) })
+                            }
+                            Text(stringResource(R.string.dish_again_meal), color = Muted, fontSize = 10.5.sp)
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(0.dp)) {
+                                MEALS.forEach { m ->
+                                    FilterChip(selected = againMeal == m, onClick = { againMeal = m }, label = { Text(mealLabel(ctx, m), fontSize = 11.5.sp, maxLines = 1, softWrap = false) })
+                                }
+                            }
+                            Text(stringResource(R.string.dish_again_portion), color = Muted, fontSize = 10.5.sp)
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(0.dp)) {
+                                listOf(0.5 to R.string.plan_half, 1.0 to R.string.plan_one, 2.0 to R.string.plan_two).forEach { (p, label) ->
+                                    FilterChip(selected = againPortions == p, onClick = { againPortions = p }, label = { Text(stringResource(label), fontSize = 11.5.sp, maxLines = 1, softWrap = false) })
+                                }
+                            }
+                            Button(
+                                onClick = { onAgain(againDate, againMeal, againPortions) },
+                                modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(vertical = 8.dp)
+                            ) { Text(stringResource(R.string.dish_again_confirm), fontSize = 12.5.sp) }
+                        }
+                    }
+                }
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(onClick = { againOpen = !againOpen }, contentPadding = PaddingValues(horizontal = 6.dp)) {
                         Text(stringResource(R.string.dish_again), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     }
+                    TextButton(onClick = onSaveRecipe, contentPadding = PaddingValues(horizontal = 6.dp)) {
+                        Text(stringResource(R.string.dish_save_recipe), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    }
                     Spacer(Modifier.weight(1f))
-                    TextButton(onClick = onDelete, contentPadding = PaddingValues(horizontal = 4.dp)) {
+                    TextButton(onClick = { confirmDelete = true }, contentPadding = PaddingValues(horizontal = 4.dp)) {
                         Icon(Icons.Filled.Delete, null, Modifier.size(16.dp), tint = Warn)
                         Spacer(Modifier.width(4.dp))
                         Text(stringResource(R.string.dish_delete), color = Warn, fontSize = 12.sp)

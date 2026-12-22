@@ -178,4 +178,14 @@
     <string name="dash_adapt_apply">Apply</string>
     <string name="dash_adapt_later">Later</string>
     <string name="dash_adapt_applied">Calorie target set to %1$d kcal</string>
+    <string name="onb_ai_inapp_hint">You can also enter and test a key inside the app later: Settings → AI connection.</string>
+    <string name="dash_sleep_old">LAST RECORDED SLEEP · %1$s</string>
+    <string name="dash_more_workouts">+%1$d more today</string>
+    <string name="insight_no_stage_data">(no stage data)</string>
+    <string name="insight_missing_stages_note">This sleep session has no stage data. The score uses duration and efficiency only; the restorative part gets a neutral half.</string>
+    <string name="chart_stage_asleep">Asleep</string>
+    <string name="chart_macro_max">max %1$d g</string>
+    <string name="report_delete_title">Delete report?</string>
+    <string name="report_delete_confirm">This report is removed permanently.</string>
+    <string name="onb_hc_bg_button">Allow background sync</string>
 </resources>

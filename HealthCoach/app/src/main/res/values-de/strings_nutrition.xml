@@ -118,6 +118,8 @@
     <string name="scan_point">Kamera auf einen Barcode richten</string>
     <string name="scan_permission_needed">Für das Scannen von Barcodes wird die Kamera-Berechtigung benötigt</string>
     <string name="scan_close">Scanner schließen</string>
+    <string name="scan_grant">Kamera erlauben</string>
+    <string name="scan_open_settings">Einstellungen öffnen</string>
 
     <!-- Intermittent fasting -->
     <string name="nut_fast_title">FASTEN</string>
@@ -132,6 +134,8 @@
     <string name="nut_fast_none">Noch kein Fasten. Starte, wenn du das Frühstück auslässt oder abends aufhörst zu essen.</string>
     <string name="nut_fast_history_item">%1$s · %2$s</string>
     <string name="nut_fast_delete">Fasten löschen</string>
+    <string name="nut_fast_delete_confirm_title">Fasten löschen?</string>
+    <string name="nut_fast_delete_confirm_text">Dieses Fasten aus dem Verlauf entfernen?</string>
     <string name="nut_fast_stats_title">30-TAGE-STATISTIK</string>
     <string name="nut_fast_stats_avg">Ø %1$s · längster %2$s</string>
     <string name="nut_fast_stats_goals">%1$d von %2$d Zielen erreicht</string>
@@ -164,6 +168,7 @@
     <string name="nut_favorite_remove">Favorit entfernen</string>
     <string name="nut_favorite_saved">In „Meine Lebensmittel“ gespeichert</string>
     <string name="nut_favorite_exists">Schon in „Meine Lebensmittel“</string>
+    <string name="nut_my_foods_empty_search">Keine passenden Lebensmittel.</string>
 
     <!-- Fasting history -->
     <string name="nut_fast_show_all">Alle anzeigen (%1$d)</string>

@@ -49,6 +49,7 @@ fun FastingCard(
     var now by remember { mutableStateOf(System.currentTimeMillis()) }
     var showAllHistory by remember { mutableStateOf(false) }
     var showCustom by remember { mutableStateOf(false) }
+    var deleteFor by remember { mutableStateOf<Fast?>(null) }
     val isCustomGoal = FAST_PRESETS.none { it.first == goalMin }
     LaunchedEffect(active?.id) {
         while (active != null) {
@@ -86,7 +87,7 @@ fun FastingCard(
                             stringResource(R.string.nut_fast_history_item, durText(mins), dateLabel(f.startTs)),
                             Modifier.weight(1f), fontSize = 13.sp
                         )
-                        IconButton(onClick = { onDelete(f) }, modifier = Modifier.size(28.dp)) {
+                        IconButton(onClick = { deleteFor = f }, modifier = Modifier.size(36.dp)) {
                             Icon(Icons.Filled.Close, stringResource(R.string.nut_fast_delete), tint = Muted, modifier = Modifier.size(16.dp))
                         }
                     }
@@ -143,6 +144,19 @@ fun FastingCard(
             }
             OutlinedButton(onClick = onEnd, Modifier.fillMaxWidth()) { Text(stringResource(R.string.nut_fast_end)) }
         }
+    }
+    deleteFor?.let { f ->
+        AlertDialog(
+            onDismissRequest = { deleteFor = null },
+            title = { Text(stringResource(R.string.nut_fast_delete_confirm_title)) },
+            text = { Text(stringResource(R.string.nut_fast_delete_confirm_text)) },
+            confirmButton = {
+                TextButton(onClick = { deleteFor = null; onDelete(f) }) {
+                    Text(stringResource(R.string.common_delete), color = Warn)
+                }
+            },
+            dismissButton = { TextButton(onClick = { deleteFor = null }) { Text(stringResource(R.string.common_cancel)) } }
+        )
     }
     if (showCustom) {
         var h by remember(goalMin) { mutableStateOf((goalMin / 60).toString()) }

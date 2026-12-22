@@ -130,7 +130,9 @@ fun NutritionScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: 
     var showSearch by remember { mutableStateOf(false) }
     var showRecipe by remember { mutableStateOf(false) }
     var showRecipeAi by remember { mutableStateOf(false) }
-    var lastMeal by remember { mutableStateOf(suggestedMeal()) } // keeps the meal preset while logging several foods
+    val storedMeal by vm.lastMeal.collectAsStateWithLifecycle()
+    var lastMeal by remember { mutableStateOf(storedMeal) } // keeps the meal preset while logging several foods
+    LaunchedEffect(storedMeal) { if (storedMeal != lastMeal) lastMeal = storedMeal }
     var templateFor by remember { mutableStateOf<String?>(null) }
     var photoMenu by remember { mutableStateOf(false) }
     var labelMenu by remember { mutableStateOf(false) }
@@ -228,7 +230,10 @@ fun NutritionScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: 
     val effTargets = remember(targets, isTrainingDay) { targets.forTrainingDay(isTrainingDay) }
     val trainingBonus = effTargets.protein - targets.protein
     val usual = remember(statsFood, lastMeal, today) { habitFoods(statsFood, lastMeal, today.minusDays(29).toString(), 4) }
-    val kcalByDay = remember(statsFood) { statsFood.groupBy { it.date }.mapValues { e -> e.value.sumOf { it.kcal } } }
+    // Planned entries do not count as logged food (day dots, copy-previous-day chip).
+    val kcalByDay = remember(statsFood) {
+        statsFood.filter { !it.planned }.groupBy { it.date }.mapValues { e -> e.value.sumOf { it.kcal } }
+    }
     val prevDayKcal = kcalByDay[date.minusDays(1).toString()] ?: 0
 
     fun delete(f: Food) {
@@ -296,7 +301,7 @@ fun NutritionScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: 
                     onLog = { s ->
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         vm.addFood(
-                            s.name, s.kcal, s.protein, s.carbs, s.fat, suggestedMeal(), date = date,
+                            s.name, s.kcal, s.protein, s.carbs, s.fat, lastMeal, date = date,
                             fiber = s.fiber, sugar = s.sugar, sodium = s.sodium, grams = s.grams
                         )
                         savedHint()
@@ -533,6 +538,7 @@ fun NutritionScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: 
             p = p,
             initialGrams = vm.lastGrams(key) ?: p.servingG,
             savedPortions = portions.filter { it.foodKey == key },
+            defaultMeal = lastMeal,
             onSavePortion = { label, g -> vm.savePortion(p.name, label, g) },
             onDeletePortion = { vm.deletePortion(it) },
             onDismiss = { vm.dismissScan() }
@@ -571,21 +577,11 @@ fun NutritionScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: 
         onNewRecipeAi = { showLibrary = false; showRecipeAi = true },
         onToggleFavorite = { c -> vm.setCustomFavorite(c, !c.favorite) },
         onLogCustom = { vm.logCustom(it, lastMeal); savedHint() },
-        onDeleteCustom = { c ->
-            vm.deleteCustom(c)
-            scope.launch {
-                if (snackbar.showSnackbar(ctx.getString(R.string.nut_removed_food, c.name), actionLabel = ctx.getString(R.string.common_undo), duration = SnackbarDuration.Short) == SnackbarResult.ActionPerformed)
-                    vm.restoreCustom(c)
-            }
-        },
+        onDeleteCustom = { c -> vm.deleteCustom(c) },
+        onRestoreCustom = { c -> vm.restoreCustom(c) },
         onApplyTemplate = { vm.applyTemplate(it) },
-        onDeleteTemplate = { t ->
-            vm.deleteTemplate(t)
-            scope.launch {
-                if (snackbar.showSnackbar(ctx.getString(R.string.nut_removed_food, t.name), actionLabel = ctx.getString(R.string.common_undo), duration = SnackbarDuration.Short) == SnackbarResult.ActionPerformed)
-                    vm.restoreTemplate(t)
-            }
-        },
+        onDeleteTemplate = { t -> vm.deleteTemplate(t) },
+        onRestoreTemplate = { t -> vm.restoreTemplate(t) },
         onDismiss = { showLibrary = false }
     )
     templateFor?.let { m ->
@@ -668,8 +664,12 @@ fun NutritionScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: 
             onEdit = { detailDish = null; dishEditor = d to (normalizeMeal(d.meal) ?: "snack") },
             onDelete = { detailDish = null; vm.deleteDish(d) },
             onEaten = { detailDish = null; vm.setDishPlanned(d, false) },
-            onAgain = { detailDish = null; vm.logDishAgain(d); savedHint() },
-            onIngredient = { f -> detailDish = null; detailFood = f }
+            onAgain = { pickDate, pickMeal, pickPortions ->
+                detailDish = null; lastMeal = pickMeal
+                vm.logDishAgain(d, pickDate, pickMeal, pickPortions); savedHint()
+            },
+            onIngredient = { f -> detailDish = null; detailFood = f },
+            onSaveRecipe = { detailDish = null; vm.saveDishAsRecipe(d) }
         )
     }
     dishEditor?.let { (d, meal) ->
@@ -810,7 +810,10 @@ private fun DailySummaryCard(
                     color = if (over) Warn else Green, fontSize = 15.sp, fontWeight = FontWeight.SemiBold
                 )
                 if (plannedKcal > 0) Text(
-                    stringResource(R.string.nut_planned_free, "%,d".format(plannedKcal), "%,d".format(t.kcal - kcal - plannedKcal)),
+                    stringResource(
+                        R.string.nut_planned_free,
+                        "%,d".format(plannedKcal), "%,d".format((t.kcal - kcal - plannedKcal).coerceAtLeast(0))
+                    ),
                     color = Blue, fontSize = 11.5.sp
                 )
                 if (trainingBonus > 0) Text(
@@ -1087,7 +1090,10 @@ private fun FoodEntryRow(f: Food, onTap: () -> Unit, onEdit: () -> Unit, onDelet
             val sodiumText = if (f.sodium > 0) stringResource(R.string.nut_sodium_suffix, f.sodium) else ""
             Column(Modifier.weight(1f).padding(end = 8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(f.text, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, modifier = Modifier.weight(1f, fill = false))
+                    Text(
+                        f.text, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1,
+                        overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false)
+                    )
                     if (f.planned) Surface(shape = RoundedCornerShape(6.dp), color = Blue.copy(alpha = 0.16f)) {
                         Text(
                             stringResource(R.string.nut_planned_badge), color = Blue, fontSize = 9.sp,
@@ -1095,7 +1101,10 @@ private fun FoodEntryRow(f: Food, onTap: () -> Unit, onEdit: () -> Unit, onDelet
                         )
                     }
                 }
-                Text(gramsText + macroText + fiberText + sugarText + sodiumText, color = Muted, fontSize = 11.sp)
+                Text(
+                    gramsText + macroText + fiberText + sugarText + sodiumText, color = Muted, fontSize = 11.sp,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis
+                )
                 if (f.planned && onEaten != null) {
                     TextButton(
                         onClick = onEaten, contentPadding = PaddingValues(horizontal = 0.dp),

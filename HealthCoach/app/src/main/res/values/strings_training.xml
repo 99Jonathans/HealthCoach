@@ -11,7 +11,10 @@
     <string name="train_routines_title">ROUTINES</string>
     <string name="train_new">+ New</string>
     <string name="train_routines_empty">Save your usual sessions as a routine and start them with one tap.</string>
-    <string name="train_exercises_count">Exercises: %1$d</string>
+    <plurals name="train_exercises_count">
+        <item quantity="one">%1$d exercise</item>
+        <item quantity="other">%1$d exercises</item>
+    </plurals>
     <string name="train_start">Start</string>
     <string name="train_deleted_routine">Deleted routine %1$s</string>
     <string name="train_deleted_workout">Deleted %1$s</string>
@@ -74,9 +77,15 @@
     <string name="train_sort_name">Name</string>
     <string name="train_alltime_title">ALL TIME</string>
     <string name="train_this_month">This month</string>
-    <string name="train_month_value">%1$d sessions · %2$s</string>
+    <plurals name="train_month_value">
+        <item quantity="one">%1$d session · %2$s</item>
+        <item quantity="other">%1$d sessions · %2$s</item>
+    </plurals>
     <string name="train_top_workout">Most often: %1$s</string>
-    <string name="train_week_goal">%1$d / %2$d sessions this week</string>
+    <plurals name="train_week_goal">
+        <item quantity="one">%1$d / %2$d session this week</item>
+        <item quantity="other">%1$d / %2$d sessions this week</item>
+    </plurals>
     <plurals name="train_streak_weeks">
         <item quantity="one">🔥 %1$d week in a row</item>
         <item quantity="other">🔥 %1$d weeks in a row</item>
@@ -103,4 +112,13 @@
     <string name="ex_suggest_gap">%1$d days since last time — restart ~10%% lighter: %2$s %3$s x 8 (RPE 7).</string>
     <string name="ex_suggest_increase">All sets hit %1$d reps — go up to %2$s %3$s and aim for 3x8 at RPE 8.</string>
     <string name="ex_suggest_keep">Keep %1$s %2$s and add a rep per set (target %3$d+), RPE 8 — stop 1–2 reps before failure.</string>
+    <string name="ex_records_title">PERSONAL RECORDS</string>
+    <string name="ex_record_e1rm">%1$s %2$s · est. 1RM</string>
+    <string name="ex_record_reps">%1$d reps</string>
+    <string name="ex_best_reps">Best set: %1$d reps</string>
+    <string name="ex_volume_trend">Volume per session</string>
+    <string name="ex_reps_trend">Best set · reps</string>
+    <string name="train_edit_routine">Edit routine</string>
+    <string name="train_copy_routine">Duplicate routine</string>
+    <string name="train_distance_km">Distance km (opt.)</string>
 </resources>

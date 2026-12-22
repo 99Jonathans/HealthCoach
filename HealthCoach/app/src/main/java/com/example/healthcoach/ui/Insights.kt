@@ -23,9 +23,21 @@ internal fun sleepPoints(d: Daily, sleepGoalMin: Long = 480): Int {
     return (duration.roundToInt() + restorative.roundToInt() + efficiency.roundToInt()).coerceIn(0, 100)
 }
 
+/** True when the sleep session contains stage data (deep/REM/light); false for duration-only sessions. */
+fun hasSleepStages(d: Daily): Boolean = d.deepMin + d.remMin + d.lightMin > 0
+
+/** Days between the sleep date and today (0 = last night, 1 = night before, larger = stale). */
+fun sleepAgeDays(date: String, today: LocalDate = LocalDate.now()): Long =
+    runCatching { today.toEpochDay() - LocalDate.parse(date).toEpochDay() }.getOrDefault(99L)
+
+/** A sleep session counts as "last night" only when it ended today or yesterday. */
+fun isFreshSleep(d: Daily, today: LocalDate = LocalDate.now()): Boolean = sleepAgeDays(d.date, today) in 0..1
+
 fun sleepParts(ctx: Context, d: Daily, sleepGoalMin: Long = 480): List<SleepPart> {
     val durationLabel = ctx.getString(R.string.insight_duration)
-    val restorativeLabel = ctx.getString(R.string.insight_restorative)
+    val noStages = !hasSleepStages(d)
+    val restorativeLabel = ctx.getString(R.string.insight_restorative) +
+        if (noStages && d.sleepMin > 0) " " + ctx.getString(R.string.insight_no_stage_data) else ""
     val efficiencyLabel = ctx.getString(R.string.insight_efficiency)
     if (d.sleepMin <= 0) return listOf(SleepPart(durationLabel, 0, 55), SleepPart(restorativeLabel, 0, 30), SleepPart(efficiencyLabel, 0, 15))
     val goal = sleepGoalMin.coerceAtLeast(1L).toFloat()

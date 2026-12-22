@@ -105,8 +105,8 @@ class RemindersTest {
     fun tomorrowDelayPointsToTomorrowAtTargetMinute() {
         val target = 600
         val d = Reminders.tomorrowDelay(target)
-        // At most 24 h + one minute (right after the target minute), at least one minute in the future.
-        assertTrue("delay=$d", d in 60_000L..(24 * 3600_000L + 61_000L))
+        // Always in the future and less than 48 h away (tomorrow at the target minute).
+        assertTrue("delay=$d", d in 60_000L..(48 * 3600_000L))
         val landed = LocalTime.now().plusNanos(d * 1_000_000L).let { it.hour * 60 + it.minute }
         assertTrue("landed=$landed", landed == target || Math.floorMod(landed - target, 1440) <= 1 || Math.floorMod(target - landed, 1440) <= 1)
     }

@@ -25,7 +25,7 @@
     <string name="health_needs_nights">braucht 4+ Nächte</string>
     <string name="health_no_debt">Kein Schlafdefizit in den letzten 7 Nächten — du bist gut erholt.</string>
     <string name="health_debt_short">Dir fehlen %1$s bis %3$s in den letzten %2$d Nächten — geh früher ins Bett.</string>
-    <string name="health_regular">Zubettgehzeit und Schlafdauer sind regelmäßig — gute Schlafhygiene.</string>
+    <string name="health_regular">Deine Schlafdauer ist regelmäßig — gute Schlafhygiene.</string>
     <string name="health_varies">Dein Schlaf schwankt etwas. Eine feste Aufwachzeit hilft.</string>
     <string name="health_irregular">Dein Schlaf ist unregelmäßig — halte ein festes Schlaffenster ein.</string>
     <string name="health_sleep_duration">Schlafdauer · Ziel %1$s</string>
@@ -96,4 +96,26 @@
     <string name="health_hc_workout_button">Schreiben</string>
     <string name="health_hc_workout_done">%1$d Trainings nach Health Connect geschrieben.</string>
     <string name="health_hc_workout_no_perm">Die Schreibberechtigung für Health Connect fehlt.</string>
+    <string name="health_sleep_old">Letzte Schlafaufzeichnung · %1$s</string>
+    <string name="health_sleep_stale_note">Dieser Schlaf ist älter als die letzte Nacht. Schlaf-Score, Defizit und Regeneration nutzen ihn als neuesten Wert.</string>
+    <string name="health_vitals_hrv">HRV</string>
+    <string name="health_hr_weekly_avg">" · Wochenmittel"</string>
+    <string name="health_measurements">KÖRPERMASSE</string>
+    <string name="health_measurements_none">Noch keine Maße — trage Taille, Hüfte, Brust, Hals oder Oberarm ein, um deinen Verlauf zu sehen.</string>
+    <string name="health_measurement_add">+ Maße eintragen</string>
+    <string name="health_measurement_sheet_title">Körpermaße (cm)</string>
+    <string name="health_measurement_hint">Gib mindestens einen Wert ein. Alle Felder sind optional.</string>
+    <string name="health_measurement_waist">Taille</string>
+    <string name="health_measurement_hip">Hüfte</string>
+    <string name="health_measurement_chest">Brust</string>
+    <string name="health_measurement_neck">Hals</string>
+    <string name="health_measurement_arm">Oberarm</string>
+    <string name="health_measurement_latest">Zuletzt</string>
+    <string name="health_measurement_cm">%1$s cm</string>
+    <string name="health_measurement_error_empty">Gib mindestens einen Wert ein.</string>
+    <string name="health_measurement_delete_title">Messung löschen?</string>
+    <string name="health_measurement_delete_text">Die Messung vom %1$s wird entfernt.</string>
+    <string name="health_measurement_trend">Verlauf · %1$s</string>
+    <string name="widget_water_line">💧 %1$d / %2$d ml</string>
+    <string name="en_applied_ok">Ziele übernommen</string>
 </resources>

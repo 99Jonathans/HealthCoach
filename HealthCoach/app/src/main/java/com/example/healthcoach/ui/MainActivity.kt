@@ -56,7 +56,24 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
         )
         handleIntent(intent)
-        setContent { AppTheme { Root(vm) } }
+        setContent {
+            val mode by vm.themeMode.collectAsStateWithLifecycle()
+            val dark = when (mode) {
+                "light" -> false
+                "dark" -> true
+                else -> androidx.compose.foundation.isSystemInDarkTheme()
+            }
+            // Status and navigation bar icons follow the in-app theme choice, not only the system theme.
+            androidx.compose.runtime.SideEffect {
+                enableEdgeToEdge(
+                    statusBarStyle = if (dark) SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+                    else SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT),
+                    navigationBarStyle = if (dark) SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+                    else SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
+                )
+            }
+            AppTheme(darkTheme = dark) { Root(vm) }
+        }
     }
 
     override fun onNewIntent(intent: android.content.Intent) {
@@ -206,7 +223,7 @@ fun Root(vm: MainViewModel) {
                     -1 -> Column(Modifier.fillMaxSize()) {
                         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                             IconButton(onClick = { showSettings = false }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.ui_back)) }
-                            Text(stringResource(R.string.ui_sources_settings), style = MaterialTheme.typography.titleMedium)
+                            Text(stringResource(R.string.settings_page_title), style = MaterialTheme.typography.titleMedium)
                         }
                         Box(Modifier.weight(1f)) { SettingsScreen(vm) }
                     }

@@ -82,4 +82,10 @@
     <string name="chat_gap_kcal">kcal</string>
     <string name="chat_gap_total">%1$s / %2$s kcal</string>
     <string name="chat_gap_water">Wasser</string>
+
+    <!-- KI-Fehler und Bestätigung -->
+    <string name="data_ai_no_label_values">Die KI konnte das Nährwert-Etikett nicht lesen. Versuche ein schärferes Foto.</string>
+    <string name="data_ai_no_recipe">Die KI konnte aus diesem Text kein Rezept lesen. Prüfe Text oder Link und versuche es nochmal.</string>
+    <string name="data_coach_dishes_ready">%1$d Gerichte mit %2$d Zutaten sind bereit zur Bestätigung.</string>
+    <string name="ai_items_planned_dishes">%1$d Einträge in %2$d Gerichten geplant.</string>
 </resources>
