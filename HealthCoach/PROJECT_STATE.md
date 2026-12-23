@@ -1,6 +1,6 @@
 # PROJECT_STATE — HealthCoach (Android)
 
-Stand: 23.12.2026. Dieses Dokument beschreibt den aktuellen Code-Zustand (Branch `feature/daily-companion-v2`, letzter Code-Commit `f5e2351` = Aufteilung `MainViewModel.kt`/`Coach.kt`; Food-CSV-Import, strikter Text-Fallback beim Teilen, CSV-Router/Encoding-Erkennung, A11y- und Widget-Anpassungen liegen im Working Tree) so vollständig, dass ein Reviewer ohne Codezugriff Bugs und Patches ableiten kann. Pfade sind relativ zum Android-Projektroot `HealthCoach/` (dort liegen `settings.gradle.kts`, `README.md`, `app/`); `app/src/main/...` ist jeweils gemeint, wo nichts anderes steht.
+Stand: 23.12.2026. Dieses Dokument beschreibt den aktuellen Code-Zustand (Branch `feature/daily-companion-v2`, letzter Code-Commit `dd4da71` = Food-CSV-Import, einheitlicher CSV-Router/Encoding-Erkennung, strikter Text-Fallback beim Teilen, A11y- und Widget-Anpassungen; Arbeitsbaum sauber, gepusht) so vollständig, dass ein Reviewer ohne Codezugriff Bugs und Patches ableiten kann. Pfade sind relativ zum Android-Projektroot `HealthCoach/` (dort liegen `settings.gradle.kts`, `README.md`, `app/`); `app/src/main/...` ist jeweils gemeint, wo nichts anderes steht.
 
 Pflege-Regel: Bei jeder Änderung am Code wird diese Datei im selben Arbeitsschritt aktualisiert (META mit Commit/Build-Status, betroffene Fachabschnitte sowie Test- und Risikoangaben).
 
@@ -11,8 +11,8 @@ Pflege-Regel: Bei jeder Änderung am Code wird diese Datei im selben Arbeitsschr
 | Feld | Wert |
 |---|---|
 | Branch | `feature/daily-companion-v2` |
-| Letzter Code-Commit | `f5e2351` (Aufteilung MainViewModel/Coach, 402 Tests) |
-| Working Tree | geändert: neu `data/FoodCsvImporter.kt`, `data/CsvImport.kt` (einheitlicher CSV-Router), `data/CsvText.kt` (Encoding-Erkennung), `data/SharedImport.kt` (Food-CSV, strikter Text-Fallback mit Datum/Name), `data/CsvImporter.kt` (Helfer `internal`, `CsvText`), `data/HealthDao.kt` (`upsertFoods`), `data/Repo.kt` (`saveFoods`), `MainViewModel.kt` (`importFoodCsv`, CSV-Router, Share-URI via `CsvText`), `ui/SettingsScreen.kt` (Food-CSV-Button), `ui/Charts.kt` + Aufrufer (A11y), `widget/HealthWidget.kt` + `values`/`values-night` Farben (Hell/Dunkel), Strings EN/DE, neue Tests `FoodCsvImporterTest`/`SharedImportTest`/`CsvTextTest`/`CsvImportTest`, Doku |
+| Letzter Code-Commit | `dd4da71` (Food-CSV-Import, CSV-Router/Encoding, Share-Fallback, A11y, Widget-Thema; 439 Tests; auf `feature/daily-companion-v2` gepusht) |
+| Working Tree | sauber (alles in `dd4da71` committet und gepusht) |
 | Package / Namespace | `com.example.healthcoach` |
 | Application-ID | `com.example.healthcoach` (auch Release; lt. README unverändert) |
 | App-Version | `versionName "1.5"`, `versionCode 6` |
