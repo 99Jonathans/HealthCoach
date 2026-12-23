@@ -10,6 +10,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
+import java.security.MessageDigest
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import kotlin.math.roundToInt
@@ -77,6 +78,43 @@ object AiActions {
         .filter { kotlin.math.abs(it.startTs - startTs) < windowMs }
         .filter { similarWorkoutName(it.name, name) }
         .minByOrNull { kotlin.math.abs(it.startTs - startTs) }
+
+    private fun normalizeText(s: String): String =
+        s.trim().lowercase().replace(Regex("\\s+"), " ")
+
+    /**
+     * Finds an existing workout that a new AI workout log would duplicate: same day, similar name and
+     * (start within ±[windowMs] OR same duration OR same non-blank description). Covers manual, Health
+     * Connect, CSV and LiftOff rows, also when the same session is reported hours later.
+     */
+    fun findDuplicateWorkout(
+        existing: List<Workout>, date: String, startTs: Long, name: String, durationMin: Int, description: String,
+        windowMs: Long = 15 * 60_000L
+    ): Workout? {
+        val desc = normalizeText(description)
+        return existing
+            .filter { it.date == date }
+            .filter { similarWorkoutName(it.name, name) }
+            .filter {
+                kotlin.math.abs(it.startTs - startTs) < windowMs ||
+                    (durationMin > 0 && it.durationMin == durationMin) ||
+                    (desc.isNotBlank() && normalizeText(it.description) == desc)
+            }
+            .minByOrNull { kotlin.math.abs(it.startTs - startTs) }
+    }
+
+    /**
+     * Stable id of an AI-logged workout, derived from its content (SHA-256). The same tag yields the
+     * same id, so a repeated log can never insert a second row; [bump] resolves rare real collisions.
+     * Positive large ids (>= 2^42) never clash with Room auto-ids or negative Health Connect ids.
+     */
+    fun workoutId(date: String, name: String, durationMin: Int, description: String, bump: Int = 0): Long {
+        val key = "$date|${normalizeText(name)}|$durationMin|${normalizeText(description)}|$bump"
+        val d = MessageDigest.getInstance("SHA-256").digest(key.toByteArray(Charsets.UTF_8))
+        var v = 0L
+        for (i in 0 until 5) v = (v shl 8) or (d[i].toLong() and 0xFF)
+        return (1L shl 42) + v
+    }
 
     private fun JsonElement?.number(): Double? {
         val p = this as? JsonPrimitive ?: return null

@@ -3,6 +3,7 @@ package com.example.healthcoach.data
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
+import com.example.healthcoach.R
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.text.PDFTextStripper
@@ -62,7 +63,7 @@ object FileUtil {
                 String(bytes, Charsets.UTF_8).trim().ifEmpty { null }
             }
             else -> null
-        }?.let { limit(it) }
+        }?.let { limit(it, "\n… " + ctx.getString(R.string.data_file_shortened)) }
     }
 
     private fun isTextLike(lower: String, mime: String?): Boolean {
@@ -72,13 +73,12 @@ object FileUtil {
     }
 
     /** Trims extracted text to a size that fits comfortably into the chat prompt. */
-    fun limit(text: String): String {
+    fun limit(text: String, suffix: String = "\n… (file shortened)"): String {
         val t = text.trim()
         if (t.length <= MAX_TEXT_CHARS) return t
         val cut = t.take(MAX_TEXT_CHARS)
         val lastBreak = maxOf(cut.lastIndexOf('\n'), cut.lastIndexOf(". "))
-        return (if (lastBreak > MAX_TEXT_CHARS * 2 / 3) cut.take(lastBreak + 1) else cut).trimEnd() +
-            "\n… (file shortened)"
+        return (if (lastBreak > MAX_TEXT_CHARS * 2 / 3) cut.take(lastBreak + 1) else cut).trimEnd() + suffix
     }
 
     private fun extractPdf(ctx: Context, uri: Uri): String? = runCatching {

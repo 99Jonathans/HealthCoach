@@ -118,6 +118,12 @@ object HcExport {
     // ---- optional: write manually logged workouts back to Health Connect ----
     val WRITE_WORKOUTS = setOf(HealthPermission.getWritePermission(ExerciseSessionRecord::class))
 
+    private suspend fun workoutClient(ctx: Context): HealthConnectClient? {
+        if (HealthConnectClient.getSdkStatus(ctx) != HealthConnectClient.SDK_AVAILABLE) return null
+        val c = HealthConnectClient.getOrCreate(ctx)
+        return c.takeIf { it.permissionController.getGrantedPermissions().containsAll(WRITE_WORKOUTS) }
+    }
+
     /** Maps a workout type/name to a Health Connect exercise type (pure helper). */
     fun exerciseTypeFor(w: Workout): Int {
         val key = (w.type + " " + w.name).lowercase()
@@ -135,30 +141,61 @@ object HcExport {
         }
     }
 
+    /** Builds the Health Connect session record of a manual workout (pure helper, unit-tested). */
+    fun workoutRecord(w: Workout, zone: ZoneId = ZoneId.systemDefault()): ExerciseSessionRecord {
+        val start = Instant.ofEpochMilli(w.startTs)
+        val end = start.plusSeconds(w.durationMin * 60L)
+        return ExerciseSessionRecord(
+            startTime = start, startZoneOffset = zone.rules.getOffset(start),
+            endTime = end, endZoneOffset = zone.rules.getOffset(end),
+            exerciseType = exerciseTypeFor(w), title = w.name.take(80), notes = w.description.take(500)
+        )
+    }
+
     /**
-     * Writes manual workouts (source "manual", duration > 0) to Health Connect once.
-     * Returns the number of written sessions, or null when Health Connect or the permission is missing.
+     * Keeps the Health Connect record of an edited exported workout in sync: inserts the new record FIRST,
+     * deletes the old one afterwards and only then stores the new id. A failed request never loses the old link.
+     */
+    suspend fun replaceWorkout(ctx: Context, dao: HealthDao, oldHcId: String, w: Workout) {
+        try {
+            val c = workoutClient(ctx) ?: return
+            if (w.source != "manual" || w.durationMin <= 0) {
+                runCatching { c.deleteRecords(ExerciseSessionRecord::class, listOf(oldHcId), emptyList()) }
+                dao.setWorkoutHcId(w.id, null)
+                return
+            }
+            val newId = c.insertRecords(listOf(workoutRecord(w))).recordIdsList.firstOrNull() ?: return
+            if (newId != oldHcId) runCatching { c.deleteRecords(ExerciseSessionRecord::class, listOf(oldHcId), emptyList()) }
+            dao.setWorkoutHcId(w.id, newId)
+        } catch (ex: CancellationException) { throw ex } catch (ex: Exception) { /* best effort */ }
+    }
+
+    /** Removes the Health Connect session of a deleted exported workout and clears its legacy export marker. */
+    suspend fun removeWorkout(ctx: Context, w: Workout) {
+        try {
+            w.hcId?.let { hc -> workoutClient(ctx)?.deleteRecords(ExerciseSessionRecord::class, listOf(hc), emptyList()) }
+            val t = Tokens(ctx)
+            val done = t.str("hc_exported_workouts").orEmpty().split(',').mapNotNull { it.trim().toLongOrNull() }
+            if (w.id in done) t.put("hc_exported_workouts", pruneExportedIds(done - w.id).joinToString(","))
+        } catch (ex: CancellationException) { throw ex } catch (ex: Exception) { /* best effort */ }
+    }
+
+    /**
+     * Writes manual workouts (source "manual", duration > 0) to Health Connect once and stores the record id
+     * on the workout row. Returns the number of written sessions, or null when Health Connect or permission is missing.
      */
     suspend fun pushWorkouts(ctx: Context): Int? {
         return try {
-            if (HealthConnectClient.getSdkStatus(ctx) != HealthConnectClient.SDK_AVAILABLE) return null
-            val c = HealthConnectClient.getOrCreate(ctx)
-            if (!c.permissionController.getGrantedPermissions().containsAll(WRITE_WORKOUTS)) return null
+            val c = workoutClient(ctx) ?: return null
             val dao = AppDb.get(ctx).dao()
             val t = Tokens(ctx)
+            // Legacy marker from older versions (before workout.hcId existed): never export those rows again.
             val done = t.str("hc_exported_workouts").orEmpty().split(',').mapNotNull { it.trim().toLongOrNull() }.toMutableSet()
-            val zone = ZoneId.systemDefault()
             var count = 0
             for (w in dao.allWorkoutsList()) {
-                if (w.source != "manual" || w.durationMin <= 0 || w.id in done) continue
-                val start = Instant.ofEpochMilli(w.startTs)
-                val end = start.plusSeconds(w.durationMin * 60L)
-                val rec = ExerciseSessionRecord(
-                    startTime = start, startZoneOffset = zone.rules.getOffset(start),
-                    endTime = end, endZoneOffset = zone.rules.getOffset(end),
-                    exerciseType = exerciseTypeFor(w), title = w.name.take(80), notes = w.description.take(500)
-                )
-                c.insertRecords(listOf(rec))
+                if (w.source != "manual" || w.durationMin <= 0 || w.hcId != null || w.id in done) continue
+                val newId = c.insertRecords(listOf(workoutRecord(w))).recordIdsList.firstOrNull() ?: continue
+                dao.setWorkoutHcId(w.id, newId)
                 done += w.id
                 count++
             }
@@ -232,6 +269,33 @@ object Repo {
         dao.deleteFood(f.id)
         syncDish(dao, old.dishId)
         refreshWidget(ctx)
+    }
+
+    /** Adds a local workout row. Health Connect write-back stays explicit (Settings), as for food. */
+    suspend fun addWorkout(ctx: Context, w: Workout) {
+        AppDb.get(ctx).dao().upsertWorkouts(listOf(w))
+    }
+
+    /** Updates a workout and keeps its exported Health Connect record in sync (replace, never duplicate). */
+    suspend fun updateWorkout(ctx: Context, w: Workout) {
+        val dao = AppDb.get(ctx).dao()
+        val old = dao.workoutById(w.id)
+        val merged = w.copy(hcId = old?.hcId)
+        dao.upsertWorkouts(listOf(merged))
+        old?.hcId?.let { oldHc -> HcExport.replaceWorkout(ctx, dao, oldHc, merged) }
+    }
+
+    /** Deletes a workout and removes its exported Health Connect record (if any). */
+    suspend fun deleteWorkout(ctx: Context, w: Workout) {
+        val dao = AppDb.get(ctx).dao()
+        val old = dao.workoutById(w.id) ?: w
+        HcExport.removeWorkout(ctx, old)
+        dao.deleteWorkout(w.id)
+    }
+
+    /** Restores an undone deleted workout as a local row; a fresh Health Connect write happens on the next export. */
+    suspend fun restoreWorkout(ctx: Context, w: Workout) {
+        AppDb.get(ctx).dao().upsertWorkouts(listOf(w.copy(hcId = null)))
     }
 
     /**

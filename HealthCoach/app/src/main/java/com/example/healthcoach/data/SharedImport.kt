@@ -120,10 +120,10 @@ object SharedImport {
         }
     }
 
-    private fun plainText(text: String): Workout {
+    private fun plainText(text: String, defaultName: String = "Workout"): Workout {
         val date = LocalDate.now()
         val zone = ZoneId.systemDefault()
-        val first = text.lines().map { it.trim() }.firstOrNull { it.isNotEmpty() } ?: "Workout"
+        val first = text.lines().map { it.trim() }.firstOrNull { it.isNotEmpty() } ?: defaultName
         val start = System.currentTimeMillis()
         return Workout(
             id = stableId("text|${text.trim().take(500)}"), date = date.toString(), startTs = start,
@@ -153,7 +153,7 @@ object SharedImport {
                         Regex("\\d{1,4}[-./]\\d{1,2}[-./]\\d{1,4}").containsMatchIn(lines[1]))
                 val csv = if (looksCsv) CsvImporter.parseText(raw, ctx) else null
                 if (csv != null && csv.workouts.isNotEmpty()) csv.workouts
-                else listOf(plainText(raw))
+                else listOf(plainText(raw, ctx.getString(R.string.data_default_workout_name)))
             }
         }
         if (workouts.isEmpty()) return ImportSummary(0, 0, ctx.getString(R.string.data_share_no_workouts))

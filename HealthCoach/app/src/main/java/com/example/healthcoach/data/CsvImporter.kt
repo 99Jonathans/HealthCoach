@@ -189,7 +189,7 @@ object CsvImporter {
             val occurrences = HashMap<String, Int>()
             for (r in data) {
                 val dt = parseDt(fmt, cell(r, dateCol)) ?: run { skipped++; null } ?: continue
-                val name = cell(r, nameCol).ifBlank { "Workout" }
+                val name = cell(r, nameCol).ifBlank { ctx.getString(R.string.data_default_workout_name) }
                 val key = "${dt.toLocalDate()}|${dt.toLocalTime()}|$name"
                 val occ = occurrences.getOrPut(key) { 0 }
                 occurrences[key] = occ + 1
@@ -201,7 +201,7 @@ object CsvImporter {
         } else {
             val groups = LinkedHashMap<String, Group>()
             var lastExercise = ""
-            var lastName = "Workout"
+            var lastName = ctx.getString(R.string.data_default_workout_name)
             val lbToKg = 0.45359237
             for (r in data) {
                 val dt = parseDt(fmt, cell(r, dateCol)) ?: run { skipped++; null } ?: continue

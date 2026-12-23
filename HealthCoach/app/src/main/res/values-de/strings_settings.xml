@@ -149,7 +149,7 @@
     <string name="set_cache_more">und %1$d weitere (nicht angezeigt)</string>
     <string name="set_cache_clear">Alle gemerkten Produkte löschen</string>
     <string name="set_autopilot_title">Proaktiver Co-Pilot</string>
-    <string name="set_autopilot_note">Vorschläge im Heute-Tab werden lokal berechnet (kein API-Aufruf). Wähle, ob du sie willst und ob Schnellaktionen angeboten werden.</string>
+    <string name="set_autopilot_note">Vorschläge im Heute-Tab werden lokal berechnet (kein API-Aufruf). Wenn aktiv, kann die App höchstens einmal pro Stunde eine sanfte Benachrichtigung für neue Vorschläge senden. Wähle, ob du sie willst und ob Schnellaktionen angeboten werden.</string>
     <string name="set_autopilot_off">Aus</string>
     <string name="set_autopilot_suggest">Vorschlagen</string>
     <string name="set_autopilot_quick">Schnellaktionen</string>

@@ -31,6 +31,10 @@ internal data class DayPatch(
     val steps: Long? = null, val sleep: SleepPatch? = null, val vitals: VitalsPatch? = null
 )
 
+/** Health Connect workout rows in the synced range that no longer exist in Health Connect (deleted there). */
+internal fun staleHealthConnectWorkoutIds(existing: List<Workout>, freshIds: Set<Long>, fromDate: String): List<Long> =
+    existing.filter { it.source == "health_connect" && it.date >= fromDate && it.id !in freshIds }.map { it.id }
+
 /** Merges freshly read values into the stored day; failed sources (null) never wipe existing data. */
 internal fun mergeDaily(existing: Daily?, patch: DayPatch): Daily {
     val e = existing ?: Daily(date = patch.date)
@@ -167,6 +171,9 @@ class HealthConnectSource(private val ctx: Context, private val dao: HealthDao) 
             )
         }
         dao.upsertWorkouts(rows)
+        // Sessions deleted in Health Connect (or now covered by a manual workout) must not stay in the diary.
+        val stale = staleHealthConnectWorkoutIds(dao.workoutsSince(first.toString()), rows.map { it.id }.toSet(), first.toString())
+        if (stale.isNotEmpty()) dao.deleteWorkouts(stale)
     }
 
     /** Weight + body fat from Health Connect -> Body rows. A fat reading within 15 min of a weight is merged into it. */

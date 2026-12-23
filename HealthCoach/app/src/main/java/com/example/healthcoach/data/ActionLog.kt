@@ -140,13 +140,18 @@ object ActionUndo {
                 }
                 "workout_added" -> {
                     val id = longAt(p, "id") ?: return failed
-                    if (id <= 0 || dao.workoutById(id) == null) return failed
-                    dao.deleteWorkout(id)
+                    val w = dao.workoutById(id)?.takeIf { id > 0 } ?: return failed
+                    Repo.deleteWorkout(ctx, w)
                 }
-                "workout_deleted", "workout_edited" -> {
+                "workout_deleted" -> {
                     val o = objAt(p, "old")
                     if (!validWorkout(o)) return failed
-                    dao.upsertWorkouts(listOf(workoutFrom(o!!)))
+                    Repo.restoreWorkout(ctx, workoutFrom(o!!))
+                }
+                "workout_edited" -> {
+                    val o = objAt(p, "old")
+                    if (!validWorkout(o)) return failed
+                    Repo.updateWorkout(ctx, workoutFrom(o!!))
                 }
                 "weight_added" -> {
                     val ts = longAt(p, "ts") ?: return failed
@@ -311,7 +316,7 @@ object ActionUndo {
     fun workoutJson(w: Workout): JsonObject = buildJsonObject {
         put("id", w.id); put("date", w.date); put("startTs", w.startTs); put("name", w.name); put("type", w.type)
         put("durationMin", w.durationMin); put("distanceKm", w.distanceKm); put("kcal", w.kcal); put("avgHr", w.avgHr)
-        put("description", w.description); put("source", w.source)
+        put("description", w.description); put("source", w.source); put("hcId", w.hcId ?: "")
     }
     private fun workoutFrom(o: JsonObject): Workout = Workout(
         id = long(o, "id"), date = str(o, "date"), startTs = long(o, "startTs"), name = str(o, "name"),
@@ -319,7 +324,8 @@ object ActionUndo {
         distanceKm = o["distanceKm"]?.jsonPrimitive?.content?.toDoubleOrNull() ?: 0.0,
         kcal = o["kcal"]?.jsonPrimitive?.content?.toDoubleOrNull() ?: 0.0,
         avgHr = o["avgHr"]?.jsonPrimitive?.content?.toDoubleOrNull() ?: 0.0,
-        description = str(o, "description"), source = str(o, "source").ifBlank { "manual" }
+        description = str(o, "description"), source = str(o, "source").ifBlank { "manual" },
+        hcId = str(o, "hcId").ifBlank { null }
     )
     fun idsJson(ids: List<Long>): JsonObject = buildJsonObject { put("ids", buildJsonArray { ids.forEach { add(JsonPrimitive(it)) } }) }
     fun kg10(kg: Double): Long = (kg * 10).roundToLong()

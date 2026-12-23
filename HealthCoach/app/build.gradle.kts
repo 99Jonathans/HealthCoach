@@ -22,6 +22,7 @@ android {
         targetSdk = 35
         versionCode = 6
         versionName = "1.5"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "AI_API_KEY", "\"${p("AI_API_KEY")}\"")
         buildConfigField("String", "AI_BASE_URL", "\"${p("AI_BASE_URL", "https://generativelanguage.googleapis.com/v1beta/openai")}\"")
         buildConfigField("String", "AI_MODEL", "\"${p("AI_MODEL", "gemini-2.5-flash")}\"")
@@ -94,4 +95,13 @@ dependencies {
     testImplementation("androidx.test:core:1.6.1")
     testImplementation("androidx.room:room-testing:2.6.1")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.9.0")
+
+    // On-device / emulator smoke tests (androidTest). They compile in CI; run them on a device or emulator.
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test:rules:1.6.1")
+    androidTestImplementation("androidx.test.espresso:espresso-core:3.6.1")
+    androidTestImplementation(platform("androidx.compose:compose-bom:2024.10.01"))
+    androidTestImplementation("androidx.compose.ui:ui-test-junit4")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
 }

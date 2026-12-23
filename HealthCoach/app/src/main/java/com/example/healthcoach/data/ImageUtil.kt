@@ -44,7 +44,8 @@ object ImageUtil {
     fun saveJpeg(ctx: Context, uri: Uri, maxPx: Int = 1024): String? {
         val b64 = jpegBase64(ctx, uri, maxPx) ?: return null
         val dir = java.io.File(ctx.filesDir, "chat_images").apply { mkdirs() }
-        val f = java.io.File(dir, "img_${System.currentTimeMillis()}.jpg")
+        // Unique name: two photos saved in the same millisecond must not overwrite each other.
+        val f = java.io.File(dir, "img_${System.currentTimeMillis()}_${java.util.UUID.randomUUID().toString().take(8)}.jpg")
         f.writeBytes(Base64.decode(b64, Base64.NO_WRAP))
         return f.absolutePath
     }

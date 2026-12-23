@@ -9,6 +9,7 @@ import com.example.healthcoach.ai.Attachments
 import com.example.healthcoach.ai.Coach
 import com.example.healthcoach.data.*
 import com.example.healthcoach.notify.FastReminder
+import com.example.healthcoach.notify.ProactiveNotify
 import com.example.healthcoach.notify.Reminders
 import com.example.healthcoach.sync.*
 import kotlinx.coroutines.CancellationException
@@ -123,10 +124,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Local audit log of AI-executed mutations (newest last). */
     val aiActions = MutableStateFlow(ActionLog.list(tokens))
     /** Proactive suggestions: 0 = off, 1 = suggest (default), 2 = suggest + quick actions. */
-    val autopilot = MutableStateFlow(tokens.long("autopilot").toInt().let { if (it in 0..2) it else 1 })
+    val autopilot = MutableStateFlow(tokens.autopilotMode())
     private fun refreshAiActions() { aiActions.value = ActionLog.list(tokens) }
     fun setCoachMode(m: String) { if (m !in setOf("copilot", "chat")) return; coachMode.value = m; tokens.put("coach_mode", m) }
-    fun saveAutopilot(v: Int) { val c = v.coerceIn(0, 2); autopilot.value = c; tokens.put("autopilot", c.toLong()) }
+    fun saveAutopilot(v: Int) {
+        val c = v.coerceIn(0, 2)
+        autopilot.value = c
+        tokens.put("autopilot", c.toLong())
+        ProactiveNotify.schedule(ctx)
+    }
     fun saveCoachFacts(s: String) {
         tokens.put("coach_facts", s.trim().take(2000))
         messages.tryEmit(ctx.getString(R.string.data_memory_saved))
@@ -194,7 +200,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private fun readWeightGoal(): Double? = tokens.long("weight_goal").takeIf { it in 300..4000 }?.let { it / 10.0 }
     private fun readFastGoal(): Int = tokens.long("fast_goal").toInt().takeIf { it in 600..1380 } ?: 960
 
-    init { refreshConnections(); syncIfStale(); openContext("general") }
+    init {
+        refreshConnections(); syncIfStale(); openContext("general")
+        loadPendingFromStore()
+        viewModelScope.launch { ChatImageCleanup.cleanup(ctx) }
+    }
 
     private fun computeStreak(days: List<String>): Int {
         val set = days.toSet()
@@ -288,7 +298,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Called from MainActivity.onResume (new day while the app stayed alive). */
-    fun onResumed() { todayKey.value = LocalDate.now().toString() }
+    fun onResumed() {
+        todayKey.value = LocalDate.now().toString()
+        loadPendingFromStore()
+        viewModelScope.launch { ChatImageCleanup.cleanup(ctx) }
+    }
 
     fun refreshConnections() = viewModelScope.launch {
         val g = runCatching { hc.granted() }.getOrDefault(emptySet())
@@ -450,7 +464,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 if (threadId == 0L) return@launch
                 if (!prepare(threadId)) return@launch
                 prepared = true
-                if (clearPending) pendingItems.value = null
+                if (clearPending) clearPending()
                 coach.reply(
                     threadId, ctxId, meal, styleOf(ctxId),
                     { partial ->
@@ -459,7 +473,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         if (gen == replyGen) streaming.value = clean
                     },
                     dateOverride,
-                    onItems = { items -> if (gen == replyGen) pendingItems.value = items },
+                    onItems = { items -> if (gen == replyGen) setPending(items) },
                     actionsAllowed = coachMode.value != "chat"
                 )
                 if (gen == replyGen) {
@@ -816,7 +830,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     // AI photo logging: the AI names <item> products, the app looks them up and shows the confirmation card.
     fun logPhoto(uri: Uri, meal: String? = null) = viewModelScope.launch {
         busy.value = ctx.getString(R.string.data_analysing_meal)
-        pendingItems.value = null
+        clearPending()
         try {
             val path = withContext(Dispatchers.IO) { ImageUtil.saveJpeg(ctx, uri) }
             if (path == null) { messages.tryEmit(ctx.getString(R.string.data_could_not_read_photo)); return@launch }
@@ -825,7 +839,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val reply = coach.ask(
                 "\uD83D\uDCF7 " + ctx.getString(R.string.data_photo_of_meal), "nutrition", thread, meal, imagePath = path,
                 style = styleOf("nutrition"), dateOverride = viewedDateOverride(),
-                onItems = { items -> pendingItems.value = items }
+                onItems = { items -> setPending(items) }
             )
             val logged = reply?.lines()?.filter { it.startsWith("\u2705") }.orEmpty()
             val pending = pendingItems.value
@@ -869,8 +883,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Nutrition label photo -> AI -> result waits in [scanned] for portion confirmation. */
     fun readLabel(uri: Uri) = viewModelScope.launch {
         busy.value = ctx.getString(R.string.data_reading_label)
+        var path: String? = null
         try {
-            val path = withContext(Dispatchers.IO) { ImageUtil.saveJpeg(ctx, uri) }
+            path = withContext(Dispatchers.IO) { ImageUtil.saveJpeg(ctx, uri) }
             if (path == null) { messages.tryEmit(ctx.getString(R.string.data_could_not_read_photo)); return@launch }
             scanned.value = coach.readLabel(path)
         } catch (e: CancellationException) {
@@ -878,6 +893,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         } catch (e: Exception) {
             messages.tryEmit(coach.friendly(e))
         } finally {
+            // The label photo is only a temporary frame for the AI; do not keep it on disk.
+            path?.let { p -> withContext(NonCancellable + Dispatchers.IO) { runCatching { java.io.File(p).delete() } } }
             busy.value = null
         }
     }
@@ -908,7 +925,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
         recipeLoading.value = true
         try {
-            val text = if (RecipeWeb.isUrl(src)) withContext(Dispatchers.IO) { RecipeWeb.fetchText(src) } else src
+            val text = if (RecipeWeb.isUrl(src)) {
+                try {
+                    withContext(Dispatchers.IO) { RecipeWeb.fetchText(src) }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    // Page fetch problems (blocked, 404, no recipe text) get a clear, localized message.
+                    recipeError.value = ctx.getString(R.string.data_recipe_fetch_failed)
+                    return@launch
+                }
+            } else src
             recipeDraft.value = coach.recipeFromText(text)
             recipeInput.value = text
         } catch (e: CancellationException) {
@@ -1150,25 +1177,38 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     // ---- AI item confirmation (looked-up products, not guessed calories) ----
+    /** Stores the pending list in memory and in the durable queue (so an app restart keeps the card). */
+    private fun setPending(list: List<FoodMatch>?) {
+        val clean = list?.takeIf { it.isNotEmpty() }
+        pendingItems.value = clean
+        if (clean == null) PendingFoodStore.clear(tokens) else PendingFoodStore.save(tokens, clean)
+    }
+    /** Clears the card and the durable queue. */
+    private fun clearPending() { setPending(null) }
+    /** Restores an unconfirmed queue (e.g. from a background AI call) when no card is open yet. */
+    private fun loadPendingFromStore() {
+        if (pendingItems.value != null) return
+        val stored = PendingFoodStore.load(tokens)
+        if (stored.isNotEmpty()) pendingItems.value = stored
+    }
     fun pendingItemGrams(index: Int, grams: Int) {
         val list = pendingItems.value ?: return
         val m = list.getOrNull(index) ?: return
-        pendingItems.value = list.toMutableList().also { it[index] = FoodLookup.recalc(m, grams.coerceIn(1, 5000), m.chosen) }
+        setPending(list.toMutableList().also { it[index] = FoodLookup.recalc(m, grams.coerceIn(1, 5000), m.chosen) })
     }
     fun pendingItemChoose(index: Int, candidate: LookupCandidate) {
         val list = pendingItems.value ?: return
         val m = list.getOrNull(index) ?: return
-        pendingItems.value = list.toMutableList().also { it[index] = FoodLookup.select(m, candidate) }
+        setPending(list.toMutableList().also { it[index] = FoodLookup.select(m, candidate) })
     }
     fun pendingItemRemove(index: Int) {
         val list = pendingItems.value ?: return
         if (index !in list.indices) return
-        val next = list.toMutableList().also { it.removeAt(index) }
-        pendingItems.value = if (next.isEmpty()) null else next
+        setPending(list.toMutableList().also { it.removeAt(index) })
     }
     fun confirmPendingItems() = viewModelScope.launch {
         val list = pendingItems.value ?: return@launch
-        pendingItems.value = null
+        clearPending()
         if (list.isEmpty()) return@launch
         val planned = list.count { it.planned }
         val dishes = list.map { it.dishKey }.filter { it.isNotBlank() }.distinct().size
@@ -1184,7 +1224,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
         )
     }
-    fun dismissPendingItems() { pendingItems.value = null }
+    fun dismissPendingItems() { clearPending() }
 
     // ---- dishes (user-built or AI-logged groups of ingredients) ----
     /** Creates a dish on the selected day with its ingredient rows. */
@@ -1282,20 +1322,22 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val day = LocalDate.now().minusDays(daysAgo.toLong())
         val start = if (daysAgo == 0) nowMs else day.atTime(LocalTime.now().withSecond(0).withNano(0))
             .atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
-        dao.upsertWorkouts(
-            listOf(
-                Workout(
-                    id = (1L shl 42) + nowMs, date = day.toString(), startTs = start, name = name, type = "Workout",
-                    durationMin = minutes, distanceKm = distanceKm.coerceIn(0.0, 1000.0), kcal = kcal.toDouble(), avgHr = 0.0,
-                    description = notes.lines().map { it.trim() }.filter { it.isNotEmpty() }.joinToString("; "), source = "manual"
-                )
+        Repo.addWorkout(
+            ctx,
+            Workout(
+                id = (1L shl 42) + nowMs, date = day.toString(), startTs = start, name = name, type = "Workout",
+                durationMin = minutes, distanceKm = distanceKm.coerceIn(0.0, 1000.0), kcal = kcal.toDouble(), avgHr = 0.0,
+                description = notes.lines().map { it.trim() }.filter { it.isNotEmpty() }.joinToString("; "), source = "manual"
             )
         )
         messages.tryEmit(ctx.getString(R.string.data_workout_logged))
     }
-    fun updateWorkout(w: Workout) = viewModelScope.launch { dao.upsertWorkouts(listOf(w)); messages.tryEmit(ctx.getString(R.string.data_workout_updated)) }
-    fun deleteWorkout(w: Workout) = viewModelScope.launch { dao.deleteWorkout(w.id) }
-    fun restoreWorkout(w: Workout) = viewModelScope.launch { dao.upsertWorkouts(listOf(w)) }
+    fun updateWorkout(w: Workout) = viewModelScope.launch {
+        Repo.updateWorkout(ctx, w)
+        messages.tryEmit(ctx.getString(R.string.data_workout_updated))
+    }
+    fun deleteWorkout(w: Workout) = viewModelScope.launch { Repo.deleteWorkout(ctx, w) }
+    fun restoreWorkout(w: Workout) = viewModelScope.launch { Repo.restoreWorkout(ctx, w) }
 
     // ---- workout routines ----
     fun saveRoutine(name: String, items: String) = viewModelScope.launch {
@@ -1359,13 +1401,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun voiceLog(text: String) = viewModelScope.launch {
         busy.value = ctx.getString(R.string.data_voice_logging, text.take(40))
-        pendingItems.value = null
+        clearPending()
         try {
             val thread = ensureThread("nutrition")
             autoTitle(thread, text)
             val reply = coach.ask(
                 text, "nutrition", thread, null, style = styleOf("nutrition"), dateOverride = viewedDateOverride(),
-                onItems = { items -> pendingItems.value = items }
+                onItems = { items -> setPending(items) }
             )
             val logged = reply?.lines()?.filter { it.startsWith("\u2705") }.orEmpty()
             val pending = pendingItems.value
@@ -1446,7 +1488,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 selectThread(ensureThread(coachContext.value))
             }
             // Keep background jobs, notifications and the widget in sync with the restored settings.
+            clearPending()
             Reminders.reschedule(ctx)
+            ProactiveNotify.schedule(ctx)
             AutoBackup.schedule(ctx)
             if (!tokens.str("watch_folder").isNullOrBlank()) WatchFolder.schedule(ctx) else WatchFolder.cancel(ctx)
             Repo.refreshWidget(ctx)
@@ -1483,7 +1527,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
         reloadFromTokens()
         activeThread.value = 0
+        clearPending()
         Reminders.reschedule(ctx)
+        ProactiveNotify.schedule(ctx)
         AutoBackup.schedule(ctx)
         WatchFolder.cancel(ctx)
         FastReminder.cancel(ctx)
@@ -1518,7 +1564,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         // Restore and wipe change the token store: refresh the AI action log and coach settings too.
         refreshAiActions()
         coachMode.value = tokens.str("coach_mode")?.takeIf { it in setOf("copilot", "chat") } ?: "copilot"
-        autopilot.value = tokens.long("autopilot").toInt().let { if (it in 0..2) it else 1 }
+        autopilot.value = tokens.autopilotMode()
     }
 
     fun saveAutoBackup(on: Boolean) {

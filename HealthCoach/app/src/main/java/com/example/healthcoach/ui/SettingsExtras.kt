@@ -343,7 +343,14 @@ fun CachedProductsCard() {
 /** Proactive suggestion mode: off, suggest only (default) or suggest with quick actions. */
 @Composable
 fun AutopilotCard(vm: MainViewModel) {
+    val ctx = LocalContext.current
     val mode by vm.autopilot.collectAsStateWithLifecycle()
+    val notifPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    fun askNotifications() {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) notifPerm.launch(Manifest.permission.POST_NOTIFICATIONS)
+    }
     AppCard(stringResource(R.string.set_autopilot_title), Green) {
         Text(stringResource(R.string.set_autopilot_note), color = Muted, fontSize = 12.sp)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -353,7 +360,7 @@ fun AutopilotCard(vm: MainViewModel) {
                 2 to R.string.set_autopilot_quick
             ).forEach { (value, label) ->
                 FilterChip(
-                    selected = mode == value, onClick = { vm.saveAutopilot(value) },
+                    selected = mode == value, onClick = { vm.saveAutopilot(value); if (value > 0) askNotifications() },
                     label = { Text(stringResource(label), maxLines = 1, fontSize = 12.sp) }, modifier = Modifier.weight(1f)
                 )
             }

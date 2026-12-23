@@ -6,12 +6,17 @@ import com.example.healthcoach.R
 import com.example.healthcoach.data.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.serialization.json.*
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
@@ -33,6 +38,25 @@ import kotlin.math.roundToInt
  * (also for past days) through tags at the end of its reply. All data changes go through [Repo].
  */
 class Coach(private val ctx: Context, private val settingsOverride: AiSettings? = null) {
+    companion object {
+        const val MAX_ATTEMPTS = 3
+        /** Test seams: HTTP call, retry delay, connectivity check and food lookup. */
+        internal var httpCall: suspend (Request) -> JsonElement = { Http.json(it) }
+        internal var retrySleeper: suspend (Long) -> Unit = { delay(it) }
+        internal var onlineCheck: (Context) -> Boolean = { Net.isOnline(it) }
+        internal var lookupCall: suspend (Context, HealthDao, LookupQuery, String, String, Boolean) -> FoodMatch =
+            { c, d, q, date, meal, planned -> FoodLookup.resolve(c, d, q, date, meal, planned) }
+        /** Replaces the SSE request in tests; null uses the real streaming call. */
+        internal var streamOverride: (suspend (Request, (String) -> Unit) -> String)? = null
+        internal fun resetHooks() {
+            httpCall = { Http.json(it) }
+            retrySleeper = { delay(it) }
+            onlineCheck = { Net.isOnline(it) }
+            lookupCall = { c, d, q, date, meal, planned -> FoodLookup.resolve(c, d, q, date, meal, planned) }
+            streamOverride = null
+        }
+    }
+
     private val dao = AppDb.get(ctx).dao()
     private val tokens = Tokens(ctx)
     private fun cfg(): AiSettings = settingsOverride ?: AiConfig.read(ctx)
@@ -159,7 +183,7 @@ class Coach(private val ctx: Context, private val settingsOverride: AiSettings? 
         else
             "MEAL: use the meal the user names; otherwise infer it from the time of day (breakfast until 10:30, lunch until 15:00, dinner until 21:00, otherwise snack).") +
             if (dateOverride != null)
-                "\nDATE OVERRIDE: the user is currently viewing $dateOverride in the app. New food and water entries without an explicit date belong to $dateOverride."
+                "\nDATE OVERRIDE: the user is currently viewing $dateOverride in the app. New food and workout entries without an explicit date belong to $dateOverride. Water and weight still default to today unless their tag names a date."
             else ""
 
         val styleRule = when (style) {
@@ -183,7 +207,7 @@ Never explain or show the tag syntax to the user; describe the change in plain w
    <delete_food>{"id":12}</delete_food>
 4) Log water the user drank (ml, 1-2000 per tag; "date" optional and defaults to TODAY, explicit past dates allowed only when the user names that day):
    <water>{"ml":250,"date":"YYYY-MM-DD"}</water>
-5) Log a workout the user reports doing ("date" optional, default TODAY or the explicitly named day; never the day merely shown in the app):
+5) Log a workout the user reports doing ("date" optional; defaults to TODAY or the day currently shown in the app; set "date" when the user names another day):
    <workout>{"name":"Push day","date":"YYYY-MM-DD","durationMin":45,"kcal":0,"description":"Bench Press: 80x8, 80x8; RPE 8"}</workout>
 6) Edit an existing workout (use its #id from WORKOUTS; include only fields that change; "date" moves it):
    <edit_workout>{"id":123,"name":"...","date":"YYYY-MM-DD","durationMin":45,"kcal":0,"description":"..."}</edit_workout>
@@ -323,16 +347,40 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
         return sb.toString()
     }
 
-    private suspend fun completion(payload: JsonObject): String {
-        if (!Net.isOnline(ctx)) throw UnknownHostException("offline")
+    /** Delay before retrying a 429/5xx answer: exponential backoff (800, 1600 ms) or Retry-After, capped. */
+    internal fun retryDelayMs(e: HttpError, failedAttempt: Int, capMs: Long = 8000L): Long {
+        val backoff = 800L shl (failedAttempt - 1).coerceIn(0, 4)
+        val retryAfter = e.retryAfterSec?.let { (it * 1000L).coerceAtLeast(0L) } ?: 0L
+        return maxOf(backoff, retryAfter).coerceAtMost(capMs)
+    }
+
+    private suspend fun completeOnce(payload: JsonObject): String {
+        if (!onlineCheck(ctx)) throw UnknownHostException("offline")
         val req = Request.Builder().url(cfg().baseUrl.trimEnd('/') + "/chat/completions")
             .header("Authorization", "Bearer ${cfg().apiKey}")
             .post(payload.toString().toRequestBody("application/json".toMediaType())).build()
-        val res = Http.json(req).jsonObject
+        val res = httpCall(req).jsonObject
         val choice = res["choices"]?.jsonArray?.firstOrNull()?.jsonObject ?: error("The AI returned no answer")
         val text = choice["message"]?.jsonObject?.get("content").str().orEmpty()
         if (text.isBlank()) error("The AI returned an empty answer (${choice["finish_reason"].str() ?: "no reason"}). Tap Retry.")
         return text
+    }
+
+    /** Non-streaming request with up to [MAX_ATTEMPTS] tries on HTTP 429 and 5xx. Other errors fail at once. */
+    private suspend fun completion(payload: JsonObject): String {
+        var attempt = 0
+        while (true) {
+            try {
+                return completeOnce(payload)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                attempt++
+                val retryable = e is HttpError && (e.code == 429 || e.code in 500..599)
+                if (!retryable || attempt >= MAX_ATTEMPTS) throw e
+                retrySleeper(retryDelayMs(e, attempt))
+            }
+        }
     }
 
     /**
@@ -412,11 +460,14 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
             val g = m.groupValues[2].toIntOrNull() ?: return null
             return if (name.isNotEmpty() && g in 1..5000) name to g else null
         }
-        fun noteText(f: Food) = if (f.grams > 0) "${f.text} (${f.grams} g)" else f.text
-
         // New-style food logging: the AI names dishes (<dish> with ingredients) or single products (<item>);
-        // the app looks each product up and the user confirms before anything is saved.
-        val resolvedItems = mutableListOf<FoodMatch>()
+        // the app looks every product up in parallel (max 4 at once) and the user confirms before anything is saved.
+        class LookupTask(val j: JsonObject, val dishName: String, val dishKey: String)
+        class FoodGroup(
+            val dishName: String, val dishKey: String, val declaredTotal: Int,
+            val tasks: List<LookupTask>, val fallback: LookupTask?
+        )
+        val groups = mutableListOf<FoodGroup>()
         suspend fun resolveItem(j: JsonObject, dishName: String = "", dishKey: String = ""): FoodMatch? {
             val planned = (j["planned"] as? JsonPrimitive)?.booleanOrNull ?: false
             val date = j.date(planned)
@@ -437,7 +488,7 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
                 estPer100 = AiActions.estimateFromTag(j, grams)
             )
             val meal = mealOverride ?: normalizeMeal(j["meal"].str()) ?: suggestedMeal()
-            return FoodLookup.resolve(ctx, dao, q, date.toString(), meal, planned).copy(dishName = dishName, dishKey = dishKey)
+            return lookupCall(ctx, dao, q, date.toString(), meal, planned).copy(dishName = dishName, dishKey = dishKey)
         }
         var dishSeq = 0
         for (m in dishTag.findAll(raw)) {
@@ -450,45 +501,33 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
                     ?.mapNotNull { runCatching { it.jsonObject }.getOrNull() }.orEmpty()
                 val declaredTotal = j.num("grams", "weight", "totalGrams", "total_grams", "amount_g") ?: 0
                 val key = "dish_${dishSeq++}_${date}_$meal"
-                val before = resolvedItems.size
-                ingredients.forEach { ing ->
+                val dishName = name.ifBlank { "Dish" }
+                val tasks = ingredients.map { ing ->
                     val merged = buildJsonObject {
                         ing.forEach { (k, v) -> put(k, v) }
                         if (ing["date"] == null) put("date", date.toString())
                         if (ing["meal"] == null) put("meal", meal)
                         if (ing["planned"] == null) put("planned", planned)
                     }
-                    resolveItem(merged, dishName = name.ifBlank { "Dish" }, dishKey = key)?.let { resolvedItems += it }
+                    LookupTask(merged, dishName, key)
                 }
-                // A named total weight wins over the sum of the ingredient estimates.
-                val count = resolvedItems.size - before
-                if (declaredTotal in 1..5000 && count > 0) {
-                    val scaled = AiActions.scaleDishGrams(resolvedItems.subList(before, resolvedItems.size).map { it.grams }, declaredTotal)
-                    for (k in 0 until count) {
-                        val i = before + k
-                        val m = resolvedItems[i]
-                        if (scaled[k] != m.grams) resolvedItems[i] = FoodLookup.recalc(m, scaled[k], m.chosen)
+                // A dish without usable ingredients is looked up by its own name as one product.
+                val fallback = if (name.isNotBlank()) LookupTask(buildJsonObject {
+                    put("desc", name)
+                    j["brand"]?.let { put("brand", it) }
+                    j["store"]?.let { put("store", it) }
+                    j["grams"]?.let { put("grams", it) }
+                    for (k in listOf("estKcal", "estProtein", "estCarbs", "estFat", "kcal100", "protein100", "carbs100", "fat100")) {
+                        j[k]?.let { put(k, it) }
                     }
-                }
-                // A dish without usable ingredients: look up the dish name itself as one product.
-                if (resolvedItems.size == before && name.isNotBlank()) {
-                    val merged = buildJsonObject {
-                        put("desc", name)
-                        j["brand"]?.let { put("brand", it) }
-                        j["store"]?.let { put("store", it) }
-                        j["grams"]?.let { put("grams", it) }
-                        for (k in listOf("estKcal", "estProtein", "estCarbs", "estFat", "kcal100", "protein100", "carbs100", "fat100")) {
-                            j[k]?.let { put(k, it) }
-                        }
-                        put("date", date.toString()); put("meal", meal); put("planned", planned)
-                    }
-                    resolveItem(merged, dishName = name, dishKey = key)?.let { resolvedItems += it }
-                }
+                    put("date", date.toString()); put("meal", meal); put("planned", planned)
+                }, name, key) else null
+                groups += FoodGroup(dishName, key, declaredTotal, tasks, fallback)
             }
             reply = reply.replace(m.value, "")
         }
         for (m in itemTag.findAll(raw)) {
-            obj(m.groupValues[1])?.let { j -> resolveItem(j)?.let { resolvedItems += it } }
+            obj(m.groupValues[1])?.let { j -> groups += FoodGroup("", "", 0, listOf(LookupTask(j, "", "")), null) }
             reply = reply.replace(m.value, "")
         }
         // Legacy <food> tags are no longer written directly: they go through the same lookup pipeline
@@ -503,35 +542,48 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
                     if (j["estCarbs"] == null && j["carbs"] == null) j["carbohydrates"]?.let { put("estCarbs", it) }
                     if (j["estFat"] == null && j["fat"] == null) j["fats"]?.let { put("estFat", it) }
                 }
-                resolveItem(legacy)?.let { resolvedItems += it }
+                groups += FoodGroup("", "", 0, listOf(LookupTask(legacy, "", "")), null)
             }
             reply = reply.replace(m.value, "")
         }
-        if (resolvedItems.isNotEmpty()) {
-            // Items without a real product match get a second, focused estimate pass before the user sees them.
-            val finalItems = refineEstimates(resolvedItems, userText)
-            if (onItems != null) {
-                onItems(finalItems)
-                val dishes = finalItems.map { it.dishKey }.filter { it.isNotBlank() }.distinct().size
-                val ingredients = ctx.resources.getQuantityString(R.plurals.dish_ingredients_count, finalItems.size, finalItems.size)
-                notes += if (dishes > 0) ctx.resources.getQuantityString(R.plurals.data_coach_dishes_ready, dishes, dishes, ingredients)
-                else ctx.resources.getQuantityString(R.plurals.data_coach_items_ready, finalItems.size, finalItems.size)
-            } else {
-                // No confirmation UI attached (e.g. background voice log): save the best match directly.
-                val maxIdBefore = runCatching { dao.allFood().maxOfOrNull { it.id } ?: 0L }.getOrDefault(0L)
-                Repo.addMatches(ctx, finalItems)
-                val newIds = runCatching { dao.allFood().filter { it.id > maxIdBefore }.map { it.id } }.getOrDefault(emptyList())
-                if (newIds.isNotEmpty()) logAction {
-                    ActionLog.add(tokens, "food_added", finalItems.joinToString(", ") { it.displayName }, ActionUndo.idsJson(newIds))
+        if (groups.isNotEmpty()) {
+            // All lookups run in parallel (max 4 at once); results keep the tag order.
+            val resolvedAll = coroutineScope {
+                val sem = Semaphore(4)
+                groups.flatMap { it.tasks }.map { t -> async { sem.withPermit { resolveItem(t.j, t.dishName, t.dishKey) } } }.awaitAll()
+            }
+            val resolvedItems = mutableListOf<FoodMatch>()
+            var idx = 0
+            for (g in groups) {
+                val n = g.tasks.size
+                val list = resolvedAll.subList(idx, idx + n).filterNotNull().toMutableList()
+                idx += n
+                val fb = g.fallback
+                if (list.isEmpty() && fb != null) resolveItem(fb.j, fb.dishName, fb.dishKey)?.let { list += it }
+                // A named total weight wins over the sum of the ingredient estimates.
+                if (g.declaredTotal in 1..5000 && list.isNotEmpty()) {
+                    val scaled = AiActions.scaleDishGrams(list.map { it.grams }, g.declaredTotal)
+                    for (k in list.indices) {
+                        val m = list[k]
+                        if (scaled[k] != m.grams) list[k] = FoodLookup.recalc(m, scaled[k], m.chosen)
+                    }
                 }
-                finalItems.forEach { it ->
-                    val f = Food(
-                        date = it.date, text = it.displayName, kcal = it.kcal, protein = it.protein, carbs = it.carbs,
-                        fat = it.fat, fiber = it.fiber, sugar = it.sugar, sodium = it.sodium, meal = normalizeMeal(it.meal) ?: it.meal,
-                        grams = it.grams, planned = it.planned
-                    )
-                    notes += if (it.date == today.toString()) ctx.getString(R.string.data_coach_logged_food, mealLabel(ctx, f.meal), noteText(f), f.kcal)
-                    else ctx.getString(R.string.data_coach_logged_food_on, mealLabel(ctx, f.meal), f.date, noteText(f), f.kcal)
+                resolvedItems += list
+            }
+            if (resolvedItems.isNotEmpty()) {
+                // Items without a real product match get a second, focused estimate pass before the user sees them.
+                val finalItems = refineEstimates(resolvedItems, userText)
+                if (onItems != null) {
+                    onItems(finalItems)
+                    val dishes = finalItems.map { it.dishKey }.filter { it.isNotBlank() }.distinct().size
+                    val ingredients = ctx.resources.getQuantityString(R.plurals.dish_ingredients_count, finalItems.size, finalItems.size)
+                    notes += if (dishes > 0) ctx.resources.getQuantityString(R.plurals.data_coach_dishes_ready, dishes, dishes, ingredients)
+                    else ctx.resources.getQuantityString(R.plurals.data_coach_items_ready, finalItems.size, finalItems.size)
+                } else {
+                    // No confirmation UI attached (e.g. a background job): queue the items durably. Nothing is
+                    // written to the diary until the user confirms them in the card on the next app open.
+                    PendingFoodStore.append(tokens, finalItems)
+                    notes += ctx.getString(R.string.data_coach_items_waiting)
                 }
             }
         }
@@ -616,22 +668,36 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
             obj(m.groupValues[1])?.let { j ->
                 val name = j["name"].str()?.takeIf { it.isNotBlank() } ?: ctx.getString(R.string.data_default_workout_name)
                 val zone = ZoneId.systemDefault()
-                val date = AiActions.resolveDate(j["date"].str(), today)
+                // Workouts without a date belong to the day the user is viewing (same rule as food).
+                val date = AiActions.resolveDate(j["date"].str(), today, defaultDate, 0)
                 val start = date.atTime(LocalTime.now().withSecond(0).withNano(0)).atZone(zone).toInstant().toEpochMilli()
-                // Deduplicate: a similar workout within ±15 min (manual, Health Connect, CSV or LiftOff) is not added twice.
-                val duplicate = AiActions.findSimilarWorkout(dao.workoutsSince(date.minusDays(1).toString()), date.toString(), start, name)
+                val durationMin = (j["durationMin"].dbl()?.roundToInt() ?: 0).coerceIn(0, 600)
+                val description = (j["description"].str() ?: j["notes"].str() ?: "").take(2000)
+                // Deduplicate: same day, similar name and (same duration, same description or start within ±15 min).
+                val existingWorkouts = dao.workoutsSince(date.minusDays(1).toString())
+                // A row with the content-derived id is the exact same tag (even hours later): never add it twice.
+                val baseId = AiActions.workoutId(date.toString(), name, durationMin, description)
+                val sameContent = dao.workoutById(baseId)?.takeIf { it.date == date.toString() }
+                val duplicate = AiActions.findDuplicateWorkout(existingWorkouts, date.toString(), start, name, durationMin, description)
+                    ?: sameContent
                 if (duplicate != null) {
                     notes += ctx.getString(R.string.data_coach_workout_duplicate, duplicate.name, duplicate.date)
                 } else {
-                    val workoutId = (1L shl 42) + start + (name.hashCode().toLong() and 0xFF)
+                    // Hash collision with an unrelated row (very rare): resolve with a deterministic suffix.
+                    var bump = 0
+                    var workoutId = baseId
+                    while (bump < 100 && dao.workoutById(workoutId) != null) {
+                        bump++
+                        workoutId = AiActions.workoutId(date.toString(), name, durationMin, description, bump)
+                    }
                     val w = Workout(
                         id = workoutId,
                         date = date.toString(), startTs = start, name = name.take(80), type = j["type"].str() ?: "Workout",
-                        durationMin = (j["durationMin"].dbl()?.roundToInt() ?: 0).coerceIn(0, 600),
+                        durationMin = durationMin,
                         distanceKm = 0.0, kcal = (j["kcal"].dbl() ?: 0.0).coerceIn(0.0, 5000.0), avgHr = 0.0,
-                        description = (j["description"].str() ?: j["notes"].str() ?: "").take(2000), source = "manual"
+                        description = description, source = "manual"
                     )
-                    dao.upsertWorkouts(listOf(w))
+                    Repo.addWorkout(ctx, w)
                     logAction { ActionLog.add(tokens, "workout_added", w.name, buildJsonObject { put("id", w.id) }) }
                     notes += (if (date == today) ctx.getString(R.string.data_coach_workout_logged, w.name)
                     else ctx.getString(R.string.data_coach_workout_logged_on, w.name, w.date)) +
@@ -656,7 +722,7 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
                     kcal = (j["kcal"].dbl() ?: old.kcal).coerceIn(0.0, 5000.0),
                     description = (j["description"].str() ?: j["notes"].str() ?: old.description).take(2000)
                 )
-                dao.upsertWorkouts(listOf(n))
+                Repo.updateWorkout(ctx, n)
                 logAction { ActionLog.add(tokens, "workout_edited", n.name, buildJsonObject { put("old", ActionUndo.workoutJson(old)) }) }
                 notes += ctx.getString(R.string.data_coach_workout_updated, n.name, n.date)
             } else notes += ctx.getString(R.string.data_coach_workout_not_found)
@@ -666,7 +732,7 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
             val id = obj(m.groupValues[1])?.get("id").lng()
             val old = if (id != 0L) dao.workoutById(id) else null
             if (old != null) {
-                dao.deleteWorkout(old.id)
+                Repo.deleteWorkout(ctx, old)
                 logAction { ActionLog.add(tokens, "workout_deleted", old.name, buildJsonObject { put("old", ActionUndo.workoutJson(old)) }) }
                 notes += ctx.getString(R.string.data_coach_workout_deleted, old.name, old.date)
             }
@@ -1072,12 +1138,13 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
      * Throws IOException when the endpoint does not stream, so the caller can fall back to [completion].
      */
     private suspend fun completionStream(payload: JsonObject, onDelta: (String) -> Unit): String {
-        if (!Net.isOnline(ctx)) throw UnknownHostException("offline")
+        if (!onlineCheck(ctx)) throw UnknownHostException("offline")
         val body = buildJsonObject { payload.forEach { (k, v) -> put(k, v) }; put("stream", true) }
         val req = Request.Builder().url(cfg().baseUrl.trimEnd('/') + "/chat/completions")
             .header("Authorization", "Bearer ${cfg().apiKey}")
             .header("Accept", "text/event-stream")
             .post(body.toString().toRequestBody("application/json".toMediaType())).build()
+        streamOverride?.let { return it(req, onDelta) }
         val call = Http.streamClient.newCall(req)
         return coroutineScope {
             // Cancels the blocking HTTP call as soon as the user taps Stop.
@@ -1087,7 +1154,7 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
             try {
                 runInterruptible(Dispatchers.IO) {
                     call.execute().use { r ->
-                        if (!r.isSuccessful) throw IOException("HTTP ${r.code}: ${r.body?.string().orEmpty().take(300)}")
+                        if (!r.isSuccessful) throw HttpError(r.code, r.body?.string().orEmpty().take(300), r.header("Retry-After")?.trim()?.toLongOrNull())
                         val src = r.body?.source() ?: throw IOException("empty stream")
                         val sb = StringBuilder()
                         while (true) {
@@ -1196,15 +1263,19 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
                     }
                 })
             }
+            var streamed = false
             val raw = if (onDelta == null) completion(payload) else try {
-                completionStream(payload, onDelta)
+                completionStream(payload) { s -> streamed = true; onDelta(s) }
             } catch (e: IOException) {
                 currentCoroutineContext().ensureActive() // Stop pressed: do not fall back
+                val code = (e as? HttpError)?.code
                 val msg = e.message.orEmpty()
-                if (msg.startsWith("HTTP 401") || msg.startsWith("HTTP 403") || msg.startsWith("HTTP 429") ||
+                // Auth errors, timeouts and a broken stream after text was shown are final. 429/5xx and
+                // endpoints without SSE support fall back to the non-streaming request (which retries).
+                if (code == 401 || code == 403 || streamed || msg.startsWith("HTTP 401") || msg.startsWith("HTTP 403") ||
                     e is java.net.SocketTimeoutException || e is java.io.InterruptedIOException
                 ) throw e
-                completion(payload) // endpoint without SSE support
+                completion(payload)
             }
             val defaultDate = runCatching { LocalDate.parse(overrideDate.orEmpty()) }.getOrNull() ?: LocalDate.now()
             val text = applyActions(raw, last?.content.orEmpty(), meal, defaultDate = defaultDate, onItems = onItems, allowActions = actionsAllowed)

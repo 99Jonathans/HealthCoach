@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="notify_channel_reminders">Erinnerungen</string>
+    <string name="notify_channel_proactive">Coach-Vorschläge</string>
+    <string name="notify_log_water">+%1$d ml eintragen</string>
     <string name="notify_meal_title">Zeit, deine Mahlzeit einzutragen</string>
     <string name="notify_meal_text">Tippe, um einzutragen was du gegessen hast, oder frag den Coach.</string>
     <string name="notify_water_title">Trink etwas Wasser 💧</string>

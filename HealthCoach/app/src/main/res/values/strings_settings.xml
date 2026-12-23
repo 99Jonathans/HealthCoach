@@ -149,7 +149,7 @@
     <string name="set_cache_more">and %1$d more (not shown)</string>
     <string name="set_cache_clear">Clear all remembered products</string>
     <string name="set_autopilot_title">Proactive co-pilot</string>
-    <string name="set_autopilot_note">Today-tab suggestions are computed locally (no API call). Choose whether you want them and whether quick actions are offered.</string>
+    <string name="set_autopilot_note">Today-tab suggestions are computed locally (no API call). When on, the app can send up to one gentle notification per hour for new suggestions. Choose whether you want them and whether quick actions are offered.</string>
     <string name="set_autopilot_off">Off</string>
     <string name="set_autopilot_suggest">Suggest</string>
     <string name="set_autopilot_quick">Quick actions</string>

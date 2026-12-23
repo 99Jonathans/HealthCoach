@@ -133,6 +133,9 @@
     <string name="data_ai_too_large">The request is too large for the AI (HTTP 413). Use a smaller photo or a shorter text.</string>
     <string name="data_label_product">Label product</string>
     <string name="data_default_workout_name">Workout</string>
+    <string name="data_food_fallback_name">Food</string>
+    <string name="data_file_shortened">(file shortened)</string>
+    <string name="data_recipe_fetch_failed">Could not load the recipe page. Check the link or paste the recipe text.</string>
     <string name="lookup_source_history">History</string>
     <string name="lookup_source_estimate">Estimate</string>
     <string name="lookup_source_web">Web</string>
@@ -171,6 +174,7 @@
     <string name="data_coach_date_too_far">Not saved: %1$s is more than 30 days in the future.</string>
     <string name="data_undo_failed">Could not undo the last action.</string>
     <string name="data_undo_log_failed">Warning: the action was saved, but its undo entry could not be saved.</string>
+    <string name="data_coach_items_waiting">Some food items from the AI are waiting for your confirmation.</string>
     <string name="data_proactive_title">Co-pilot suggestions</string>
     <string name="data_proactive_readiness_title">Recovery check</string>
     <string name="data_proactive_readiness_text">Readiness is %1$d/100 and "%2$s" is planned today. A lighter session or rest may fit better.</string>

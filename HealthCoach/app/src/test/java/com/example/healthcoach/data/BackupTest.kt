@@ -42,7 +42,7 @@ class BackupTest {
     private fun seed() = runBlocking {
         dao.upsertDaily(Daily(date = "2026-12-15", steps = 8000, kcalBurned = 2200.0, avgHr = 62, minHr = 48, maxHr = 120, sleepMin = 450, deepMin = 80, remMin = 100, lightMin = 250, awakeMin = 20))
         dao.upsertBody(listOf(Body(1700000000000L, 82.5, 18.2, null)))
-        dao.upsertWorkouts(listOf(Workout(42L, "2026-12-15", 1700000000000L, "Push day", "WeightTraining", 45, 0.0, 320.0, 110.0, "Bench Press: 80x8", "manual")))
+        dao.upsertWorkouts(listOf(Workout(42L, "2026-12-15", 1700000000000L, "Push day", "WeightTraining", 45, 0.0, 320.0, 110.0, "Bench Press: 80x8", "manual", hcId = "hc-42")))
         dao.addFood(Food(date = "2026-12-15", text = "Oats", kcal = 300, protein = 10, carbs = 54, fat = 6, meal = "breakfast", fiber = 8, sugar = 12, sodium = 450))
         dao.addFood(Food(date = "2026-12-15", text = "Apple", kcal = 80, protein = 0, carbs = 20, fat = 0, meal = "snack", fiber = 3))
         dao.addFood(Food(date = "2026-12-15", text = "Quark", kcal = 140, protein = 24, carbs = 8, fat = 1, meal = "snack", grams = 200, planned = true))
@@ -113,6 +113,9 @@ class BackupTest {
         assertEquals(82.5, dao.allBody().single().weightKg!!, 0.001)
         val w = dao.allWorkoutsList().single()
         assertEquals("Push day", w.name); assertEquals("Bench Press: 80x8", w.description)
+        assertEquals("hc-42", w.hcId)
+        // An unset autopilot means the default (suggest = 1), not off.
+        assertEquals(1L, Tokens(ctx).long("autopilot"))
         val foods = dao.allFood()
         assertEquals(3, foods.size)
         val oats = foods.first { it.text == "Oats" }

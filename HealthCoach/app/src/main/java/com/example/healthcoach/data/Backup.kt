@@ -11,8 +11,8 @@ import java.io.File
 
 /** JSON backup / restore of every table (+ profile, targets and settings) and CSV export of food / workouts. */
 object Backup {
-    /** Current backup JSON schema. Older backups (12, 13) stay readable; newer ones are rejected. */
-    const val SCHEMA = 14
+    /** Current backup JSON schema. Older backups (12-14) stay readable; newer ones are rejected. */
+    const val SCHEMA = 15
 
     private val LONG_SETTINGS = listOf(
         "t_kcal", "t_protein", "t_carbs", "t_fat", "t_fiber", "t_sugar", "t_sodium", "water_goal", "weight_goal", "fast_goal",
@@ -125,7 +125,10 @@ object Backup {
             })
             put("settings", buildJsonObject {
                 // Include zero values so a restore can switch reminders/goals off again.
-                LONG_SETTINGS.forEach { k -> put(k, t.long(k)) }
+                LONG_SETTINGS.forEach { k ->
+                    // An unset autopilot means the default (suggest), not "off".
+                    put(k, if (k == "autopilot" && !t.has(k)) 1L else t.long(k))
+                }
                 STRING_SETTINGS.forEach { k -> t.str(k)?.let { put(k, it) } }
             })
             put("daily", buildJsonArray {
@@ -156,7 +159,7 @@ object Backup {
                     add(buildJsonObject {
                         put("id", x.id); put("date", x.date); put("startTs", x.startTs); put("name", x.name); put("type", x.type)
                         put("durationMin", x.durationMin); put("distanceKm", x.distanceKm); put("kcal", x.kcal)
-                        put("avgHr", x.avgHr); put("description", x.description); put("source", x.source)
+                        put("avgHr", x.avgHr); put("description", x.description); put("source", x.source); put("hcId", x.hcId)
                     })
                 }
             })
@@ -361,7 +364,8 @@ object Backup {
         }.filter { it.date.isNotBlank() }
         val workouts = arr("workouts").map {
             Workout(it.l("id"), it.s("date"), it.l("startTs"), it.s("name"), it.s("type"), it.i("durationMin"),
-                it.d("distanceKm"), it.d("kcal"), it.d("avgHr"), it.s("description"), it.s("source").ifBlank { "csv" })
+                it.d("distanceKm"), it.d("kcal"), it.d("avgHr"), it.s("description"), it.s("source").ifBlank { "csv" },
+                hcId = it.s("hcId").ifBlank { null })
         }
         val dishes = arr("dishes").map {
             Dish(it.l("id"), it.s("date"), it.s("meal").ifBlank { "snack" }, it.s("name"), it.i("grams"), it.l("createdTs"), it.s("recipe"))

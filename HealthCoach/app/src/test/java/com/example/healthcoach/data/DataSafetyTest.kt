@@ -65,6 +65,29 @@ class DataSafetyTest {
     }
 
     @Test
+    fun cleanupSweepsOldChatFilesAndTemporaryPhotosButKeepsRecentOnes() = runBlocking {
+        val old = System.currentTimeMillis() - 25L * 60 * 60 * 1000
+        val recent = System.currentTimeMillis()
+        val chatFiles = File(ctx.filesDir, "chat_files").apply { mkdirs() }
+        val oldDoc = File(chatFiles, "old.txt").apply { writeText("old"); setLastModified(old) }
+        val oldDocReferenced = File(chatFiles, "kept.txt").apply { writeText("kept"); setLastModified(old) }
+        val newDoc = File(chatFiles, "new.txt").apply { writeText("new"); setLastModified(recent) }
+        val photos = File(ctx.cacheDir, "photos").apply { mkdirs() }
+        val oldPhoto = File(photos, "tmp_old.jpg").apply { writeText("jpg"); setLastModified(old) }
+        val newPhoto = File(photos, "tmp_new.jpg").apply { writeText("jpg"); setLastModified(recent) }
+        val thread = dao.addThread(ChatThread(title = "T", createdTs = 1, context = "general"))
+        dao.addChat(Chat(role = "user", content = "doc", ts = 2, context = "general", threadId = thread, imagePath = oldDocReferenced.absolutePath))
+
+        val deleted = ChatImageCleanup.cleanup(ctx, dao, recent)
+        assertEquals(2, deleted)
+        assertFalse(oldDoc.exists())
+        assertTrue(oldDocReferenced.exists())
+        assertTrue(newDoc.exists())
+        assertFalse(oldPhoto.exists())
+        assertTrue(newPhoto.exists())
+    }
+
+    @Test
     fun healthConnectExportedWorkoutIdsArePruned() {
         val ids = (1L..600L).toList()
         assertEquals(500, HcExport.pruneExportedIds(ids).size)

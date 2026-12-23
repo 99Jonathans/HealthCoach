@@ -17,6 +17,9 @@ data class ProactiveSuggestion(
     val waterMl: Int = 0
 )
 
+/** Autopilot mode from Tokens: 0 = off, 1 = suggest (default when unset), 2 = suggest + quick actions. */
+fun Tokens.autopilotMode(): Int = if (!has("autopilot")) 1 else long("autopilot").toInt().coerceIn(0, 2)
+
 /**
  * Builds up to three actionable suggestions from today's data.
  * [autopilot] = 0 turns suggestions off, 1 (default) = suggest, 2 = suggest + quick actions (same cards, water one-tap).

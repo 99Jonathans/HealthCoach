@@ -83,6 +83,7 @@ class MigrationTest {
                 MIGRATION_11_12.migrate(db)
                 MIGRATION_12_13.migrate(db)
                 MIGRATION_13_14.migrate(db)
+                MIGRATION_14_15.migrate(db)
                 db.setTransactionSuccessful()
             } finally {
                 db.endTransaction()
@@ -194,6 +195,21 @@ class MigrationTest {
             // Running the migration twice is safe (IF NOT EXISTS).
             MIGRATION_13_14.migrate(db)
             db.query("SELECT COUNT(*) FROM measurement").use { c -> assertEquals(true, c.moveToFirst()); assertEquals(1, c.getInt(0)) }
+
+            // v15: workout rows get an optional Health Connect record id; existing rows stay and get NULL.
+            db.execSQL("INSERT INTO workout (id, date, startTs, name, type, durationMin, distanceKm, kcal, avgHr, description, source) " +
+                "VALUES (5, '2026-12-22', 1700000000000, 'Push', 'Workout', 45, 0.0, 200.0, 0.0, '', 'manual')")
+            db.query("SELECT name, hcId FROM workout WHERE id = 5").use { c ->
+                assertEquals(true, c.moveToFirst())
+                assertEquals("Push", c.getString(0))
+                assertEquals(true, c.isNull(1))
+            }
+            db.execSQL("UPDATE workout SET hcId = 'hc-7' WHERE id = 5")
+            db.query("SELECT hcId FROM workout WHERE id = 5").use { c ->
+                assertEquals(true, c.moveToFirst())
+                assertEquals("hc-7", c.getString(0))
+            }
+            db.query("SELECT COUNT(*) FROM food").use { c -> assertEquals(true, c.moveToFirst()); assertEquals(1, c.getInt(0)) }
         } finally {
             helper.close()
             ctx.deleteDatabase(name)

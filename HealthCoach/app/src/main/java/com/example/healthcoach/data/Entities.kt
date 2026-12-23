@@ -29,7 +29,9 @@ data class Workout(
     @PrimaryKey val id: Long, val date: String, val startTs: Long, val name: String, val type: String,
     val durationMin: Int, val distanceKm: Double, val kcal: Double, val avgHr: Double, val description: String,
     /** "health_connect", "csv", "liftoff", "manual" (or legacy "strava") */
-    val source: String = "manual"
+    val source: String = "manual",
+    /** id of the ExerciseSessionRecord written to Health Connect (export), null if not exported */
+    val hcId: String? = null
 )
 
 @Entity(tableName = "food", indices = [Index("date"), Index("dishId")])

@@ -170,13 +170,20 @@ val MIGRATION_13_14 = object : Migration(13, 14) {
     }
 }
 
+/** v14 -> v15: Health Connect record id on workouts (update/delete of exported sessions). Keeps all data. */
+val MIGRATION_14_15 = object : Migration(14, 15) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE workout ADD COLUMN hcId TEXT")
+    }
+}
+
 @Database(
     entities = [
         Daily::class, Body::class, Workout::class, Food::class, Dish::class, Chat::class, WaterEntry::class, Report::class,
         CustomFood::class, MealTemplate::class, ChatThread::class, Routine::class, Fast::class, Portion::class,
         PlanEntry::class, ShoppingItem::class, CachedProduct::class, Measurement::class
     ],
-    version = 14,
+    version = 15,
     exportSchema = true
 )
 abstract class AppDb : RoomDatabase() {
@@ -184,13 +191,14 @@ abstract class AppDb : RoomDatabase() {
 
     companion object {
         /** Current Room schema version (shown in Diagnostics). */
-        const val VERSION = 14
+        const val VERSION = 15
         @Volatile private var inst: AppDb? = null
         fun get(c: Context): AppDb = inst ?: synchronized(this) {
             inst ?: Room.databaseBuilder(c.applicationContext, AppDb::class.java, "health.db")
                 .addMigrations(
                     MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8,
-                    MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14
+                    MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14,
+                    MIGRATION_14_15
                 )
                 // Version 1 (the earliest beta) has no recoverable schema, so only v1 may be recreated.
                 // Everything from v2 on migrates step by step and never drops user data.

@@ -1,0 +1,261 @@
+package com.example.healthcoach.ai
+
+import android.app.Application
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
+import com.example.healthcoach.R
+import com.example.healthcoach.data.AiSettings
+import com.example.healthcoach.data.AppDb
+import com.example.healthcoach.data.Chat
+import com.example.healthcoach.data.FoodLookup
+import com.example.healthcoach.data.FoodMatch
+import com.example.healthcoach.data.HealthDao
+import com.example.healthcoach.data.HttpError
+import com.example.healthcoach.data.LOOKUP_SOURCE_ESTIMATE
+import com.example.healthcoach.data.LookupCandidate
+import com.example.healthcoach.data.Tokens
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import okhttp3.Request
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.io.IOException
+import java.net.UnknownHostException
+import java.util.concurrent.atomic.AtomicInteger
+
+/** Retry/backoff for 429/5xx, stream fallback and parallel food lookups. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [33], application = Application::class)
+class CoachRetryTest {
+    private lateinit var ctx: Context
+    private lateinit var dao: HealthDao
+    private lateinit var coach: Coach
+    private var threadId: Long = 0L
+    private val delays = mutableListOf<Long>()
+    private val httpCalls = AtomicInteger(0)
+    private val responses = ArrayDeque<() -> JsonElement>()
+
+    @Before
+    fun setUp() {
+        ctx = ApplicationProvider.getApplicationContext()
+        for (name in listOf("secure_prefs_fallback", "secure_prefs")) {
+            ctx.getSharedPreferences(name, Context.MODE_PRIVATE).edit().clear().commit()
+        }
+        runBlocking(Dispatchers.IO) { AppDb.get(ctx).clearAllTables() }
+        dao = AppDb.get(ctx).dao()
+        Tokens(ctx)
+        coach = Coach(ctx, AiSettings("test-key", "https://ai.test/v1", "test-model"))
+        threadId = runBlocking(Dispatchers.IO) {
+            val id = dao.addThread(com.example.healthcoach.data.ChatThread(title = "T", createdTs = 1, context = "general"))
+            dao.addChat(Chat(role = "user", content = "hi", ts = 2, context = "general", threadId = id))
+            id
+        }
+        delays.clear()
+        httpCalls.set(0)
+        responses.clear()
+        Coach.onlineCheck = { true }
+        Coach.retrySleeper = { delays += it }
+        Coach.httpCall = { req ->
+            httpCalls.incrementAndGet()
+            (responses.removeFirstOrNull() ?: error("unexpected HTTP call to ${req.url}")).invoke()
+        }
+        Coach.lookupCall = { _, _, q, date, meal, planned ->
+            FoodMatch(
+                query = q, date = date, meal = meal, planned = planned,
+                chosen = LookupCandidate(
+                    name = q.desc, source = LOOKUP_SOURCE_ESTIMATE, sourceLabel = "Estimate",
+                    kcal100 = 100.0, protein100 = 10.0, carbs100 = 10.0, fat100 = 1.0
+                ),
+                alternatives = emptyList(), grams = q.grams.coerceAtLeast(1), kcal = 0, protein = 0, carbs = 0, fat = 0
+            ).let { FoodLookup.recalc(it, it.grams, it.chosen) }
+        }
+    }
+
+    @After
+    fun tearDown() {
+        Coach.resetHooks()
+    }
+
+    private fun ok(text: String): () -> JsonElement = {
+        buildJsonObject {
+            put("choices", buildJsonArray {
+                add(buildJsonObject { put("message", buildJsonObject { put("content", text) }) })
+            })
+        }
+    }
+
+    private fun fail(e: Exception): () -> JsonElement = { throw e }
+
+    private suspend fun reply(stream: Boolean = false): String? =
+        coach.reply(threadId, "general", null, "normal", onDelta = if (stream) { _ -> } else null)
+
+    private suspend fun lastAssistant(): String = dao.recentChat(threadId, 10).first().content
+
+    @Test
+    fun serverErrorIsRetriedAndSucceeds() = runBlocking {
+        responses += fail(HttpError(500, "busy"))
+        responses += ok("Hello")
+        assertEquals("Hello", reply())
+        assertEquals(2, httpCalls.get())
+        assertEquals(listOf(800L), delays)
+    }
+
+    @Test
+    fun rateLimitHonoursRetryAfterHeader() = runBlocking {
+        responses += fail(HttpError(429, "slow down", 3))
+        responses += ok("Hello")
+        assertEquals("Hello", reply())
+        assertEquals(2, httpCalls.get())
+        assertEquals(listOf(3000L), delays)
+    }
+
+    @Test
+    fun threeFailedAttemptsShowFriendlyServiceError() = runBlocking {
+        repeat(3) { responses += fail(HttpError(503, "down")) }
+        assertNull(reply())
+        assertEquals(3, httpCalls.get())
+        assertEquals(listOf(800L, 1600L), delays)
+        assertTrue(lastAssistant().contains(ctx.getString(R.string.data_ai_service_trouble)))
+    }
+
+    @Test
+    fun authErrorsAndOfflineAreNotRetried() = runBlocking {
+        responses += fail(HttpError(401, "bad key"))
+        assertNull(reply())
+        assertEquals(1, httpCalls.get())
+        assertTrue(delays.isEmpty())
+        assertTrue(lastAssistant().contains(ctx.getString(R.string.data_ai_bad_key)))
+
+        Coach.onlineCheck = { false }
+        httpCalls.set(0)
+        assertNull(reply())
+        assertEquals(0, httpCalls.get())
+        assertTrue(delays.isEmpty())
+        assertFalse(lastAssistant().contains("HTTP"))
+    }
+
+    @Test
+    fun retryDelayIsCappedExponentialBackoff() {
+        assertEquals(800L, coach.retryDelayMs(HttpError(500, "x"), 1))
+        assertEquals(1600L, coach.retryDelayMs(HttpError(500, "x"), 2))
+        assertEquals(5000L, coach.retryDelayMs(HttpError(429, "x", 5), 1))
+        assertEquals(8000L, coach.retryDelayMs(HttpError(429, "x", 60), 1))
+        assertEquals(800L, coach.retryDelayMs(HttpError(429, "x", 0), 1))
+        assertEquals(800L, coach.retryDelayMs(HttpError(429, "x"), 1))
+    }
+
+    @Test
+    fun streamServerErrorFallsBackToCompletion() = runBlocking {
+        Coach.streamOverride = { _, _ -> throw HttpError(502, "bad gateway") }
+        responses += ok("Fallback answer")
+        assertEquals("Fallback answer", reply(stream = true))
+        assertEquals(1, httpCalls.get())
+    }
+
+    @Test
+    fun streamRateLimitFallsBackToRetryingCompletion() = runBlocking {
+        Coach.streamOverride = { _, _ -> throw HttpError(429, "slow", 1) }
+        responses += fail(HttpError(503, "busy"))
+        responses += ok("Second try")
+        assertEquals("Second try", reply(stream = true))
+        assertEquals(2, httpCalls.get())
+        assertEquals(listOf(800L), delays)
+    }
+
+    @Test
+    fun partialStreamIsNotRestartedByFallback() = runBlocking {
+        Coach.streamOverride = { _, onDelta ->
+            onDelta("Par")
+            throw HttpError(500, "cut")
+        }
+        assertNull(reply(stream = true))
+        assertEquals(0, httpCalls.get())
+        assertTrue(lastAssistant().contains(ctx.getString(R.string.data_ai_service_trouble)))
+    }
+
+    @Test
+    fun streamNonHttpFailureFallsBackToCompletion() = runBlocking {
+        Coach.streamOverride = { _, _ -> throw IOException("empty stream") }
+        responses += ok("Plain answer")
+        assertEquals("Plain answer", reply(stream = true))
+        assertEquals(1, httpCalls.get())
+    }
+
+    @Test
+    fun lookupsRunInParallelUpToFourAndKeepOrder() = runBlocking {
+        val active = AtomicInteger(0)
+        val maxActive = AtomicInteger(0)
+        Coach.lookupCall = { _, _, q, date, meal, planned ->
+            val n = active.incrementAndGet()
+            maxActive.updateAndGet { maxOf(it, n) }
+            delay(80)
+            active.decrementAndGet()
+            Texture.lookup(q, date, meal, planned)
+        }
+        var got: List<FoodMatch>? = null
+        val tags = (1..4).joinToString("\n") { i ->
+            "<item>{\"desc\":\"Food $i\",\"grams\":${i * 50},\"estKcal\":100,\"estProtein\":10,\"estCarbs\":10,\"estFat\":1}</item>"
+        }
+        val out = coach.applyActions(tags, "four foods", null, onItems = { got = it })
+        assertFalse(out.contains("<item>"))
+        val items = got!!
+        assertEquals(listOf("Food 1", "Food 2", "Food 3", "Food 4"), items.map { it.displayName })
+        assertEquals(listOf(50, 100, 150, 200), items.map { it.grams })
+        assertEquals(4, maxActive.get())
+        assertTrue(items.all { it.kcal > 0 })
+    }
+
+    @Test
+    fun dishTotalWeightScalesAfterParallelLookupAndKeepsOrder() = runBlocking {
+        var got: List<FoodMatch>? = null
+        val raw = "<dish>{\"name\":\"Bowl\",\"grams\":400,\"meal\":\"lunch\",\"ingredients\":[" +
+            "{\"desc\":\"Rice\",\"grams\":200,\"estKcal\":130,\"estProtein\":3,\"estCarbs\":28,\"estFat\":0}," +
+            "{\"desc\":\"Chicken\",\"grams\":300,\"estKcal\":165,\"estProtein\":31,\"estCarbs\":0,\"estFat\":4}]}</dish>"
+        coach.applyActions(raw, "bowl", null, onItems = { got = it })
+        val items = got!!
+        assertEquals(listOf("Rice", "Chicken"), items.map { it.displayName })
+        assertEquals(400, items.sumOf { it.grams })
+        assertEquals(1, items.map { it.dishKey }.distinct().size)
+        assertTrue(items.all { it.dishKey.isNotBlank() && it.dishName == "Bowl" })
+    }
+
+    @Test
+    fun noLookupHappensForPlainAnswer() = runBlocking {
+        val calls = AtomicInteger(0)
+        Coach.lookupCall = { _, _, _, _, _, _ -> calls.incrementAndGet(); error("should not be called") }
+        httpCalls.set(0)
+        responses += ok("Just an answer")
+        assertEquals("Just an answer", reply())
+        assertEquals(0, calls.get())
+    }
+
+    /** Minimal estimate match for fake lookups (same math as FoodLookup.recalc). */
+    private object Texture {
+        fun lookup(
+            q: com.example.healthcoach.data.LookupQuery, date: String, meal: String, planned: Boolean
+        ): FoodMatch {
+            val chosen = LookupCandidate(
+                name = q.desc, source = LOOKUP_SOURCE_ESTIMATE, sourceLabel = "Estimate",
+                kcal100 = 100.0, protein100 = 10.0, carbs100 = 10.0, fat100 = 1.0
+            )
+            val base = FoodMatch(
+                query = q, date = date, meal = meal, planned = planned, chosen = chosen, alternatives = emptyList(),
+                grams = q.grams.coerceAtLeast(1), kcal = 0, protein = 0, carbs = 0, fat = 0
+            )
+            return FoodLookup.recalc(base, base.grams, chosen)
+        }
+    }
+}

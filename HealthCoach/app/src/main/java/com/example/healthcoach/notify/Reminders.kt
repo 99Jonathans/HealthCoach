@@ -346,6 +346,7 @@ class BootReceiver : BroadcastReceiver() {
         CoroutineScope(Dispatchers.IO).launch {
             try {
                 Reminders.reschedule(c)
+                ProactiveNotify.schedule(c)
                 AppDb.get(c).dao().activeFastNow()?.let { FastReminder.schedule(c, it) }
             } catch (_: Exception) {
             } finally {

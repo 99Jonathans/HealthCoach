@@ -1,6 +1,7 @@
 package com.example.healthcoach.sync
 
 import com.example.healthcoach.data.Daily
+import com.example.healthcoach.data.Workout
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -50,6 +51,23 @@ class HealthSyncMergeTest {
         assertEquals(0L, d.steps)
         assertEquals(0L, d.sleepMin)
         assertEquals(0.0, d.hrvMs, 0.001)
+    }
+
+    @Test
+    fun staleHealthConnectWorkoutsAreRemovedButManualOnesStay() {
+        fun w(id: Long, date: String, source: String) = Workout(
+            id = id, date = date, startTs = id * 1000, name = "Run", type = "Run", durationMin = 30,
+            distanceKm = 0.0, kcal = 0.0, avgHr = 0.0, description = "", source = source
+        )
+        val existing = listOf(
+            w(-1L, "2026-12-22", "health_connect"), // still in Health Connect
+            w(-2L, "2026-12-22", "health_connect"), // deleted in Health Connect -> stale
+            w(-3L, "2026-12-01", "health_connect"), // older than the sync range -> untouched
+            w(42L, "2026-12-22", "manual"),          // manual row -> never removed
+            w(43L, "2026-12-22", "csv")              // imported row -> never removed
+        )
+        val stale = staleHealthConnectWorkoutIds(existing, setOf(-1L), "2026-12-22")
+        assertEquals(listOf(-2L), stale)
     }
 
     @Test

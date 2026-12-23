@@ -1,6 +1,7 @@
 package com.example.healthcoach.data
 
 import android.content.Context
+import com.example.healthcoach.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.Request
@@ -320,11 +321,11 @@ object FoodLookup {
     }
 
     /** History row -> per-100 g candidate (only when the logged grams are known). */
-    fun fromHistory(f: Food): LookupCandidate? {
+    fun fromHistory(f: Food, label: String = "Verlauf"): LookupCandidate? {
         if (f.planned || f.grams <= 0 || f.kcal <= 0) return null
         val k = 100.0 / f.grams
         return LookupCandidate(
-            name = f.text, source = LOOKUP_SOURCE_HISTORY, sourceLabel = "Verlauf",
+            name = f.text, source = LOOKUP_SOURCE_HISTORY, sourceLabel = label,
             kcal100 = f.kcal * k, protein100 = f.protein * k, carbs100 = f.carbs * k, fat100 = f.fat * k,
             fiber100 = f.fiber * k, sugar100 = f.sugar * k, sodium100 = f.sodium * k, servingG = f.grams
         )
@@ -352,12 +353,12 @@ object FoodLookup {
      * Last-resort candidate from the AI's estimate. Per-100 g values are used directly when present,
      * otherwise the portion values are converted; both are checked and repaired by [NutritionEstimate].
      */
-    fun estimateCandidate(q: LookupQuery): LookupCandidate? {
+    fun estimateCandidate(q: LookupQuery, label: String = "Estimate"): LookupCandidate? {
         val portion = NutritionEstimate.fromPortion(q.grams, q.estKcal, q.estProtein, q.estCarbs, q.estFat)
         val per = NutritionEstimate.combine(q.estPer100, portion) ?: return null
         return LookupCandidate(
             name = q.desc.ifBlank { q.brand }, brand = q.brand, store = canonicalStore(q.store).ifBlank { canonicalStore(q.brand) },
-            source = LOOKUP_SOURCE_ESTIMATE, sourceLabel = "Estimate",
+            source = LOOKUP_SOURCE_ESTIMATE, sourceLabel = label,
             kcal100 = per.kcal, protein100 = per.protein, carbs100 = per.carbs, fat100 = per.fat
         )
     }
@@ -558,7 +559,7 @@ object FoodLookup {
             val since = LocalDate.now().minusDays(119).toString()
             dao.foodSince(since).filter { !it.planned && it.grams > 0 && it.kcal > 0 }
                 .groupBy { normalize(it.text) }.values
-                .forEach { list -> list.maxByOrNull { it.id }?.let { f -> fromHistory(f)?.let { pool += it } } }
+                .forEach { list -> list.maxByOrNull { it.id }?.let { f -> fromHistory(f, ctx.getString(R.string.lookup_source_history))?.let { pool += it } } }
         }
         val online = runCatching { Net.isOnline(ctx) }.getOrDefault(false)
         if (online && normalize(q.desc).isNotBlank()) {
@@ -574,11 +575,11 @@ object FoodLookup {
         val webEnabled = runCatching { val t = Tokens(ctx); !t.has("web_lookup") || t.long("web_lookup") != 0L }.getOrDefault(true)
         val needWeb = online && webEnabled && pool.none { isStrongMatch(q, it) }
         val web = if (needWeb) runCatching { webCandidates(q) }.getOrDefault(emptyList()) else emptyList()
-        estimateCandidate(q)?.let { pool += it }
+        estimateCandidate(q, ctx.getString(R.string.lookup_source_estimate))?.let { pool += it }
         pool += web
         val ranked = rankCandidates(q, pool, 5)
         val chosen = ranked.firstOrNull() ?: LookupCandidate(
-            name = q.desc.ifBlank { q.brand.ifBlank { "Food" } }, brand = q.brand,
+            name = q.desc.ifBlank { q.brand.ifBlank { ctx.getString(R.string.data_food_fallback_name) } }, brand = q.brand,
             source = LOOKUP_SOURCE_ESTIMATE, kcal100 = 0.0, protein100 = 0.0, carbs100 = 0.0, fat100 = 0.0
         )
         val grams = q.grams.takeIf { it > 0 } ?: chosen.servingG.takeIf { it > 0 } ?: 100

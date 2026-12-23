@@ -3,10 +3,13 @@ package com.example.healthcoach.ai
 import android.app.Application
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import com.example.healthcoach.R
 import com.example.healthcoach.data.AppDb
 import com.example.healthcoach.data.Food
 import com.example.healthcoach.data.FoodMatch
 import com.example.healthcoach.data.HealthDao
+import com.example.healthcoach.data.PendingFoodStore
+import com.example.healthcoach.data.Repo
 import com.example.healthcoach.data.Tokens
 import com.example.healthcoach.data.Workout
 import kotlinx.coroutines.Dispatchers
@@ -45,22 +48,23 @@ class CoachTagsTest {
     }
 
     @Test
-    fun foodTagAddsFoodAndIsStripped() = runBlocking {
-        // Legacy <food> is resolved through the lookup pipeline like <item>; with no confirmation callback
-        // the resolved estimate is saved (as before), but never written directly from raw tag numbers.
+    fun foodTagWithoutCallbackIsQueuedAndNeverSavedDirectly() = runBlocking {
+        // Legacy <food> goes through the lookup pipeline like <item>. Without a confirmation UI the
+        // resolved items wait in the durable queue; the diary is only written after the user confirms.
         val raw = "Nice breakfast.\n<food>{\"desc\":\"Oats\",\"meal\":\"breakfast\",\"kcal\":300,\"protein\":10,\"carbs\":54,\"fat\":6,\"fiber\":8}</food>"
         val out = coach.applyActions(raw, "I ate oats", null)
         assertFalse(out.contains("<food>"))
         assertTrue(out.contains("Nice breakfast."))
-        assertTrue(out.contains("Oats"))
-        val food = dao.allFood()
-        assertEquals(1, food.size)
-        assertEquals("Oats", food[0].text)
-        assertEquals("breakfast", food[0].meal)
-        assertEquals(300, food[0].kcal)
-        assertEquals(10, food[0].protein)
-        assertEquals(100, food[0].grams)
-        assertEquals(today, food[0].date)
+        assertTrue(out.contains(ctx.getString(R.string.data_coach_items_waiting)))
+        assertTrue(dao.allFood().isEmpty())
+        val item = PendingFoodStore.load(Tokens(ctx)).single()
+        assertEquals("Oats", item.query.desc)
+        assertEquals("Oats", item.displayName)
+        assertEquals("breakfast", item.meal)
+        assertEquals(300, item.kcal)
+        assertEquals(10, item.protein)
+        assertEquals(100, item.grams)
+        assertEquals(today, item.date)
     }
 
     @Test
@@ -78,29 +82,32 @@ class CoachTagsTest {
 
     @Test
     fun foodTagAcceptsMacroAliasesAndWeight() = runBlocking {
+        var got: List<FoodMatch>? = null
         val raw = "<food>{\"desc\":\"Magerquark\",\"weight\":250,\"calories\":160,\"protein\":30,\"carbohydrates\":11,\"fats\":1}</food>"
-        val out = coach.applyActions(raw, "250 g Magerquark", null)
+        val out = coach.applyActions(raw, "250 g Magerquark", null, onItems = { got = it })
         assertFalse(out.contains("<food>"))
-        val f = dao.allFood().single()
-        assertEquals("Magerquark", f.text)
-        assertEquals(250, f.grams)
-        assertEquals(160, f.kcal)
-        assertEquals(30, f.protein)
-        assertEquals(11, f.carbs)
-        assertEquals(1, f.fat)
-        assertTrue(out.contains("Magerquark (250 g)"))
+        val m = got!!.single()
+        assertEquals("Magerquark", m.displayName)
+        assertEquals(250, m.grams)
+        assertEquals(160, m.kcal)
+        assertEquals(30, m.protein)
+        assertEquals(11, m.carbs)
+        assertEquals(1, m.fat)
+        assertTrue(dao.allFood().isEmpty())
     }
 
     @Test
     fun foodTagParsesWeightAtEndOfName() = runBlocking {
+        var got: List<FoodMatch>? = null
         val raw = "<food>{\"desc\":\"H\u00E4hnchenbrust (200 g)\",\"meal\":\"dinner\",\"kcal\":220,\"protein\":46,\"carbs\":0,\"fat\":2}</food>"
-        coach.applyActions(raw, "H\u00E4hnchen 200 g", null)
-        val f = dao.allFood().single()
-        assertEquals("H\u00E4hnchenbrust", f.text)
-        assertEquals(200, f.grams)
-        assertEquals(46, f.protein)
-        assertEquals(2, f.fat)
-        assertEquals(0, f.carbs)
+        coach.applyActions(raw, "H\u00E4hnchen 200 g", null, onItems = { got = it })
+        val m = got!!.single()
+        assertEquals("H\u00E4hnchenbrust", m.query.desc)
+        assertEquals(200, m.grams)
+        assertEquals(46, m.protein)
+        assertEquals(2, m.fat)
+        assertEquals(0, m.carbs)
+        assertTrue(dao.allFood().isEmpty())
     }
 
     @Test
@@ -130,9 +137,11 @@ class CoachTagsTest {
 
     @Test
     fun mealOverrideWinsOverTagMeal() = runBlocking {
+        var got: List<FoodMatch>? = null
         val raw = "<food>{\"desc\":\"Toast\",\"meal\":\"breakfast\",\"kcal\":150,\"protein\":5,\"carbs\":20,\"fat\":2}</food>"
-        coach.applyActions(raw, "toast", "lunch")
-        assertEquals("lunch", dao.allFood().single().meal)
+        coach.applyActions(raw, "toast", "lunch", onItems = { got = it })
+        assertEquals("lunch", got!!.single().meal)
+        assertTrue(dao.allFood().isEmpty())
     }
 
     @Test
@@ -239,34 +248,35 @@ class CoachTagsTest {
     }
 
     @Test
-    fun foodTagWithPastDateLogsToThatDay() = runBlocking {
+    fun foodTagWithPastDateTargetsThatDay() = runBlocking {
+        var got: List<FoodMatch>? = null
         val yesterday = LocalDate.now().minusDays(1).toString()
         val raw = "Nachtrag.\n<food>{\"desc\":\"Haferflocken\",\"date\":\"$yesterday\",\"meal\":\"breakfast\",\"kcal\":350,\"protein\":12,\"carbs\":60,\"fat\":6,\"fiber\":8,\"sugar\":5,\"sodium\":40}</food>"
-        val out = coach.applyActions(raw, "gestern Haferflocken", null)
-        assertFalse(out.contains("<food>"))
-        val f = dao.allFood().single()
-        assertEquals(yesterday, f.date)
-        assertEquals("Haferflocken", f.text)
-        assertEquals(350, f.kcal)
-        assertEquals(12, f.protein)
-        assertTrue(out.contains(yesterday))
-        assertEquals(0, dao.foodOnList(today).size)
+        coach.applyActions(raw, "gestern Haferflocken", null, onItems = { got = it })
+        val m = got!!.single()
+        assertEquals(yesterday, m.date)
+        assertEquals("Haferflocken", m.displayName)
+        assertEquals(350, m.kcal)
+        assertEquals(12, m.protein)
+        assertTrue(dao.allFood().isEmpty())
     }
 
     @Test
     fun foodTagUsesDefaultDateWhenTagHasNoDate() = runBlocking {
+        var got: List<FoodMatch>? = null
         val twoDaysAgo = LocalDate.now().minusDays(2)
         val raw = "<food>{\"desc\":\"Apfel\",\"kcal\":80,\"meal\":\"snack\"}</food>"
-        coach.applyActions(raw, "Apfel", null, defaultDate = twoDaysAgo)
-        assertEquals(twoDaysAgo.toString(), dao.allFood().single().date)
+        coach.applyActions(raw, "Apfel", null, defaultDate = twoDaysAgo, onItems = { got = it })
+        assertEquals(twoDaysAgo.toString(), got!!.single().date)
     }
 
     @Test
     fun futureFoodDateIsClampedToToday() = runBlocking {
+        var got: List<FoodMatch>? = null
         val tomorrow = LocalDate.now().plusDays(1).toString()
         val raw = "<food>{\"desc\":\"Kuchen\",\"date\":\"$tomorrow\",\"kcal\":300}</food>"
-        coach.applyActions(raw, "Kuchen", null)
-        assertEquals(today, dao.allFood().single().date)
+        coach.applyActions(raw, "Kuchen", null, onItems = { got = it })
+        assertEquals(today, got!!.single().date)
     }
 
     @Test
@@ -350,13 +360,15 @@ class CoachTagsTest {
     }
 
     @Test
-    fun foodTagPlannedFlagIsStoredAndDefaultsFalse() = runBlocking {
+    fun foodTagPlannedFlagIsKeptAndDefaultsFalse() = runBlocking {
+        var got: List<FoodMatch>? = null
         val raw = "<food>{\"desc\":\"Lunch tomorrow\",\"planned\":true,\"kcal\":500,\"protein\":30,\"carbs\":50,\"fat\":15}</food>\n" +
             "<food>{\"desc\":\"Apple\",\"kcal\":80,\"protein\":0,\"carbs\":20,\"fat\":0,\"meal\":\"snack\"}</food>"
-        coach.applyActions(raw, "plan lunch and ate an apple", null)
-        val food = dao.allFood()
-        assertTrue(food.first { it.text == "Lunch tomorrow" }.planned)
-        assertFalse(food.first { it.text == "Apple" }.planned)
+        coach.applyActions(raw, "plan lunch and ate an apple", null, onItems = { got = it })
+        val items = got!!
+        assertTrue(items.first { it.displayName == "Lunch tomorrow" }.planned)
+        assertFalse(items.first { it.displayName == "Apple" }.planned)
+        assertTrue(dao.allFood().isEmpty())
     }
 
     @Test
@@ -397,12 +409,21 @@ class CoachTagsTest {
     }
 
     @Test
-    fun dishTagWithoutCallbackSavesDishAndIngredients() = runBlocking {
+    fun dishTagWithoutCallbackIsQueuedAndConfirmSavesDish() = runBlocking {
         val raw = "<dish>{\"name\":\"Haferflocken Bowl\",\"meal\":\"breakfast\",\"ingredients\":[" +
             "{\"desc\":\"Oats\",\"grams\":60,\"estKcal\":220,\"estProtein\":8,\"estCarbs\":40,\"estFat\":4}," +
             "{\"desc\":\"Banana\",\"grams\":100,\"estKcal\":90,\"estProtein\":1,\"estCarbs\":20,\"estFat\":0}]}</dish>"
         val out = coach.applyActions(raw, "Bowl", null)
         assertFalse(out.contains("<dish>"))
+        assertTrue(out.contains(ctx.getString(R.string.data_coach_items_waiting)))
+        // Nothing is saved before the user confirms; the resolved items wait in the durable queue.
+        assertTrue(dao.allFood().isEmpty())
+        assertTrue(dao.allDishes().isEmpty())
+        val pending = PendingFoodStore.load(Tokens(ctx))
+        assertEquals(2, pending.size)
+        assertTrue(pending.all { it.dishName == "Haferflocken Bowl" && it.dishKey.isNotBlank() })
+        // Confirming the queue writes the dish and its two ingredient rows.
+        assertEquals(2, Repo.addMatches(ctx, pending))
         val dish = dao.allDishes().single()
         assertEquals("Haferflocken Bowl", dish.name)
         assertEquals("breakfast", dish.meal)
@@ -412,8 +433,46 @@ class CoachTagsTest {
         assertTrue(items.all { it.dishId == dish.id })
         assertEquals(items.sumOf { it.grams }, dish.grams)
         assertTrue(items.sumOf { it.kcal } > 0)
-        assertEquals(items.sumOf { it.kcal }, items.sumOf { it.kcal })
-        assertTrue(out.contains("Oats"))
+    }
+
+    @Test
+    fun workoutTagWithoutDateUsesViewedDayAndIsIdempotent() = runBlocking {
+        val viewed = LocalDate.now().minusDays(2)
+        val raw = "<workout>{\"name\":\"Leg day\",\"durationMin\":50,\"description\":\"Squat: 100x5\"}</workout>"
+        coach.applyActions(raw, "leg day", null, defaultDate = viewed)
+        val first = dao.allWorkoutsList().single()
+        assertEquals(viewed.toString(), first.date)
+        assertEquals(50, first.durationMin)
+        // The same tag again (same day, name, duration and description) must not add a second row.
+        val out = coach.applyActions(raw, "leg day", null, defaultDate = viewed)
+        assertEquals(1, dao.allWorkoutsList().size)
+        assertTrue(out.contains(ctx.getString(R.string.data_coach_workout_duplicate, first.name, first.date)))
+    }
+
+    @Test
+    fun workoutWithSameNameAndDurationLaterInDayIsDuplicate() = runBlocking {
+        val sixHoursAgo = System.currentTimeMillis() - 6 * 3600_000L
+        dao.upsertWorkouts(
+            listOf(
+                Workout(11L, today, sixHoursAgo, "Pull day", "WeightTraining", 45, 0.0, 0.0, 0.0, "Rows: 60x10", "manual")
+            )
+        )
+        val raw = "<workout>{\"name\":\"Pull day\",\"durationMin\":45}</workout>"
+        val out = coach.applyActions(raw, "pull day", null)
+        assertEquals(1, dao.allWorkoutsList().size)
+        assertTrue(out.contains(ctx.getString(R.string.data_coach_workout_duplicate, "Pull day", today)))
+    }
+
+    @Test
+    fun workoutWithSameContentHoursLaterIsDuplicateViaStableId() = runBlocking {
+        val id = AiActions.workoutId(today, "Walk", 0, "")
+        val oldStart = System.currentTimeMillis() - 6 * 3600_000L
+        dao.upsertWorkouts(
+            listOf(Workout(id, today, oldStart, "Walk", "Workout", 0, 0.0, 0.0, 0.0, "", "manual"))
+        )
+        val out = coach.applyActions("<workout>{\"name\":\"Walk\"}</workout>", "walked", null)
+        assertEquals(1, dao.allWorkoutsList().size)
+        assertTrue(out.contains(ctx.getString(R.string.data_coach_workout_duplicate, "Walk", today)))
     }
 
     @Test
