@@ -61,7 +61,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private fun <T> Flow<T>.state(init: T) = stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), init)
 
     // ---- data ----
-    private val todayKey = MutableStateFlow(LocalDate.now().toString())
+    internal val todayKey = MutableStateFlow(LocalDate.now().toString())
     /** day selected in the Nutrition tab (food + water) */
     val selectedDate = MutableStateFlow(LocalDate.now())
     /** 90 days ending today; follows todayKey so the 90-day view stays complete after midnight. */
@@ -130,6 +130,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val shopping = dao.shopping().state(emptyList())
     /** Food items the AI resolved; the user confirms them before anything is logged. */
     val pendingItems = MutableStateFlow<List<FoodMatch>?>(null)
+    /** Destructive AI actions (deletes, end fast) waiting for the user's confirmation. */
+    val pendingActions = MutableStateFlow<List<PendingAiAction>?>(null)
     val backupFolder = MutableStateFlow(tokens.str("backup_tree"))
     val backupPasswordSet = MutableStateFlow(!tokens.str("backup_pw").isNullOrBlank())
     val lastBackupMs = MutableStateFlow(AutoBackup.lastMs(ctx))
@@ -198,7 +200,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val aiSettings = MutableStateFlow(AiConfig.read(ctx))
     val aiTesting = MutableStateFlow(false)
     val aiTestResult = MutableStateFlow<String?>(null)
-    /** Daily automatic backup into the app's external files folder. */
+    /** Daily automatic backup into the app-private backup folder. */
     val autoBackup = MutableStateFlow(AutoBackup.enabled(ctx))
     /** How many automatic backups are kept (default 7, 1..30). */
     val autoBackupKeep = MutableStateFlow(AutoBackup.keep(ctx))
@@ -310,11 +312,34 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         tokens.put("workout_goal", v.toLong()); workoutGoal.value = v
     }
 
-    /** Called from MainActivity.onResume (new day while the app stayed alive). */
+    /** Called from MainActivity.onResume and its minute ticker (new day while the app stayed alive). */
     fun onResumed() {
-        todayKey.value = LocalDate.now().toString()
+        refreshToday()
         loadPendingFromStore()
         viewModelScope.launch { ChatImageCleanup.cleanup(ctx) }
+    }
+
+    /**
+     * Moves the day-dependent flows to [now] when the date changed in the foreground. When the Nutrition
+     * tab was showing the old "today", it follows the new day; a past day chosen by the user stays.
+     */
+    internal fun refreshToday(now: LocalDate = LocalDate.now()) {
+        val oldKey = todayKey.value
+        val newKey = now.toString()
+        if (newKey != oldKey) {
+            val followedToday = selectedDate.value.toString() == oldKey
+            todayKey.value = newKey
+            if (followedToday) selectedDate.value = now
+            // A daily briefing belongs to one day; never show yesterday's text after midnight.
+            if (tokens.str("briefing_date") != newKey) {
+                briefing.value = null
+                briefingError.value = null
+            }
+            // Roll the plan week only when the user was looking at the week that just ended.
+            val oldWeek = runCatching { weekStart(LocalDate.parse(oldKey)) }.getOrNull()
+            if (oldWeek != null && planWeekStart.value == oldWeek) planWeekStart.value = weekStart(now)
+        }
+        if (selectedDate.value.isAfter(now)) selectedDate.value = now
     }
 
     fun refreshConnections() = viewModelScope.launch {
@@ -477,7 +502,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 if (threadId == 0L) return@launch
                 if (!prepare(threadId)) return@launch
                 prepared = true
-                if (clearPending) clearPending()
+                if (clearPending) { clearPending(); clearPendingActions() }
                 coach.reply(
                     threadId, ctxId, meal, styleOf(ctxId),
                     { partial ->
@@ -487,7 +512,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     },
                     dateOverride,
                     onItems = { items -> if (gen == replyGen) setPending(items) },
-                    actionsAllowed = coachMode.value != "chat"
+                    actionsAllowed = coachMode.value != "chat",
+                    onSensitive = { actions -> if (gen == replyGen) setPendingActions(actions) }
                 )
                 if (gen == replyGen) {
                     targets.value = readTargets() // the coach may have changed targets or goals
@@ -843,7 +869,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     // AI photo logging: the AI names <item> products, the app looks them up and shows the confirmation card.
     fun logPhoto(uri: Uri, meal: String? = null) = viewModelScope.launch {
         busy.value = ctx.getString(R.string.data_analysing_meal)
-        clearPending()
+        clearPending(); clearPendingActions()
         try {
             val path = withContext(Dispatchers.IO) { ImageUtil.saveJpeg(ctx, uri) }
             if (path == null) { messages.tryEmit(ctx.getString(R.string.data_could_not_read_photo)); return@launch }
@@ -852,7 +878,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val reply = coach.ask(
                 "\uD83D\uDCF7 " + ctx.getString(R.string.data_photo_of_meal), "nutrition", thread, meal, imagePath = path,
                 style = styleOf("nutrition"), dateOverride = viewedDateOverride(),
-                onItems = { items -> setPending(items) }
+                onItems = { items -> setPending(items) },
+                onSensitive = { actions -> setPendingActions(actions) }
             )
             val logged = reply?.lines()?.filter { it.startsWith("\u2705") }.orEmpty()
             val pending = pendingItems.value
@@ -1203,12 +1230,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private fun clearPending() { setPending(null) }
     /** Restores an unconfirmed queue (e.g. from a background AI call) when no card is open yet. */
     private fun loadPendingFromStore() {
-        if (pendingItems.value != null) return
-        val stored = PendingFoodStore.load(tokens)
-        if (stored.isNotEmpty()) {
-            pendingItems.value = stored
-            // The confirmation card is on screen now, so the reminder notification is no longer needed.
-            PendingFoodNotify.cancel(ctx)
+        if (pendingItems.value == null) {
+            val stored = PendingFoodStore.load(tokens)
+            if (stored.isNotEmpty()) {
+                pendingItems.value = stored
+                // The confirmation card is on screen now, so the reminder notification is no longer needed.
+                PendingFoodNotify.cancel(ctx)
+            }
+        }
+        if (pendingActions.value == null) {
+            val stored = PendingAiActionStore.load(tokens)
+            if (stored.isNotEmpty()) pendingActions.value = stored
         }
     }
     fun pendingItemGrams(index: Int, grams: Int) {
@@ -1245,6 +1277,38 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         )
     }
     fun dismissPendingItems() { clearPending() }
+
+    // ---- confirmation for destructive AI actions (deletes, clearing done items, ending a fast) ----
+    private fun setPendingActions(list: List<PendingAiAction>?) {
+        val clean = list?.takeIf { it.isNotEmpty() }
+        pendingActions.value = clean
+        if (clean == null) PendingAiActionStore.clear(tokens) else PendingAiActionStore.save(tokens, clean)
+    }
+    private fun clearPendingActions() { setPendingActions(null) }
+    fun dismissPendingActions() { clearPendingActions() }
+    /** Applies the held-back destructive actions after the user confirmed them. */
+    fun confirmPendingActions() = viewModelScope.launch {
+        val list = pendingActions.value ?: return@launch
+        clearPendingActions()
+        if (list.isEmpty()) return@launch
+        val result = try {
+            coach.applyActions(list.joinToString("\n") { it.tag }, "", null, confirmSensitive = true)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            coach.friendly(e)
+        }
+        refreshAiActions()
+        targets.value = readTargets()
+        waterGoal.value = waterGoalMl(ctx); stepGoal.value = stepGoalSteps(ctx)
+        sleepGoal.value = sleepGoalMinutes(ctx); workoutGoal.value = workoutGoalSessions(ctx)
+        weightGoal.value = readWeightGoal(); fastGoalMin.value = readFastGoal()
+        dataEpoch.value++
+        messages.tryEmit(
+            result.lines().map { it.trim() }.filter { it.isNotEmpty() }.lastOrNull()
+                ?: ctx.getString(R.string.data_ai_actions_done)
+        )
+    }
 
     // ---- dishes (user-built or AI-logged groups of ingredients) ----
     /** Creates a dish on the selected day with its ingredient rows. */
@@ -1425,13 +1489,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun voiceLog(text: String) = viewModelScope.launch {
         busy.value = ctx.getString(R.string.data_voice_logging, text.take(40))
-        clearPending()
+        clearPending(); clearPendingActions()
         try {
             val thread = ensureThread("nutrition")
             autoTitle(thread, text)
             val reply = coach.ask(
                 text, "nutrition", thread, null, style = styleOf("nutrition"), dateOverride = viewedDateOverride(),
-                onItems = { items -> setPending(items) }
+                onItems = { items -> setPending(items) },
+                onSensitive = { actions -> setPendingActions(actions) }
             )
             val logged = reply?.lines()?.filter { it.startsWith("\u2705") }.orEmpty()
             val pending = pendingItems.value
@@ -1503,8 +1568,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun restoreBackup(uri: Uri, replace: Boolean = false, password: String? = null) = viewModelScope.launch {
         var askPassword = false
         val msg = try {
-            val pw = password?.takeIf { it.isNotBlank() } ?: tokens.str("backup_pw")?.takeIf { it.isNotBlank() }
-            val result = Backup.restoreAny(ctx, uri, replace, pw)
+            val userPw = password?.takeIf { it.isNotBlank() } ?: tokens.str("backup_pw")?.takeIf { it.isNotBlank() }
+            // Automatic backups on this phone are encrypted with the user password or a device-bound key.
+            val localAuto = AutoBackup.isLocal(ctx, uri)
+            val result = try {
+                Backup.restoreAny(ctx, uri, replace, userPw ?: if (localAuto) AutoBackup.localKey(ctx) else null)
+            } catch (e: BackupWrongPassword) {
+                if (localAuto && userPw != null) Backup.restoreAny(ctx, uri, replace, AutoBackup.localKey(ctx)) else throw e
+            }
             pendingRestore = null
             runCatching { WorkoutSetBackfill.ensure(ctx, force = true) }
             reloadFromTokens()
@@ -1513,7 +1584,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 selectThread(ensureThread(coachContext.value))
             }
             // Keep background jobs, notifications and the widget in sync with the restored settings.
-            clearPending()
+            clearPending(); clearPendingActions()
             Reminders.reschedule(ctx)
             ProactiveNotify.schedule(ctx)
             AutoBackup.schedule(ctx)
@@ -1552,7 +1623,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
         reloadFromTokens()
         activeThread.value = 0
-        clearPending()
+        clearPending(); clearPendingActions()
         Reminders.reschedule(ctx)
         ProactiveNotify.schedule(ctx)
         AutoBackup.schedule(ctx)

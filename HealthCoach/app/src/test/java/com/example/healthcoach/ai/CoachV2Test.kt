@@ -7,12 +7,19 @@ import com.example.healthcoach.R
 import com.example.healthcoach.data.ActionLog
 import com.example.healthcoach.data.ActionUndo
 import com.example.healthcoach.data.AppDb
+import com.example.healthcoach.data.CustomFood
 import com.example.healthcoach.data.Fast
+import com.example.healthcoach.data.Food
 import com.example.healthcoach.data.HealthDao
+import com.example.healthcoach.data.MealTemplate
+import com.example.healthcoach.data.PendingAiAction
+import com.example.healthcoach.data.PendingAiActionStore
 import com.example.healthcoach.data.PlanEntry
 import com.example.healthcoach.data.Repo
+import com.example.healthcoach.data.Routine
 import com.example.healthcoach.data.ShoppingItem
 import com.example.healthcoach.data.Tokens
+import com.example.healthcoach.data.Workout
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.buildJsonObject
@@ -105,7 +112,7 @@ class CoachV2Test {
         assertTrue(dao.allCustom().isEmpty())
         // Delete by name -> undo restores it.
         coach.applyActions("<favorite>{\"name\":\"Toast\",\"kcal\":80,\"protein\":3,\"carbs\":14,\"fat\":1}</favorite>", "x", null)
-        coach.applyActions("<favorite>{\"delete\":true,\"name\":\"Toast\"}</favorite>", "x", null)
+        coach.applyActions("<favorite>{\"delete\":true,\"name\":\"Toast\"}</favorite>", "x", null, confirmSensitive = true)
         assertTrue(dao.allCustom().isEmpty())
         ActionUndo.undoLast(ctx, tokens)
         assertEquals("Toast", dao.allCustom().single().name)
@@ -146,7 +153,7 @@ class CoachV2Test {
         ActionUndo.undoLast(ctx, tokens)
         assertFalse(dao.allShopping().first { it.id == first.id }.done)
         coach.applyActions("<shopping>{\"done\":true,\"id\":${first.id}}</shopping>", "x", null)
-        coach.applyActions("<shopping>{\"clear_done\":true}</shopping>", "x", null)
+        coach.applyActions("<shopping>{\"clear_done\":true}</shopping>", "x", null, confirmSensitive = true)
         assertTrue(dao.allShopping().none { it.done })
         ActionUndo.undoLast(ctx, tokens)
         assertTrue(dao.allShopping().any { it.done })
@@ -175,7 +182,7 @@ class CoachV2Test {
         assertTrue(dao.allFasts().isEmpty())
 
         coach.applyActions("<fasting>{\"action\":\"start\",\"goalMin\":960}</fasting>", "x", null)
-        coach.applyActions("<fasting>{\"action\":\"end\"}</fasting>", "x", null)
+        coach.applyActions("<fasting>{\"action\":\"end\"}</fasting>", "x", null, confirmSensitive = true)
         assertNull(dao.activeFastNow())
         assertNotNull(dao.allFasts().single().endTs)
         ActionUndo.undoLast(ctx, tokens)
@@ -340,5 +347,59 @@ class CoachV2Test {
         assertNotNull(ActionUndo.undoLast(ctx, tokens))
         assertEquals(0L, tokens.long("step_goal"))
         assertTrue(ActionLog.list(tokens).isEmpty())
+    }
+
+    @Test
+    fun destructiveActionsWaitForConfirmationAndQueueWithoutUi() = runBlocking {
+        val day = today.toString()
+        val foodId = dao.addFood(Food(date = day, text = "Banana", kcal = 100, protein = 1, carbs = 23, fat = 0, meal = "snack"))
+        dao.upsertWorkouts(listOf(Workout(77L, day, 1L, "Push", "Workout", 45, 0.0, 0.0, 0.0, "", "manual")))
+        dao.addCustom(CustomFood(name = "Toast", kcal = 80, protein = 3, carbs = 14, fat = 1))
+        dao.addTemplate(MealTemplate(name = "Breakfast", meal = "breakfast", items = "Oats|300|10|54|6|8"))
+        dao.addRoutine(Routine(name = "Push day", createdTs = 1L, items = "Bench Press: 80x8"))
+        val planId = dao.addPlan(PlanEntry(date = day, meal = "lunch", name = "Soup", kcal = 300, protein = 10, carbs = 30, fat = 8))
+        dao.addShopping(ShoppingItem(name = "Lentils", done = true, createdTs = 1L))
+        dao.addFast(Fast(startTs = System.currentTimeMillis() - 3600_000L, goalMin = 960))
+        val templateId = dao.allTemplates().single().id
+        val routineId = dao.allRoutines().single().id
+
+        val raw = listOf(
+            "Removing things.",
+            "<delete_food>{\"id\":$foodId}</delete_food>",
+            "<delete_workout>{\"id\":77}</delete_workout>",
+            "<favorite>{\"delete\":true,\"name\":\"Toast\"}</favorite>",
+            "<template>{\"delete\":true,\"id\":$templateId}</template>",
+            "<routine>{\"delete\":true,\"id\":$routineId}</routine>",
+            "<meal_plan>{\"delete\":true,\"id\":$planId}</meal_plan>",
+            "<shopping>{\"clear_done\":true}</shopping>",
+            "<fasting>{\"action\":\"end\"}</fasting>"
+        ).joinToString("\n")
+        var held: List<PendingAiAction>? = null
+        val out = coach.applyActions(raw, "clean up", null, onSensitive = { held = it })
+        assertFalse(out.contains("<"))
+        assertEquals(8, held!!.size)
+        assertTrue(held!!.all { it.summary.isNotBlank() })
+        assertTrue(out.contains(ctx.resources.getQuantityString(R.plurals.data_coach_actions_waiting, 8, 8)))
+        // Nothing is deleted or stopped before the user confirms.
+        assertNotNull(dao.foodById(foodId)); assertNotNull(dao.workoutById(77L))
+        assertEquals(1, dao.allCustom().size); assertEquals(1, dao.allTemplates().size)
+        assertEquals(1, dao.allRoutines().size); assertEquals(1, dao.allPlan().size)
+        assertTrue(dao.allShopping().any { it.done }); assertNotNull(dao.activeFastNow())
+
+        // Without a UI callback the actions are queued in the encrypted store (and survive a restart).
+        val queuedOut = coach.applyActions(raw, "clean up", null)
+        assertTrue(queuedOut.contains(ctx.resources.getQuantityString(R.plurals.data_coach_actions_waiting, 8, 8)))
+        val queued = PendingAiActionStore.load(tokens)
+        assertEquals(8, queued.size)
+        PendingAiActionStore.clear(tokens)
+
+        // Confirmed tags execute, are logged for undo, and leave no pending items.
+        val applied = coach.applyActions(queued.joinToString("\n") { it.tag }, "", null, confirmSensitive = true)
+        assertFalse(applied.contains("<"))
+        assertNull(dao.foodById(foodId)); assertNull(dao.workoutById(77L))
+        assertTrue(dao.allCustom().isEmpty()); assertTrue(dao.allTemplates().isEmpty())
+        assertTrue(dao.allRoutines().isEmpty()); assertTrue(dao.allPlan().isEmpty())
+        assertTrue(dao.allShopping().none { it.done }); assertNull(dao.activeFastNow())
+        assertEquals(8, ActionLog.list(tokens).size)
     }
 }

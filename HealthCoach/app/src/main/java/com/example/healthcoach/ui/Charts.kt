@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
@@ -146,11 +148,13 @@ fun Sparkline(values: List<Float?>, color: Color, modifier: Modifier = Modifier,
 @Composable
 fun Ring(
     progress: Float, color: Color, modifier: Modifier = Modifier, stroke: Dp = 12.dp,
+    contentDescription: String? = null,
     content: @Composable BoxScope.() -> Unit = {}
 ) {
     val p by animateFloatAsState(progress.coerceIn(0f, 1f), tween(900, easing = FastOutSlowInEasing), label = "ring")
+    val ringModifier = if (contentDescription.isNullOrBlank()) modifier else modifier.clearAndSetSemantics { this.contentDescription = contentDescription }
     Box(
-        modifier.background(Brush.radialGradient(listOf(color.copy(alpha = 0.14f), Color.Transparent)), CircleShape),
+        ringModifier.background(Brush.radialGradient(listOf(color.copy(alpha = 0.14f), Color.Transparent)), CircleShape),
         contentAlignment = Alignment.Center
     ) {
         Canvas(Modifier.fillMaxSize()) {
@@ -220,7 +224,7 @@ private fun AxisLabels(labels: List<String>) {
 fun LineChart(
     values: List<Float?>, labels: List<String>, axisLabels: List<String>, color: Color,
     format: (Float) -> String, modifier: Modifier = Modifier, goal: Float? = null,
-    zeroBased: Boolean = true, height: Dp = 140.dp
+    zeroBased: Boolean = true, height: Dp = 140.dp, contentDescription: String? = null
 ) {
     val haptic = LocalHapticFeedback.current
     var sel by remember(values) { mutableStateOf<Int?>(null) }
@@ -240,7 +244,7 @@ fun LineChart(
         lo = mn - span * 0.25f; hi = hi0 + span * 0.25f
     }
 
-    Column(modifier) {
+    Column(if (contentDescription.isNullOrBlank()) modifier else modifier.clearAndSetSemantics { this.contentDescription = contentDescription }) {
         val s = sel
         Surface(shape = RoundedCornerShape(10.dp), color = Surf2) {
             Text(
@@ -324,7 +328,8 @@ fun LineChart(
 @Composable
 fun BarChart(
     values: List<Float>, labels: List<String>, axisLabels: List<String>, color: Color,
-    format: (Float) -> String, modifier: Modifier = Modifier, height: Dp = 120.dp, goal: Float? = null
+    format: (Float) -> String, modifier: Modifier = Modifier, height: Dp = 120.dp, goal: Float? = null,
+    contentDescription: String? = null
 ) {
     val haptic = LocalHapticFeedback.current
     var sel by remember(values) { mutableStateOf<Int?>(null) }
@@ -335,7 +340,7 @@ fun BarChart(
     if (values.all { it <= 0f }) { EmptyChart(height); return }
     val shown = (sel ?: values.lastIndex).coerceIn(0, values.lastIndex)
 
-    Column(modifier) {
+    Column(if (contentDescription.isNullOrBlank()) modifier else modifier.clearAndSetSemantics { this.contentDescription = contentDescription }) {
         Surface(shape = RoundedCornerShape(10.dp), color = Surf2) {
             Text(
                 "${labels.getOrElse(shown) { "" }} \u00B7 ${format(values[shown])}",

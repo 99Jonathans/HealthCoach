@@ -192,4 +192,20 @@
         <item quantity="one">%d Eintrag zur Einkaufsliste hinzugefügt.</item>
         <item quantity="other">%d Einträge zur Einkaufsliste hinzugefügt.</item>
     </plurals>
+
+    <!-- Bestätigung für löschende KI-Aktionen -->
+    <plurals name="data_coach_actions_waiting">
+        <item quantity="one">%1$d Änderung wartet auf deine Bestätigung.</item>
+        <item quantity="other">%1$d Änderungen warten auf deine Bestätigung.</item>
+    </plurals>
+    <string name="ai_action_delete_food">Essen löschen: %1$s</string>
+    <string name="ai_action_delete_workout">Training löschen: %1$s</string>
+    <string name="ai_action_delete_favorite">Favorit löschen: %1$s</string>
+    <string name="ai_action_delete_template">Mahlzeiten-Vorlage löschen: %1$s</string>
+    <string name="ai_action_delete_routine">Trainingsroutine löschen: %1$s</string>
+    <string name="ai_action_delete_plan">Speiseplan-Eintrag löschen: %1$s</string>
+    <string name="ai_action_clear_shopping">%1$d erledigte Einkaufsartikel entfernen</string>
+    <string name="ai_action_end_fast">Laufendes Fasten beenden (Ziel %1$d Min.)</string>
+    <string name="data_ai_actions_done">Coach-Aktionen ausgeführt.</string>
+    <string name="data_backup_write_failed">Die Sicherungsdatei konnte nicht geschrieben werden.</string>
 </resources>

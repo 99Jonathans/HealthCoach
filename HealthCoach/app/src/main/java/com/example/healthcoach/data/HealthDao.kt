@@ -64,7 +64,7 @@ interface HealthDao {
     @Query("SELECT COALESCE(SUM(amountMl), 0) FROM water WHERE date = :d") fun waterTotal(d: String): Flow<Int>
     @Query("SELECT COALESCE(SUM(amountMl), 0) FROM water WHERE date = :d") suspend fun waterTotalNow(d: String): Int
     @Query("SELECT * FROM water WHERE date >= :from ORDER BY ts") suspend fun waterSince(from: String): List<WaterEntry>
-    @Query("SELECT * FROM water WHERE date = :d ORDER BY ts DESC LIMIT 1") suspend fun lastWater(d: String): WaterEntry?
+    @Query("SELECT * FROM water WHERE date = :d ORDER BY ts DESC, id DESC LIMIT 1") suspend fun lastWater(d: String): WaterEntry?
     @Query("DELETE FROM water WHERE id = :id") suspend fun deleteWater(id: Long)
 
     // ---- weekly reports ----

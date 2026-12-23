@@ -188,4 +188,12 @@
     <string name="report_delete_title">Delete report?</string>
     <string name="report_delete_confirm">This report is removed permanently.</string>
     <string name="onb_hc_bg_button">Allow background sync</string>
+    <string name="a11y_score_of_100">Score %1$d of 100</string>
+    <string name="a11y_kcal_of_target">%1$d of %2$d kcal</string>
+    <string name="a11y_steps_of_goal">%1$d of %2$d steps</string>
+    <string name="a11y_fast_progress">Fasting progress: %1$s of %2$s</string>
+    <string name="a11y_chart_sleep">Sleep trend</string>
+    <string name="a11y_chart_steps">Steps trend</string>
+    <string name="a11y_chart_hr">Heart rate trend</string>
+    <string name="a11y_chart_training">Training per week</string>
 </resources>

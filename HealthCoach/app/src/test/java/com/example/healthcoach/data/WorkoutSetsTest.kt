@@ -1,5 +1,7 @@
 package com.example.healthcoach.data
 
+import com.example.healthcoach.ui.setEditorFromText
+import com.example.healthcoach.ui.setEditorToText
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -27,6 +29,26 @@ class WorkoutSetsTest {
         assertEquals(listOf(0, 1, 0), rows.map { it.setIndex })
         assertTrue(rows.all { it.workoutId == 7L })
         assertEquals(exercises, exercisesFromRows(rows.reversed()))
+    }
+
+    @Test
+    fun exercisesToDescriptionRoundTripsAndSanitizesNames() {
+        val exercises = listOf(
+            WorkoutExercise("Bench Press", listOf(SetEntry(80.0, 8), SetEntry(82.5, 6))),
+            WorkoutExercise("Pull-up", listOf(SetEntry(0.0, 10)))
+        )
+        val text = exercisesToDescription(exercises)
+        assertEquals("Bench Press: 80x8, 82.5x6\nPull-up: x10", text)
+        assertEquals(exercises, exercisesFromDescription(text))
+        // Empty sets/names are skipped and separators inside a name cannot break the round-trip.
+        val odd = listOf(
+            WorkoutExercise("A: B; C", listOf(SetEntry(10.0, 5))),
+            WorkoutExercise("No sets", emptyList()),
+            WorkoutExercise("Only zero reps", listOf(SetEntry(10.0, 0)))
+        )
+        val saved = exercisesToDescription(odd)
+        assertEquals(1, exercisesFromDescription(saved).size)
+        assertEquals(10.0, exercisesFromDescription(saved).single().sets.single().weight, 0.001)
     }
 
     @Test
@@ -68,6 +90,22 @@ class WorkoutSetsTest {
         assertEquals(setOf("2026-12-08"), h.prDates)
         assertEquals(680, h.bestVolume)
         assertEquals(listOf("Bench Press"), exerciseNamesFromHistory(listOf(a, b), sets))
+    }
+
+    @Test
+    fun legacyRoutineFreeTextSurvivesStructuredEditorRoundTrip() {
+        val legacy = "Push day\nBench Press: 80x8"
+        val exercises = setEditorFromText(legacy)
+        assertEquals(listOf("Bench Press"), exercises.map { it.name })
+        val notes = parseWorkout(legacy).notes
+        assertEquals("Push day", notes)
+        val saved = listOf(setEditorToText(exercises), notes.trim()).filter { it.isNotBlank() }.joinToString("\n")
+        val parsed = parseWorkout(saved)
+        assertEquals(listOf("Bench Press" to "80x8"), parsed.exercises)
+        assertEquals("Push day", parsed.notes)
+        // A routine with only free text keeps its text instead of disappearing.
+        assertTrue(setEditorFromText("Leg day").isEmpty())
+        assertEquals("Leg day", parseWorkout("Leg day").notes)
     }
 
     @Test

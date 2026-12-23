@@ -188,4 +188,12 @@
     <string name="report_delete_title">Bericht löschen?</string>
     <string name="report_delete_confirm">Dieser Bericht wird dauerhaft entfernt.</string>
     <string name="onb_hc_bg_button">Hintergrund-Abgleich erlauben</string>
+    <string name="a11y_score_of_100">Wert %1$d von 100</string>
+    <string name="a11y_kcal_of_target">%1$d von %2$d kcal</string>
+    <string name="a11y_steps_of_goal">%1$d von %2$d Schritten</string>
+    <string name="a11y_fast_progress">Fastenfortschritt: %1$s von %2$s</string>
+    <string name="a11y_chart_sleep">Schlaf-Verlauf</string>
+    <string name="a11y_chart_steps">Schritte-Verlauf</string>
+    <string name="a11y_chart_hr">Herzfrequenz-Verlauf</string>
+    <string name="a11y_chart_training">Training pro Woche</string>
 </resources>

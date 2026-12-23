@@ -1,6 +1,8 @@
 package com.example.healthcoach.ui
 
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.annotation.StringRes
@@ -36,6 +38,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -47,6 +50,14 @@ import kotlinx.coroutines.flow.collectLatest
 
 class MainActivity : ComponentActivity() {
     private val vm: MainViewModel by viewModels()
+    private val dayHandler = Handler(Looper.getMainLooper())
+    /** Foreground minute ticker: the Today/Nutrition data rolls over at midnight without leaving the app. */
+    private val dayTick = object : Runnable {
+        override fun run() {
+            vm.refreshToday()
+            dayHandler.postDelayed(this, 60_000L)
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -123,6 +134,13 @@ class MainActivity : ComponentActivity() {
         vm.onResumed()
         vm.refreshConnections()
         vm.syncIfStale()
+        dayHandler.removeCallbacks(dayTick)
+        dayHandler.postDelayed(dayTick, 60_000L)
+    }
+
+    override fun onPause() {
+        super.onPause()
+        dayHandler.removeCallbacks(dayTick)
     }
 }
 
@@ -151,6 +169,7 @@ fun Root(vm: MainViewModel) {
     val pendingTab by vm.pendingTab.collectAsStateWithLifecycle()
     val planOpen by vm.planOpen.collectAsStateWithLifecycle()
     val pendingItems by vm.pendingItems.collectAsStateWithLifecycle()
+    val pendingActions by vm.pendingActions.collectAsStateWithLifecycle()
     LaunchedEffect(pendingTab) { pendingTab?.let { tab = it; showSettings = false; vm.consumeTab() } }
     // After a wipe or a replayed intro, finish on the Today tab, not on the old Settings screen.
     LaunchedEffect(onboarded) { if (!onboarded) { showSettings = false; tab = 0 } }
@@ -184,6 +203,7 @@ fun Root(vm: MainViewModel) {
         Box(Modifier.fillMaxSize().background(AppGradient)) {
             MealPlanScreen(vm, onBack = { vm.closePlan() })
             pendingItems?.let { PendingItemsDialog(vm) }
+            pendingActions?.let { PendingAiActionsDialog(vm) }
         }
         return
     }
@@ -202,6 +222,7 @@ fun Root(vm: MainViewModel) {
                 NavigationBar(containerColor = Surf, tonalElevation = 0.dp) {
                     TABS.forEachIndexed { i, t ->
                         NavigationBarItem(
+                            modifier = Modifier.testTag("tab_$i"),
                             selected = !showSettings && tab == i,
                             onClick = {
                                 if (showSettings || tab != i) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -247,5 +268,6 @@ fun Root(vm: MainViewModel) {
         }
     }
     pendingItems?.let { PendingItemsDialog(vm) }
+    pendingActions?.let { PendingAiActionsDialog(vm) }
     }
 }

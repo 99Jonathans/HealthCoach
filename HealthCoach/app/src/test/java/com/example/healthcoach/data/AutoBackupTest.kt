@@ -2,9 +2,11 @@ package com.example.healthcoach.data
 
 import android.app.Application
 import android.content.Context
+import android.net.Uri
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -40,24 +42,59 @@ class AutoBackupTest {
     }
 
     @Test
-    fun runWritesTodaysBackupWithRealData() = runBlocking {
+    fun runWritesEncryptedTodaysBackupInPrivateStorage() = runBlocking {
         val dao = AppDb.get(ctx).dao()
         dao.addFood(Food(date = "2026-12-20", text = "Oats", kcal = 300, protein = 10, carbs = 54, fat = 6, meal = "breakfast"))
         val msg = AutoBackup.run(ctx)
         assertTrue(msg.isNotBlank())
-        val expected = File(AutoBackup.folder(ctx), "healthcoach-auto-${LocalDate.now()}.json")
+        val dir = File(ctx.filesDir, "backups")
+        assertTrue("backup folder must be app-private", dir.canonicalPath.startsWith(ctx.filesDir.canonicalPath))
+        val expected = File(dir, "healthcoach-auto-${LocalDate.now()}.json")
         assertTrue(expected.exists() && expected.length() > 0)
+        // No plaintext health data on disk: always encrypted, even without a backup password.
         val text = expected.readText()
-        assertTrue(text.contains("HealthCoach") && text.contains("Oats"))
+        assertTrue(BackupCrypto.isEncrypted(text))
+        assertFalse(text.contains("Oats"))
+        assertNotNull(Tokens(ctx).str(AutoBackup.LOCAL_KEY))
+        val plain = BackupCrypto.decrypt(text, AutoBackup.localKey(ctx))
+        assertTrue(plain.contains("HealthCoach") && plain.contains("Oats"))
         assertEquals(expected.absolutePath, AutoBackup.latest(ctx)?.absolutePath)
         assertTrue(Tokens(ctx).long("auto_backup_last") > 0L)
+        // Atomic write leaves no temporary files behind.
+        assertTrue(dir.listFiles().orEmpty().none { it.name.endsWith(".tmp") })
     }
 
     @Test
-    fun runKeepsOnlyNewestSevenFiles() = runBlocking {
+    fun localAutoBackupRestoresWithoutUserPassword() = runBlocking {
+        val dao = AppDb.get(ctx).dao()
+        dao.addFood(Food(date = "2026-12-20", text = "Oats", kcal = 300, protein = 10, carbs = 54, fat = 6, meal = "breakfast"))
+        AutoBackup.run(ctx)
+        val file = AutoBackup.latest(ctx)
+        assertNotNull(file)
+        assertTrue(AutoBackup.isLocal(ctx, Uri.fromFile(file)))
+        runBlocking(Dispatchers.IO) { AppDb.get(ctx).clearAllTables() }
+        Backup.restoreAny(ctx, Uri.fromFile(file), replace = false, password = AutoBackup.localKey(ctx))
+        assertEquals("Oats", dao.allFood().single().text)
+    }
+
+    @Test
+    fun localAutoBackupUsesUserPasswordWhenSet() = runBlocking {
+        Tokens(ctx).put("backup_pw", "pw-123")
+        val dao = AppDb.get(ctx).dao()
+        dao.addFood(Food(date = "2026-12-20", text = "Oats", kcal = 300, protein = 10, carbs = 54, fat = 6, meal = "breakfast"))
+        AutoBackup.run(ctx)
+        val file = AutoBackup.latest(ctx)!!
+        val text = file.readText()
+        assertTrue(BackupCrypto.isEncrypted(text))
+        assertTrue(BackupCrypto.decrypt(text, "pw-123").contains("Oats"))
+        assertFalse(runCatching { BackupCrypto.decrypt(text, AutoBackup.localKey(ctx)) }.isSuccess)
+    }
+
+    @Test
+    fun runKeepsOnlyNewestFilesPerSetting() = runBlocking {
         val dir = AutoBackup.folder(ctx)
         for (d in 1..9) {
-            File(dir, "healthcoach-auto-2026-01-0$d.json").writeText("{}")
+            File(dir, "healthcoach-auto-2026-01-0$d.json").writeText("encrypted-old")
         }
         AutoBackup.run(ctx)
         val files = dir.listFiles { f -> f.name.startsWith("healthcoach-auto-") }!!.map { it.name }.sorted()
@@ -69,9 +106,48 @@ class AutoBackupTest {
 
     @Test
     fun runOnSameDayOverwritesInsteadOfGrowing() = runBlocking {
+        val dao = AppDb.get(ctx).dao()
+        dao.addFood(Food(date = "2026-12-20", text = "Oats", kcal = 300, protein = 10, carbs = 54, fat = 6, meal = "breakfast"))
         AutoBackup.run(ctx)
+        val dir = AutoBackup.folder(ctx)
+        val file = File(dir, "healthcoach-auto-${LocalDate.now()}.json")
+        assertTrue(BackupCrypto.decrypt(file.readText(), AutoBackup.localKey(ctx)).contains("Oats"))
+
+        withContext(Dispatchers.IO) { AppDb.get(ctx).clearAllTables() }
+        dao.addFood(Food(date = "2026-12-21", text = "Banana", kcal = 100, protein = 1, carbs = 23, fat = 0, meal = "snack"))
         AutoBackup.run(ctx)
-        val files = AutoBackup.folder(ctx).listFiles { f -> f.name.startsWith("healthcoach-auto-") }!!
+        val files = dir.listFiles { f -> f.name.startsWith("healthcoach-auto-") }!!
         assertEquals(1, files.size)
+        val text = files.single().readText()
+        assertTrue(BackupCrypto.isEncrypted(text))
+        val plain = BackupCrypto.decrypt(text, AutoBackup.localKey(ctx))
+        assertTrue(plain.contains("Banana") && !plain.contains("Oats"))
+        assertTrue(dir.listFiles().orEmpty().none { it.name.endsWith(".tmp") || it.name.endsWith(".mig") })
+    }
+
+    @Test
+    fun failedAtomicRewriteKeepsExistingTargetAndRemovesTemp() = runBlocking {
+        val dir = AutoBackup.folder(ctx)
+        // A non-empty directory at the target path makes the atomic move fail; the old path must stay untouched.
+        val target = File(dir, "healthcoach-auto-${LocalDate.now()}.json").apply { mkdirs() }
+        val sentinel = File(target, "keep.txt").apply { writeText("old") }
+        assertTrue(runCatching { AutoBackup.run(ctx) }.isFailure)
+        assertEquals("old", sentinel.readText())
+        assertTrue(dir.listFiles().orEmpty().none { it.name.endsWith(".tmp") })
+    }
+
+    @Test
+    fun legacyExternalBackupsAreMovedAndEncrypted() = runBlocking {
+        val legacyDir = File(ctx.getExternalFilesDir(null), "backups").apply { mkdirs() }
+        val raw = "{\"app\":\"HealthCoach\",\"note\":\"legacy-secret-marker\"}"
+        val legacy = File(legacyDir, "healthcoach-auto-2026-01-02.json").apply { writeText(raw) }
+        val moved = File(AutoBackup.folder(ctx), legacy.name)
+        assertTrue(moved.exists())
+        val text = moved.readText()
+        assertTrue(BackupCrypto.isEncrypted(text))
+        assertFalse(text.contains("legacy-secret-marker"))
+        assertEquals(raw, BackupCrypto.decrypt(text, AutoBackup.localKey(ctx)))
+        assertFalse(legacy.exists())
+        assertTrue(AutoBackup.listLocal(ctx).any { it.name == legacy.name })
     }
 }

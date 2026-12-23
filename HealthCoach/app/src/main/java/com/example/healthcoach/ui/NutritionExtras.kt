@@ -177,10 +177,15 @@ fun PortionDialog(
                         onClick = { grams = portion.grams.toString(); portionLabel = portion.label },
                         label = { Text("${portion.label} · ${portion.grams} g") },
                         trailingIcon = {
-                            Icon(
-                                Icons.Filled.Close, stringResource(R.string.common_delete), tint = Muted,
-                                modifier = Modifier.size(16.dp).clickable { onDeletePortion(portion) }
-                            )
+                            Box(
+                                Modifier.size(24.dp).clickable { onDeletePortion(portion) },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    Icons.Filled.Close, stringResource(R.string.common_delete), tint = Muted,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
                         }
                     )
                 }

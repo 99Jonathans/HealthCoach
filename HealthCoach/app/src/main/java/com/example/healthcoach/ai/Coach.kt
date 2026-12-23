@@ -442,7 +442,8 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
      */
     internal suspend fun applyActions(
         raw: String, userText: String, mealOverride: String?, defaultDate: LocalDate = LocalDate.now(), today: LocalDate = LocalDate.now(),
-        onItems: ((List<FoodMatch>) -> Unit)? = null, allowActions: Boolean = true
+        onItems: ((List<FoodMatch>) -> Unit)? = null, allowActions: Boolean = true,
+        onSensitive: ((List<PendingAiAction>) -> Unit)? = null, confirmSensitive: Boolean = false
     ): String {
         // Chat mode ("answers only"): never mutate data, just remove any tag syntax the model sent.
         if (!allowActions) return stripTags(raw)
@@ -471,6 +472,71 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
             val name = m.groupValues[1].trim()
             val g = m.groupValues[2].toIntOrNull() ?: return null
             return if (name.isNotEmpty() && g in 1..5000) name to g else null
+        }
+        // Destructive or stopping actions (deletes, clearing done shopping items, ending a fast) never run silently:
+        // without confirmSensitive they are held back and returned/queued as pending until the user confirms.
+        val pendingSensitive = mutableListOf<PendingAiAction>()
+        var actionRaw = raw
+        if (!confirmSensitive) {
+            fun holdTag(tagText: String, action: PendingAiAction?) {
+                if (action == null) return
+                pendingSensitive += action
+                actionRaw = actionRaw.replace(tagText, "")
+            }
+            for (m in delTag.findAll(raw)) {
+                val id = obj(m.groupValues[1])?.get("id").lng()
+                if (id != 0L) dao.foodById(id)?.let { old ->
+                    holdTag(m.value, PendingAiAction(m.value, ctx.getString(R.string.ai_action_delete_food, old.text)))
+                }
+            }
+            for (m in delWorkoutTag.findAll(raw)) {
+                val id = obj(m.groupValues[1])?.get("id").lng()
+                if (id != 0L) dao.workoutById(id)?.let { old ->
+                    holdTag(m.value, PendingAiAction(m.value, ctx.getString(R.string.ai_action_delete_workout, old.name)))
+                }
+            }
+            for (m in favoriteTag.findAll(raw)) {
+                val j = obj(m.groupValues[1]) ?: continue
+                if ((j["delete"] as? JsonPrimitive)?.booleanOrNull != true) continue
+                val id = j["id"].lng()
+                val name = j["name"].str()?.trim().orEmpty()
+                val old = runCatching { dao.allCustom() }.getOrDefault(emptyList())
+                    .firstOrNull { (id != 0L && it.id == id) || (name.isNotBlank() && it.name.equals(name, true)) }
+                if (old != null) holdTag(m.value, PendingAiAction(m.value, ctx.getString(R.string.ai_action_delete_favorite, old.name)))
+            }
+            for (m in templateTag.findAll(raw)) {
+                val j = obj(m.groupValues[1]) ?: continue
+                if ((j["delete"] as? JsonPrimitive)?.booleanOrNull != true) continue
+                val id = j["id"].lng()
+                val old = runCatching { dao.allTemplates() }.getOrNull()?.firstOrNull { it.id == id && id != 0L }
+                if (old != null) holdTag(m.value, PendingAiAction(m.value, ctx.getString(R.string.ai_action_delete_template, old.name)))
+            }
+            for (m in routineTag.findAll(raw)) {
+                val j = obj(m.groupValues[1]) ?: continue
+                if ((j["delete"] as? JsonPrimitive)?.booleanOrNull != true) continue
+                val id = j["id"].lng()
+                val old = runCatching { dao.allRoutines() }.getOrNull()?.firstOrNull { it.id == id && id != 0L }
+                if (old != null) holdTag(m.value, PendingAiAction(m.value, ctx.getString(R.string.ai_action_delete_routine, old.name)))
+            }
+            for (m in planTag.findAll(raw)) {
+                val j = obj(m.groupValues[1]) ?: continue
+                if ((j["delete"] as? JsonPrimitive)?.booleanOrNull != true) continue
+                val id = j["id"].lng()
+                val old = runCatching { dao.allPlan() }.getOrNull()?.firstOrNull { it.id == id && id != 0L }
+                if (old != null) holdTag(m.value, PendingAiAction(m.value, ctx.getString(R.string.ai_action_delete_plan, old.name)))
+            }
+            for (m in shoppingTag.findAll(raw)) {
+                val j = obj(m.groupValues[1]) ?: continue
+                if ((j["clear_done"] as? JsonPrimitive)?.booleanOrNull != true) continue
+                val done = runCatching { dao.allShopping().count { it.done } }.getOrDefault(0)
+                if (done > 0) holdTag(m.value, PendingAiAction(m.value, ctx.getString(R.string.ai_action_clear_shopping, done)))
+            }
+            for (m in fastTag.findAll(raw)) {
+                val j = obj(m.groupValues[1]) ?: continue
+                if (j["action"].str()?.lowercase() != "end") continue
+                val active = runCatching { dao.activeFastNow() }.getOrNull() ?: continue
+                holdTag(m.value, PendingAiAction(m.value, ctx.getString(R.string.ai_action_end_fast, active.goalMin)))
+            }
         }
         // New-style food logging: the AI names dishes (<dish> with ingredients) or single products (<item>);
         // the app looks every product up in parallel (max 4 at once) and the user confirms before anything is saved.
@@ -503,7 +569,7 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
             return lookupCall(ctx, dao, q, date.toString(), meal, planned).copy(dishName = dishName, dishKey = dishKey)
         }
         var dishSeq = 0
-        for (m in dishTag.findAll(raw)) {
+        for (m in dishTag.findAll(actionRaw)) {
             obj(m.groupValues[1])?.let { j ->
                 val name = (j["name"].str() ?: j["desc"].str() ?: j["title"].str() ?: "").trim().take(70)
                 val meal = mealOverride ?: normalizeMeal(j["meal"].str()) ?: suggestedMeal()
@@ -538,13 +604,13 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
             }
             reply = reply.replace(m.value, "")
         }
-        for (m in itemTag.findAll(raw)) {
+        for (m in itemTag.findAll(actionRaw)) {
             obj(m.groupValues[1])?.let { j -> groups += FoodGroup("", "", 0, listOf(LookupTask(j, "", "")), null) }
             reply = reply.replace(m.value, "")
         }
         // Legacy <food> tags are no longer written directly: they go through the same lookup pipeline
         // as <item> (history, cache, Open Food Facts, web, estimate) and need the same confirmation.
-        for (m in addTag.findAll(raw)) {
+        for (m in addTag.findAll(actionRaw)) {
             obj(m.groupValues[1])?.let { j ->
                 val legacy = buildJsonObject {
                     j.forEach { (k, v) -> put(k, v) }
@@ -600,7 +666,7 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
                 }
             }
         }
-        for (m in editTag.findAll(raw)) {
+        for (m in editTag.findAll(actionRaw)) {
             val j = obj(m.groupValues[1])
             val old = j?.get("id").lng().takeIf { it != 0L }?.let { dao.foodById(it) }
             if (j != null && old != null) {
@@ -632,7 +698,7 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
             } else notes += ctx.getString(R.string.data_coach_food_not_found_edit)
             reply = reply.replace(m.value, "")
         }
-        for (m in delTag.findAll(raw)) {
+        for (m in delTag.findAll(actionRaw)) {
             val id = obj(m.groupValues[1])?.get("id").lng()
             val old = if (id != 0L) dao.foodById(id) else null
             if (old != null) {
@@ -643,7 +709,7 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
             else notes += ctx.getString(R.string.data_coach_food_not_found_delete)
             reply = reply.replace(m.value, "")
         }
-        for (m in targetTag.findAll(raw)) {
+        for (m in targetTag.findAll(actionRaw)) {
             obj(m.groupValues[1])?.let { j ->
                 val oldTargets = buildJsonObject {
                     listOf("t_kcal", "t_protein", "t_carbs", "t_fat", "t_fiber", "t_sugar", "t_sodium").forEach { k -> put(k, tokens.long(k)) }
@@ -664,7 +730,7 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
             }
             reply = reply.replace(m.value, "")
         }
-        for (m in waterTag.findAll(raw)) {
+        for (m in waterTag.findAll(actionRaw)) {
             val j = obj(m.groupValues[1])
             val ml = j?.get("ml")?.dbl()?.roundToInt()?.coerceIn(1, 2000) ?: 0
             if (ml > 0 && j != null) {
@@ -677,7 +743,7 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
             }
             reply = reply.replace(m.value, "")
         }
-        for (m in workoutTag.findAll(raw)) {
+        for (m in workoutTag.findAll(actionRaw)) {
             obj(m.groupValues[1])?.let { j ->
                 val name = j["name"].str()?.takeIf { it.isNotBlank() } ?: ctx.getString(R.string.data_default_workout_name)
                 val zone = ZoneId.systemDefault()
@@ -719,7 +785,7 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
             }
             reply = reply.replace(m.value, "")
         }
-        for (m in editWorkoutTag.findAll(raw)) {
+        for (m in editWorkoutTag.findAll(actionRaw)) {
             val j = obj(m.groupValues[1])
             val old = j?.get("id").lng().takeIf { it != 0L }?.let { dao.workoutById(it) }
             if (j != null && old != null) {
@@ -741,7 +807,7 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
             } else notes += ctx.getString(R.string.data_coach_workout_not_found)
             reply = reply.replace(m.value, "")
         }
-        for (m in delWorkoutTag.findAll(raw)) {
+        for (m in delWorkoutTag.findAll(actionRaw)) {
             val id = obj(m.groupValues[1])?.get("id").lng()
             val old = if (id != 0L) dao.workoutById(id) else null
             if (old != null) {
@@ -752,7 +818,7 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
             else notes += ctx.getString(R.string.data_coach_workout_not_found)
             reply = reply.replace(m.value, "")
         }
-        for (m in weightTag.findAll(raw)) {
+        for (m in weightTag.findAll(actionRaw)) {
             obj(m.groupValues[1])?.let { j ->
                 val kg = j["kg"]?.dbl()?.takeIf { it in 20.0..400.0 }
                 if (kg != null) {
@@ -779,7 +845,7 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
             val mi = m.groupValues[2].toIntOrNull() ?: return null
             return if (h in 0..23 && mi in 0..59) h * 60 + mi else null
         }
-        for (m in goalTag.findAll(raw)) {
+        for (m in goalTag.findAll(actionRaw)) {
             obj(m.groupValues[1])?.let { j ->
                 val keys = listOf("water_goal", "step_goal", "sleep_goal", "workout_goal", "weight_goal", "fast_goal")
                 val old = buildJsonObject { keys.forEach { k -> put(k, tokens.long(k)) } }
@@ -798,7 +864,7 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
             }
             reply = reply.replace(m.value, "")
         }
-        for (m in favoriteTag.findAll(raw)) {
+        for (m in favoriteTag.findAll(actionRaw)) {
             obj(m.groupValues[1])?.let { j ->
                 if ((j["delete"] as? JsonPrimitive)?.booleanOrNull == true) {
                     val id = j["id"].lng()
@@ -839,7 +905,7 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
             }
             reply = reply.replace(m.value, "")
         }
-        for (m in templateTag.findAll(raw)) {
+        for (m in templateTag.findAll(actionRaw)) {
             obj(m.groupValues[1])?.let { j ->
                 if ((j["delete"] as? JsonPrimitive)?.booleanOrNull == true) {
                     val id = j["id"].lng()
@@ -878,7 +944,7 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
             }
             reply = reply.replace(m.value, "")
         }
-        for (m in routineTag.findAll(raw)) {
+        for (m in routineTag.findAll(actionRaw)) {
             obj(m.groupValues[1])?.let { j ->
                 if ((j["delete"] as? JsonPrimitive)?.booleanOrNull == true) {
                     val id = j["id"].lng()
@@ -911,7 +977,7 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
             }
             reply = reply.replace(m.value, "")
         }
-        for (m in planTag.findAll(raw)) {
+        for (m in planTag.findAll(actionRaw)) {
             obj(m.groupValues[1])?.let { j ->
                 if ((j["delete"] as? JsonPrimitive)?.booleanOrNull == true) {
                     val id = j["id"].lng()
@@ -956,7 +1022,7 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
             }
             reply = reply.replace(m.value, "")
         }
-        for (m in shoppingTag.findAll(raw)) {
+        for (m in shoppingTag.findAll(actionRaw)) {
             obj(m.groupValues[1])?.let { j ->
                 if ((j["clear_done"] as? JsonPrimitive)?.booleanOrNull == true) {
                     val done = runCatching { dao.allShopping().filter { it.done } }.getOrDefault(emptyList())
@@ -1014,7 +1080,7 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
             }
             reply = reply.replace(m.value, "")
         }
-        for (m in reminderTag.findAll(raw)) {
+        for (m in reminderTag.findAll(actionRaw)) {
             obj(m.groupValues[1])?.let { j ->
                 val boolKeys = listOf("rem_meals" to "meals", "rem_water" to "water", "rem_planned" to "planned", "rem_workout" to "workout")
                 val timeKeys = listOf("rem_ws" to "water_start", "rem_we" to "water_end", "rem_pt" to "plan_time", "rem_wt" to "workout_time", "rem_et" to "evening")
@@ -1035,7 +1101,7 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
             }
             reply = reply.replace(m.value, "")
         }
-        for (m in fastTag.findAll(raw)) {
+        for (m in fastTag.findAll(actionRaw)) {
             obj(m.groupValues[1])?.let { j ->
                 when (j["action"].str()?.lowercase()) {
                     "start" -> {
@@ -1067,7 +1133,7 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
             }
             reply = reply.replace(m.value, "")
         }
-        for (m in measureTag.findAll(raw)) {
+        for (m in measureTag.findAll(actionRaw)) {
             obj(m.groupValues[1])?.let { j ->
                 fun cm(k: String): Double = (j[k]?.dbl() ?: 0.0).takeIf { it in 20.0..300.0 } ?: 0.0
                 val waist = cm("waist"); val hip = cm("hip"); val chest = cm("chest"); val neck = cm("neck"); val arm = cm("arm")
@@ -1086,6 +1152,13 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
                 }
             }
             reply = reply.replace(m.value, "")
+        }
+        if (pendingSensitive.isNotEmpty()) {
+            if (onSensitive != null) onSensitive(pendingSensitive)
+            else PendingAiActionStore.append(tokens, pendingSensitive)
+            notes += ctx.resources.getQuantityString(
+                R.plurals.data_coach_actions_waiting, pendingSensitive.size, pendingSensitive.size
+            )
         }
         if (logFailed) notes += ctx.getString(R.string.data_undo_log_failed)
         // Remove complete leftover tags and any unfinished tag at the end so raw syntax never reaches the chat.
@@ -1202,7 +1275,8 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
      */
     suspend fun reply(
         threadId: Long, context: String, meal: String?, style: String, onDelta: ((String) -> Unit)? = null,
-        dateOverride: String? = null, onItems: ((List<FoodMatch>) -> Unit)? = null, actionsAllowed: Boolean = true
+        dateOverride: String? = null, onItems: ((List<FoodMatch>) -> Unit)? = null, actionsAllowed: Boolean = true,
+        onSensitive: ((List<PendingAiAction>) -> Unit)? = null
     ): String? {
         if (cfg().apiKey.isBlank()) {
             storeError(threadId, context, ctx.getString(R.string.data_ai_no_key_short))
@@ -1292,7 +1366,10 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
                 completion(payload, TIMEOUT_CHAT_MS)
             }
             val defaultDate = runCatching { LocalDate.parse(overrideDate.orEmpty()) }.getOrNull() ?: LocalDate.now()
-            val text = applyActions(raw, last?.content.orEmpty(), meal, defaultDate = defaultDate, onItems = onItems, allowActions = actionsAllowed)
+            val text = applyActions(
+                raw, last?.content.orEmpty(), meal, defaultDate = defaultDate, onItems = onItems,
+                allowActions = actionsAllowed, onSensitive = onSensitive
+            )
             dao.addChat(Chat(role = "assistant", content = text, ts = System.currentTimeMillis(), context = context, threadId = threadId))
             text
         } catch (e: CancellationException) {
@@ -1307,10 +1384,10 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
     suspend fun ask(
         text: String, context: String, threadId: Long, meal: String? = null, imagePath: String? = null,
         style: String = "normal", onDelta: ((String) -> Unit)? = null, dateOverride: String? = null,
-        onItems: ((List<FoodMatch>) -> Unit)? = null
+        onItems: ((List<FoodMatch>) -> Unit)? = null, onSensitive: ((List<PendingAiAction>) -> Unit)? = null
     ): String? {
         dao.addChat(Chat(role = "user", content = text, ts = System.currentTimeMillis(), context = context, threadId = threadId, imagePath = imagePath))
-        return reply(threadId, context, meal, style, onDelta, dateOverride, onItems)
+        return reply(threadId, context, meal, style, onDelta, dateOverride, onItems, onSensitive = onSensitive)
     }
 
     /** Short "daily briefing" for the Today tab. Not stored in any chat thread. */

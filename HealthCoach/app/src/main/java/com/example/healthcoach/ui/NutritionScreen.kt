@@ -15,6 +15,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -47,6 +48,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -792,7 +794,10 @@ private fun DailySummaryCard(
     val over = t.kcal > 0 && kcal > t.kcal
     AppCard(stringResource(R.string.nut_summary_title), Pink) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            Ring(frac(kcal, t.kcal), if (over) Warn else Pink, Modifier.size(132.dp), 12.dp) {
+            Ring(
+                frac(kcal, t.kcal), if (over) Warn else Pink, Modifier.size(132.dp), 12.dp,
+                contentDescription = if (t.kcal > 0) stringResource(R.string.a11y_kcal_of_target, kcal, t.kcal) else null
+            ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text("%,d".format(kcal), fontSize = 24.sp, fontWeight = FontWeight.Bold)
                     Text(
@@ -1188,12 +1193,18 @@ private fun FoodEditorDialog(
             NumField(stringResource(R.string.nut_sugar_g_optional), sugar, Modifier.weight(1f)) { sugar = it }
             NumField(stringResource(R.string.nut_sodium_mg_optional), sodium, Modifier.weight(1f)) { sodium = it }
         }
-        Row(Modifier.fillMaxWidth().clickable { planned = !planned }, verticalAlignment = Alignment.CenterVertically) {
-            Checkbox(planned, { planned = it })
+        Row(
+            Modifier.fillMaxWidth().toggleable(value = planned, role = Role.Checkbox) { planned = it },
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Checkbox(planned, null)
             Text(stringResource(R.string.nut_planned_toggle), fontSize = 14.sp)
         }
-        if (initial == null) Row(Modifier.fillMaxWidth().clickable { fav = !fav }, verticalAlignment = Alignment.CenterVertically) {
-            Checkbox(fav, { fav = it })
+        if (initial == null) Row(
+            Modifier.fillMaxWidth().toggleable(value = fav, role = Role.Checkbox) { fav = it },
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Checkbox(fav, null)
             Text(stringResource(R.string.nut_save_to_my_foods), fontSize = 14.sp)
         }
         if (onDelete != null) {

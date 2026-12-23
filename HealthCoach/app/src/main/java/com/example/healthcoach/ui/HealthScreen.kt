@@ -411,7 +411,7 @@ fun HealthScreen(vm: MainViewModel, onAskCoach: () -> Unit, onOpenSettings: () -
             if (ready != null) item {
                 AppCard(stringResource(R.string.health_readiness), Green) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                        Ring(ready.score / 100f, scoreColor(ready.score), Modifier.size(104.dp), 12.dp) {
+                        Ring(ready.score / 100f, scoreColor(ready.score), Modifier.size(104.dp), 12.dp, contentDescription = stringResource(R.string.a11y_score_of_100, ready.score)) {
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                 Text("${ready.score}", fontSize = 26.sp, fontWeight = FontWeight.Bold)
                                 Text(scoreLabel(ctx, ready.score), color = Muted, fontSize = 11.sp)
@@ -519,7 +519,11 @@ fun HealthScreen(vm: MainViewModel, onAskCoach: () -> Unit, onOpenSettings: () -
                     HorizontalDivider()
                     val sleepChart = if (range >= 30) weeklyBuckets(ctx, days, sleepHours) else Triple(sleepHours, readout, axis)
                     SectionTitle(stringResource(R.string.health_sleep_duration, hm(sleepGoal.toLong())) + if (range >= 30) stringResource(R.string.health_weekly_avg) else "")
-                    LineChart(sleepChart.first, sleepChart.second, sleepChart.third, Purple, format = { hm((it * 60).roundToInt().toLong()) }, goal = sleepGoal / 60f)
+                    LineChart(
+                        sleepChart.first, sleepChart.second, sleepChart.third, Purple,
+                        format = { hm((it * 60).roundToInt().toLong()) }, goal = sleepGoal / 60f,
+                        contentDescription = stringResource(R.string.a11y_chart_sleep)
+                    )
                     val logged = sleepChart.first.filterNotNull()
                     if (logged.isNotEmpty()) {
                         val avg = hm((logged.average() * 60).roundToInt().toLong())
@@ -538,7 +542,10 @@ fun HealthScreen(vm: MainViewModel, onAskCoach: () -> Unit, onOpenSettings: () -
             item {
                 AppCard(stringResource(R.string.health_activity), Green) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                        Ring((td?.steps ?: 0L) / stepGoal.toFloat(), Green, Modifier.size(104.dp), 12.dp) {
+                        Ring(
+                            (td?.steps ?: 0L) / stepGoal.toFloat(), Green, Modifier.size(104.dp), 12.dp,
+                            contentDescription = stringResource(R.string.a11y_steps_of_goal, td?.steps ?: 0L, stepGoal)
+                        ) {
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                 Text("%,d".format(td?.steps ?: 0L), fontSize = 18.sp, fontWeight = FontWeight.Bold)
                                 Text(stringResource(R.string.health_steps_today), color = Muted, fontSize = 10.sp)
@@ -555,7 +562,11 @@ fun HealthScreen(vm: MainViewModel, onAskCoach: () -> Unit, onOpenSettings: () -
                     HorizontalDivider()
                     val stepChart = if (range >= 30) weeklyBuckets(ctx, days, steps) else Triple(steps, readout, axis)
                     SectionTitle(stringResource(R.string.health_steps_goal, "%,d".format(stepGoal)) + if (range >= 30) stringResource(R.string.health_weekly_avg) else "")
-                    LineChart(stepChart.first, stepChart.second, stepChart.third, Green, format = { ctx.getString(R.string.health_steps_unit, "%,d".format(it.roundToInt())) }, goal = stepGoal.toFloat())
+                    LineChart(
+                        stepChart.first, stepChart.second, stepChart.third, Green,
+                        format = { ctx.getString(R.string.health_steps_unit, "%,d".format(it.roundToInt())) }, goal = stepGoal.toFloat(),
+                        contentDescription = stringResource(R.string.a11y_chart_steps)
+                    )
                     val logged = stepChart.first.filterNotNull()
                     if (logged.isNotEmpty()) {
                         Text(
@@ -574,7 +585,11 @@ fun HealthScreen(vm: MainViewModel, onAskCoach: () -> Unit, onOpenSettings: () -
                 AppCard(stringResource(R.string.health_lowest_hr), Pink) {
                     val hrChart = if (range >= 30) weeklyBuckets(ctx, days, lowHr) else Triple(lowHr, readout, axis)
                     if (range >= 30) Text(stringResource(R.string.health_hr_weekly_avg).trim(), color = Muted, fontSize = 11.sp)
-                    LineChart(hrChart.first, hrChart.second, hrChart.third, Pink, format = { ctx.getString(R.string.health_bpm_value, it.roundToInt()) }, zeroBased = false, height = 110.dp)
+                    LineChart(
+                        hrChart.first, hrChart.second, hrChart.third, Pink,
+                        format = { ctx.getString(R.string.health_bpm_value, it.roundToInt()) },
+                        zeroBased = false, height = 110.dp, contentDescription = stringResource(R.string.a11y_chart_hr)
+                    )
                     val logged = hrChart.first.filterNotNull()
                     if (logged.isNotEmpty()) Text(
                         stringResource(R.string.health_avg_bpm_note, logged.average().roundToInt()),

@@ -100,4 +100,9 @@
     <string name="chat_mode_label">Mode:</string>
     <string name="chat_mode_chat">Chat</string>
     <string name="chat_mode_copilot">Co-pilot</string>
+
+    <!-- Confirmation for destructive AI actions -->
+    <string name="actions_dialog_title">Confirm coach actions</string>
+    <string name="actions_dialog_note">These actions delete or stop something. Check them before the app applies them.</string>
+    <string name="actions_confirm">Apply</string>
 </resources>

@@ -2,6 +2,7 @@ package com.example.healthcoach.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -14,6 +15,7 @@ import androidx.compose.material.icons.filled.LunchDining
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -108,8 +110,11 @@ fun FoodDetailDialog(
             else stringResource(R.string.food_detail_per100_unknown),
             color = Muted, fontSize = 11.5.sp
         )
-        Row(Modifier.fillMaxWidth().clickable { planned = !planned }, verticalAlignment = Alignment.CenterVertically) {
-            Checkbox(planned, { planned = it })
+        Row(
+            Modifier.fillMaxWidth().toggleable(value = planned, role = Role.Checkbox) { planned = it },
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Checkbox(planned, null)
             Text(stringResource(R.string.food_detail_planned), fontSize = 13.5.sp)
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {

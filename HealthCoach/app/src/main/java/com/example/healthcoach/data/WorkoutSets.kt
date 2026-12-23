@@ -39,6 +39,14 @@ fun rowsFor(workoutId: Long, exercises: List<WorkoutExercise>): List<WorkoutSet>
 fun exercisesFor(w: Workout, rows: List<WorkoutSet>): List<WorkoutExercise> =
     rows.takeIf { it.isNotEmpty() }?.let { exercisesFromRows(it) } ?: exercisesFromDescription(w.description)
 
+/** One line per exercise in the description format ("Bench Press: 80x8, 82.5x6"), for editors and exports. */
+fun exercisesToDescription(exercises: List<WorkoutExercise>): String =
+    exercises.mapNotNull { e ->
+        val name = e.name.trim().replace(':', '\u00B7').replace(';', ',').take(60)
+        val sets = e.sets.filter { it.reps > 0 }
+        if (name.isBlank() || sets.isEmpty()) null else name + ": " + sets.joinToString(", ") { formatSet(it) }
+    }.joinToString("\n")
+
 /** Volume in kg of the given exercises (weight x reps, rounded). */
 fun exercisesVolume(exercises: List<WorkoutExercise>): Int =
     exercises.sumOf { e -> e.sets.sumOf { it.weight * it.reps } }.roundToInt()

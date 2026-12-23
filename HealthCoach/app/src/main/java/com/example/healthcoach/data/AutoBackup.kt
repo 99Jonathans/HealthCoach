@@ -11,14 +11,21 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.example.healthcoach.R
 import java.io.File
+import java.io.IOException
 import java.net.URLDecoder
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.security.SecureRandom
 import java.time.LocalDate
+import java.util.Base64
 import java.util.concurrent.TimeUnit
 
 /**
- * Daily automatic backup. Without a chosen folder it writes plain JSON into the app's external files folder
- * (Android/data/com.example.healthcoach/files/backups, newest [KEEP] files kept). When the user picks a SAF
- * folder (e.g. a Google Drive folder) it writes .hcb archives (ZIP with photos, optionally encrypted) there,
+ * Daily automatic backup. Without a chosen folder it writes an encrypted backup into app-private storage
+ * (files/backups, newest files kept per setting). The backup is encrypted with the user's backup password or,
+ * when none is set, with a random device-bound key kept in the encrypted token store. When the user picks a
+ * SAF folder (e.g. a Google Drive folder) it writes .hcb archives (ZIP with photos, optionally encrypted) there,
  * so the backups survive a phone change or uninstall.
  */
 object AutoBackup {
@@ -27,13 +34,15 @@ object AutoBackup {
     const val KEEP = 7
     const val KEEP_KEY = "auto_backup_keep"
     const val TREE_KEY = "backup_tree"
+    /** Device-bound key for local automatic backups when no user password is set (never exported). */
+    const val LOCAL_KEY = "auto_backup_key"
 
     fun enabled(ctx: Context): Boolean = Tokens(ctx).long(KEY) == 1L
 
     /** How many automatic backups stay in the backup folder (user setting, default [KEEP], 1..30). */
     fun keep(ctx: Context): Int = Tokens(ctx).long(KEEP_KEY).toInt().takeIf { it in 1..30 } ?: KEEP
 
-    /** Automatic backup files in the app's local external backup folder, newest first. */
+    /** Automatic backup files in the app-private local backup folder, newest first. */
     fun listLocal(ctx: Context): List<File> =
         folder(ctx).listFiles { f -> f.isFile && f.name.startsWith("healthcoach-auto-") && (f.name.endsWith(".json") || f.name.endsWith(".hcb")) }
             ?.sortedByDescending { it.name }.orEmpty()
@@ -48,8 +57,54 @@ object AutoBackup {
         wm.enqueueUniquePeriodicWork(WORK, ExistingPeriodicWorkPolicy.KEEP, req)
     }
 
-    fun folder(ctx: Context): File =
-        File(ctx.getExternalFilesDir(null) ?: ctx.filesDir, "backups").apply { mkdirs() }
+    /** App-private backup folder. Older versions wrote to Android/data; those files are moved in once. */
+    fun folder(ctx: Context): File {
+        val dir = File(ctx.filesDir, "backups").apply { mkdirs() }
+        runCatching { migrateLegacy(ctx, dir) }
+        return dir
+    }
+
+    /** Moves old external auto-backup JSON files into private storage; plaintext files are encrypted on the way. */
+    private fun migrateLegacy(ctx: Context, dir: File) {
+        val legacy = ctx.getExternalFilesDir(null)?.let { File(it, "backups") } ?: return
+        if (!legacy.isDirectory) return
+        legacy.listFiles()?.filter { it.isFile && it.name.startsWith("healthcoach-auto-") && it.name.endsWith(".json") }?.forEach { f ->
+            val target = File(dir, f.name)
+            if (!target.exists()) {
+                val tmp = File(dir, f.name + ".mig")
+                runCatching {
+                    val text = f.readText()
+                    val payload = if (BackupCrypto.isEncrypted(text)) text else {
+                        val pw = Tokens(ctx).str("backup_pw")?.takeIf { it.isNotBlank() } ?: localKey(ctx)
+                        BackupCrypto.encrypt(text, pw)
+                    }
+                    tmp.writeText(payload)
+                    if (tmp.renameTo(target)) f.delete()
+                }
+                if (tmp.exists()) runCatching { tmp.delete() }
+            } else f.delete()
+        }
+        runCatching { legacy.delete() }
+    }
+
+    /** Random key for local automatic backups when no backup password is set; created on first use. */
+    fun localKey(ctx: Context): String {
+        val t = Tokens(ctx)
+        t.str(LOCAL_KEY)?.takeIf { it.length >= 32 }?.let { return it }
+        val bytes = ByteArray(32).also { SecureRandom().nextBytes(it) }
+        val key = Base64.getEncoder().encodeToString(bytes)
+        t.put(LOCAL_KEY, key)
+        return key
+    }
+
+    /** True when [uri] points to a file inside the app-private automatic backup folder. */
+    fun isLocal(ctx: Context, uri: Uri): Boolean {
+        if (uri.scheme != "file") return false
+        val path = uri.path ?: return false
+        val dir = runCatching { folder(ctx).canonicalFile }.getOrNull() ?: return false
+        val f = runCatching { File(path).canonicalFile }.getOrNull() ?: return false
+        return f.parentFile == dir
+    }
 
     /** SAF tree folder chosen by the user, or null. */
     fun folderUri(ctx: Context): Uri? =
@@ -94,15 +149,31 @@ object AutoBackup {
     private suspend fun runLocal(ctx: Context): String {
         val dir = folder(ctx)
         val file = File(dir, "healthcoach-auto-${LocalDate.now()}.json")
-        val msg = Backup.exportJson(ctx, Uri.fromFile(file))
-        val pw = Tokens(ctx).str("backup_pw")?.takeIf { it.isNotBlank() }
-        if (pw != null) {
-            val encrypted = BackupCrypto.encrypt(file.readText(), pw)
-            file.writeText(encrypted)
-        }
+        val json = Backup.plainJson(ctx)
+        // Always encrypted: user password when set, otherwise a random device-bound key.
+        val pw = Tokens(ctx).str("backup_pw")?.takeIf { it.isNotBlank() } ?: localKey(ctx)
+        writeAtomic(ctx, file, BackupCrypto.encrypt(json, pw).toByteArray(Charsets.UTF_8))
         listLocal(ctx).drop(keep(ctx)).forEach { runCatching { it.delete() } }
         Tokens(ctx).put("auto_backup_last", System.currentTimeMillis())
-        return msg
+        return Backup.savedMessage(ctx)
+    }
+
+    /** Writes [bytes] through a temporary file and atomically replaces [file]; the old file stays until the swap. */
+    private fun writeAtomic(ctx: Context, file: File, bytes: ByteArray) {
+        val tmp = File(file.parentFile, file.name + ".tmp")
+        try {
+            tmp.writeBytes(bytes)
+            if (tmp.length() != bytes.size.toLong()) error(ctx.getString(R.string.data_backup_write_failed))
+            try {
+                Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+            } catch (e: AtomicMoveNotSupportedException) {
+                Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            }
+        } catch (e: IOException) {
+            error(ctx.getString(R.string.data_backup_write_failed))
+        } finally {
+            if (tmp.exists()) runCatching { tmp.delete() }
+        }
     }
 
     private suspend fun runToTree(ctx: Context, tree: Uri): String {
@@ -110,17 +181,37 @@ object AutoBackup {
         if (!dir.exists() || !dir.canWrite()) error(ctx.getString(R.string.data_backup_folder_not_writable))
         val name = "healthcoach-auto-${LocalDate.now()}.hcb"
         val bytes = Backup.archiveBytes(ctx)
-        val file = dir.findFile(name) ?: dir.createFile("application/octet-stream", name)
+        val tmpName = "$name.tmp"
+        dir.findFile(tmpName)?.let { runCatching { it.delete() } }
+        val tmp = dir.createFile("application/octet-stream", tmpName)
             ?: error(ctx.getString(R.string.data_backup_create_failed))
-        ctx.contentResolver.openOutputStream(file.uri, "wt")?.use { it.write(bytes) }
-            ?: error(ctx.getString(R.string.data_could_not_open_file))
+        try {
+            ctx.contentResolver.openOutputStream(tmp.uri, "wt")?.use { it.write(bytes) }
+                ?: error(ctx.getString(R.string.data_could_not_open_file))
+            if (tmp.length() < bytes.size.toLong()) error(ctx.getString(R.string.data_backup_write_failed))
+        } catch (e: Exception) {
+            runCatching { tmp.delete() }
+            throw e
+        }
+        val old = dir.findFile(name)
+        var oldBackup: DocumentFile? = null
+        if (old != null) {
+            if (old.renameTo("$name.old")) oldBackup = dir.findFile("$name.old")
+            else runCatching { old.delete() }
+        }
+        if (!tmp.renameTo(name)) {
+            oldBackup?.renameTo(name)
+            runCatching { tmp.delete() }
+            error(ctx.getString(R.string.data_backup_write_failed))
+        }
+        runCatching { oldBackup?.delete() }
         dir.listFiles().filter { it.isFile && it.name?.startsWith("healthcoach-auto-") == true }
             .sortedByDescending { it.name ?: "" }.drop(keep(ctx)).forEach { runCatching { it.delete() } }
         Tokens(ctx).put("auto_backup_last", System.currentTimeMillis())
         return ctx.getString(R.string.set_backup_saved_archive)
     }
 
-    /** Newest automatic backup file in the app's external folder, if any. */
+    /** Newest automatic backup file in the app-private folder, if any. */
     fun latest(ctx: Context): File? = listLocal(ctx).maxByOrNull { it.lastModified() }
 
     /** Time of the newest backup in any location (0 = none yet). */

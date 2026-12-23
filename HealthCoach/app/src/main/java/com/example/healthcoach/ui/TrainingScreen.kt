@@ -52,6 +52,7 @@ import com.example.healthcoach.data.Routine
 import com.example.healthcoach.data.Workout
 import com.example.healthcoach.data.WorkoutSort
 import com.example.healthcoach.data.exerciseNamesFromHistory
+import com.example.healthcoach.data.parseWorkout
 import com.example.healthcoach.data.parsedWorkout
 import com.example.healthcoach.data.sortWorkouts
 import com.example.healthcoach.data.workoutMatchesSource
@@ -305,7 +306,8 @@ fun TrainingScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: (
                         BarChart(
                             series, weeks.map { stringResource(R.string.train_week_of, it.format(SHORT_FMT)) },
                             weeks.map { it.format(DateTimeFormatter.ofPattern("d/M")) }, Orange,
-                            { if (useVolume) "%,d $unit".format(it.roundToInt()) else ctx.getString(R.string.train_min, it.roundToInt()) }
+                            { if (useVolume) "%,d $unit".format(it.roundToInt()) else ctx.getString(R.string.train_min, it.roundToInt()) },
+                            contentDescription = stringResource(R.string.a11y_chart_training)
                         )
                     }
                 }
@@ -374,15 +376,16 @@ fun TrainingScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: (
         )
     }
 
-    if (showLog) LogWorkoutDialog(onDismiss = { showLog = false }) { n, m, k, notes, ago, dist -> vm.logWorkout(n, m, k, notes, ago, dist) }
+    if (showLog) LogWorkoutDialog(onDismiss = { showLog = false }, knownExercises = knownExercises) { n, m, k, notes, ago, dist -> vm.logWorkout(n, m, k, notes, ago, dist) }
     routinePrefill?.let { r ->
         LogWorkoutDialog(
-            onDismiss = { routinePrefill = null }, prefillName = r.name, prefillNotes = r.items
+            onDismiss = { routinePrefill = null }, prefillName = r.name, prefillNotes = r.items, knownExercises = knownExercises
         ) { n, m, k, notes, ago, dist -> vm.logWorkout(n, m, k, notes, ago, dist) }
     }
     editWorkout?.let { w ->
         LogWorkoutDialog(
-            onDismiss = { editWorkout = null }, initial = w, prefillName = w.name, prefillNotes = w.description
+            onDismiss = { editWorkout = null }, initial = w, prefillName = w.name, prefillNotes = w.description,
+            knownExercises = knownExercises
         ) { n, m, k, notes, _, dist ->
             vm.updateWorkout(w.copy(name = n, durationMin = m, kcal = k.toDouble(), description = notes, distanceKm = dist))
         }
@@ -469,6 +472,7 @@ private fun stripRpeTokens(text: String): String =
 @Composable
 private fun LogWorkoutDialog(
     onDismiss: () -> Unit, initial: Workout? = null, prefillName: String = "", prefillNotes: String = "",
+    knownExercises: List<String> = emptyList(),
     onSave: (String, Int, Int, String, Int, Double) -> Unit
 ) {
     val rpeRegex = remember { Regex("""\bRPE\s*(\d{1,2})\b""", RegexOption.IGNORE_CASE) }
@@ -489,7 +493,10 @@ private fun LogWorkoutDialog(
             } ?: ""
         )
     }
-    var notes by remember { mutableStateOf(if (initial != null) stripRpeTokens(initial.description) else prefillNotes) }
+    val initialDesc = if (initial != null) stripRpeTokens(initial.description) else prefillNotes
+    // Exercise lines are edited as structured sets; the remaining free text stays in the notes field.
+    var exercises by remember(initial?.id) { mutableStateOf(setEditorFromText(initialDesc)) }
+    var notes by remember { mutableStateOf(parseWorkout(initialDesc).notes) }
     var daysAgo by remember {
         mutableStateOf(
             if (initial != null) runCatching { java.time.temporal.ChronoUnit.DAYS.between(LocalDate.parse(initial.date), LocalDate.now()).toInt() }.getOrDefault(0) else 0
@@ -500,7 +507,7 @@ private fun LogWorkoutDialog(
         onDismiss = onDismiss,
         confirmEnabled = name.isNotBlank(),
         onConfirm = {
-            val base = stripRpeTokens(notes)
+            val base = listOf(setEditorToText(exercises), notes.trim()).filter { it.isNotBlank() }.joinToString("\n")
             val rpeVal = rpe.toIntOrNull()?.takeIf { it in 1..10 }
             val fullNotes = base.trim().let { b ->
                 if (rpeVal != null) (if (b.isBlank()) "RPE $rpeVal" else "$b; RPE $rpeVal") else b
@@ -537,10 +544,11 @@ private fun LogWorkoutDialog(
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
             )
         }
+        Text(stringResource(R.string.train_sets_title), color = Muted, fontSize = 12.sp)
+        SetEditor(exercises, { exercises = it }, knownExercises)
         OutlinedTextField(
-            notes, { notes = it.take(1000) }, Modifier.fillMaxWidth(), minLines = 4,
-            label = { Text(stringResource(R.string.train_exercises_hint)) },
-            placeholder = { Text(stringResource(R.string.train_exercises_placeholder)) }
+            notes, { notes = it.take(1000) }, Modifier.fillMaxWidth(), minLines = 2,
+            label = { Text(stringResource(R.string.train_notes_label)) }
         )
     }
 }
@@ -551,30 +559,24 @@ private fun RoutineDialog(
     onSave: (String, String) -> Unit
 ) {
     var name by remember { mutableStateOf(initial?.name.orEmpty()) }
-    var items by remember { mutableStateOf(initial?.items.orEmpty()) }
+    val initialItems = initial?.items.orEmpty()
+    var exercises by remember { mutableStateOf(setEditorFromText(initialItems)) }
+    // Free-text routine lines (legacy items without sets) stay visible and are saved back unchanged.
+    var notes by remember { mutableStateOf(parseWorkout(initialItems).notes) }
+    val combined = listOf(setEditorToText(exercises), notes.trim()).filter { it.isNotBlank() }.joinToString("\n")
     AppSheet(
         title = stringResource(if (initial != null) R.string.train_edit_routine else R.string.train_new_routine),
         onDismiss = onDismiss,
-        confirmEnabled = name.isNotBlank() && items.isNotBlank(),
-        onConfirm = { onSave(name.trim(), items) }
+        confirmEnabled = name.isNotBlank() && combined.isNotBlank(),
+        onConfirm = { onSave(name.trim(), combined) }
     ) {
         OutlinedTextField(name, { name = it.take(60) }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.train_routine_name)) }, singleLine = true)
+        Text(stringResource(R.string.train_sets_title), color = Muted, fontSize = 12.sp)
+        SetEditor(exercises, { exercises = it }, knownExercises)
         OutlinedTextField(
-            items, { items = it.take(1000) }, Modifier.fillMaxWidth(), minLines = 5,
-            label = { Text(stringResource(R.string.train_routine_items)) },
-            placeholder = { Text(stringResource(R.string.train_routine_placeholder)) }
+            notes, { notes = it.take(1000) }, Modifier.fillMaxWidth(), minLines = 2,
+            label = { Text(stringResource(R.string.train_notes_label)) }
         )
-        if (knownExercises.isNotEmpty()) {
-            Text(stringResource(R.string.live_suggestions), color = Muted, fontSize = 11.sp)
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                knownExercises.take(10).forEach { n ->
-                    AssistChip(
-                        onClick = { items = (if (items.isBlank()) "" else items.trimEnd() + "\n") + n + ": " },
-                        label = { Text(n, fontSize = 12.sp) }
-                    )
-                }
-            }
-        }
         Text(stringResource(R.string.train_routine_hint), color = Muted, fontSize = 11.sp)
     }
 }

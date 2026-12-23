@@ -123,7 +123,8 @@ fun FastingCard(
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
                 Ring(
                     if (active.goalMin > 0) elapsedMs.toFloat() / (active.goalMin * 60000f) else 0f,
-                    if (reached) Green else Purple, Modifier.size(112.dp), 12.dp
+                    if (reached) Green else Purple, Modifier.size(112.dp), 12.dp,
+                    contentDescription = stringResource(R.string.a11y_fast_progress, hms(elapsedMs), fastGoalText(active.goalMin))
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(hms(elapsedMs), fontSize = 15.sp, fontWeight = FontWeight.Bold)

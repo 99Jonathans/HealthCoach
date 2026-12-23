@@ -90,7 +90,11 @@ object Backup {
         savedMessage(ctx)
     }
 
-    private suspend fun savedMessage(ctx: Context): String {
+    /** Plain backup JSON as text (automatic backups encrypt it before writing). */
+    suspend fun plainJson(ctx: Context): String = buildPayload(ctx, null)
+
+    /** "Backup saved" summary shown after an export. */
+    suspend fun savedMessage(ctx: Context): String {
         val dao = AppDb.get(ctx).dao()
         return ctx.getString(
             R.string.data_backup_saved, dao.allDaily().size, dao.allFood().size,
@@ -331,7 +335,7 @@ object Backup {
 
     /** Keys that belong to the phone, never to the backup file (kept on a replace-restore). */
     private val DEVICE_STRING_KEYS = listOf(
-        "ai_key", "ai_base", "ai_model", "backup_tree", "backup_pw", "watch_folder", "theme_mode", "last_meal",
+        "ai_key", "ai_base", "ai_model", "backup_tree", "backup_pw", "auto_backup_key", "watch_folder", "theme_mode", "last_meal",
         "wf_seen", "wf_last", "last_sync", "err_hc", "last_grams", "hc_exported_workouts", "briefing_date", "briefing_text"
     )
     private val DEVICE_LONG_KEYS = listOf(

@@ -172,7 +172,7 @@ class CoachTagsTest {
     fun deleteFoodTagRemovesEntry() = runBlocking {
         val id = dao.addFood(Food(date = today, text = "Banana", kcal = 100, protein = 1, carbs = 23, fat = 0, meal = "snack"))
         val raw = "Done.\n<delete_food>{\"id\":$id}</delete_food>"
-        val out = coach.applyActions(raw, "remove banana", null)
+        val out = coach.applyActions(raw, "remove banana", null, confirmSensitive = true)
         assertFalse(out.contains("<delete_food>"))
         assertTrue(dao.allFood().isEmpty())
         assertTrue(out.contains("Banana"))
@@ -322,7 +322,7 @@ class CoachTagsTest {
         assertEquals(200.0, edited.kcal, 0.01)
         assertEquals(77L, edited.id)
         val del = "<delete_workout>{\"id\":77}</delete_workout>"
-        val outDel = coach.applyActions(del, "Pull löschen", null)
+        val outDel = coach.applyActions(del, "Pull löschen", null, confirmSensitive = true)
         assertFalse(outDel.contains("<delete_workout>"))
         assertTrue(dao.allWorkoutsList().isEmpty())
         val missing = coach.applyActions("<delete_workout>{\"id\":999}</delete_workout>", "x", null)

@@ -100,4 +100,9 @@
     <string name="chat_mode_label">Modus:</string>
     <string name="chat_mode_chat">Chat</string>
     <string name="chat_mode_copilot">Co-Pilot</string>
+
+    <!-- Bestätigung für löschende KI-Aktionen -->
+    <string name="actions_dialog_title">Coach-Aktionen bestätigen</string>
+    <string name="actions_dialog_note">Diese Aktionen löschen oder beenden etwas. Prüfe sie, bevor die App sie ausführt.</string>
+    <string name="actions_confirm">Ausführen</string>
 </resources>

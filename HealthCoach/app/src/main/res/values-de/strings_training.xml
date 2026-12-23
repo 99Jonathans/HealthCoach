@@ -121,4 +121,6 @@
     <string name="train_edit_routine">Routine bearbeiten</string>
     <string name="train_copy_routine">Routine duplizieren</string>
     <string name="train_distance_km">Distanz km (opt.)</string>
+    <string name="train_sets_title">Übungen und Sätze</string>
+    <string name="train_notes_label">Notizen (optional)</string>
 </resources>

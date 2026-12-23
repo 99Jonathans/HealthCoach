@@ -192,4 +192,20 @@
         <item quantity="one">Added %d item to the shopping list.</item>
         <item quantity="other">Added %d items to the shopping list.</item>
     </plurals>
+
+    <!-- Confirmation gate for destructive AI actions -->
+    <plurals name="data_coach_actions_waiting">
+        <item quantity="one">%1$d change is waiting for your confirmation.</item>
+        <item quantity="other">%1$d changes are waiting for your confirmation.</item>
+    </plurals>
+    <string name="ai_action_delete_food">Delete food: %1$s</string>
+    <string name="ai_action_delete_workout">Delete workout: %1$s</string>
+    <string name="ai_action_delete_favorite">Delete favorite: %1$s</string>
+    <string name="ai_action_delete_template">Delete meal template: %1$s</string>
+    <string name="ai_action_delete_routine">Delete routine: %1$s</string>
+    <string name="ai_action_delete_plan">Delete meal plan entry: %1$s</string>
+    <string name="ai_action_clear_shopping">Remove %1$d done shopping items</string>
+    <string name="ai_action_end_fast">End the running fast (goal %1$d min)</string>
+    <string name="data_ai_actions_done">Coach actions applied.</string>
+    <string name="data_backup_write_failed">Could not write the backup file.</string>
 </resources>

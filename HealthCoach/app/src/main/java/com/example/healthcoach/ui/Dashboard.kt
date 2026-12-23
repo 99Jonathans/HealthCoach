@@ -451,7 +451,7 @@ fun DashboardScreen(vm: MainViewModel, onNavigate: (Int) -> Unit, onOpenSettings
                     else {
                         val score = sleepScore(lastSleep, sleepGoal.toLong())
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-                            Ring(score / 100f, scoreColor(score), Modifier.size(92.dp), 11.dp) {
+                            Ring(score / 100f, scoreColor(score), Modifier.size(92.dp), 11.dp, contentDescription = stringResource(R.string.a11y_score_of_100, score)) {
                                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                     AnimatedNumber(score, 24.sp)
                                     Text(stringResource(R.string.dash_score), color = Muted, fontSize = 10.sp)
@@ -521,7 +521,10 @@ private fun TodayNutritionCard(
             }
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            Ring(if (t.kcal > 0) eaten.toFloat() / t.kcal else 0f, if (over) Warn else Pink, Modifier.size(124.dp), 12.dp) {
+            Ring(
+                if (t.kcal > 0) eaten.toFloat() / t.kcal else 0f, if (over) Warn else Pink, Modifier.size(124.dp), 12.dp,
+                contentDescription = if (t.kcal > 0) stringResource(R.string.a11y_kcal_of_target, eaten, t.kcal) else null
+            ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     AnimatedNumber(eaten, 24.sp)
                     Text(if (t.kcal > 0) stringResource(R.string.dash_of_kcal, "%,d".format(t.kcal)) else stringResource(R.string.dash_kcal), color = Muted, fontSize = 11.sp)

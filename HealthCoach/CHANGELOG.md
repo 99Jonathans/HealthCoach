@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased — Upgrade pass 3 (schema validation, smoke tests, confirmation gate, set editor)
+
+### Reliability & safety
+- **Room schema validation for every migration:** `MigrationSchemaTest` builds raw SQLite databases at each start version v2–v15 (v2 base DDL + earlier migration SQL), seeds data, opens them with Room v16 and all 14 migrations, and lets Room validate the final schema (tables, columns, defaults, indices) against the entities. 14 tests cover v2→v16 through v15→v16; data preservation, the v6 chat-thread move, `body.source`, `workout.hcId` and the `workout_set` table are asserted too.
+- **Encrypted app-private local auto backups:** local daily backups now live in `filesDir/backups` (legacy external-folder JSON files are encrypted during migration), are always encrypted (backup password or random device-bound key `auto_backup_key` in Tokens, never exported), and replace the old file atomically via `Files.move` (the old backup stays if the move fails; SAF also verifies size). Restoring a local auto backup works without entering a password. New `data_backup_write_failed` message.
+- **Confirmation gate for destructive AI actions:** `Coach.applyActions` holds back `<delete_food>`, `<delete_workout>`, delete favorite/template/routine/planned meal, shopping `clear_done` and fasting `end` unless `confirmSensitive = true`. Held actions are returned via `onSensitive`, queued in `PendingAiActionStore` (max 20), and shown in `PendingAiActionsDialog`; confirm executes with action log, dismiss drops them. Queues clear on send/photo/voice/restore/wipe.
+- **Date/time edge cases:** a `MainActivity` minute ticker calls `MainViewModel.refreshToday()` on resume/pause so Today rolls over at midnight while a user-chosen past day stays selected; a stale briefing is hidden and the plan week follows the new week unless the user picked another week. `HealthDao.lastWater` orders by `ts DESC, id DESC`, so past-day water undo removes the newest entry. Restore resolves the local auto-backup key automatically (also retries with `AutoBackup.localKey` after `BackupWrongPassword`).
+
+### Features & UX
+- **Structured set editor:** manual workout and routine dialogs now use `SetEditor` (exercise + sets in kg × reps, add/remove, known-exercise chips); notes stay separate and descriptions are generated via `WorkoutSets.exercisesToDescription` (sanitizes `:`/`;` in names). Routine free-text notes stay in a notes field and are saved back, so legacy routines without sets do not lose text.
+- **Accessibility/localization cleanup:** `Ring`, `LineChart` and `BarChart` accept optional content descriptions (used on key dashboard, health and training charts/rings); planned/favorite checkbox rows use `toggleable(Role.Checkbox)`; the saved-portion delete icon has a larger touch target. New EN/DE `a11y_*` strings and `StringParityTest` enforcing key parity across all 18 string files (1,443 strings + 20 plurals per language).
+
+### Tests & docs
+- 402 unit tests per variant (Debug + Release), 62 classes, 0 failures/skipped. New: `MigrationSchemaTest` (14), `StringParityTest` (1), `MainViewModelWiringTest` (6); extended: `AutoBackupTest` (8), `CoachV2Test` (15), `CoachTagsTest` (`confirmSensitive`), `WorkoutSetsTest` (8). Reviewed with fresh eyes before commit: fixed routine free-text loss, truly atomic local backup replacement, encryption of migrated legacy JSON backups, stale briefing/plan-week rollover, and tab test selectors; added regression tests for each.
+- On-device smoke tests expanded to 5 tests in 4 classes: `MainActivitySmokeTest` (first-run onboarding + onboarded tabs), `PendingFoodCardTest` (pending-food card confirm saves the item), `LiveWorkoutSaveTest` (live workout saves the workout and structured set), plus `HealthDaoSmokeTest`. `:app:assembleDebugAndroidTest` is green; instrumented tests were not executed here (no emulator/device).
+- README, PROJECT_STATE and this changelog updated; optional split of `MainViewModel.kt`/`Coach.kt` was not started.
+
 ## Unreleased — Upgrade pass 2 (structured sets, self-healing, app review)
 
 ### Reliability & background
