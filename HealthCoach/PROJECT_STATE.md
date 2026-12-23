@@ -20,7 +20,7 @@ Pflege-Regel: Bei jeder Änderung am Code wird diese Datei im selben Arbeitsschr
 | minSdk / targetSdk / compileSdk | 28 / 35 / 35 |
 | Kotlin / Compose / AGP / KSP / Gradle | Kotlin 2.0.21, Compose-Plugin 2.0.21, Compose BOM 2024.10.01, AGP 8.7.3, KSP 2.0.21-1.0.28, Gradle Wrapper 8.9 |
 | Java | 17 (CompileOptions/JavaVersion.VERSION_17) |
-| Build-Status (letzter verifizierter Lauf) | v1.5: `:app:assembleDebug :app:test` grün, **309 Tests je Variante (Debug + Release), 49 Klassen, 0 Fehler**; Emulator-Tests mit lokalem Mock-KI-Server (Stand Phase 0) bestanden, keine Debug-Hooks im Repo |
+| Build-Status (letzter verifizierter Lauf) | v1.5 + Härtung: `:app:testDebugUnitTest :app:testReleaseUnitTest` grün, **315 Tests je Variante (Debug + Release), 50 Klassen, 0 Fehler/übersprungen**; Emulator-Tests mit lokalem Mock-KI-Server (Stand Phase 0) bestanden, keine Debug-Hooks im Repo |
 | Test-Framework | JUnit 4.13.2, Robolectric 4.14.1, androidx.test:core 1.6.1, room-testing 2.6.1, coroutines-test 1.9.0 |
 | Sprache | App-UI Englisch (`values/`) + Deutsch (`values-de/`), folgt Systemsprache; KI-Prompts fest englisch, Antwortsprache = App-Sprache (Sprachcode `de` → Deutsch, sonst Englisch), unabhängig von Nutzernachricht/Historie, Mischsprachen verboten |
 
@@ -68,6 +68,14 @@ Pflege-Regel: Bei jeder Änderung am Code wird diese Datei im selben Arbeitsschr
 - **Adaptive Ziele** bleiben wie in v1.4 auf Today verdrahtet (`AdaptiveTargetCard`, `adapt_until`).
 - **Version**: `versionName 1.5`, `versionCode 6`; `CHANGELOG.md` neu; README/PRIVACY aktualisiert.
 - **Bewusst nicht in v1.5** (dokumentiert in CHANGELOG/README): Provider-Tool-Calling (Tags bleiben Protokoll), Hintergrund-Push für proaktive Karten, 3-s-Auto-Apply, Medikamenten-Erinnerungen, Mikronährstoff-Tracking, 1RM-/Plate-Rechner-UI, HR-Zonen, Schlaf-Regelmäßigkeits-Chart, In-App-Sprachumschalter.
+
+## 1f) HÄRTUNG NACHZUG (Action-Log, Undo, Zukunftsdaten)
+
+- **Action-Log-Schreibfehler**: `ActionLog.add` wirft Schreibfehler (`internal var write` als Test-Seam, `resetHooks()`); `Coach.applyActions` kapselt alle 25 Schreibzugriffe in `logAction { ... }`, merkt sich Fehler und hängt genau eine lokalisierte Warnung `data_undo_log_failed` an (Aktion bleibt gespeichert, Antwort bricht nicht ab).
+- **Stale Log nach Restore/Wipe**: `Backup.restoreFromText` leert `ai_action_log` nach jedem erfolgreichen Restore (Merge und Replace; Backups enthalten das Log nicht, alte Einträge können auf überschriebene Zeilen zeigen); `wipeAll` entfernt es über `Tokens.clear()`; `MainViewModel.reloadFromTokens()` aktualisiert jetzt `aiActions`, `coachMode` und `autopilot`.
+- **Undo**: `ActionLog.removeLastUndoable` entfernt genau den letzten undoable-Eintrag (neuere Info-Einträge mit `undoable=false` bleiben); `ActionUndo.undoLast` prüft Payload, Key-Whitelists (`targets`/`goals`/`reminder`) und Existenz aller Zielzeilen vor der ersten Änderung, gibt bei ungültigem/veraltetem Eintrag `data_undo_failed` zurück und behält den Eintrag (kein Teil-Undo bei Batches).
+- **Zukunftsdaten**: neues `AiActions.parseDate` (Parsing ohne Clamping); `<measurement>` mit Zukunftsdatum wird mit `data_coach_future_date_not_saved` abgelehnt; `<meal_plan>` >30 Tage voraus wird mit `data_coach_date_too_far` abgelehnt statt still auf heute zu landen (+30 Tage erlaubt, ohne Datum heute); Prompt-Regel ergänzt.
+- **Tests**: `CoachV2Test` +4 (Zukunftsablehnung, Log-Schreibfehler-Warnung, Non-Undoable-Skip, Undo-Validierung/Teil-Batch), `BackupTest` +1 (Restore Merge/Replace + Wipe leeren Log), neu `MainViewModelActionLogTest` (Restore/Wipe aktualisieren `aiActions`/`coachMode`).
 
 ---
 
@@ -812,7 +820,7 @@ Mappt Fehlermeldungen auf lokalisierte Strings: `AI_API_KEY` → kein Key; `HTTP
 
 ## 15) TESTS
 
-**Start:** Im Projektroot `gradle :app:test` (JVM, JUnit 4 + Robolectric) bzw. `gradle :app:testDebugUnitTest`/`:app:testReleaseUnitTest`. Letzter voller Lauf v1.5: **309 Tests je Variante (Debug + Release), 49 Klassen, 0 Fehler**; `:app:assembleDebug` grün. Neu in v1.5: `CoachPhase1Test` (11), `DataSafetyTest` (8), `OpenFoodFactsTest` (6), `CoachV2Test` (10), `ProactiveTest` (5), `QuickCommandTest` (3) sowie erweiterte `CoachTagsTest`, `BackupTest`, `BackupV13Test`, `MigrationTest`, `RecipeTextTest`. Emulator-Prüfung mit lokalem Mock-KI-Server (Phase 0): Web-Nährwertseiten, Bestätigungskarte, Pluraltexte, App-Sprachregel DE/EN.
+**Start:** Im Projektroot `gradle :app:test` (JVM, JUnit 4 + Robolectric) bzw. `gradle :app:testDebugUnitTest`/`:app:testReleaseUnitTest`. Letzter voller Lauf v1.5 + Härtung: **315 Tests je Variante (Debug + Release), 50 Klassen, 0 Fehler**; `:app:assembleDebug` grün. Neu in v1.5: `CoachPhase1Test` (11), `DataSafetyTest` (8), `OpenFoodFactsTest` (6), `CoachV2Test` (14, +4 Härtung), `ProactiveTest` (5), `QuickCommandTest` (3), `BackupTest` +1, `MainViewModelActionLogTest` (1) sowie erweiterte `CoachTagsTest`, `BackupV13Test`, `MigrationTest`, `RecipeTextTest`. Emulator-Prüfung mit lokalem Mock-KI-Server (Phase 0): Web-Nährwertseiten, Bestätigungskarte, Pluraltexte, App-Sprachregel DE/EN.
 
 | Bereich | Testklasse (Anzahl @Test) — Abdeckung |
 |---|---|

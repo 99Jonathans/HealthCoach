@@ -438,6 +438,8 @@ object Backup {
             STRING_SETTINGS.forEach { k -> o[k].str()?.let { v -> t.put(k, v) } }
             LONG_SETTINGS.forEach { k -> (o[k] as? JsonPrimitive)?.longOrNull?.let { v -> t.put(k, v) } }
         }
+        // The AI action log is not part of backups, and old entries can point to rows overwritten by this restore.
+        ActionLog.clear(t)
         return ctx.getString(R.string.data_backup_restored, daily.size, food.size, workouts.size, water.size, threads.size)
     }
 

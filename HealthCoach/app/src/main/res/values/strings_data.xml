@@ -167,6 +167,10 @@
     <string name="data_coach_fast_ended">Fast ended.</string>
     <string name="data_coach_fast_none">No active fast.</string>
     <string name="data_coach_measurement_added">Measurements saved for %1$s.</string>
+    <string name="data_coach_future_date_not_saved">Not saved: future dates are not allowed.</string>
+    <string name="data_coach_date_too_far">Not saved: %1$s is more than 30 days in the future.</string>
+    <string name="data_undo_failed">Could not undo the last action.</string>
+    <string name="data_undo_log_failed">Warning: the action was saved, but its undo entry could not be saved.</string>
     <string name="data_proactive_title">Co-pilot suggestions</string>
     <string name="data_proactive_readiness_title">Recovery check</string>
     <string name="data_proactive_readiness_text">Readiness is %1$d/100 and "%2$s" is planned today. A lighter session or rest may fit better.</string>

@@ -204,7 +204,7 @@ Never explain or show the tag syntax to the user; describe the change in plain w
 18) Body measurements in cm: <measurement>{"date":"YYYY-MM-DD","waist":82,"hip":95,"chest":100,"neck":38,"arm":34}</measurement>
 MULTI-STEP PLANS: for requests like "plan my day", "fill my remaining macros", "fix yesterday" or "adjust my targets for cutting", emit ALL needed tags together in one reply (e.g. meal_plan + workout + water + set_targets/reminders). The app shows the result and lists every change; the user can undo the last action in Settings.
 $mealRule
-Tag rules: only use tags when the user clearly asks, reports or corrects something; never for hypotheticals or questions. All portion values (grams, ml, kcal of a portion) are integers; per-100 g values may have one decimal place. Several tags in one reply are fine. Never use a future date for eaten food, water, workouts, weight, edits or targets; only planned food (<item> or <dish> with "planned":true) may use a future date up to 30 days ahead. If an id is unclear, ask instead of guessing. If an existing entry is not in the data, say so; never invent ids. Never output <food> tags: new food always goes through <dish> (composed meals) or <item> (single products).
+Tag rules: only use tags when the user clearly asks, reports or corrects something; never for hypotheticals or questions. All portion values (grams, ml, kcal of a portion) are integers; per-100 g values may have one decimal place. Several tags in one reply are fine. Never use a future date for eaten food, water, workouts, weight, measurements, edits or targets; only planned food (<item> or <dish> with "planned":true) and meal plan entries (<meal_plan>) may use a future date up to 30 days ahead. If an id is unclear, ask instead of guessing. If an existing entry is not in the data, say so; never invent ids. Never output <food> tags: new food always goes through <dish> (composed meals) or <item> (single products).
 """.trimIndent() else
             "No data-changing actions exist in this reply: never output any action tags (<dish>, <item>, <food>, <edit_food>, <delete_food>, <set_targets>, <water>, <workout>, <edit_workout>, <delete_workout>, <weight>, <set_goals>, <favorite>, <template>, <routine>, <meal_plan>, <shopping>, <reminder>, <fasting> or <measurement>)."
 
@@ -388,6 +388,11 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
         if (!allowActions) return stripTags(raw)
         var reply = raw
         val notes = mutableListOf<String>()
+        var logFailed = false
+        // Audit/undo writes must never fail silently: remember the error and tell the user at the end.
+        fun logAction(block: () -> Unit) {
+            try { block() } catch (e: Exception) { logFailed = true }
+        }
         fun obj(s: String) = runCatching { Json.parseToJsonElement(s).jsonObject }.getOrNull()
         fun JsonObject.i(k: String): Int? = this[k].dbl()?.roundToInt()
         fun JsonObject.num(vararg keys: String): Int? {
@@ -516,7 +521,7 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
                 val maxIdBefore = runCatching { dao.allFood().maxOfOrNull { it.id } ?: 0L }.getOrDefault(0L)
                 Repo.addMatches(ctx, finalItems)
                 val newIds = runCatching { dao.allFood().filter { it.id > maxIdBefore }.map { it.id } }.getOrDefault(emptyList())
-                if (newIds.isNotEmpty()) runCatching {
+                if (newIds.isNotEmpty()) logAction {
                     ActionLog.add(tokens, "food_added", finalItems.joinToString(", ") { it.displayName }, ActionUndo.idsJson(newIds))
                 }
                 finalItems.forEach { it ->
@@ -556,7 +561,7 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
                     meal = normalizeMeal(j["meal"].str()) ?: old.meal
                 )
                 Repo.updateFood(ctx, n)
-                runCatching { ActionLog.add(tokens, "food_edited", n.text, buildJsonObject { put("old", ActionUndo.foodJson(old)) }) }
+                logAction { ActionLog.add(tokens, "food_edited", n.text, buildJsonObject { put("old", ActionUndo.foodJson(old)) }) }
                 notes += if (date == today) ctx.getString(R.string.data_coach_updated_food, n.text, n.kcal, mealLabel(ctx, n.meal))
                 else ctx.getString(R.string.data_coach_updated_food_on, n.text, n.kcal, mealLabel(ctx, n.meal), n.date)
             } else notes += ctx.getString(R.string.data_coach_food_not_found_edit)
@@ -567,7 +572,7 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
             val old = if (id != 0L) dao.foodById(id) else null
             if (old != null) {
                 Repo.deleteFood(ctx, old)
-                runCatching { ActionLog.add(tokens, "food_deleted", old.text, buildJsonObject { put("food", ActionUndo.foodJson(old)) }) }
+                logAction { ActionLog.add(tokens, "food_deleted", old.text, buildJsonObject { put("food", ActionUndo.foodJson(old)) }) }
                 notes += ctx.getString(R.string.data_coach_removed_food, old.text)
             }
             else notes += ctx.getString(R.string.data_coach_food_not_found_delete)
@@ -589,7 +594,7 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
                     R.string.data_coach_targets_updated,
                     tokens.long("t_kcal"), tokens.long("t_protein"), tokens.long("t_carbs"), tokens.long("t_fat")
                 )
-                runCatching { ActionLog.add(tokens, "targets", notes.last(), buildJsonObject { put("old", oldTargets) }) }
+                logAction { ActionLog.add(tokens, "targets", notes.last(), buildJsonObject { put("old", oldTargets) }) }
                 Repo.refreshWidget(ctx)
             }
             reply = reply.replace(m.value, "")
@@ -601,7 +606,7 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
                 // Water belongs to today unless the tag names an explicit date (the viewed day is NOT used).
                 val date = AiActions.resolveDate(j["date"].str(), today, today, 0)
                 val waterId = Repo.addWater(ctx, ml, date.toString())
-                runCatching { ActionLog.add(tokens, "water_added", "$ml ml", ActionUndo.idsJson(listOf(waterId))) }
+                logAction { ActionLog.add(tokens, "water_added", "$ml ml", ActionUndo.idsJson(listOf(waterId))) }
                 notes += if (date == today) ctx.getString(R.string.data_coach_water_logged, ml)
                 else ctx.getString(R.string.data_coach_water_logged_on, ml, date.toString())
             }
@@ -627,7 +632,7 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
                         description = (j["description"].str() ?: j["notes"].str() ?: "").take(2000), source = "manual"
                     )
                     dao.upsertWorkouts(listOf(w))
-                    runCatching { ActionLog.add(tokens, "workout_added", w.name, buildJsonObject { put("id", w.id) }) }
+                    logAction { ActionLog.add(tokens, "workout_added", w.name, buildJsonObject { put("id", w.id) }) }
                     notes += (if (date == today) ctx.getString(R.string.data_coach_workout_logged, w.name)
                     else ctx.getString(R.string.data_coach_workout_logged_on, w.name, w.date)) +
                         (if (w.durationMin > 0) ctx.getString(R.string.data_coach_workout_minutes, w.durationMin) else "")
@@ -652,7 +657,7 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
                     description = (j["description"].str() ?: j["notes"].str() ?: old.description).take(2000)
                 )
                 dao.upsertWorkouts(listOf(n))
-                runCatching { ActionLog.add(tokens, "workout_edited", n.name, buildJsonObject { put("old", ActionUndo.workoutJson(old)) }) }
+                logAction { ActionLog.add(tokens, "workout_edited", n.name, buildJsonObject { put("old", ActionUndo.workoutJson(old)) }) }
                 notes += ctx.getString(R.string.data_coach_workout_updated, n.name, n.date)
             } else notes += ctx.getString(R.string.data_coach_workout_not_found)
             reply = reply.replace(m.value, "")
@@ -662,7 +667,7 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
             val old = if (id != 0L) dao.workoutById(id) else null
             if (old != null) {
                 dao.deleteWorkout(old.id)
-                runCatching { ActionLog.add(tokens, "workout_deleted", old.name, buildJsonObject { put("old", ActionUndo.workoutJson(old)) }) }
+                logAction { ActionLog.add(tokens, "workout_deleted", old.name, buildJsonObject { put("old", ActionUndo.workoutJson(old)) }) }
                 notes += ctx.getString(R.string.data_coach_workout_deleted, old.name, old.date)
             }
             else notes += ctx.getString(R.string.data_coach_workout_not_found)
@@ -679,7 +684,7 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
                     else date.atTime(12, 0).atZone(zone).toInstant().toEpochMilli()
                     val fat = j["fat"]?.dbl()?.takeIf { it in 1.0..80.0 }
                     dao.upsertBody(listOf(Body(ts, kg, fat, null)))
-                    runCatching { ActionLog.add(tokens, "weight_added", kg.toString(), buildJsonObject { put("ts", ts) }) }
+                    logAction { ActionLog.add(tokens, "weight_added", kg.toString(), buildJsonObject { put("ts", ts) }) }
                     val kgText = String.format(java.util.Locale.getDefault(), "%.1f", kg)
                     notes += if (date == today) ctx.getString(R.string.data_coach_weight_logged, kgText)
                     else ctx.getString(R.string.data_coach_weight_logged_on, kgText, date.toString())
@@ -709,7 +714,7 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
                     R.string.data_coach_goals_updated, tokens.long("water_goal"), tokens.long("step_goal"),
                     tokens.long("sleep_goal"), tokens.long("workout_goal")
                 )
-                runCatching { ActionLog.add(tokens, "goals", notes.last(), buildJsonObject { put("old", old) }) }
+                logAction { ActionLog.add(tokens, "goals", notes.last(), buildJsonObject { put("old", old) }) }
                 Repo.refreshWidget(ctx)
             }
             reply = reply.replace(m.value, "")
@@ -723,7 +728,7 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
                         .firstOrNull { (id != 0L && it.id == id) || (name.isNotBlank() && it.name.equals(name, true)) }
                     if (old != null) {
                         dao.deleteCustom(old.id)
-                        runCatching {
+                        logAction {
                             ActionLog.add(tokens, "favorite_deleted", old.name, buildJsonObject {
                                 put("item", buildJsonObject {
                                     put("id", old.id); put("name", old.name); put("kcal", old.kcal); put("protein", old.protein)
@@ -747,7 +752,7 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
                                 favorite = (j["favorite"] as? JsonPrimitive)?.booleanOrNull ?: true
                             )
                             val id = dao.addCustom(c)
-                            runCatching { ActionLog.add(tokens, "favorite_added", c.name, buildJsonObject { put("id", id) }) }
+                            logAction { ActionLog.add(tokens, "favorite_added", c.name, buildJsonObject { put("id", id) }) }
                             notes += ctx.getString(R.string.data_coach_favorite_saved, c.name)
                         }
                     }
@@ -762,7 +767,7 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
                     val old = runCatching { dao.allTemplates() }.getOrNull()?.firstOrNull { it.id == id && id != 0L }
                     if (old != null) {
                         dao.deleteTemplate(old.id)
-                        runCatching {
+                        logAction {
                             ActionLog.add(tokens, "template_deleted", old.name, buildJsonObject {
                                 put("item", buildJsonObject {
                                     put("id", old.id); put("name", old.name); put("meal", old.meal); put("items", old.items)
@@ -787,7 +792,7 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
                     if (name.isNotBlank() && entries.isNotEmpty()) {
                         val t = MealTemplate(name = name, meal = meal, items = encodeItems(entries))
                         val id = dao.addTemplate(t)
-                        runCatching { ActionLog.add(tokens, "template_added", t.name, buildJsonObject { put("id", id) }) }
+                        logAction { ActionLog.add(tokens, "template_added", t.name, buildJsonObject { put("id", id) }) }
                         notes += ctx.getString(R.string.data_coach_template_saved, t.name, entries.size)
                     }
                 }
@@ -801,7 +806,7 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
                     val old = runCatching { dao.allRoutines() }.getOrNull()?.firstOrNull { it.id == id && id != 0L }
                     if (old != null) {
                         dao.deleteRoutine(old.id)
-                        runCatching {
+                        logAction {
                             ActionLog.add(tokens, "routine_deleted", old.name, buildJsonObject {
                                 put("item", buildJsonObject {
                                     put("id", old.id); put("name", old.name); put("createdTs", old.createdTs); put("items", old.items)
@@ -820,7 +825,7 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
                     if (name.isNotBlank() && lines.isNotEmpty()) {
                         val r = Routine(name = name, createdTs = System.currentTimeMillis(), items = lines.joinToString("\n").take(4000))
                         val id = dao.addRoutine(r)
-                        runCatching { ActionLog.add(tokens, "routine_added", r.name, buildJsonObject { put("id", id) }) }
+                        logAction { ActionLog.add(tokens, "routine_added", r.name, buildJsonObject { put("id", id) }) }
                         notes += ctx.getString(R.string.data_coach_routine_saved, r.name, lines.size)
                     }
                 }
@@ -834,7 +839,7 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
                     val old = runCatching { dao.allPlan() }.getOrNull()?.firstOrNull { it.id == id && id != 0L }
                     if (old != null) {
                         dao.deletePlan(old.id)
-                        runCatching {
+                        logAction {
                             ActionLog.add(tokens, "plan_deleted", old.name, buildJsonObject {
                                 put("item", buildJsonObject {
                                     put("id", old.id); put("date", old.date); put("meal", old.meal); put("name", old.name)
@@ -847,10 +852,14 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
                         notes += ctx.getString(R.string.data_coach_plan_removed, old.name, old.date)
                     }
                 } else {
-                    val date = AiActions.resolveDate(j["date"].str(), today, today, maxFutureDays = 30)
+                    val rawDate = j["date"].str()?.trim().orEmpty()
+                    val parsedDate = AiActions.parseDate(rawDate, today)
+                    val date = parsedDate ?: today
                     val meal = normalizeMeal(j["meal"].str()) ?: suggestedMeal()
                     val name = (j["name"].str() ?: j["desc"].str() ?: "").trim().take(80)
-                    if (name.isNotBlank()) {
+                    if (parsedDate != null && parsedDate.isAfter(today.plusDays(30))) {
+                        notes += ctx.getString(R.string.data_coach_date_too_far, rawDate)
+                    } else if (name.isNotBlank()) {
                         val servings = (j["servings"]?.dbl() ?: 1.0).coerceIn(0.1, 20.0)
                         val p = PlanEntry(
                             date = date.toString(), meal = meal, name = name,
@@ -861,7 +870,7 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
                             grams = (j.num("grams") ?: 0).coerceIn(0, 10000)
                         )
                         val id = dao.addPlan(p)
-                        runCatching { ActionLog.add(tokens, "plan_added", p.name, ActionUndo.idsJson(listOf(id))) }
+                        logAction { ActionLog.add(tokens, "plan_added", p.name, ActionUndo.idsJson(listOf(id))) }
                         notes += ctx.getString(R.string.data_coach_plan_added, p.name, p.date, mealLabel(ctx, p.meal))
                     }
                 }
@@ -874,7 +883,7 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
                     val done = runCatching { dao.allShopping().filter { it.done } }.getOrDefault(emptyList())
                     if (done.isNotEmpty()) {
                         dao.clearDoneShopping()
-                        runCatching {
+                        logAction {
                             ActionLog.add(tokens, "shopping_cleared", "shopping", buildJsonObject {
                                 put("items", buildJsonArray {
                                     done.forEach { e ->
@@ -893,7 +902,7 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
                     val old = runCatching { dao.allShopping() }.getOrNull()?.firstOrNull { it.id == id && id != 0L }
                     if (old != null) {
                         dao.setShoppingDone(old.id, true)
-                        runCatching { ActionLog.add(tokens, "shopping_done", old.name, buildJsonObject { put("id", old.id); put("old", old.done) }) }
+                        logAction { ActionLog.add(tokens, "shopping_done", old.name, buildJsonObject { put("id", old.id); put("old", old.done) }) }
                         notes += ctx.getString(R.string.data_coach_shopping_done, old.name)
                     }
                 } else {
@@ -919,7 +928,7 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
                         }
                     }
                     if (newIds.isNotEmpty()) {
-                        runCatching { ActionLog.add(tokens, "shopping_added", newIds.size.toString(), ActionUndo.idsJson(newIds)) }
+                        logAction { ActionLog.add(tokens, "shopping_added", newIds.size.toString(), ActionUndo.idsJson(newIds)) }
                         notes += ctx.resources.getQuantityString(R.plurals.data_coach_shopping_added, newIds.size, newIds.size)
                     }
                 }
@@ -942,7 +951,7 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
                 if (changed) {
                     runCatching { com.example.healthcoach.notify.Reminders.reschedule(ctx) }
                     notes += ctx.getString(R.string.data_coach_reminders_updated)
-                    runCatching { ActionLog.add(tokens, "reminder", notes.last(), buildJsonObject { put("old", old) }) }
+                    logAction { ActionLog.add(tokens, "reminder", notes.last(), buildJsonObject { put("old", old) }) }
                 }
             }
             reply = reply.replace(m.value, "")
@@ -957,7 +966,7 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
                         } else {
                             val goalMin = (j.i("goalMin") ?: tokens.long("fast_goal").toInt().takeIf { it in 600..1440 } ?: 960).coerceIn(600, 1440)
                             val id = dao.addFast(Fast(startTs = System.currentTimeMillis(), goalMin = goalMin))
-                            runCatching { ActionLog.add(tokens, "fast_started", "$goalMin", buildJsonObject { put("id", id) }) }
+                            logAction { ActionLog.add(tokens, "fast_started", "$goalMin", buildJsonObject { put("id", id) }) }
                             notes += ctx.getString(R.string.data_coach_fast_started, goalMin)
                         }
                     }
@@ -965,7 +974,7 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
                         val active = runCatching { dao.activeFastNow() }.getOrNull()
                         if (active != null) {
                             dao.endFast(active.id, System.currentTimeMillis())
-                            runCatching {
+                            logAction {
                                 ActionLog.add(tokens, "fast_ended", "fast", buildJsonObject {
                                     put("old", buildJsonObject {
                                         put("id", active.id); put("startTs", active.startTs); put("goalMin", active.goalMin)
@@ -984,16 +993,22 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
                 fun cm(k: String): Double = (j[k]?.dbl() ?: 0.0).takeIf { it in 20.0..300.0 } ?: 0.0
                 val waist = cm("waist"); val hip = cm("hip"); val chest = cm("chest"); val neck = cm("neck"); val arm = cm("arm")
                 if (waist > 0 || hip > 0 || chest > 0 || neck > 0 || arm > 0) {
-                    val date = AiActions.resolveDate(j["date"].str(), today, today, 0)
-                    val ts = if (date == today) System.currentTimeMillis()
-                    else date.atTime(12, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
-                    val id = dao.addMeasurement(Measurement(date = date.toString(), ts = ts, waistCm = waist, hipCm = hip, chestCm = chest, neckCm = neck, armCm = arm))
-                    runCatching { ActionLog.add(tokens, "measurement_added", date.toString(), buildJsonObject { put("id", id) }) }
-                    notes += ctx.getString(R.string.data_coach_measurement_added, date.toString())
+                    val parsedDate = AiActions.parseDate(j["date"].str(), today)
+                    if (parsedDate != null && parsedDate.isAfter(today)) {
+                        notes += ctx.getString(R.string.data_coach_future_date_not_saved)
+                    } else {
+                        val date = parsedDate ?: today
+                        val ts = if (date == today) System.currentTimeMillis()
+                        else date.atTime(12, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+                        val id = dao.addMeasurement(Measurement(date = date.toString(), ts = ts, waistCm = waist, hipCm = hip, chestCm = chest, neckCm = neck, armCm = arm))
+                        logAction { ActionLog.add(tokens, "measurement_added", date.toString(), buildJsonObject { put("id", id) }) }
+                        notes += ctx.getString(R.string.data_coach_measurement_added, date.toString())
+                    }
                 }
             }
             reply = reply.replace(m.value, "")
         }
+        if (logFailed) notes += ctx.getString(R.string.data_undo_log_failed)
         // Remove complete leftover tags and any unfinished tag at the end so raw syntax never reaches the chat.
         reply = stripTags(reply).trim()
         return if (notes.isEmpty()) reply else reply + "\n\n" + notes.joinToString("\n")

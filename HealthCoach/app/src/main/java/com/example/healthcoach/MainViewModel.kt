@@ -1515,6 +1515,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         backupFolder.value = tokens.str("backup_tree")?.takeIf { it.isNotBlank() }
         backupPasswordSet.value = !tokens.str("backup_pw").isNullOrBlank()
         lastBackupMs.value = AutoBackup.lastMs(ctx)
+        // Restore and wipe change the token store: refresh the AI action log and coach settings too.
+        refreshAiActions()
+        coachMode.value = tokens.str("coach_mode")?.takeIf { it in setOf("copilot", "chat") } ?: "copilot"
+        autopilot.value = tokens.long("autopilot").toInt().let { if (it in 0..2) it else 1 }
     }
 
     fun saveAutoBackup(on: Boolean) {

@@ -167,6 +167,10 @@
     <string name="data_coach_fast_ended">Fasten beendet.</string>
     <string name="data_coach_fast_none">Kein aktives Fasten.</string>
     <string name="data_coach_measurement_added">Maße für %1$s gespeichert.</string>
+    <string name="data_coach_future_date_not_saved">Nicht gespeichert: Datum in der Zukunft ist nicht erlaubt.</string>
+    <string name="data_coach_date_too_far">Nicht gespeichert: %1$s liegt mehr als 30 Tage in der Zukunft.</string>
+    <string name="data_undo_failed">Die letzte Aktion konnte nicht rückgängig gemacht werden.</string>
+    <string name="data_undo_log_failed">Warnung: Die Aktion wurde gespeichert, aber der Undo-Eintrag konnte nicht gespeichert werden.</string>
     <string name="data_proactive_title">Co-Pilot-Vorschläge</string>
     <string name="data_proactive_readiness_title">Erholungs-Check</string>
     <string name="data_proactive_readiness_text">Die Bereitschaft liegt bei %1$d/100 und "%2$s" ist heute geplant. Eine leichtere Einheit oder Pause passt vielleicht besser.</string>

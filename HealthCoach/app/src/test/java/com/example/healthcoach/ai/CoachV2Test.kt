@@ -3,26 +3,32 @@ package com.example.healthcoach.ai
 import android.app.Application
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import com.example.healthcoach.R
 import com.example.healthcoach.data.ActionLog
 import com.example.healthcoach.data.ActionUndo
 import com.example.healthcoach.data.AppDb
 import com.example.healthcoach.data.Fast
 import com.example.healthcoach.data.HealthDao
 import com.example.healthcoach.data.PlanEntry
+import com.example.healthcoach.data.Repo
 import com.example.healthcoach.data.ShoppingItem
 import com.example.healthcoach.data.Tokens
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.After
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.io.IOException
 import java.time.LocalDate
 
 @RunWith(RobolectricTestRunner::class)
@@ -33,6 +39,11 @@ class CoachV2Test {
     private lateinit var coach: Coach
     private lateinit var tokens: Tokens
     private val today = LocalDate.now()
+
+    @After
+    fun tearDown() {
+        ActionLog.resetHooks()
+    }
 
     @Before
     fun setUp() {
@@ -226,5 +237,108 @@ class CoachV2Test {
         ActionLog.clear(tokens)
         assertTrue(ActionLog.list(tokens).isEmpty())
         assertNull(ActionUndo.undoLast(ctx, tokens))
+    }
+
+    @Test
+    fun futureDatesAreRejectedForMeasurementsAndMealPlan() = runBlocking {
+        val tomorrow = today.plusDays(1).toString()
+        val yesterday = today.minusDays(1).toString()
+        val tooFar = today.plusDays(31).toString()
+        val limit = today.plusDays(30).toString()
+        // Measurement in the future: rejected with a note instead of silently moving to today.
+        val mOut = coach.applyActions("<measurement>{\"date\":\"$tomorrow\",\"waist\":82}</measurement>", "x", null)
+        assertTrue(dao.allMeasurements().isEmpty())
+        assertTrue(mOut.contains(ctx.getString(R.string.data_coach_future_date_not_saved)))
+        // A past measurement still works.
+        coach.applyActions("<measurement>{\"date\":\"$yesterday\",\"waist\":81}</measurement>", "x", null)
+        assertEquals(yesterday, dao.allMeasurements().single().date)
+        // Meal plan 31 days ahead: rejected instead of silently landing on today.
+        val pOut = coach.applyActions("<meal_plan>{\"date\":\"$tooFar\",\"meal\":\"lunch\",\"name\":\"Pizza\",\"kcal\":600}</meal_plan>", "x", null)
+        assertTrue(dao.allPlan().isEmpty())
+        assertTrue(pOut.contains(ctx.getString(R.string.data_coach_date_too_far, tooFar)))
+        // Exactly 30 days ahead is allowed.
+        coach.applyActions("<meal_plan>{\"date\":\"$limit\",\"meal\":\"lunch\",\"name\":\"Pasta\",\"kcal\":600}</meal_plan>", "x", null)
+        assertEquals(limit, dao.allPlan().single().date)
+        // Without a date the plan goes to today.
+        coach.applyActions("<meal_plan>{\"meal\":\"dinner\",\"name\":\"Soup\",\"kcal\":300}</meal_plan>", "x", null)
+        assertTrue(dao.allPlan().any { it.date == today.toString() && it.name == "Soup" })
+        // Rejected entries do not create undo records (measurement past + two plans).
+        assertEquals(3, ActionLog.list(tokens).size)
+    }
+
+    @Test
+    fun actionLogWriteErrorsAreReportedAndNotSwallowed() = runBlocking {
+        // ActionLog.add throws write errors to its caller.
+        ActionLog.write = { _, _ -> throw IOException("disk full") }
+        var thrown = false
+        try {
+            ActionLog.add(tokens, "water_added", "250 ml", ActionUndo.idsJson(listOf(1L)))
+        } catch (e: IOException) {
+            thrown = true
+        } finally {
+            ActionLog.resetHooks()
+        }
+        assertTrue(thrown)
+        // In the coach, a failed audit write keeps the action but shows one warning to the user.
+        ActionLog.write = { _, _ -> throw IOException("disk full") }
+        try {
+            val out = coach.applyActions(
+                "<water>{\"ml\":250}</water>\n<set_goals>{\"water\":3200}</set_goals>", "x", null
+            )
+            assertEquals(250, dao.waterTotalNow(today.toString()))
+            assertEquals(3200L, tokens.long("water_goal"))
+            assertTrue(ActionLog.list(tokens).isEmpty())
+            val warning = ctx.getString(R.string.data_undo_log_failed)
+            assertEquals(1, out.split(warning).size - 1)
+        } finally {
+            ActionLog.resetHooks()
+        }
+    }
+
+    @Test
+    fun undoSkipsNonUndoableEntriesAndKeepsThem() = runBlocking {
+        coach.applyActions("<water>{\"ml\":300}</water>", "x", null)
+        ActionLog.add(tokens, "info", "note", undoable = false)
+        assertEquals(listOf("water_added", "info"), ActionLog.list(tokens).map { it.kind })
+        assertNotNull(ActionUndo.undoLast(ctx, tokens))
+        assertTrue(dao.allWater().isEmpty())
+        assertEquals(listOf("info"), ActionLog.list(tokens).map { it.kind })
+        // Nothing undoable is left; the info entry stays.
+        assertNull(ActionUndo.undoLast(ctx, tokens))
+        assertEquals(listOf("info"), ActionLog.list(tokens).map { it.kind })
+    }
+
+    @Test
+    fun undoRejectsBadPayloadsAndMissingRowsWithoutChanges() = runBlocking {
+        val failed = ctx.getString(R.string.data_undo_failed)
+        // Wrong key in a goals snapshot: rejected, record kept, no token written.
+        ActionLog.add(tokens, "goals", "bad goals", buildJsonObject { put("old", buildJsonObject { put("bogus_key", 1L) }) })
+        assertEquals(failed, ActionUndo.undoLast(ctx, tokens))
+        assertEquals(0L, tokens.long("bogus_key"))
+        assertEquals(1, ActionLog.list(tokens).size)
+        // Empty payload for favorite_added: rejected, record kept.
+        ActionLog.add(tokens, "favorite_added", "bad fav", buildJsonObject {})
+        assertEquals(failed, ActionUndo.undoLast(ctx, tokens))
+        assertEquals(2, ActionLog.list(tokens).size)
+        assertTrue(dao.allCustom().isEmpty())
+        // Target row is gone (stale log): rejected, record kept.
+        val stale = Repo.addWater(ctx, 400, today.toString())
+        ActionLog.add(tokens, "water_added", "400 ml", ActionUndo.idsJson(listOf(stale)))
+        dao.deleteWater(stale)
+        assertEquals(failed, ActionUndo.undoLast(ctx, tokens))
+        assertEquals(3, ActionLog.list(tokens).size)
+        // Batch with one missing id: all ids are checked first, so nothing is deleted.
+        val w1 = Repo.addWater(ctx, 100, today.toString())
+        val w2 = Repo.addWater(ctx, 200, today.toString())
+        ActionLog.add(tokens, "water_added", "batch", ActionUndo.idsJson(listOf(w1, w2, 999999L)))
+        assertEquals(failed, ActionUndo.undoLast(ctx, tokens))
+        assertEquals(setOf(w1, w2), dao.allWater().map { it.id }.toSet())
+        assertEquals(4, ActionLog.list(tokens).size)
+        // A later valid record still undoes normally and removes only itself.
+        ActionLog.clear(tokens)
+        coach.applyActions("<set_goals>{\"steps\":9000}</set_goals>", "x", null)
+        assertNotNull(ActionUndo.undoLast(ctx, tokens))
+        assertEquals(0L, tokens.long("step_goal"))
+        assertTrue(ActionLog.list(tokens).isEmpty())
     }
 }

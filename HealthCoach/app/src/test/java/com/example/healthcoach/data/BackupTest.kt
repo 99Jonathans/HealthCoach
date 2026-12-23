@@ -458,6 +458,31 @@ class BackupTest {
     }
 
     @Test
+    fun restoreAndWipeClearAiActionLog() = runBlocking {
+        seed()
+        val file = File(ctx.cacheDir, "backup-actionlog.json")
+        file.delete()
+        val t = Tokens(ctx)
+        t.put("coach_mode", "chat")
+        Backup.exportJson(ctx, Uri.fromFile(file))
+        // A local AI action log exists before the restore; backups never include it.
+        ActionLog.add(t, "water_added", "250 ml", ActionUndo.idsJson(listOf(1L)))
+        assertEquals(1, ActionLog.list(t).size)
+        // Merge restore clears the old log because restored rows may overwrite its targets.
+        Backup.restoreJson(ctx, Uri.fromFile(file), replace = false)
+        assertTrue(ActionLog.list(Tokens(ctx)).isEmpty())
+        // Replace restore clears it too.
+        ActionLog.add(Tokens(ctx), "water_added", "250 ml", ActionUndo.idsJson(listOf(1L)))
+        Backup.restoreJson(ctx, Uri.fromFile(file), replace = true)
+        assertTrue(ActionLog.list(Tokens(ctx)).isEmpty())
+        // Wipe removes the stored log completely.
+        ActionLog.add(Tokens(ctx), "water_added", "250 ml", ActionUndo.idsJson(listOf(1L)))
+        Backup.wipeAll(ctx)
+        assertTrue(ActionLog.list(Tokens(ctx)).isEmpty())
+        assertNull(Tokens(ctx).str(ActionLog.KEY))
+    }
+
+    @Test
     fun exportFoodCsvIncludesSecondaryFields() = runBlocking {
         dao.addFood(Food(date = "2026-12-15", text = "Oats", kcal = 300, protein = 10, carbs = 54, fat = 6, meal = "breakfast", fiber = 8, sugar = 12, sodium = 450))
         val file = File(ctx.cacheDir, "food.csv")

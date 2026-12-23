@@ -19,17 +19,11 @@ object AiActions {
     private val iso = DateTimeFormatter.ISO_LOCAL_DATE
     private val german = DateTimeFormatter.ofPattern("d.M.uuuu")
 
-    /**
-     * Resolves the optional "date" field of an AI action.
-     * Accepts ISO (2026-12-19), German (19.12.2026), "today"/"heute", "yesterday"/"gestern",
-     * "tomorrow"/"morgen" and "day after tomorrow"/"übermorgen".
-     * Blank or unreadable values fall back to [default]. Dates in the future fall back to [today]
-     * unless [maxFutureDays] allows them (planned food: up to 30 days ahead).
-     */
-    fun resolveDate(raw: String?, today: LocalDate, default: LocalDate = today, maxFutureDays: Int = 0): LocalDate {
+    /** Parses the "date" field without clamping. Returns null when it is blank or unreadable. */
+    fun parseDate(raw: String?, today: LocalDate): LocalDate? {
         val s = raw?.trim()?.lowercase().orEmpty()
-        if (s.isEmpty()) return default
-        val parsed = when (s) {
+        if (s.isEmpty()) return null
+        return when (s) {
             "today", "heute" -> today
             "yesterday", "gestern" -> today.minusDays(1)
             "day before yesterday", "vorgestern" -> today.minusDays(2)
@@ -38,7 +32,18 @@ object AiActions {
             else -> runCatching { LocalDate.parse(s, iso) }.getOrNull()
                 ?: runCatching { LocalDate.parse(s, german) }.getOrNull()
                 ?: runCatching { LocalDate.parse(s.trimEnd('.') + "." + today.year, german) }.getOrNull()
-        } ?: return default
+        }
+    }
+
+    /**
+     * Resolves the optional "date" field of an AI action.
+     * Accepts ISO (2026-12-19), German (19.12.2026), "today"/"heute", "yesterday"/"gestern",
+     * "tomorrow"/"morgen" and "day after tomorrow"/"übermorgen".
+     * Blank or unreadable values fall back to [default]. Dates in the future fall back to [today]
+     * unless [maxFutureDays] allows them (planned food: up to 30 days ahead).
+     */
+    fun resolveDate(raw: String?, today: LocalDate, default: LocalDate = today, maxFutureDays: Int = 0): LocalDate {
+        val parsed = parseDate(raw, today) ?: return default
         if (parsed.isAfter(today)) {
             val lastAllowed = today.plusDays(maxFutureDays.coerceAtLeast(0).toLong())
             return if (maxFutureDays > 0 && !parsed.isAfter(lastAllowed)) parsed else today
