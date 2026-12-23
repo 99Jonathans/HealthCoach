@@ -59,7 +59,11 @@ class MigrationTest {
                             "name TEXT NOT NULL, type TEXT NOT NULL, durationMin INTEGER NOT NULL, distanceKm REAL NOT NULL, " +
                             "kcal REAL NOT NULL, avgHr REAL NOT NULL, description TEXT NOT NULL, source TEXT NOT NULL DEFAULT 'manual')"
                     )
+                    db.execSQL(
+                        "CREATE TABLE body (ts INTEGER NOT NULL, weightKg REAL, fatPct REAL, muscleKg REAL, PRIMARY KEY(ts))"
+                    )
                     db.execSQL("INSERT INTO daily VALUES ('2026-12-15', 5000, 2100.0, 62, 48, 120, 450, 90, 100, 260, 10)")
+                    db.execSQL("INSERT INTO body (ts, weightKg, fatPct, muscleKg) VALUES (1700000000000, 82.5, 18.0, 64.0)")
                     db.execSQL("INSERT INTO report (weekStart, createdTs, text) VALUES ('2026-12-01', 1, 'Old report')")
                     db.execSQL(
                         "INSERT INTO food (date, text, kcal, protein, carbs, fat, meal, fiber) " +
@@ -84,6 +88,7 @@ class MigrationTest {
                 MIGRATION_12_13.migrate(db)
                 MIGRATION_13_14.migrate(db)
                 MIGRATION_14_15.migrate(db)
+                MIGRATION_15_16.migrate(db)
                 db.setTransactionSuccessful()
             } finally {
                 db.endTransaction()
@@ -210,6 +215,28 @@ class MigrationTest {
                 assertEquals("hc-7", c.getString(0))
             }
             db.query("SELECT COUNT(*) FROM food").use { c -> assertEquals(true, c.moveToFirst()); assertEquals(1, c.getInt(0)) }
+
+            // v16: existing body rows get the default source 'manual'; Health Connect rows can be cleaned up later.
+            db.query("SELECT weightKg, muscleKg, source FROM body WHERE ts = 1700000000000").use { c ->
+                assertEquals(true, c.moveToFirst())
+                assertEquals(82.5, c.getDouble(0), 0.001)
+                assertEquals(64.0, c.getDouble(1), 0.001)
+                assertEquals("manual", c.getString(2))
+            }
+            // v16: structured workout sets table, index and existing workout row work together.
+            db.execSQL("INSERT INTO workout_set (workoutId, exercise, exerciseIndex, setIndex, weightKg, reps) VALUES (5, 'Bench Press', 0, 0, 80.0, 8)")
+            db.query("SELECT exercise, weightKg, reps FROM workout_set WHERE workoutId = 5").use { c ->
+                assertEquals(true, c.moveToFirst())
+                assertEquals("Bench Press", c.getString(0))
+                assertEquals(80.0, c.getDouble(1), 0.001)
+                assertEquals(8, c.getInt(2))
+            }
+            val indices16 = HashSet<String>()
+            db.query("SELECT name FROM sqlite_master WHERE type = 'index'").use { c ->
+                while (c.moveToNext()) c.getString(0)?.let { indices16 += it }
+            }
+            assertTrue(indices16.contains("index_workout_set_workoutId"))
+            db.query("SELECT COUNT(*) FROM workout WHERE id = 5").use { c -> assertEquals(true, c.moveToFirst()); assertEquals(1, c.getInt(0)) }
         } finally {
             helper.close()
             ctx.deleteDatabase(name)

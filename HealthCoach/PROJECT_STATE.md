@@ -1,6 +1,6 @@
 # PROJECT_STATE — HealthCoach (Android)
 
-Stand: 23.12.2026. Dieses Dokument beschreibt den aktuellen Code-Zustand (Branch `feature/daily-companion-v2`, letzter Code-Commit `c9c09e1`; der Upgrade-Lauf 1g liegt uncommittet im Working Tree) so vollständig, dass ein Reviewer ohne Codezugriff Bugs und Patches ableiten kann. Pfade sind relativ zum Android-Projektroot `HealthCoach/` (dort liegen `settings.gradle.kts`, `README.md`, `app/`); `app/src/main/...` ist jeweils gemeint, wo nichts anderes steht.
+Stand: 23.12.2026. Dieses Dokument beschreibt den aktuellen Code-Zustand (Branch `feature/daily-companion-v2`, letzter Code-Commit `e097d19`; Upgrade-Lauf 2 — 8 Upgrades + App-Review — liegt im Working Tree) so vollständig, dass ein Reviewer ohne Codezugriff Bugs und Patches ableiten kann. Pfade sind relativ zum Android-Projektroot `HealthCoach/` (dort liegen `settings.gradle.kts`, `README.md`, `app/`); `app/src/main/...` ist jeweils gemeint, wo nichts anderes steht.
 
 Pflege-Regel: Bei jeder Änderung am Code wird diese Datei im selben Arbeitsschritt aktualisiert (META mit Commit/Build-Status, betroffene Fachabschnitte sowie Test- und Risikoangaben).
 
@@ -11,16 +11,16 @@ Pflege-Regel: Bei jeder Änderung am Code wird diese Datei im selben Arbeitsschr
 | Feld | Wert |
 |---|---|
 | Branch | `feature/daily-companion-v2` |
-| Letzter Code-Commit | `c9c09e1` (Härtung Action-Log/Undo/Validierung); Upgrade-Lauf 1g noch nicht committet |
-| Working Tree | geändert: Upgrade-Lauf 1g (8 Upgrades, Tests, Doku) auf `feature/daily-companion-v2` |
+| Letzter Code-Commit | `e097d19` (Upgrade-Lauf 1g, 352 Tests); Upgrade-Lauf 2 im Working Tree |
+| Working Tree | geändert: Upgrade-Lauf 2 (8 Upgrades, App-Review-Fixes, Tests, Doku) auf `feature/daily-companion-v2` |
 | Package / Namespace | `com.example.healthcoach` |
 | Application-ID | `com.example.healthcoach` (auch Release; lt. README unverändert) |
 | App-Version | `versionName "1.5"`, `versionCode 6` |
-| Room | Version 15, 18 Entities, `exportSchema = true` (Schema `app/schemas/com.example.healthcoach.data.AppDb/15.json`), `fallbackToDestructiveMigrationFrom(1)` (nur v1 darf verworfen werden; v2+ migrieren schrittweise); neu `MIGRATION_14_15` (`workout.hcId`) |
+| Room | Version 16, 19 Entities, `exportSchema = true` (Schema `app/schemas/com.example.healthcoach.data.AppDb/16.json`), `fallbackToDestructiveMigrationFrom(1)` (nur v1 darf verworfen werden; v2+ migrieren schrittweise); `MIGRATION_14_15` (`workout.hcId`), `MIGRATION_15_16` (`body.source` Default `manual`, Tabelle `workout_set` + Index `index_workout_set_workoutId`) |
 | minSdk / targetSdk / compileSdk | 28 / 35 / 35 |
 | Kotlin / Compose / AGP / KSP / Gradle | Kotlin 2.0.21, Compose-Plugin 2.0.21, Compose BOM 2024.10.01, AGP 8.7.3, KSP 2.0.21-1.0.28, Gradle Wrapper 8.9 |
 | Java | 17 (CompileOptions/JavaVersion.VERSION_17) |
-| Build-Status (letzter verifizierter Lauf) | Upgrade-Lauf 1g: `:app:testDebugUnitTest :app:testReleaseUnitTest` grün, **352 Tests je Variante (Debug + Release), 55 Klassen, 0 Fehler/übersprungen**; `:app:assembleDebugAndroidTest` grün (2 Instrumentation-Smoke-Tests kompiliert, **nicht ausgeführt**: kein Emulator/Gerät in der VM); Emulator-Tests mit lokalem Mock-KI-Server (Stand Phase 0) bestanden, keine Debug-Hooks im Repo |
+| Build-Status (letzter verifizierter Lauf) | Upgrade-Lauf 2: `:app:testDebugUnitTest :app:testReleaseUnitTest` grün, **374 Tests je Variante (Debug + Release), 59 Klassen, 0 Fehler/übersprungen**; `:app:assembleDebugAndroidTest` grün (2 Instrumentation-Smoke-Tests kompiliert, **nicht ausgeführt**: kein Emulator/Gerät in der VM); neuer CI-Job `instrumented` in `.github/workflows/android.yml` (Ubuntu, KVM, Emulator API 34 `google_apis` x86_64, `connectedDebugAndroidTest`) angelegt, hier nicht ausführbar; Emulator-Tests mit lokalem Mock-KI-Server (Stand Phase 0) bestanden, keine Debug-Hooks im Repo |
 | Test-Framework | JUnit 4.13.2, Robolectric 4.14.1, androidx.test:core 1.6.1, room-testing 2.6.1, coroutines-test 1.9.0; androidTest: androidx.test.ext:junit 1.2.1, runner 1.6.2, rules 1.6.1, espresso-core 3.6.1, Compose ui-test-junit4 (BOM 2024.10.01) + debug ui-test-manifest |
 | Sprache | App-UI Englisch (`values/`) + Deutsch (`values-de/`), folgt Systemsprache; KI-Prompts fest englisch, Antwortsprache = App-Sprache (Sprachcode `de` → Deutsch, sonst Englisch), unabhängig von Nutzernachricht/Historie, Mischsprachen verboten |
 
@@ -90,6 +90,27 @@ Pflege-Regel: Bei jeder Änderung am Code wird diese Datei im selben Arbeitsschr
 
 **Tests 1g:** 352 Tests je Variante (Debug + Release), 55 Klassen, 0 Fehler/übersprungen. Neu: `CoachRetryTest` (12), `AiActionsV2Test` (4), `PendingFoodStoreTest` (3), `ProactiveNotifyTest` (8), `MainViewModelPendingTest` (5); erweitert: `CoachTagsTest` (35, inkl. Queue statt Direktsave + Workout-Datum/Idempotenz), `DataSafetyTest` (9, Cleanup 24-h-Regeln), `MigrationTest` (v15-Spalte), `BackupTest` (19, `hcId` + Autopilot-Default), `HealthSyncMergeTest` (5, stale HC-Workouts). `:app:assembleDebugAndroidTest` grün, Instrumentation-Tests nicht ausgeführt (kein Gerät/Emulator).
 
+## 1h) UPGRADE-LAUF 2 — 8 VERBESSERUNGEN + APP-REVIEW (umgesetzt)
+
+1. **CI-Emulator-Job**: `.github/workflows/android.yml` mit `concurrency` (Abbruch veralteter Läufe pro Branch) und neuem Job `instrumented` (Ubuntu, Timeout 45 min, KVM-Beschleunigung, `reactivecircus/android-emulator-runner@v2`, API 34 `google_apis` x86_64, Pixel 6, `gradle :app:connectedDebugAndroidTest --no-daemon --console=plain`).
+2. **Selbstheilende Erinnerungen**: `notify/Reminders.kt` mit `SLOT_KINDS`, `isEnabled(t, slot)`, `nextDelay(t, slot)`, `isArmed(ctx, slot)`, `ensureArmed(ctx)`; `fire` plant den nächsten Alarm VOR der Notification-Arbeit (Kette reißt nie ab, auch ohne Permission/Fehler), `reschedule` und Receiver fangen Fehler ab; neuer `ReminderHealth` + `ReminderHealthWorker` (alle 6 h, unique Work `reminder_health`) heilt fehlende Alarme nach; Abend-/Vorschlags-Erinnerungen nutzen `t.readTargets()`.
+3. **Health-Connect-Lücken**: `HealthConnectSource`: `SleepSample`/`sleepByDayFromSamples` behält pro Nacht nur EINE Quelle (die mit den meisten Schlafminuten; Summe nur bei gleicher Quelle), `HcSession`/`isDuplicateHcSession` überspringt doppelte HC-Workouts (±5 min + gleicher Typ oder Titel), `staleHealthConnectBodyTs` entfernt in HC gelöschte Körperzeilen (nur `source = health_connect`, nur gelesene Metrik, nur Sync-Fenster, kein Löschen bei Lesefehler); `Body.source` (Default `manual`) + `deleteBodies`; fehlende Schlaf-/Schritt-Tage werden nicht mehr mit alten Werten überschrieben, sondern als 0 gepatcht.
+4. **Statistiken für vergangene Tage**: Nutrition-Tab nutzt `dayStatsFood`/`dayStatsWater` (30-Tage-Fenster bis zum gewählten Tag); Trainings-Protein-Bonus gilt auch an vergangenen Trainingstagen (`allWorkouts.any { date == date }`); `usual`-Vorschläge beziehen sich auf den gewählten Tag; `NutritionStatsDialog(today = date)`; `daily` und `streak` folgen `todayKey` (400-Tage-Fenster, `computeStreak(days, today)`) für Mitternachts-Refresh.
+5. **Notification für KI-Warteschlange**: neu `notify/PendingFoodNotify.kt` (Channel `pending_food`, ID 95, öffnet Tab 1, Plural-String EN/DE, Test-Seams `deliver`/`permissionCheck`/`resetHooks`); `Coach.applyActions` postet nach Hintergrund-Queue (`onItems = null`) die Anzahl offener Items; `MainViewModel.setPending(null)`/`loadPendingFromStore`/`clearPending` canceln sie.
+6. **Strukturierte Sätze (`workout_set`)**: Room v16 mit `WorkoutSet`-Entity und `MIGRATION_15_16`; neu `data/WorkoutSets.kt` (`WorkoutExercise`, `formatSet`, `exercisesFromDescription`, `exercisesFromRows`, `rowsFor`, `exercisesFor`, `exercisesVolume`, `parsedWorkout`, `liveToExercises`, `WorkoutSetBackfill`); `Repo.addWorkout/updateWorkout/deleteWorkout/restoreWorkout/saveWorkouts` pflegen die Satz-Tabelle, `LiveWorkout` übergibt echte Sätze, CSV-/Shared-/WatchFolder-Import laufen über `Repo.saveWorkouts`; Backfill beim Start (`sets_backfill_v1`) und nach Restore; `ExerciseStats.build(workouts, setsByWorkout)` und `exerciseNamesFromHistory(..., setsByWorkout)` lesen Tabelle mit Text-Fallback; `TrainingScreen`/`Dashboard` nutzen `vm.workoutSets`; Backup exportiert/restoriert `workoutSets` (alte Backups leiten Sätze aus der Beschreibung ab); `ParsedWorkout.explicitKg` trennt explizites „total volume" von abgeleitetem Volumen.
+7. **Drift/tote Pfade/Backup/Doku**: Defaults zentralisiert (`Tokens.readTargets()` inkl. Fiber/Sugar/Sodium-Ranges, `fastGoalMinutes`, `waterGoalMl`, Widget nutzt `readTargets`); Backup-Schema 16 (Roundtrip von `energy_goal`/`auto_backup_keep` getestet); Restore filtert ungültige Datums-/ID-Zeilen; Adaptive-Target-Cooldown `adapt_until` (14 Tage nach Übernahme) erstmals verdrahtet; README/CHANGELOG/PROJECT_STATE aktualisiert.
+8. **KI-Kosten/Größenlimits**: `Coach` setzt `max_tokens` pro Aufruftyp (Chat 500/1200/2200 nach Stil, `refineEstimates` 600–4000, Briefing 220, Weekly 1400, Monthly 2200, Label 350, Rezept 700, Test 16); `Http.CallTimeout`-Tag + Client-Cache (5 s–600 s, read ≤120 s) mit Timeouts 45 s (schnell), 90 s (Chat), 180 s (Reports); 60-Tage-Prompt komprimiert: Food-Einzelzeilen nur für die letzten 14 Tage (Text ≤90 Zeichen), ältere Tage als Tages-Totals mit Hinweiszeile.
+
+### App-Review-Runde (jedes Feature geprüft, konkrete Fixes)
+- **Dashboard/Today**: strukturiertes Satzvolumen für heutiges Training (`parsedWorkout` + `workoutSets` statt nur Text-Parsing); nach Übernahme einer adaptiven Zielanpassung wird `adapt_until` (14 Tage) gesetzt und währenddessen kein neuer Vorschlag gezeigt.
+- **Chat/MainActivity**: Spracheingabe übergibt die App-Sprache (`EXTRA_LANGUAGE`); `handleIntent` konsumiert Action/Extras, damit Rotation keinen doppelten Share-Import auslöst und Plan/Foto nicht erneut öffnet.
+- **Fasten**: `fastGoalText` zeigt auch Ziele mit Minuten korrekt („14:30" statt „14 h") in Karte und Ziel-Notification; Strings EN/DE auf `%1$s` umgestellt.
+- **Training**: `weekStart`/Datumsanzeige in `WorkoutCard` absturzfest bei kaputten Daten; Satz-Tabelle bleibt bei Add/Edit/Delete/Undo/Restore/Import/Backfill synchron.
+- **Backup/Sicherheit**: Restore überspringt Zeilen mit ungültigem Datum/ID/leerem Namen in `daily`, `body`, `measurements`, `workouts`, `dishes`, `food`, `water`, `reports` (Test `backupRestoreSkipsRowsWithInvalidDatesInsteadOfCrashing`); `WorkoutSetBackfill.ensure(force = true)` nach Restore.
+- **Widget**: Protein-Ziel über `readTargets()` (gleiche Defaults/Clamps wie App).
+- **Proactive**: Schlaf-Frische-Prüfung mit klarer Operator-Präzedenz (gleiches Verhalten).
+- **Tests Upgrade-Lauf 2**: 374 Tests je Variante (Debug + Release), 59 Klassen, 0 Fehler/übersprungen. Neu: `WorkoutSetsTest` (6), `WorkoutSetsRepoTest` (4), `PendingFoodNotifyTest` (2), `TargetsReadTest` (1); erweitert: `RemindersTest` (11, Selbstheilung), `HealthSyncMergeTest` (8, Schlaf-Origin/Session-Dedupe/stale Body), `MigrationTest` (v16), `BackupTest` (22: Sätze, alte Backups ohne `workoutSets`, ungültige Daten, `energy_goal`/`auto_backup_keep`), `CoachPhase1Test` (Prompt-Kompression 60 Tage), `FastingStatsTest` (4, `fastGoalText`). `:app:assembleDebugAndroidTest` grün; Instrumentation/CI-Emulator hier nicht ausgeführt.
+
 ---
 
 ## 2) DATEIBAUM
@@ -107,8 +128,8 @@ Pflege-Regel: Bei jeder Änderung am Code wird diese Datei im selben Arbeitsschr
 - `app/src/androidTest/java/com/example/healthcoach/` — Instrumentation-Smoke-Tests (`HealthDaoSmokeTest` In-Memory-Room, `MainActivitySmokeTest` Compose-Root); `app/schemas/.../15.json` Room-Schema.
 
 ### data/ (Kernlogik, Persistenz, Import/Export)
-- `Entities.kt` — 18 Room-@Entity-Dataclasses (alle Tabellen).
-- `AppDb.kt` — Room-Datenbank (v15, `exportSchema = true`, `AppDb.VERSION = 15`), 13 Migrationen 2→15 inkl. `MIGRATION_13_14` (Indizes, `IF NOT EXISTS`) und `MIGRATION_14_15` (`workout.hcId`), `fallbackToDestructiveMigrationFrom(1)`.
+- `Entities.kt` — 19 Room-@Entity-Dataclasses (alle Tabellen, inkl. `WorkoutSet` und `Body.source`).
+- `AppDb.kt` — Room-Datenbank (v16, `exportSchema = true`, `AppDb.VERSION = 16`), 14 Migrationen 2→16 inkl. `MIGRATION_13_14` (Indizes, `IF NOT EXISTS`), `MIGRATION_14_15` (`workout.hcId`) und `MIGRATION_15_16` (`body.source` Default `manual`, Tabelle `workout_set` + Index `workout_set(workoutId)`), `fallbackToDestructiveMigrationFrom(1)`.
 - `HealthDao.kt` — ein DAO mit allen SQL-Queries/Inserts/Deletes.
 - `Tokens.kt` — verschlüsselter Key-Value-Store (`EncryptedSharedPreferences` „secure_prefs", Fallback `secure_prefs_fallback`).
 - `Repo.kt` — zentraler Schreibpfad für Food/Water/Workouts (DB + Health-Connect-Export + Widget-Refresh), `syncDish`, `addMatches`; Default-Goals (`DEFAULT_*`), Goal-Reader; `HcExport` (Nutrition/Hydration/Exercise-Write-Back inkl. `hcId`, Replace/Remove).
@@ -117,7 +138,7 @@ Pflege-Regel: Bei jeder Änderung am Code wird diese Datei im selben Arbeitsschr
 - `HealthCalc.kt` — BMI/BMI-Kategorie/gesunder Gewichtsbereich, `sleepScore` (55/30/15), Score-Label, `hm()`, `suggestedMeal()` (Tageszeit).
 - `Insights`-Logik liegt in `ui/Insights.kt` (Schlafschuld, Konsistenz, Readiness, Trainings-Insight).
 - `WeightTrend.kt` — Gewichtsveränderung kg/Woche und Tage bis Zielgewicht (30-Tage-Fenster).
-- `AdaptiveTargets.kt` — adaptive Ziel-Anpassungslogik (im ViewModel nicht verdrahtet; `adapt_until` nirgends verwendet — offene Frage).
+- `AdaptiveTargets.kt` — adaptive Ziel-Anpassungslogik; auf Today verdrahtet (`DashboardScreen`), `adapt_until` sperrt neue Vorschläge 14 Tage nach Übernahme oder „Später".
 - `EnergyProfile.kt` — Mifflin-St-Jeor-BMR/TDEE, Aktivitätslevel, Energieziel, Alters-/Geburtsjahr-Helfer.
 - `Meals.kt` — `MEALS`, `normalizeMeal`, `mealLabel`, Meal-Konstanten.
 - `MealPlan.kt` — `weekStart`, `servingsLabel`, `shoppingText`, Plan-Helfer.
@@ -132,7 +153,8 @@ Pflege-Regel: Bei jeder Änderung am Code wird diese Datei im selben Arbeitsschr
 - `RecipeText.kt` — Laden von Rezept-URLs, HTML→Text, Mindestlänge 80 Zeichen.
 - `CsvImporter.kt` — CSV-Workout-Importer (Header-Synonyme, Datumsformate, Per-Set-Gruppierung, stabile IDs).
 - `SharedImport.kt` — Share-Import (JSON/CSV/Text) + `WatchFolder`/`WatchFolderWorker` (SAF, 15 min).
-- `WorkoutParse.kt` — Parsen von Übungs-/Satztexten („Bench Press: 80x8, 80x8") und Progressions-/PR-Helfer.
+- `WorkoutParse.kt` — Parsen von Übungs-/Satztexten („Bench Press: 80x8, 80x8") und Progressions-/PR-Helfer; `ParsedWorkout.explicitKg` markiert explizites „total volume".
+- `WorkoutSets.kt` — strukturierte Sätze: `WorkoutExercise`, Text-/Zeilen-Konvertierung (`rowsFor`, `exercisesFromRows`, `exercisesFor`), `parsedWorkout` (Zeilen vor Text, explizites Volumen gewinnt), `liveToExercises`, `WorkoutSetBackfill` (einmalig + nach Restore).
 - `ExerciseStats.kt` — PR-Berechnung (e1RM, bestes Volumen), Übungsstatistik.
 - `WorkoutStats.kt` — Wochenvolumen/-minuten, Streak, meistfrequentierte Einheit, Volumen aus Sätzen (lb→kg).
 - `FastingStats.kt` — 30-Tage-Fastenstatistik (Ø, längster, Zieltreffer).
@@ -141,13 +163,13 @@ Pflege-Regel: Bei jeder Änderung am Code wird diese Datei im selben Arbeitsschr
 - `WeeklyReview.kt` — Offline-Wochenrückblick (6 Metriken, bis 3 Aktionen, `ReviewActionType`).
 - `Recap.kt` — Offline-„This week"-Recap (Logged Days, Ø kcal/Schlaf, Training, Protein-/Wasser-Ziele).
 - `ReportFilter.kt` — Filter/Sortierung der Reportliste.
-- `Backup.kt` — JSON-Export/-Restore, Settings-Listen, Schema 14 (12/13 lesbar, neuere abgelehnt), `food.hcId`/`water.hcId`, JSON ohne `chat.imagePath` (`.hcb` mappt Fotos), CSV-Export Food/Workouts, Rezept-JSON (Schema 2), `.hcb`/Envelope-Erkennung, Limits (128 MB).
-- `AutoBackup.kt` — täglicher Auto-Backup-Worker (lokal JSON, 7 Dateien; SAF `.hcb`), Folder-Picker-State.
+- `Backup.kt` — JSON-Export/-Restore, Settings-Listen, Schema 16 (ältere lesbar, neuere abgelehnt), `food.hcId`/`water.hcId`/`workout.hcId`, `body.source`, `workoutSets` (Fallback aus Beschreibung für alte Backups), Filter gegen ungültige Datums-/ID-Zeilen, JSON ohne `chat.imagePath` (`.hcb` mappt Fotos), CSV-Export Food/Workouts, Rezept-JSON (Schema 2), `.hcb`/Envelope-Erkennung, Limits (128 MB).
+- `AutoBackup.kt` — täglicher Auto-Backup-Worker (lokal JSON; SAF `.hcb`), Aufbewahrung einstellbar 1–30 (Default 7), Folder-Picker-State.
 - `BackupArchive.kt` — ZIP `.hcb` mit `backup.json` + `photos/`, Größenlimits (25 MB/Entry, 250 MB gesamt).
 - `BackupCrypto.kt` — Envelope `HealthCoachVault` v1, PBKDF2-SHA256 120k, AES-256-GCM.
 - `ImageUtil.kt` — EXIF-Rotation, Downscale (max. 1024 px), JPEG 80, Base64 `NO_WRAP`, Speichern in `filesDir/chat_images`, Thumbnails.
 - `FileUtil.kt` — Bild-/Dokument-Erkennung, PDF (PDFBox-Android) / DOCX (XML) / Text-Extraktion, Längenlimit, `saveText`.
-- `Http.kt` — gemeinsamer OkHttpClient (`callTimeout 90 s`), JSON-Helfer, `str()/dbl()/lng()`.
+- `Http.kt` — OkHttp-Basisclient + `CallTimeout`-Tag mit Client-Cache pro Timeout (5 s–600 s geklemmt, read ≤120 s; 45/90/180 s in `Coach`), JSON-Helfer, `str()/dbl()/lng()`.
 - `Net.kt` — Online-Prüfung (`ConnectivityManager`).
 
 ### ai/
@@ -217,7 +239,7 @@ Pflege-Regel: Bei jeder Änderung am Code wird diese Datei im selben Arbeitsschr
 - `res/drawable/ic_shortcut_{coach,food,plan,scan}.xml`, `ic_tile_water.xml`, `ic_launcher_foreground.xml`, `mipmap-anydpi-v26/ic_launcher*.xml` — Icons.
 
 ### Test (`app/src/test/java/com/example/healthcoach/`)
-43 Testklassen (Details in Abschnitt 15): `ai/`: AiActionsFutureTest, AiActionsTest, AiEstimateTest, CoachEstimateTest, CoachFixesTest, CoachTagsTest; `data/`: AdaptiveTargetsTest, AiConfigTest, AutoBackupTest, BackupCryptoTest, BackupTest, BackupV13Test, CsvImporterTest, DishesTest, EnergyProfileTest, ExerciseStatsTest, FastingStatsTest, FileUtilTest, FoodLookupTest, FoodSuggestionsTest, HealthCalcTest, LiveWorkoutLogicTest, MealPlanTest, MealsTest, MigrationTest, NutrientBalanceTest, NutritionEstimateTest, NutritionStatsTest, PortionsTest, RecipeTextTest, ReportFilterTest, WeeklyRecapTest, WeeklyReviewTest, WeightTrendTest, WorkoutParseTest, WorkoutStatsTest; `notify/RemindersTest`; `sync/HealthSyncMergeTest`; `ui/`: InsightsGoalTest, NutritionMathTest, RichTextLinksTest, RichTextTest, SleepFreshnessTest.
+59 Testklassen (Details in Abschnitt 15; die vollständige Liste steht in den Test-XML-Berichten): `ai/` (u. a. AiActionsFutureTest, AiActionsTest, AiEstimateTest, CoachEstimateTest, CoachFixesTest, CoachPhase1Test, CoachRetryTest, CoachTagsTest, CoachV2Test); `data/` (u. a. AdaptiveTargetsTest, AiConfigTest, AutoBackupTest, BackupCryptoTest, BackupTest, BackupV13Test, CsvImporterTest, DishesTest, EnergyProfileTest, ExerciseStatsTest, FastingStatsTest, FileUtilTest, FoodLookupTest, FoodSuggestionsTest, HealthCalcTest, LiveWorkoutLogicTest, MealPlanTest, MealsTest, MigrationTest, NutrientBalanceTest, NutritionEstimateTest, NutritionStatsTest, PortionsTest, RecipeTextTest, ReportFilterTest, WeeklyRecapTest, WeeklyReviewTest, WeightTrendTest, WorkoutParseTest, WorkoutSetsTest, WorkoutSetsRepoTest, WorkoutStatsTest); `notify/` (RemindersTest, ProactiveNotifyTest, PendingFoodNotifyTest); `sync/HealthSyncMergeTest`; `ui/` (InsightsGoalTest, NutritionMathTest, RichTextLinksTest, RichTextTest, SleepFreshnessTest); Root: `TargetsReadTest`.
 
 ---
 

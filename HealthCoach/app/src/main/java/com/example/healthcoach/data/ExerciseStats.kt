@@ -56,7 +56,11 @@ object ExerciseStats {
         }
     }.toList()
 
-    fun build(workouts: List<Workout>): Progress {
+    /**
+     * Builds "last time", PRs and progression hints. Uses the structured [setsByWorkout] rows when
+     * provided and falls back to parsing the description text (legacy rows, imports).
+     */
+    fun build(workouts: List<Workout>, setsByWorkout: Map<Long, List<WorkoutSet>> = emptyMap()): Progress {
         val byKey = LinkedHashMap<String, MutableList<Session>>()
         val names = HashMap<String, String>()
         val prs = HashMap<String, MutableSet<String>>()
@@ -69,11 +73,11 @@ object ExerciseStats {
         val ordered = workouts.sortedWith(compareBy<Workout> { it.startTs }.thenBy { it.date }.thenBy { it.id })
         for (w in ordered) {
             val seen = LinkedHashMap<String, MutableList<SetEntry>>()
-            for ((name, sets) in parseWorkout(w.description).exercises) {
-                val key = name.trim().lowercase()
+            for (ex in exercisesFor(w, setsByWorkout[w.id].orEmpty())) {
+                val key = ex.name.trim().lowercase()
                 if (key.isEmpty()) continue
-                names[key] = name.trim()
-                seen.getOrPut(key) { mutableListOf() }.addAll(parseSets(sets))
+                names[key] = ex.name.trim()
+                seen.getOrPut(key) { mutableListOf() }.addAll(ex.sets)
             }
             for ((key, sets) in seen) {
                 if (sets.isEmpty()) continue

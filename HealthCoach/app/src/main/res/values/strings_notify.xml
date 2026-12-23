@@ -2,6 +2,12 @@
 <resources>
     <string name="notify_channel_reminders">Reminders</string>
     <string name="notify_channel_proactive">Coach suggestions</string>
+    <string name="notify_channel_pending_food">Food confirmation</string>
+    <string name="notify_pending_food_title">Food items wait for your confirmation</string>
+    <plurals name="notify_pending_food_text">
+        <item quantity="one">%1$d looked-up food item is ready. Tap to check and save it.</item>
+        <item quantity="other">%1$d looked-up food items are ready. Tap to check and save them.</item>
+    </plurals>
     <string name="notify_log_water">Log +%1$d ml</string>
     <string name="notify_meal_title">Time to log your meal</string>
     <string name="notify_meal_text">Tap to add what you ate, or tell the Coach.</string>
@@ -16,7 +22,7 @@
     <string name="notify_rest_done_text">Time for the next set.</string>
     <string name="notify_fast_channel">Fasting goal</string>
     <string name="notify_fast_title">Fasting goal reached</string>
-    <string name="notify_fast_text">%1$d h fasted. Tap to end the fast or keep going.</string>
+    <string name="notify_fast_text">%1$s h fasted. Tap to end the fast or keep going.</string>
     <string name="tile_toast">+250 ml · %1$s ml today</string>
     <string name="tile_subtitle">%1$s ml today</string>
     <string name="widget_kcal">%1$d kcal</string>

@@ -2,6 +2,12 @@
 <resources>
     <string name="notify_channel_reminders">Erinnerungen</string>
     <string name="notify_channel_proactive">Coach-Vorschläge</string>
+    <string name="notify_channel_pending_food">Lebensmittel bestätigen</string>
+    <string name="notify_pending_food_title">Lebensmittel warten auf deine Bestätigung</string>
+    <plurals name="notify_pending_food_text">
+        <item quantity="one">%1$d nachgeschlagenes Lebensmittel ist bereit. Tippe, um es zu prüfen und zu speichern.</item>
+        <item quantity="other">%1$d nachgeschlagene Lebensmittel sind bereit. Tippe, um sie zu prüfen und zu speichern.</item>
+    </plurals>
     <string name="notify_log_water">+%1$d ml eintragen</string>
     <string name="notify_meal_title">Zeit, deine Mahlzeit einzutragen</string>
     <string name="notify_meal_text">Tippe, um einzutragen was du gegessen hast, oder frag den Coach.</string>
@@ -16,7 +22,7 @@
     <string name="notify_rest_done_text">Zeit für den nächsten Satz.</string>
     <string name="notify_fast_channel">Fastenziel</string>
     <string name="notify_fast_title">Fastenziel erreicht</string>
-    <string name="notify_fast_text">%1$d h gefastet. Tippe, um das Fasten zu beenden oder weiterzumachen.</string>
+    <string name="notify_fast_text">%1$s h gefastet. Tippe, um das Fasten zu beenden oder weiterzumachen.</string>
     <string name="tile_toast">+250 ml · %1$s ml heute</string>
     <string name="tile_subtitle">%1$s ml heute</string>
     <string name="widget_kcal">%1$d kcal</string>

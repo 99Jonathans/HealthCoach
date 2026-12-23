@@ -32,7 +32,6 @@ import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 import androidx.work.*
 import com.example.healthcoach.R
-import com.example.healthcoach.Targets
 import com.example.healthcoach.data.AppDb
 import com.example.healthcoach.data.Repo
 import com.example.healthcoach.data.Tokens
@@ -40,6 +39,7 @@ import com.example.healthcoach.data.forTrainingDay
 import com.example.healthcoach.data.habitFoods
 import com.example.healthcoach.data.suggestedMeal
 import com.example.healthcoach.data.waterGoalMl
+import com.example.healthcoach.readTargets
 import com.example.healthcoach.ui.MainActivity
 import android.content.Intent
 import java.time.LocalDate
@@ -60,7 +60,7 @@ class HealthWidget : GlanceAppWidget() {
         val eaten = food.filter { !it.planned }
         // Same protein rule as the app: a logged workout today raises the protein target.
         val trainingToday = runCatching { dao.allWorkoutsList().any { it.date == today } }.getOrDefault(false)
-        val proteinTarget = Targets(protein = t.long("t_protein").toInt()).forTrainingDay(trainingToday).protein
+        val proteinTarget = t.readTargets().forTrainingDay(trainingToday).protein
         val s = Snap(
             eaten.sumOf { it.kcal }, t.long("t_kcal").toInt(), eaten.sumOf { it.protein }, proteinTarget,
             dao.waterTotalNow(today), waterGoalMl(context), food.filter { it.planned }.sumOf { it.kcal }

@@ -39,6 +39,14 @@ class FastingStatsTest {
     }
 
     @Test
+    fun fastGoalTextShowsHoursOrHoursAndMinutes() {
+        assertEquals("16", fastGoalText(960))
+        assertEquals("12", fastGoalText(720))
+        assertEquals("14:30", fastGoalText(870))
+        assertEquals("16:30", fastGoalText(990))
+    }
+
+    @Test
     fun emptyListIsSafe() {
         val s = fastStats(emptyList(), now)
         assertEquals(0, s.completed)

@@ -49,13 +49,12 @@ private fun BalanceRow(label: String, value: String, sub: String, color: Color) 
 private fun gText(v: Int?) = if (v == null) "—" else "$v g"
 private fun mgText(v: Int?) = if (v == null) "—" else "%,d mg".format(v)
 
-/** Offline nutrition statistics for the last 7 / 14 / 30 days: averages, charts, weekly nutrient balance, best days and streak. */
+/** Offline nutrition statistics for the 7 / 14 / 30 days ending on [today]: averages, charts, nutrient balance, best days and streak. */
 @Composable
-fun NutritionStatsDialog(food: List<Food>, water: List<WaterEntry>, targets: Targets, onDismiss: () -> Unit) {
+fun NutritionStatsDialog(food: List<Food>, water: List<WaterEntry>, targets: Targets, onDismiss: () -> Unit, today: LocalDate = LocalDate.now()) {
     val ctx = LocalContext.current
     val loc = Locale.getDefault()
     var days by remember { mutableStateOf(7) }
-    val today = LocalDate.now()
     val s = remember(food, water, targets.protein, days, today) { nutritionStats(today, food, water, targets.protein, days) }
     val bal = remember(food, targets, days, today) { nutrientBalance(today, food, targets, days) }
     val eatenFood = remember(food) { food.filter { !it.planned } }

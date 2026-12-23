@@ -15,6 +15,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.healthcoach.R
 import com.example.healthcoach.data.Fast
+import com.example.healthcoach.data.fastGoalText
 import com.example.healthcoach.data.fastStats
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
@@ -126,7 +127,7 @@ fun FastingCard(
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(hms(elapsedMs), fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                        Text(stringResource(R.string.nut_fast_goal_value, active.goalMin / 60), color = Muted, fontSize = 11.sp)
+                        Text(stringResource(R.string.nut_fast_goal_value, fastGoalText(active.goalMin)), color = Muted, fontSize = 11.sp)
                     }
                 }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {

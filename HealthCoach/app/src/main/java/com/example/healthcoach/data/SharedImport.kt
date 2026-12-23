@@ -159,7 +159,7 @@ object SharedImport {
         if (workouts.isEmpty()) return ImportSummary(0, 0, ctx.getString(R.string.data_share_no_workouts))
         val existing = dao.allWorkoutsList().map { it.id }.toSet()
         val added = workouts.count { it.id !in existing }
-        dao.upsertWorkouts(workouts)
+        Repo.saveWorkouts(ctx, workouts)
         val updated = workouts.size - added
         return ImportSummary(added, updated, ctx.getString(R.string.data_liftoff_import, added, updated))
     }

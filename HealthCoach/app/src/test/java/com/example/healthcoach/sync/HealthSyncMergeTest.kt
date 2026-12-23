@@ -1,9 +1,14 @@
 package com.example.healthcoach.sync
 
+import com.example.healthcoach.data.Body
 import com.example.healthcoach.data.Daily
 import com.example.healthcoach.data.Workout
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.LocalDate
+import java.time.ZoneId
 
 /** Partial Health Connect syncs must never overwrite stored daily values with zeros. */
 class HealthSyncMergeTest {
@@ -68,6 +73,66 @@ class HealthSyncMergeTest {
         )
         val stale = staleHealthConnectWorkoutIds(existing, setOf(-1L), "2026-12-22")
         assertEquals(listOf(-2L), stale)
+    }
+
+    @Test
+    fun sleepKeepsOnlyTheOriginWithMostSleepPerNight() {
+        val zone = ZoneId.of("UTC")
+        fun ms(date: String, hour: Int, min: Int = 0) =
+            LocalDate.parse(date).atTime(hour, min).atZone(zone).toInstant().toEpochMilli()
+        val samples = listOf(
+            SleepSample("watch", ms("2026-12-22", 7), 420, 90, 100, 220, 10),
+            SleepSample("phone", ms("2026-12-22", 7, 30), 380, 0, 0, 0, 20),
+            SleepSample("phone", ms("2026-12-21", 7), 400, 0, 0, 0, 15),
+            SleepSample("watch", ms("2026-12-23", 6), 450, 100, 110, 230, 10),
+            SleepSample("watch", ms("2026-12-23", 7), 30, 0, 0, 30, 0)
+        )
+        val map = sleepByDayFromSamples(samples, zone)
+        assertEquals(3, map.size)
+        // Phone and watch recorded the same night: only the origin with more asleep time is kept.
+        assertEquals(SleepPatch(420L, 90L, 100L, 220L, 10L), map[LocalDate.parse("2026-12-22")])
+        assertEquals(400L, map[LocalDate.parse("2026-12-21")]!!.asleep)
+        // Two sessions of the same origin on one night are summed.
+        assertEquals(480L, map[LocalDate.parse("2026-12-23")]!!.asleep)
+    }
+
+    @Test
+    fun duplicateHcSessionsWithinFiveMinutesAreSkipped() {
+        val kept = listOf(HcSession(1_000_000L, "Run", "Morning Run"))
+        assertTrue(isDuplicateHcSession(HcSession(1_060_000L, "Run", ""), kept))
+        assertTrue(isDuplicateHcSession(HcSession(1_200_000L, "Workout", "morning run"), kept))
+        assertFalse(isDuplicateHcSession(HcSession(1_200_000L, "Ride", "Evening"), kept))
+        // Duplicates are spotted in both directions (earlier or later start within 5 minutes).
+        assertTrue(isDuplicateHcSession(HcSession(900_000L, "Run", "Morning Run"), kept))
+        assertFalse(isDuplicateHcSession(HcSession(600_000L, "Run", "Morning Run"), kept))
+        // Same type outside the 5-minute window is a separate session.
+        assertFalse(isDuplicateHcSession(HcSession(1_400_000L, "Run", ""), kept))
+    }
+
+    @Test
+    fun staleHealthConnectBodyRowsRespectRangeSourceAndReadFlags() {
+        val existing = listOf(
+            Body(1_000, 82.0, null, null, source = "health_connect"),   // deleted in HC -> stale
+            Body(2_000, 82.0, null, null, source = "health_connect"),   // still in HC
+            Body(3_000, null, 18.0, null, source = "health_connect"),   // fat-only, but fat not read -> keep
+            Body(4_000, 82.0, null, null, source = "manual"),           // manual -> keep
+            Body(5_000, 82.0, 18.0, null, source = "health_connect"),   // weight gone, fat unread -> keep
+            Body(500, 82.0, null, null, source = "health_connect")      // before the sync window -> keep
+        )
+        assertEquals(
+            listOf(1_000L),
+            staleHealthConnectBodyTs(existing, setOf(2_000L), fromMs = 900L, weightRead = true, fatRead = false)
+        )
+        assertEquals(
+            listOf(1_000L, 3_000L, 5_000L),
+            staleHealthConnectBodyTs(existing, setOf(2_000L), fromMs = 900L, weightRead = true, fatRead = true)
+        )
+        // A failed weight read never removes weight rows.
+        assertTrue(staleHealthConnectBodyTs(existing, emptySet(), 900L, weightRead = false, fatRead = false).isEmpty())
+        assertEquals(
+            listOf(3_000L),
+            staleHealthConnectBodyTs(existing, setOf(2_000L), fromMs = 900L, weightRead = false, fatRead = true)
+        )
     }
 
     @Test

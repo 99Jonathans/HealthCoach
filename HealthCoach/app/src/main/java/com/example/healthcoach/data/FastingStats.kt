@@ -2,6 +2,11 @@ package com.example.healthcoach.data
 
 import kotlin.math.roundToInt
 
+/** Goal label for fasts: full hours as "16", goals with minutes as "14:30". */
+fun fastGoalText(goalMin: Int): String =
+    if (goalMin > 0 && goalMin % 60 == 0) (goalMin / 60).toString()
+    else "%d:%02d".format(goalMin / 60, goalMin % 60)
+
 /** Statistics for completed fasts that ended within the last [windowDays] days. */
 data class FastStats(
     val completed: Int,

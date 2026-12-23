@@ -22,7 +22,11 @@ data class Daily(
 )
 
 @Entity(tableName = "body")
-data class Body(@PrimaryKey val ts: Long, val weightKg: Double?, val fatPct: Double?, val muscleKg: Double?)
+data class Body(
+    @PrimaryKey val ts: Long, val weightKg: Double?, val fatPct: Double?, val muscleKg: Double?,
+    /** "health_connect" for rows synced from Health Connect, "manual" for values entered in the app */
+    val source: String = "manual"
+)
 
 @Entity(tableName = "workout", indices = [Index("date"), Index("startTs")])
 data class Workout(
@@ -32,6 +36,20 @@ data class Workout(
     val source: String = "manual",
     /** id of the ExerciseSessionRecord written to Health Connect (export), null if not exported */
     val hcId: String? = null
+)
+
+/** One structured set of a workout ([workoutId] = [Workout.id]); bodyweight sets have weightKg = 0. */
+@Entity(tableName = "workout_set", indices = [Index("workoutId")])
+data class WorkoutSet(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val workoutId: Long,
+    val exercise: String,
+    /** 0-based order of the exercise inside the workout */
+    val exerciseIndex: Int,
+    /** 0-based order of the set inside the exercise */
+    val setIndex: Int,
+    val weightKg: Double = 0.0,
+    val reps: Int = 0
 )
 
 @Entity(tableName = "food", indices = [Index("date"), Index("dishId")])

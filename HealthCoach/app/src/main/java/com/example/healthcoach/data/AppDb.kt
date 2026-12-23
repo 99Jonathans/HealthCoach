@@ -177,13 +177,26 @@ val MIGRATION_14_15 = object : Migration(14, 15) {
     }
 }
 
+/** v15 -> v16: body source (Health Connect cleanup) and structured workout sets. Keeps all data. */
+val MIGRATION_15_16 = object : Migration(15, 16) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE body ADD COLUMN source TEXT NOT NULL DEFAULT 'manual'")
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS workout_set (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                "workoutId INTEGER NOT NULL, exercise TEXT NOT NULL, exerciseIndex INTEGER NOT NULL, " +
+                "setIndex INTEGER NOT NULL, weightKg REAL NOT NULL, reps INTEGER NOT NULL)"
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_workout_set_workoutId ON workout_set(workoutId)")
+    }
+}
+
 @Database(
     entities = [
-        Daily::class, Body::class, Workout::class, Food::class, Dish::class, Chat::class, WaterEntry::class, Report::class,
+        Daily::class, Body::class, Workout::class, WorkoutSet::class, Food::class, Dish::class, Chat::class, WaterEntry::class, Report::class,
         CustomFood::class, MealTemplate::class, ChatThread::class, Routine::class, Fast::class, Portion::class,
         PlanEntry::class, ShoppingItem::class, CachedProduct::class, Measurement::class
     ],
-    version = 15,
+    version = 16,
     exportSchema = true
 )
 abstract class AppDb : RoomDatabase() {
@@ -191,14 +204,14 @@ abstract class AppDb : RoomDatabase() {
 
     companion object {
         /** Current Room schema version (shown in Diagnostics). */
-        const val VERSION = 15
+        const val VERSION = 16
         @Volatile private var inst: AppDb? = null
         fun get(c: Context): AppDb = inst ?: synchronized(this) {
             inst ?: Room.databaseBuilder(c.applicationContext, AppDb::class.java, "health.db")
                 .addMigrations(
                     MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8,
                     MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14,
-                    MIGRATION_14_15
+                    MIGRATION_14_15, MIGRATION_15_16
                 )
                 // Version 1 (the earliest beta) has no recoverable schema, so only v1 may be recreated.
                 // Everything from v2 on migrates step by step and never drops user data.

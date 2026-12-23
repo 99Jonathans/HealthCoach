@@ -40,6 +40,7 @@ import com.example.healthcoach.data.encodeLiveSnapshot
 import com.example.healthcoach.data.formatWeight
 import com.example.healthcoach.data.liveDescription
 import com.example.healthcoach.data.liveSetCount
+import com.example.healthcoach.data.liveToExercises
 import com.example.healthcoach.data.liveVolume
 import com.example.healthcoach.data.routineToLiveExercises
 import com.example.healthcoach.notify.RestTimer
@@ -376,7 +377,7 @@ fun LiveWorkoutDialog(
                             val finalName = name.trim().ifBlank { ctx.getString(R.string.live_default_name) }
                             clearSaved()
                             RestTimer.reset(ctx)
-                            vm.logWorkout(finalName, minutes, kcal.toIntOrNull() ?: 0, liveDescription(live), 0)
+                            vm.logWorkout(finalName, minutes, kcal.toIntOrNull() ?: 0, liveDescription(live), 0, exercises = liveToExercises(live))
                             onDismiss()
                         },
                         modifier = Modifier.weight(1f)

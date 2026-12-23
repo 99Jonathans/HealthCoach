@@ -11,8 +11,8 @@ import java.io.File
 
 /** JSON backup / restore of every table (+ profile, targets and settings) and CSV export of food / workouts. */
 object Backup {
-    /** Current backup JSON schema. Older backups (12-14) stay readable; newer ones are rejected. */
-    const val SCHEMA = 15
+    /** Current backup JSON schema. Older backups (12-15) stay readable; newer ones are rejected. */
+    const val SCHEMA = 16
 
     private val LONG_SETTINGS = listOf(
         "t_kcal", "t_protein", "t_carbs", "t_fat", "t_fiber", "t_sugar", "t_sodium", "water_goal", "weight_goal", "fast_goal",
@@ -143,7 +143,10 @@ object Backup {
             })
             put("body", buildJsonArray {
                 body.forEach { x ->
-                    add(buildJsonObject { put("ts", x.ts); put("weightKg", x.weightKg); put("fatPct", x.fatPct); put("muscleKg", x.muscleKg) })
+                    add(buildJsonObject {
+                        put("ts", x.ts); put("weightKg", x.weightKg); put("fatPct", x.fatPct); put("muscleKg", x.muscleKg)
+                        put("source", x.source)
+                    })
                 }
             })
             put("measurements", buildJsonArray {
@@ -160,6 +163,14 @@ object Backup {
                         put("id", x.id); put("date", x.date); put("startTs", x.startTs); put("name", x.name); put("type", x.type)
                         put("durationMin", x.durationMin); put("distanceKm", x.distanceKm); put("kcal", x.kcal)
                         put("avgHr", x.avgHr); put("description", x.description); put("source", x.source); put("hcId", x.hcId)
+                    })
+                }
+            })
+            put("workoutSets", buildJsonArray {
+                dao.allSets().forEach { x ->
+                    add(buildJsonObject {
+                        put("workoutId", x.workoutId); put("exercise", x.exercise); put("exerciseIndex", x.exerciseIndex)
+                        put("setIndex", x.setIndex); put("weightKg", x.weightKg); put("reps", x.reps)
                     })
                 }
             })
@@ -349,39 +360,50 @@ object Backup {
         }
         val photoMap = extractPhotos(ctx, root, photos)
         fun arr(k: String): List<JsonObject> = root[k]?.jsonArray?.map { it.jsonObject } ?: emptyList()
+        // Corrupted/tampered backups with impossible dates must never crash date-parsing screens later.
+        fun validDate(s: String): Boolean = runCatching { java.time.LocalDate.parse(s) }.isSuccess
 
         val daily = arr("daily").map {
             Daily(it.s("date"), it.l("steps"), it.d("kcalBurned"), it.l("avgHr"), it.l("minHr"), it.l("maxHr"),
                 it.l("sleepMin"), it.l("deepMin"), it.l("remMin"), it.l("lightMin"), it.l("awakeMin"),
                 hrvMs = it.d("hrvMs"), spo2 = it.d("spo2"), respRate = it.d("respRate"), restingHr = it.l("restingHr"))
-        }
-        val body = arr("body").map { Body(it.l("ts"), it.dn("weightKg"), it.dn("fatPct"), it.dn("muscleKg")) }
+        }.filter { validDate(it.date) }
+        val body = arr("body").map {
+            Body(it.l("ts"), it.dn("weightKg"), it.dn("fatPct"), it.dn("muscleKg"), it.s("source").ifBlank { "manual" })
+        }.filter { it.ts > 0L }
         val measurements = arr("measurements").map {
             Measurement(
                 id = it.l("id"), date = it.s("date"), ts = it.l("ts"), waistCm = it.d("waistCm"), hipCm = it.d("hipCm"),
                 chestCm = it.d("chestCm"), neckCm = it.d("neckCm"), armCm = it.d("armCm")
             )
-        }.filter { it.date.isNotBlank() }
+        }.filter { validDate(it.date) }
         val workouts = arr("workouts").map {
             Workout(it.l("id"), it.s("date"), it.l("startTs"), it.s("name"), it.s("type"), it.i("durationMin"),
                 it.d("distanceKm"), it.d("kcal"), it.d("avgHr"), it.s("description"), it.s("source").ifBlank { "csv" },
                 hcId = it.s("hcId").ifBlank { null })
-        }
+        }.filter { it.id != 0L && validDate(it.date) && it.name.isNotBlank() }
+        val workoutSetsByWorkout = arr("workoutSets").mapNotNull { o ->
+            val wid = o.l("workoutId"); val ex = o.s("exercise").take(60); val reps = o.i("reps")
+            if (wid == 0L || ex.isBlank() || reps !in 1..1000) null else WorkoutSet(
+                workoutId = wid, exercise = ex, exerciseIndex = o.i("exerciseIndex").coerceAtLeast(0),
+                setIndex = o.i("setIndex").coerceAtLeast(0), weightKg = o.d("weightKg").coerceIn(0.0, 1000.0), reps = reps
+            )
+        }.groupBy { it.workoutId }
         val dishes = arr("dishes").map {
             Dish(it.l("id"), it.s("date"), it.s("meal").ifBlank { "snack" }, it.s("name"), it.i("grams"), it.l("createdTs"), it.s("recipe"))
-        }.filter { it.date.isNotBlank() && it.name.isNotBlank() }
+        }.filter { validDate(it.date) && it.name.isNotBlank() }
         val food = arr("food").map {
             Food(id = it.l("id"), date = it.s("date"), text = it.s("text"), kcal = it.i("kcal"), protein = it.i("protein"),
                 carbs = it.i("carbs"), fat = it.i("fat"), meal = it.s("meal").ifBlank { "snack" }, fiber = it.i("fiber"),
                 sugar = it.i("sugar"), sodium = it.i("sodium"), hcId = it.s("hcId").ifBlank { null }, grams = it.i("grams"),
                 planned = (it["planned"] as? JsonPrimitive)?.booleanOrNull ?: false, dishId = it.l("dishId"))
-        }
+        }.filter { validDate(it.date) && it.text.isNotBlank() }
         val water = arr("water").map {
             WaterEntry(it.l("id"), it.s("date"), it.i("amountMl"), it.l("ts"), it.s("hcId").ifBlank { null })
-        }
+        }.filter { validDate(it.date) }
         val reports = arr("reports").map {
             Report(it.l("id"), it.s("weekStart"), it.l("createdTs"), it.s("text"), it.s("kind").ifBlank { "weekly" })
-        }
+        }.filter { validDate(it.weekStart) && it.text.isNotBlank() }
         val custom = arr("customFoods").map {
             CustomFood(it.l("id"), it.s("name"), it.i("kcal"), it.i("protein"), it.i("carbs"), it.i("fat"), it.i("fiber"),
                 (it["favorite"] as? JsonPrimitive)?.booleanOrNull ?: true)
@@ -428,6 +450,16 @@ object Backup {
         }.filter { it.name.isNotBlank() && it.kcal100 > 0.0 }
 
         dao.restoreDaily(daily); dao.upsertBody(body); dao.restoreMeasurements(measurements); dao.upsertWorkouts(workouts)
+        // Structured sets: restore them from the backup, or derive them from the description for older backups.
+        if (workouts.isNotEmpty()) {
+            dao.deleteSetsForWorkouts(workouts.map { it.id })
+            for (w in workouts) {
+                val fromBackup = workoutSetsByWorkout[w.id].orEmpty()
+                val rows = if (fromBackup.isNotEmpty()) rowsFor(w.id, exercisesFromRows(fromBackup))
+                else rowsFor(w.id, exercisesFromDescription(w.description))
+                if (rows.isNotEmpty()) dao.upsertSets(rows)
+            }
+        }
         dao.restoreDishes(dishes); dao.restoreFood(food)
         dao.restoreWater(water); dao.restoreReports(reports); dao.restoreCustom(custom); dao.restoreTemplates(templates)
         dao.restoreThreads(threads); dao.restoreChats(chats); dao.restoreRoutines(routines); dao.restoreFasts(fasts)

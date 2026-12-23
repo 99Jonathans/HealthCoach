@@ -164,14 +164,14 @@ fun decodeLiveSnapshot(text: String?): LiveWorkoutSnapshot? {
 }
 
 /**
- * Exercise names known from workout history, most frequent first (case-insensitive), parsed from the
- * descriptions ("Bench Press: 80x8, 80x8"). Used for autocomplete suggestions.
+ * Exercise names known from workout history, most frequent first (case-insensitive). Uses the structured
+ * sets rows when present and falls back to the descriptions ("Bench Press: 80x8, 80x8").
  */
-fun exerciseNamesFromHistory(workouts: List<Workout>): List<String> {
+fun exerciseNamesFromHistory(workouts: List<Workout>, setsByWorkout: Map<Long, List<WorkoutSet>> = emptyMap()): List<String> {
     val counts = LinkedHashMap<String, Pair<String, Int>>()
     workouts.forEach { w ->
-        parseWorkout(w.description).exercises.forEach { (raw, _) ->
-            val n = raw.trim().takeIf { it.isNotEmpty() } ?: return@forEach
+        exercisesFor(w, setsByWorkout[w.id].orEmpty()).forEach { ex ->
+            val n = ex.name.trim().takeIf { it.isNotEmpty() } ?: return@forEach
             val k = n.lowercase()
             val prev = counts[k]
             counts[k] = (prev?.first ?: n) to ((prev?.second ?: 0) + 1)

@@ -4,6 +4,7 @@ import android.content.Context
 import com.example.healthcoach.BuildConfig
 import com.example.healthcoach.R
 import com.example.healthcoach.data.*
+import com.example.healthcoach.notify.PendingFoodNotify
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -40,6 +41,10 @@ import kotlin.math.roundToInt
 class Coach(private val ctx: Context, private val settingsOverride: AiSettings? = null) {
     companion object {
         const val MAX_ATTEMPTS = 3
+        /** Per-request overall timeouts: small calls fail fast, reports may take longer. */
+        const val TIMEOUT_QUICK_MS = 45_000L
+        const val TIMEOUT_CHAT_MS = 90_000L
+        const val TIMEOUT_REPORT_MS = 180_000L
         /** Test seams: HTTP call, retry delay, connectivity check and food lookup. */
         internal var httpCall: suspend (Request) -> JsonElement = { Http.json(it) }
         internal var retrySleeper: suspend (Long) -> Unit = { delay(it) }
@@ -154,7 +159,7 @@ class Coach(private val ctx: Context, private val settingsOverride: AiSettings? 
         val eatenC = todayFood.sumOf { it.carbs }
         val eatenF = todayFood.sumOf { it.fat }
         val eatenFib = todayFood.sumOf { it.fiber }
-        val waterGoal = tokens.long("water_goal").toInt().takeIf { it in 500..10000 } ?: 3000
+        val waterGoal = waterGoalMl(ctx)
         val waterToday = water[today.toString()] ?: 0
         val todayLine = "TODAY SO FAR: $eaten kcal, P $eatenP C $eatenC F $eatenF fiber ${eatenFib}g, water $waterToday/$waterGoal ml" +
             if (tk > 0) "; REMAINING: ${tk - eaten} kcal, P ${tp - eatenP} C ${tc - eatenC} F ${tf - eatenF}" else ""
@@ -307,20 +312,25 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
                 sb.append("\n  details: ${it.description.take(400).replace("\n", " / ")}")
             sb.append('\n')
         }
-        sb.append("\nFOOD LOG (editable; #id is what you reference in edit/delete; last $days days):\n")
+        // Keep long prompts small: for 60-day reports only the last 14 days list every food item,
+        // older days keep their daily totals (the model cannot edit old rows it cannot see by id).
+        val foodDetailDays = if (days > 21) 14 else days
+        val foodDetailFrom = today.minusDays((foodDetailDays - 1).toLong()).toString()
+        sb.append("\nFOOD LOG (editable; #id is what you reference in edit/delete; last $days days; " +
+            (if (foodDetailDays < days) "individual items only for the last $foodDetailDays days, older days only daily totals" else "individual items") + "):\n")
         food.groupBy { it.date }.forEach { (d, l) ->
             val eaten = l.filter { !it.planned }
             sb.append("$d total: ${eaten.sumOf { it.kcal }} kcal, P ${eaten.sumOf { it.protein }} C ${eaten.sumOf { it.carbs }} F ${eaten.sumOf { it.fat }}\n")
-            l.forEach {
+            if (d >= foodDetailFrom) l.forEach {
                 val dishInfo = if (it.dishId > 0) " {dish: ${dishNames[it.dishId] ?: "dish"}}" else ""
-                sb.append("  #${it.id} [${it.meal}${if (it.planned) ", planned" else ""}]$dishInfo ${it.text}${if (it.grams > 0) " (${it.grams} g)" else ""}: ${it.kcal} kcal, P${it.protein} C${it.carbs} F${it.fat} fiber${it.fiber} sugar${it.sugar} sodium${it.sodium}\n")
+                sb.append("  #${it.id} [${it.meal}${if (it.planned) ", planned" else ""}]$dishInfo ${it.text.take(90)}${if (it.grams > 0) " (${it.grams} g)" else ""}: ${it.kcal} kcal, P${it.protein} C${it.carbs} F${it.fat} fiber${it.fiber} sugar${it.sugar} sodium${it.sodium}\n")
             }
         }
         sb.append("\nWATER (ml per day, goal $waterGoal; last $days days):\n")
         water.toSortedMap().forEach { (d, ml) -> sb.append("$d: $ml\n") }
         // Extra context for planning: open fasting, goals, meal plan and shopping list.
         val activeFast = runCatching { dao.activeFastNow() }.getOrNull()
-        val fastGoal = tokens.long("fast_goal").toInt().takeIf { it in 600..1440 } ?: 960
+        val fastGoal = fastGoalMinutes(ctx)
         sb.append("\nFASTING: ").append(
             if (activeFast != null) {
                 val start = Instant.ofEpochMilli(activeFast.startTs).atZone(ZoneId.systemDefault()).toLocalDateTime()
@@ -354,10 +364,11 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
         return maxOf(backoff, retryAfter).coerceAtMost(capMs)
     }
 
-    private suspend fun completeOnce(payload: JsonObject): String {
+    private suspend fun completeOnce(payload: JsonObject, timeoutMs: Long = TIMEOUT_CHAT_MS): String {
         if (!onlineCheck(ctx)) throw UnknownHostException("offline")
         val req = Request.Builder().url(cfg().baseUrl.trimEnd('/') + "/chat/completions")
             .header("Authorization", "Bearer ${cfg().apiKey}")
+            .tag(CallTimeout::class.java, CallTimeout(timeoutMs))
             .post(payload.toString().toRequestBody("application/json".toMediaType())).build()
         val res = httpCall(req).jsonObject
         val choice = res["choices"]?.jsonArray?.firstOrNull()?.jsonObject ?: error("The AI returned no answer")
@@ -367,11 +378,11 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
     }
 
     /** Non-streaming request with up to [MAX_ATTEMPTS] tries on HTTP 429 and 5xx. Other errors fail at once. */
-    private suspend fun completion(payload: JsonObject): String {
+    private suspend fun completion(payload: JsonObject, timeoutMs: Long = TIMEOUT_CHAT_MS): String {
         var attempt = 0
         while (true) {
             try {
-                return completeOnce(payload)
+                return completeOnce(payload, timeoutMs)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -388,7 +399,7 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
      * request with strict estimation rules and the reference table. Any error keeps the tag estimate.
      */
     internal suspend fun refineEstimates(
-        items: List<FoodMatch>, userText: String, complete: suspend (JsonObject) -> String = { completion(it) }
+        items: List<FoodMatch>, userText: String, complete: suspend (JsonObject) -> String = { completion(it, TIMEOUT_QUICK_MS) }
     ): List<FoodMatch> {
         val idx = items.indices.filter { items[it].chosen.source == LOOKUP_SOURCE_ESTIMATE }
         if (idx.isEmpty() || cfg().apiKey.isBlank()) return items
@@ -408,6 +419,7 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
         val payload = buildJsonObject {
             put("model", cfg().model)
             put("temperature", 0.1)
+            put("max_tokens", (idx.size * 240 + 200).coerceIn(600, 4000))
             put("messages", buildJsonArray {
                 add(buildJsonObject { put("role", "system"); put("content", NutritionPrompts.ESTIMATOR_SYSTEM) })
                 add(buildJsonObject {
@@ -583,6 +595,7 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
                     // No confirmation UI attached (e.g. a background job): queue the items durably. Nothing is
                     // written to the diary until the user confirms them in the card on the next app open.
                     PendingFoodStore.append(tokens, finalItems)
+                    runCatching { PendingFoodNotify.notify(ctx, PendingFoodStore.load(tokens).size) }
                     notes += ctx.getString(R.string.data_coach_items_waiting)
                 }
             }
@@ -1218,6 +1231,7 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
             val payload = buildJsonObject {
                 put("model", cfg().model)
                 put("temperature", 0.4)
+                put("max_tokens", when (style) { "short" -> 500; "detailed" -> 2200; else -> 1200 })
                 put("messages", buildJsonArray {
                     add(buildJsonObject {
                         put("role", "system")
@@ -1264,7 +1278,7 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
                 })
             }
             var streamed = false
-            val raw = if (onDelta == null) completion(payload) else try {
+            val raw = if (onDelta == null) completion(payload, TIMEOUT_CHAT_MS) else try {
                 completionStream(payload) { s -> streamed = true; onDelta(s) }
             } catch (e: IOException) {
                 currentCoroutineContext().ensureActive() // Stop pressed: do not fall back
@@ -1275,7 +1289,7 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
                 if (code == 401 || code == 403 || streamed || msg.startsWith("HTTP 401") || msg.startsWith("HTTP 403") ||
                     e is java.net.SocketTimeoutException || e is java.io.InterruptedIOException
                 ) throw e
-                completion(payload)
+                completion(payload, TIMEOUT_CHAT_MS)
             }
             val defaultDate = runCatching { LocalDate.parse(overrideDate.orEmpty()) }.getOrNull() ?: LocalDate.now()
             val text = applyActions(raw, last?.content.orEmpty(), meal, defaultDate = defaultDate, onItems = onItems, allowActions = actionsAllowed)
@@ -1305,6 +1319,7 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
         val payload = buildJsonObject {
             put("model", cfg().model)
             put("temperature", 0.5)
+            put("max_tokens", 220)
             put("messages", buildJsonArray {
                 add(buildJsonObject { put("role", "system"); put("content", buildSystemPrompt("general", null, actions = false)) })
                 add(buildJsonObject {
@@ -1318,7 +1333,7 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
                 })
             })
         }
-        return sanitizeReport(completion(payload))
+        return sanitizeReport(completion(payload, TIMEOUT_QUICK_MS))
     }
 
     /** Structured monthly report over the last 30 days (plus the 30 days before for comparisons). */
@@ -1327,6 +1342,7 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
         val payload = buildJsonObject {
             put("model", cfg().model)
             put("temperature", 0.4)
+            put("max_tokens", 2200)
             put("messages", buildJsonArray {
                 add(buildJsonObject { put("role", "system"); put("content", buildSystemPrompt("general", null, actions = false, dataDays = 60, bodyDays = 90)) })
                 add(buildJsonObject {
@@ -1341,7 +1357,7 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
                 })
             })
         }
-        return sanitizeReport(completion(payload))
+        return sanitizeReport(completion(payload, TIMEOUT_REPORT_MS))
     }
 
     /** Structured report over the last 7 days (plus the 7 days before for comparisons). Not stored in a chat thread. */
@@ -1350,6 +1366,7 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
         val payload = buildJsonObject {
             put("model", cfg().model)
             put("temperature", 0.4)
+            put("max_tokens", 1400)
             put("messages", buildJsonArray {
                 add(buildJsonObject { put("role", "system"); put("content", buildSystemPrompt("general", null, actions = false, dataDays = 14)) })
                 add(buildJsonObject {
@@ -1364,7 +1381,7 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
                 })
             })
         }
-        return sanitizeReport(completion(payload))
+        return sanitizeReport(completion(payload, TIMEOUT_REPORT_MS))
     }
 
     /** First JSON object inside a model answer (tolerates text or code fences around it). */
@@ -1385,6 +1402,7 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
         val payload = buildJsonObject {
             put("model", cfg().model)
             put("temperature", 0.0)
+            put("max_tokens", 350)
             put("messages", buildJsonArray {
                 add(buildJsonObject {
                     put("role", "system")
@@ -1412,7 +1430,7 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
                 })
             })
         }
-        val j = firstJsonObject(completion(payload)) ?: error("The AI returned no nutrition values")
+        val j = firstJsonObject(completion(payload, TIMEOUT_QUICK_MS)) ?: error("The AI returned no nutrition values")
         fun n(vararg keys: String): Double {
             for (k in keys) j[k]?.dbl()?.let { return it }
             return 0.0
@@ -1447,6 +1465,7 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
         val payload = buildJsonObject {
             put("model", cfg().model)
             put("temperature", 0.2)
+            put("max_tokens", 700)
             put("messages", buildJsonArray {
                 add(buildJsonObject {
                     put("role", "system")
@@ -1458,7 +1477,7 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
                 add(buildJsonObject { put("role", "user"); put("content", src) })
             })
         }
-        val j = firstJsonObject(completion(payload)) ?: error("The AI returned no recipe")
+        val j = firstJsonObject(completion(payload, TIMEOUT_CHAT_MS)) ?: error("The AI returned no recipe")
         fun i(vararg keys: String): Int {
             for (k in keys) j[k]?.dbl()?.let { return it.roundToInt() }
             return 0
@@ -1484,11 +1503,12 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
         val payload = buildJsonObject {
             put("model", cfg().model)
             put("temperature", 0.0)
+            put("max_tokens", 16)
             put("messages", buildJsonArray {
                 add(buildJsonObject { put("role", "user"); put("content", "Reply with the single word OK.") })
             })
         }
-        return completion(payload).trim().take(60)
+        return completion(payload, TIMEOUT_QUICK_MS).trim().take(60)
     }
 
     /** Reports and briefings are read-only: complete and unfinished tags are stripped and never executed. */

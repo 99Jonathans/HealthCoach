@@ -15,6 +15,7 @@ import androidx.core.content.ContextCompat
 import com.example.healthcoach.R
 import com.example.healthcoach.data.AppDb
 import com.example.healthcoach.data.Fast
+import com.example.healthcoach.data.fastGoalText
 import com.example.healthcoach.ui.MainActivity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -77,7 +78,7 @@ object FastReminder {
         val notification = NotificationCompat.Builder(ctx, CHANNEL)
             .setSmallIcon(R.drawable.ic_tile_water)
             .setContentTitle(ctx.getString(R.string.notify_fast_title))
-            .setContentText(ctx.getString(R.string.notify_fast_text, goalMin / 60))
+            .setContentText(ctx.getString(R.string.notify_fast_text, fastGoalText(goalMin)))
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
             .setAutoCancel(true)
             .setContentIntent(open)

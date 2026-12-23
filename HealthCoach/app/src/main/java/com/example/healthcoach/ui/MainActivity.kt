@@ -95,6 +95,11 @@ class MainActivity : ComponentActivity() {
                     !text.isNullOrBlank() -> vm.importSharedText(text)
                     stream != null -> vm.importSharedUri(stream)
                 }
+                // Consume the intent so a rotation/recreation does not import the same share again.
+                intent.action = null
+                intent.removeExtra(android.content.Intent.EXTRA_TEXT)
+                intent.removeExtra(android.content.Intent.EXTRA_STREAM)
+                return
             }
             else -> {
                 if (intent.getBooleanExtra("open_photo", false)) {
@@ -106,6 +111,11 @@ class MainActivity : ComponentActivity() {
                 intent.getStringExtra("persona")?.let { vm.setCoachContext(it) }
             }
         }
+        // Only widget/notification extras are consumed here; ACTION_SEND returned above.
+        intent.removeExtra("open_photo")
+        intent.removeExtra("action")
+        intent.removeExtra("tab")
+        intent.removeExtra("persona")
     }
 
     override fun onResume() {

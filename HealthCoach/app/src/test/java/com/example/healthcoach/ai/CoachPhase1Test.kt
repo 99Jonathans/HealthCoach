@@ -83,9 +83,12 @@ class CoachPhase1Test {
         assertTrue(p.contains("Old Pull"))
         assertFalse(p.contains("details: Rows: 60x10"))
         assertTrue(p.contains("details: Bench Press: 80x8"))
-        // Food / water windows.
+        // Food / water windows: for 60-day prompts only the last 14 days list every item;
+        // older days keep their daily totals so the prompt stays small.
         assertTrue(p.contains("Current oats"))
-        assertTrue(p.contains("Previous oats"))
+        assertTrue(p.contains("individual items only for the last 14 days"))
+        assertTrue(p.contains("${today.minusDays(40)} total: 320 kcal, P 11 C 52 F 6"))
+        assertFalse(p.contains("Previous oats"))
         assertFalse(p.contains("Too old oats"))
         assertTrue(p.contains("${today.minusDays(45)}: 1500"))
         // Previous-period comparison for the two 30-day halves.

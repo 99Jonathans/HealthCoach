@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.Flow
 interface HealthDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun upsertDaily(d: Daily)
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun upsertBody(l: List<Body>)
+    @Query("DELETE FROM body WHERE ts IN (:tsList)") suspend fun deleteBodies(tsList: List<Long>)
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun upsertWorkouts(l: List<Workout>)
     @Insert suspend fun addFood(f: Food): Long
     @Insert suspend fun addFoods(l: List<Food>)
@@ -25,6 +26,14 @@ interface HealthDao {
     @Query("DELETE FROM workout WHERE id IN (:ids)") suspend fun deleteWorkouts(ids: List<Long>)
     @Query("SELECT * FROM workout WHERE id = :id") suspend fun workoutById(id: Long): Workout?
     @Query("UPDATE workout SET hcId = :hc WHERE id = :id") suspend fun setWorkoutHcId(id: Long, hc: String?)
+
+    // ---- structured workout sets ----
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun upsertSets(l: List<WorkoutSet>)
+    @Query("DELETE FROM workout_set WHERE workoutId = :id") suspend fun deleteSetsFor(id: Long)
+    @Query("SELECT * FROM workout_set WHERE workoutId = :id ORDER BY exerciseIndex, setIndex") suspend fun setsFor(id: Long): List<WorkoutSet>
+    @Query("SELECT * FROM workout_set ORDER BY workoutId, exerciseIndex, setIndex") suspend fun allSets(): List<WorkoutSet>
+    @Query("SELECT * FROM workout_set ORDER BY workoutId, exerciseIndex, setIndex") fun allSetsFlow(): Flow<List<WorkoutSet>>
+    @Query("DELETE FROM workout_set WHERE workoutId IN (:ids)") suspend fun deleteSetsForWorkouts(ids: List<Long>)
 
     /** Last 8 distinct eaten foods (by name, planned entries skipped) for quick-add. */
     @Query("SELECT * FROM food WHERE id IN (SELECT MAX(id) FROM food WHERE planned = 0 GROUP BY text) ORDER BY id DESC LIMIT 8")

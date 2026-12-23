@@ -35,6 +35,56 @@ internal data class DayPatch(
 internal fun staleHealthConnectWorkoutIds(existing: List<Workout>, freshIds: Set<Long>, fromDate: String): List<Long> =
     existing.filter { it.source == "health_connect" && it.date >= fromDate && it.id !in freshIds }.map { it.id }
 
+/** One sleep session reduced to the fields stored per night; [origin] is the source app/package. */
+internal data class SleepSample(
+    val origin: String, val endMs: Long,
+    val asleep: Long, val deep: Long, val rem: Long, val light: Long, val awake: Long
+)
+
+/**
+ * Groups sleep samples by the local day they end on and keeps only ONE data origin per night
+ * (the origin with the most asleep minutes). Like steps, this prevents phone + watch apps from
+ * double-counting the same night. Days without any sample are not present in the result.
+ */
+internal fun sleepByDayFromSamples(samples: List<SleepSample>, zone: ZoneId): Map<LocalDate, SleepPatch> {
+    val perOrigin = HashMap<LocalDate, HashMap<String, LongArray>>()
+    for (s in samples) {
+        val day = Instant.ofEpochMilli(s.endMs).atZone(zone).toLocalDate()
+        val acc = perOrigin.getOrPut(day) { HashMap() }.getOrPut(s.origin) { LongArray(5) }
+        acc[0] += s.asleep; acc[1] += s.deep; acc[2] += s.rem; acc[3] += s.light; acc[4] += s.awake
+    }
+    return perOrigin.mapValues { (_, origins) ->
+        val best = origins.entries.maxWithOrNull(
+            compareBy<Map.Entry<String, LongArray>> { it.value[0] }.thenByDescending { it.key }
+        )!!.value
+        SleepPatch(best[0], best[1], best[2], best[3], best[4])
+    }
+}
+
+/** A Health Connect exercise session reduced to the fields needed to spot duplicate recordings. */
+internal data class HcSession(val startMs: Long, val type: String, val title: String)
+
+/** True when [candidate] looks like an already kept session: same start within ±5 min and same type or title. */
+internal fun isDuplicateHcSession(candidate: HcSession, kept: List<HcSession>, windowMs: Long = 5 * 60_000L): Boolean =
+    kept.any { k ->
+        abs(k.startMs - candidate.startMs) <= windowMs &&
+            (k.type == candidate.type || (k.title.isNotBlank() && k.title.equals(candidate.title, ignoreCase = true)))
+    }
+
+/** Health Connect body rows in the synced range that no longer exist in Health Connect (deleted there). */
+internal fun staleHealthConnectBodyTs(
+    existing: List<Body>, freshTs: Set<Long>, fromMs: Long, weightRead: Boolean, fatRead: Boolean
+): List<Long> = existing.filter { b ->
+    if (b.source != "health_connect" || b.ts < fromMs || b.ts in freshTs) return@filter false
+    val hasWeight = b.weightKg != null
+    val hasFat = b.fatPct != null
+    val weightGone = hasWeight && weightRead
+    val fatGone = hasFat && fatRead
+    // Delete only when every stored value was read and none of them exists anymore. A row that still
+    // holds a value type which was not read (permission or error) is kept, so no unread value is lost.
+    (weightGone && (!hasFat || fatGone)) || (fatGone && (!hasWeight || weightGone))
+}.map { it.ts }
+
 /** Merges freshly read values into the stored day; failed sources (null) never wipe existing data. */
 internal fun mergeDaily(existing: Daily?, patch: DayPatch): Daily {
     val e = existing ?: Daily(date = patch.date)
@@ -90,8 +140,6 @@ class HealthConnectSource(private val ctx: Context, private val dao: HealthDao) 
     suspend fun granted(): Set<String> =
         if (available()) client.permissionController.getGrantedPermissions() else emptySet()
 
-    private class Sl(var asleep: Long = 0, var deep: Long = 0, var rem: Long = 0, var light: Long = 0, var awake: Long = 0)
-
     /** Reads all records of type T in the range, following pagination. */
     private suspend inline fun <reified T : Record> readAll(from: Instant, to: Instant, pageSize: Int = 1000): List<T> {
         val out = mutableListOf<T>()
@@ -142,11 +190,18 @@ class HealthConnectSource(private val ctx: Context, private val dao: HealthDao) 
      * write-back never create duplicates. */
     private suspend fun syncExercise(first: LocalDate, zone: ZoneId, readDistance: Boolean = true) {
         val manualWorkouts = runCatching { dao.allWorkoutsList().filter { it.source == "manual" } }.getOrDefault(emptyList())
+        val kept = ArrayList<HcSession>()
         val sessions = readAll<ExerciseSessionRecord>(first.atStartOfDay(zone).toInstant(), Instant.now())
+            .sortedBy { it.startTime }
             .filter { s ->
                 val start = s.startTime.toEpochMilli()
                 val sessionName = s.title?.takeIf { it.isNotBlank() } ?: typeName(s.exerciseType)
-                com.example.healthcoach.ai.AiActions.findSimilarWorkout(manualWorkouts, sessionName, start, sessionName) == null
+                if (com.example.healthcoach.ai.AiActions.findSimilarWorkout(manualWorkouts, sessionName, start, sessionName) != null) return@filter false
+                // Multiple apps can record the same session (watch + phone): keep only the first one.
+                val row = HcSession(start, typeName(s.exerciseType), s.title.orEmpty())
+                if (isDuplicateHcSession(row, kept)) return@filter false
+                kept += row
+                true
             }
         val rows = sessions.map { s ->
             val metrics = buildSet {
@@ -173,15 +228,23 @@ class HealthConnectSource(private val ctx: Context, private val dao: HealthDao) 
         dao.upsertWorkouts(rows)
         // Sessions deleted in Health Connect (or now covered by a manual workout) must not stay in the diary.
         val stale = staleHealthConnectWorkoutIds(dao.workoutsSince(first.toString()), rows.map { it.id }.toSet(), first.toString())
-        if (stale.isNotEmpty()) dao.deleteWorkouts(stale)
+        if (stale.isNotEmpty()) {
+            dao.deleteSetsForWorkouts(stale)
+            dao.deleteWorkouts(stale)
+        }
     }
 
     /** Weight + body fat from Health Connect -> Body rows. A fat reading within 15 min of a weight is merged into it. */
     private suspend fun syncBody(g: Set<String>, days: Int = 120) {
         val to = Instant.now()
         val from = to.minus(Duration.ofDays(days.toLong()))
-        val weights = if (P_WEIGHT in g) readAll<WeightRecord>(from, to) else emptyList()
-        val fatLeft = (if (P_FAT in g) readAll<BodyFatRecord>(from, to) else emptyList()).toMutableList()
+        var weightErr: Throwable? = null
+        var fatErr: Throwable? = null
+        val weights: List<WeightRecord> = if (P_WEIGHT in g) try { readAll(from, to) } catch (e: Exception) { weightErr = e; emptyList() } else emptyList()
+        val fats: List<BodyFatRecord> = if (P_FAT in g) try { readAll(from, to) } catch (e: Exception) { fatErr = e; emptyList() } else emptyList()
+        val weightRead = P_WEIGHT in g && weightErr == null
+        val fatRead = P_FAT in g && fatErr == null
+        val fatLeft = fats.toMutableList()
 
         val rows = mutableListOf<Body>()
         for (w in weights) {
@@ -190,37 +253,46 @@ class HealthConnectSource(private val ctx: Context, private val dao: HealthDao) 
             if (near != null) fatLeft.remove(near)
             val ts = w.time.toEpochMilli()
             val existing = runCatching { dao.bodyAt(ts) }.getOrNull()
-            rows += Body(ts, w.weight.inKilograms, near?.percentage?.value ?: existing?.fatPct, existing?.muscleKg)
+            rows += Body(ts, w.weight.inKilograms, near?.percentage?.value ?: existing?.fatPct, existing?.muscleKg, source = "health_connect")
         }
         fatLeft.forEach { r ->
             val ts = r.time.toEpochMilli()
             val existing = runCatching { dao.bodyAt(ts) }.getOrNull()
-            rows += Body(ts, existing?.weightKg, r.percentage.value, existing?.muscleKg)
+            rows += Body(ts, existing?.weightKg, r.percentage.value, existing?.muscleKg, source = "health_connect")
         }
         dao.upsertBody(rows)
+        // Readings deleted in Health Connect must disappear from the diary. Only rows synced from Health Connect
+        // are removed, and only for value types that were read without error.
+        val fromMs = from.toEpochMilli()
+        val stale = staleHealthConnectBodyTs(dao.bodySince(fromMs), rows.map { it.ts }.toSet(), fromMs, weightRead, fatRead)
+        if (stale.isNotEmpty()) dao.deleteBodies(stale)
+        // Keep the previous contract: a failed read is reported after the other data has been saved.
+        weightErr?.let { throw it }
+        fatErr?.let { throw it }
     }
 
-    /** Sleep sessions grouped by the local date they end on (the morning you woke up). */
-    private suspend fun sleepByDay(first: LocalDate, zone: ZoneId): Map<LocalDate, Sl> {
-        val sleep = HashMap<LocalDate, Sl>()
+    /** Sleep sessions grouped by the local date they end on (the morning you woke up), one origin per night. */
+    private suspend fun sleepByDay(first: LocalDate, zone: ZoneId): Map<LocalDate, SleepPatch> {
+        val samples = ArrayList<SleepSample>()
         for (s in readAll<SleepSessionRecord>(first.minusDays(1).atStartOfDay(zone).toInstant(), Instant.now())) {
-            val acc = sleep.getOrPut(s.endTime.atZone(zone).toLocalDate()) { Sl() }
+            var asleep = 0L; var deep = 0L; var rem = 0L; var light = 0L; var awake = 0L
             if (s.stages.isEmpty()) {
-                acc.asleep += Duration.between(s.startTime, s.endTime).toMinutes()
-                continue
-            }
-            for (st in s.stages) {
-                val m = Duration.between(st.startTime, st.endTime).toMinutes()
-                when (st.stage) {
-                    SleepSessionRecord.STAGE_TYPE_DEEP -> { acc.deep += m; acc.asleep += m }
-                    SleepSessionRecord.STAGE_TYPE_REM -> { acc.rem += m; acc.asleep += m }
-                    SleepSessionRecord.STAGE_TYPE_LIGHT, SleepSessionRecord.STAGE_TYPE_SLEEPING -> { acc.light += m; acc.asleep += m }
-                    SleepSessionRecord.STAGE_TYPE_AWAKE, SleepSessionRecord.STAGE_TYPE_AWAKE_IN_BED -> acc.awake += m
-                    else -> {}
+                asleep = Duration.between(s.startTime, s.endTime).toMinutes()
+            } else {
+                for (st in s.stages) {
+                    val m = Duration.between(st.startTime, st.endTime).toMinutes()
+                    when (st.stage) {
+                        SleepSessionRecord.STAGE_TYPE_DEEP -> { deep += m; asleep += m }
+                        SleepSessionRecord.STAGE_TYPE_REM -> { rem += m; asleep += m }
+                        SleepSessionRecord.STAGE_TYPE_LIGHT, SleepSessionRecord.STAGE_TYPE_SLEEPING -> { light += m; asleep += m }
+                        SleepSessionRecord.STAGE_TYPE_AWAKE, SleepSessionRecord.STAGE_TYPE_AWAKE_IN_BED -> awake += m
+                        else -> {}
+                    }
                 }
             }
+            samples += SleepSample(s.metadata.dataOrigin.packageName, s.endTime.toEpochMilli(), asleep, deep, rem, light, awake)
         }
-        return sleep
+        return sleepByDayFromSamples(samples, zone)
     }
 
     private class DayAgg(val kcal: Double, val avg: Long, val min: Long, val max: Long)
@@ -339,13 +411,15 @@ class HealthConnectSource(private val ctx: Context, private val dao: HealthDao) 
             onProgress(ctx.getString(R.string.data_progress_saving))
             for ((d, deferred) in aggD) {
                 val a = deferred.await()
-                val sl = sleep?.get(d)
                 val v = vitals?.map?.get(d)
                 val patch = DayPatch(
                     date = d.toString(),
                     kcalBurned = a?.kcal, avgHr = a?.avg, minHr = a?.min, maxHr = a?.max,
-                    steps = steps?.get(d),
-                    sleep = sleep?.let { SleepPatch(sl?.asleep ?: 0L, sl?.deep ?: 0L, sl?.rem ?: 0L, sl?.light ?: 0L, sl?.awake ?: 0L) },
+                    // A successful steps read with no record for this day means 0 (clears stale values);
+                    // a failed read keeps the stored value.
+                    steps = steps?.let { it[d] ?: 0L },
+                    // Same for sleep: a successful sleep read without a session clears the stored night.
+                    sleep = sleep?.let { sp -> sp[d] ?: SleepPatch(0, 0, 0, 0, 0) },
                     vitals = vitals?.let { vr ->
                         VitalsPatch(
                             hrv = if (vr.hrvOk) avgPositive(v?.hrv ?: emptyList()) else null,

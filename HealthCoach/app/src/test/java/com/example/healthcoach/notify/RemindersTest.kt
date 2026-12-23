@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.example.healthcoach.data.Tokens
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -119,6 +120,35 @@ class RemindersTest {
         assertEquals(80, Reminders.notificationId("workout", "rem_workout"))
         assertEquals("rem_m1".hashCode(), Reminders.notificationId("meal", "rem_m1"))
         assertEquals("rem_m2".hashCode(), Reminders.notificationId("meal", "rem_m2"))
+    }
+
+    @Test
+    fun ensureArmedReArmsMissingAlarmOnlyForEnabledSlots() {
+        val t = Tokens(ctx)
+        t.put("rem_water", 1L)
+        assertFalse(Reminders.isArmed(ctx, "rem_water"))
+        assertEquals(1, Reminders.ensureArmed(ctx))
+        assertTrue(Reminders.isArmed(ctx, "rem_water"))
+        assertEquals(0, Reminders.ensureArmed(ctx))
+        // Disabled slots stay untouched.
+        assertFalse(Reminders.isArmed(ctx, "rem_planned"))
+        assertEquals(0, Reminders.ensureArmed(ctx))
+    }
+
+    @Test
+    fun fireSchedulesNextAlarmEvenWhenNoNotificationIsShown() = runBlocking {
+        val t = Tokens(ctx)
+        t.put("rem_planned", 1L)
+        // No planned food and no notification permission: no notification is shown...
+        Reminders.fire(ctx, "planned", "rem_planned")
+        // ...but the next alarm is armed, so the reminder chain never dies.
+        assertTrue(Reminders.isArmed(ctx, "rem_planned"))
+    }
+
+    @Test
+    fun fireDoesNothingForDisabledSlot() = runBlocking {
+        Reminders.fire(ctx, "water", "rem_water")
+        assertFalse(Reminders.isArmed(ctx, "rem_water"))
     }
 
     @Test

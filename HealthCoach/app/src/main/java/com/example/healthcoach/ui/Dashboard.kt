@@ -51,7 +51,7 @@ import com.example.healthcoach.data.Tokens
 import com.example.healthcoach.data.ReviewActionType
 import com.example.healthcoach.data.buildProactiveSuggestions
 import com.example.healthcoach.data.buildWeeklyReview
-import com.example.healthcoach.data.parseWorkout
+import com.example.healthcoach.data.parsedWorkout
 import com.example.healthcoach.data.suggestTargetAdjustment
 import com.example.healthcoach.data.weeklyRecap
 import java.time.DayOfWeek
@@ -71,6 +71,8 @@ fun DashboardScreen(vm: MainViewModel, onNavigate: (Int) -> Unit, onOpenSettings
     val daily by vm.daily.collectAsStateWithLifecycle()
     val body by vm.body.collectAsStateWithLifecycle()
     val workouts by vm.allWorkouts.collectAsStateWithLifecycle()
+    val allSets by vm.workoutSets.collectAsStateWithLifecycle()
+    val setsByWorkout = remember(allSets) { allSets.groupBy { it.workoutId } }
     val food by vm.food.collectAsStateWithLifecycle()
     val syncing by vm.syncing.collectAsStateWithLifecycle()
     val status by vm.status.collectAsStateWithLifecycle()
@@ -148,8 +150,9 @@ fun DashboardScreen(vm: MainViewModel, onNavigate: (Int) -> Unit, onOpenSettings
     val tokens = remember { Tokens(ctx) }
     var adaptHidden by remember { mutableStateOf(false) }
     var adaptDismissed by remember { mutableStateOf(tokens.long("adapt_until") > System.currentTimeMillis()) }
-    val adapt = remember(body, statsFood, targets.kcal, weightGoal, todayStr) {
-        if (targets.kcal < 1200 || weightGoal == null) null else {
+    val adapt = remember(body, statsFood, targets.kcal, weightGoal, todayStr, adaptDismissed) {
+        if (tokens.long("adapt_until") > System.currentTimeMillis()) null
+        else if (targets.kcal < 1200 || weightGoal == null) null else {
             val from = today.minusDays(13).toString()
             val days = statsFood.filter { it.date >= from && it.date <= todayStr && !it.planned }.groupBy { it.date }
             val avg = if (days.isEmpty()) null else days.values.sumOf { l -> l.sumOf { it.kcal } }.toDouble().div(days.size).roundToInt()
@@ -397,6 +400,8 @@ fun DashboardScreen(vm: MainViewModel, onNavigate: (Int) -> Unit, onOpenSettings
                     onApply = {
                         vm.saveTargets(adj.newKcal, targets.protein, targets.carbs, targets.fat, targets.fiber, targets.sugar, targets.sodium)
                         vm.say(ctx.getString(R.string.dash_adapt_applied, adj.newKcal))
+                        // Do not suggest another adjustment for two weeks after applying one.
+                        tokens.put("adapt_until", System.currentTimeMillis() + 14L * 86_400_000L)
                         adaptHidden = true
                     },
                     onLater = {
@@ -418,7 +423,7 @@ fun DashboardScreen(vm: MainViewModel, onNavigate: (Int) -> Unit, onOpenSettings
                         )
                     } else {
                         todays.take(3).forEachIndexed { idx, w ->
-                            val p = parseWorkout(w.description)
+                            val p = parsedWorkout(w, setsByWorkout[w.id].orEmpty())
                             if (idx > 0) Spacer(Modifier.height(8.dp))
                             Text(w.name, fontSize = if (idx == 0) 18.sp else 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
                             Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {

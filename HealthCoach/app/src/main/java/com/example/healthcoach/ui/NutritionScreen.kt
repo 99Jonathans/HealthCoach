@@ -100,8 +100,8 @@ fun NutritionScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: 
     val portions by vm.portions.collectAsStateWithLifecycle()
     val allWorkouts by vm.allWorkouts.collectAsStateWithLifecycle()
     val waterGoal by vm.waterGoal.collectAsStateWithLifecycle()
-    val statsFood by vm.statsFood.collectAsStateWithLifecycle()
-    val statsWater by vm.statsWater.collectAsStateWithLifecycle()
+    val statsFood by vm.dayStatsFood.collectAsStateWithLifecycle()
+    val statsWater by vm.dayStatsWater.collectAsStateWithLifecycle()
     val activeFast by vm.activeFast.collectAsStateWithLifecycle()
     val fastHistory by vm.fastHistory.collectAsStateWithLifecycle()
     val fastGoalMin by vm.fastGoalMin.collectAsStateWithLifecycle()
@@ -226,10 +226,11 @@ fun NutritionScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: 
     val plannedKcal = plannedFood.sumOf { it.kcal }
     val plannedProt = plannedFood.sumOf { it.protein }
     val plannedFiber = plannedFood.sumOf { it.fiber }
-    val isTrainingDay = date == today && allWorkouts.any { it.date == date.toString() }
+    // Training day = a workout is logged on the viewed day (also for past days, not only today).
+    val isTrainingDay = allWorkouts.any { it.date == date.toString() }
     val effTargets = remember(targets, isTrainingDay) { targets.forTrainingDay(isTrainingDay) }
     val trainingBonus = effTargets.protein - targets.protein
-    val usual = remember(statsFood, lastMeal, today) { habitFoods(statsFood, lastMeal, today.minusDays(29).toString(), 4) }
+    val usual = remember(statsFood, lastMeal, date) { habitFoods(statsFood, lastMeal, date.minusDays(29).toString(), 4) }
     // Planned entries do not count as logged food (day dots, copy-previous-day chip).
     val kcalByDay = remember(statsFood) {
         statsFood.filter { !it.planned }.groupBy { it.date }.mapValues { e -> e.value.sumOf { it.kcal } }
@@ -531,7 +532,7 @@ fun NutritionScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: 
         )
     }
     if (showTargets) TargetsDialog(targets, { showTargets = false }) { k, p, c, f, fib, sug, sod -> vm.saveTargets(k, p, c, f, fib, sug, sod) }
-    if (showStats) NutritionStatsDialog(statsFood, statsWater, effTargets, onDismiss = { showStats = false })
+    if (showStats) NutritionStatsDialog(statsFood, statsWater, effTargets, onDismiss = { showStats = false }, today = date)
     scanned?.let { p ->
         val key = foodKey(p.name)
         PortionDialog(

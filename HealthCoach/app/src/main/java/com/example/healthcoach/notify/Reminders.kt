@@ -12,7 +12,11 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
+import androidx.work.Constraints
 import androidx.work.CoroutineWorker
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.example.healthcoach.R
@@ -24,7 +28,9 @@ import com.example.healthcoach.data.Tokens
 import com.example.healthcoach.data.buildFoodOptions
 import com.example.healthcoach.data.suggestFoods
 import com.example.healthcoach.data.waterGoalMl
+import com.example.healthcoach.readTargets
 import com.example.healthcoach.ui.MainActivity
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -32,6 +38,7 @@ import java.time.Duration
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZonedDateTime
+import java.util.concurrent.TimeUnit
 
 /** Positive int setting (minutes / hours), [def] if unset. */
 fun Tokens.intOr(key: String, def: Int): Int = long(key).takeIf { it > 0 }?.toInt() ?: def
@@ -58,6 +65,55 @@ object Reminders {
     const val SNOOZE_MS = 10 * 60_000L
     const val EVENING_SNOOZE_MS = 30 * 60_000L
     val SLOTS = listOf("rem_m1", "rem_m2", "rem_water", "rem_evening", "rem_planned", "rem_workout")
+    private val SLOT_KINDS = mapOf(
+        "rem_m1" to "meal", "rem_m2" to "meal", "rem_water" to "water",
+        "rem_evening" to "evening", "rem_planned" to "planned", "rem_workout" to "workout"
+    )
+
+    /** True when the user has switched this reminder slot on. */
+    fun isEnabled(t: Tokens, slot: String): Boolean = when (slot) {
+        "rem_m1", "rem_m2" -> t.long("rem_meals") == 1L
+        "rem_water" -> t.long("rem_water") == 1L
+        "rem_evening" -> t.long("rem_evening") == 1L
+        "rem_planned" -> t.long("rem_planned") == 1L
+        "rem_workout" -> t.long("rem_workout") == 1L
+        else -> false
+    }
+
+    /** Delay to the next regular occurrence of [slot] (water follows the fixed interval grid). */
+    internal fun nextDelay(t: Tokens, slot: String): Long = when (SLOT_KINDS[slot]) {
+        "water" -> nextWaterDelay(t)
+        "evening" -> delayTo(t.intOr("rem_et", 1230))
+        "planned" -> delayTo(t.intOr("rem_pt", 1020))
+        "workout" -> delayTo(t.intOr("rem_wt", 1020))
+        else -> delayTo(t.intOr(slot, if (slot == "rem_m1") 720 else 1080))
+    }
+
+    /** True when the regular alarm of [slot] is registered with AlarmManager right now. */
+    fun isArmed(ctx: Context, slot: String): Boolean {
+        val kind = SLOT_KINDS[slot] ?: return false
+        return PendingIntent.getBroadcast(
+            ctx, regularCode(slot), alarmIntent(ctx, kind, slot, false),
+            PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
+        ) != null
+    }
+
+    /**
+     * Self-healing: re-arms every enabled slot whose alarm is missing (for example after the process died
+     * between an alarm and the next schedule). Never touches disabled slots or pending snoozes.
+     * Returns the number of re-armed slots.
+     */
+    fun ensureArmed(ctx: Context): Int {
+        val t = Tokens(ctx)
+        var fixed = 0
+        for (slot in SLOTS) {
+            val kind = SLOT_KINDS[slot] ?: continue
+            if (!isEnabled(t, slot) || isArmed(ctx, slot)) continue
+            schedule(ctx, slot, kind, nextDelay(t, slot))
+            fixed++
+        }
+        return fixed
+    }
 
     /** True when Android allows exact alarms (always true before Android 12). */
     fun canExact(ctx: Context): Boolean =
@@ -91,21 +147,21 @@ object Reminders {
 
     /** Cancels all alarms (regular + snoozed) and legacy WorkManager jobs, then schedules from Tokens. */
     fun reschedule(ctx: Context) {
-        val wm = WorkManager.getInstance(ctx)
-        SLOTS.forEach { wm.cancelUniqueWork(it) }
+        runCatching { WorkManager.getInstance(ctx).let { wm -> SLOTS.forEach { wm.cancelUniqueWork(it) } } }
         val t = Tokens(ctx)
         SLOTS.forEach { slot ->
-            cancelAlarm(ctx, regularCode(slot), alarmIntent(ctx, "", slot, false))
-            cancelAlarm(ctx, snoozeCode(slot), alarmIntent(ctx, "", slot, true))
+            val kind = SLOT_KINDS[slot] ?: return@forEach
+            cancelAlarm(ctx, regularCode(slot), alarmIntent(ctx, kind, slot, false))
+            cancelAlarm(ctx, snoozeCode(slot), alarmIntent(ctx, kind, slot, true))
         }
-        if (t.long("rem_meals") == 1L) {
-            schedule(ctx, "rem_m1", "meal", delayTo(t.intOr("rem_m1", 720)))
-            schedule(ctx, "rem_m2", "meal", delayTo(t.intOr("rem_m2", 1080)))
+        var any = false
+        SLOTS.forEach { slot ->
+            val kind = SLOT_KINDS[slot] ?: return@forEach
+            if (!isEnabled(t, slot)) return@forEach
+            any = true
+            schedule(ctx, slot, kind, nextDelay(t, slot))
         }
-        if (t.long("rem_water") == 1L) schedule(ctx, "rem_water", "water", nextWaterDelay(t))
-        if (t.long("rem_evening") == 1L) schedule(ctx, "rem_evening", "evening", delayTo(t.intOr("rem_et", 1230)))
-        if (t.long("rem_planned") == 1L) schedule(ctx, "rem_planned", "planned", delayTo(t.intOr("rem_pt", 1020)))
-        if (t.long("rem_workout") == 1L) schedule(ctx, "rem_workout", "workout", delayTo(t.intOr("rem_wt", 1020)))
+        ReminderHealth.sync(ctx, any)
     }
 
     /** Schedules the next regular occurrence of [slot] after [delayMs]. */
@@ -262,62 +318,62 @@ object Reminders {
     suspend fun fire(ctx: Context, kind: String, slot: String, snooze: Boolean = false) {
         val c = ctx.applicationContext
         val t = Tokens(c)
-        when (kind) {
-            "meal" -> if (t.long("rem_meals") == 1L) {
-                show(c, notificationId(kind, slot), c.getString(R.string.notify_meal_title), c.getString(R.string.notify_meal_text), 1, kind, slot)
-                if (!snooze) schedule(c, slot, "meal", delayTo(t.intOr(slot, if (slot == "rem_m1") 720 else 1080)))
-            }
-            "water" -> if (t.long("rem_water") == 1L) {
-                val now = LocalTime.now()
-                val m = now.hour * 60 + now.minute
-                val inWindow = inWaterWindow(m, t.intOr("rem_ws", 540).coerceIn(0, 1439), t.intOr("rem_we", 1260).coerceIn(0, 1439))
-                val ml = AppDb.get(c).dao().waterTotalNow(LocalDate.now().toString())
-                val goal = waterGoalMl(c)
-                if (inWindow && ml < goal)
-                    show(c, 77, c.getString(R.string.notify_water_title), c.getString(R.string.notify_water_text, ml, goal), 1, kind, slot)
-                if (!snooze) schedule(c, slot, "water", nextWaterDelay(t))
-            }
-            "evening" -> if (t.long("rem_evening") == 1L) {
-                val today = LocalDate.now()
-                val dao = AppDb.get(c).dao()
-                val history = dao.foodSince(today.minusDays(29).toString())
-                val todayFood = history.filter { it.date == today.toString() && !it.planned }
-                val kcal = todayFood.sumOf { it.kcal }
-                val protein = todayFood.sumOf { it.protein }
-                val targetKcal = t.long("t_kcal").toInt().takeIf { it > 0 }
-                val targetP = t.long("t_protein").toInt().takeIf { it > 0 } ?: 0
-                val targetFiber = t.long("t_fiber").toInt().takeIf { it in 1..300 } ?: 30
-                val idea = if (targetKcal != null && targetKcal - kcal > 0) eveningSuggestion(c) else null
-                val ideaLabel = idea?.let { if (it.grams > 0) "${it.name} (${it.grams} g)" else it.name }
-                val text = if (targetKcal != null) {
-                    val remKcal = targetKcal - kcal
-                    val remProtein = (targetP - protein).coerceAtLeast(0)
-                    if (remKcal > 0) {
-                        if (idea != null) c.getString(R.string.notify_evening_text, remKcal, remProtein, ideaLabel.orEmpty())
-                        else c.getString(R.string.notify_evening_no_idea, remKcal, remProtein)
-                    } else c.getString(R.string.notify_evening_over, -remKcal)
-                } else c.getString(R.string.notify_evening_no_target, kcal, protein)
-                showEvening(c, c.getString(R.string.notify_evening_title), text, ideaLabel)
-                if (!snooze) schedule(c, slot, "evening", delayTo(t.intOr("rem_et", 1230)))
-            }
-            "planned" -> if (t.long("rem_planned") == 1L) {
-                val today = LocalDate.now().toString()
-                val planned = AppDb.get(c).dao().foodOnList(today).filter { it.planned }
-                if (planned.isNotEmpty()) {
-                    show(
-                        c, 79, c.getString(R.string.notify_planned_title),
-                        c.getString(R.string.notify_planned_text, "%,d".format(planned.sumOf { it.kcal }), planned.size), 1, kind, slot
-                    )
+        val k = SLOT_KINDS[slot] ?: return
+        if (!isEnabled(t, slot)) return
+        // Self-healing: arm the next regular occurrence BEFORE the notification work. An error while reading
+        // data or showing the notification can then never stop the reminder chain until the app is opened.
+        if (!snooze) runCatching { schedule(c, slot, k, nextDelay(t, slot)) }
+        runCatching {
+            when (k) {
+                "meal" -> show(c, notificationId(k, slot), c.getString(R.string.notify_meal_title), c.getString(R.string.notify_meal_text), 1, k, slot)
+                "water" -> {
+                    val now = LocalTime.now()
+                    val m = now.hour * 60 + now.minute
+                    val inWindow = inWaterWindow(m, t.intOr("rem_ws", 540).coerceIn(0, 1439), t.intOr("rem_we", 1260).coerceIn(0, 1439))
+                    val ml = AppDb.get(c).dao().waterTotalNow(LocalDate.now().toString())
+                    val goal = waterGoalMl(c)
+                    if (inWindow && ml < goal)
+                        show(c, 77, c.getString(R.string.notify_water_title), c.getString(R.string.notify_water_text, ml, goal), 1, k, slot)
                 }
-                if (!snooze) schedule(c, slot, "planned", delayTo(t.intOr("rem_pt", 1020)))
-            }
-            "workout" -> if (t.long("rem_workout") == 1L) {
-                val mask = if (!t.has("rem_wd")) 0x1F else t.long("rem_wd").toInt()
-                val bit = weekdayBit(LocalDate.now().dayOfWeek.value)
-                if (mask and bit != 0) {
-                    show(c, 80, c.getString(R.string.notify_workout_title), c.getString(R.string.notify_workout_text), 2, kind, slot)
+                "evening" -> {
+                    val today = LocalDate.now()
+                    val dao = AppDb.get(c).dao()
+                    val history = dao.foodSince(today.minusDays(29).toString())
+                    val todayFood = history.filter { it.date == today.toString() && !it.planned }
+                    val kcal = todayFood.sumOf { it.kcal }
+                    val protein = todayFood.sumOf { it.protein }
+                    val targets = t.readTargets()
+                    val targetKcal = targets.kcal.takeIf { it > 0 }
+                    val targetP = targets.protein
+                    val idea = if (targetKcal != null && targetKcal - kcal > 0) eveningSuggestion(c) else null
+                    val ideaLabel = idea?.let { if (it.grams > 0) "${it.name} (${it.grams} g)" else it.name }
+                    val text = if (targetKcal != null) {
+                        val remKcal = targetKcal - kcal
+                        val remProtein = (targetP - protein).coerceAtLeast(0)
+                        if (remKcal > 0) {
+                            if (idea != null) c.getString(R.string.notify_evening_text, remKcal, remProtein, ideaLabel.orEmpty())
+                            else c.getString(R.string.notify_evening_no_idea, remKcal, remProtein)
+                        } else c.getString(R.string.notify_evening_over, -remKcal)
+                    } else c.getString(R.string.notify_evening_no_target, kcal, protein)
+                    showEvening(c, c.getString(R.string.notify_evening_title), text, ideaLabel)
                 }
-                if (!snooze) schedule(c, slot, "workout", delayTo(t.intOr("rem_wt", 1020)))
+                "planned" -> {
+                    val today = LocalDate.now().toString()
+                    val planned = AppDb.get(c).dao().foodOnList(today).filter { it.planned }
+                    if (planned.isNotEmpty()) {
+                        show(
+                            c, 79, c.getString(R.string.notify_planned_title),
+                            c.getString(R.string.notify_planned_text, "%,d".format(planned.sumOf { it.kcal }), planned.size), 1, k, slot
+                        )
+                    }
+                }
+                "workout" -> {
+                    val mask = if (!t.has("rem_wd")) 0x1F else t.long("rem_wd").toInt()
+                    val bit = weekdayBit(LocalDate.now().dayOfWeek.value)
+                    if (mask and bit != 0) {
+                        show(c, 80, c.getString(R.string.notify_workout_title), c.getString(R.string.notify_workout_text), 2, k, slot)
+                    }
+                }
             }
         }
     }
@@ -333,8 +389,46 @@ class ReminderAlarmReceiver : BroadcastReceiver() {
         val snooze = intent.getBooleanExtra(Reminders.EXTRA_SNOOZE, false)
         val pending = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
-            try { Reminders.fire(c, kind, slot, snooze) } finally { pending.finish() }
+            try {
+                Reminders.fire(c, kind, slot, snooze)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Never crash the app from an alarm receiver; Reminders.ensureArmed repairs the chain later.
+            } finally {
+                pending.finish()
+            }
         }
+    }
+}
+
+/** Periodic watchdog that re-arms missing reminder alarms even when the app was not opened for days. */
+object ReminderHealth {
+    const val WORK = "reminder_health"
+
+    fun sync(ctx: Context, anyEnabled: Boolean) {
+        runCatching {
+            val wm = WorkManager.getInstance(ctx)
+            if (!anyEnabled) {
+                wm.cancelUniqueWork(WORK)
+                return
+            }
+            val req = PeriodicWorkRequestBuilder<ReminderHealthWorker>(6, TimeUnit.HOURS)
+                .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.NOT_REQUIRED).build())
+                .build()
+            wm.enqueueUniquePeriodicWork(WORK, ExistingPeriodicWorkPolicy.UPDATE, req)
+        }
+    }
+}
+
+class ReminderHealthWorker(ctx: Context, p: WorkerParameters) : CoroutineWorker(ctx, p) {
+    override suspend fun doWork(): Result = try {
+        Reminders.ensureArmed(applicationContext)
+        Result.success()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        Result.retry()
     }
 }
 
@@ -393,6 +487,10 @@ class ReminderActionReceiver : BroadcastReceiver() {
                         Reminders.skipToday(c, slot, kind)
                     }
                 }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // A notification action must never crash the app (e.g. database temporarily unavailable).
             } finally {
                 pending.finish()
             }
@@ -407,15 +505,15 @@ internal suspend fun eveningSuggestion(c: Context): Suggestion? {
     val dao = AppDb.get(c).dao()
     val history = dao.foodSince(today.minusDays(29).toString())
     val todayFood = history.filter { it.date == today.toString() && !it.planned }
-    val targetKcal = t.long("t_kcal").toInt().takeIf { it > 0 } ?: return null
-    val targetP = t.long("t_protein").toInt().takeIf { it > 0 } ?: 30
-    val targetFiber = t.long("t_fiber").toInt().takeIf { it in 1..300 } ?: 30
+    val tg = t.readTargets()
+    val targetKcal = tg.kcal.takeIf { it > 0 } ?: return null
+    val targetP = tg.protein.takeIf { it > 0 } ?: 30
     val remKcal = targetKcal - todayFood.sumOf { it.kcal }
     if (remKcal <= 0) return null
     val options = buildFoodOptions(dao.customFoodsNow(), todayFood.sortedByDescending { it.id }, history)
     return suggestFoods(
         options, remKcal, (targetP - todayFood.sumOf { it.protein }).coerceAtLeast(0),
-        (targetFiber - todayFood.sumOf { it.fiber }).coerceAtLeast(0), snackMode = true, max = 1
+        (tg.fiber - todayFood.sumOf { it.fiber }).coerceAtLeast(0), snackMode = true, max = 1
     ).firstOrNull()
 }
 

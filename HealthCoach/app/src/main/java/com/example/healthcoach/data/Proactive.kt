@@ -35,7 +35,8 @@ fun buildProactiveSuggestions(
     val eaten = foodToday.filter { !it.planned }
     val kcal = eaten.sumOf { it.kcal }
     val protein = eaten.sumOf { it.protein }
-    val fresh = daily.firstOrNull { it.sleepMin > 0 && it.date == todayStr || it.date == today.minusDays(1).toString() && it.sleepMin > 0 }
+    val yesterdayStr = today.minusDays(1).toString()
+    val fresh = daily.firstOrNull { it.sleepMin > 0 && (it.date == todayStr || it.date == yesterdayStr) }
 
     // 1) Pre-workout readiness check: planned workout today but readiness is low.
     val todaysWorkouts = workouts.filter { it.date == todayStr }

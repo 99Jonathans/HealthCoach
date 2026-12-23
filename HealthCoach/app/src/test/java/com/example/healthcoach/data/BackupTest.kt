@@ -65,7 +65,8 @@ class BackupTest {
         t.put("step_goal", 12000L); t.put("sleep_goal", 450L); t.put("height_cm", 182L); t.put("workout_goal", 5L)
         t.put("style_general", "detailed")
         t.put("rem_planned", 1L); t.put("rem_pt", 1000L); t.put("rem_workout", 1L); t.put("rem_wt", 1020L); t.put("rem_wd", 42L)
-        t.put("auto_backup", 1L); t.put("birth_year", 1995L); t.put("activity_level", 2L)
+        t.put("auto_backup", 1L); t.put("auto_backup_keep", 14L); t.put("birth_year", 1995L); t.put("activity_level", 2L)
+        t.put("energy_goal", 2L)
         t.put("sex", "m"); t.put("activity", "moderate")
         t.put("recipes_json", "[{\"name\":\"Oats bowl\",\"servings\":2,\"kcal\":350,\"text\":\"Mix oats\"}]")
         t.put("ai_key", "sk-must-not-leave"); t.put("ai_base", "https://ai.example.com"); t.put("ai_model", "custom-model")
@@ -111,9 +112,13 @@ class BackupTest {
         assertEquals("2026-12-15", dao.allDaily().single().date)
         assertEquals(8000L, dao.allDaily().single().steps)
         assertEquals(82.5, dao.allBody().single().weightKg!!, 0.001)
+        assertEquals("manual", dao.allBody().single().source)
         val w = dao.allWorkoutsList().single()
         assertEquals("Push day", w.name); assertEquals("Bench Press: 80x8", w.description)
         assertEquals("hc-42", w.hcId)
+        // Structured sets are rebuilt from the description when the backup has none (or older backups).
+        assertEquals(listOf(80.0), dao.setsFor(42L).map { it.weightKg })
+        assertEquals(listOf(8), dao.setsFor(42L).map { it.reps })
         // An unset autopilot means the default (suggest = 1), not off.
         assertEquals(1L, Tokens(ctx).long("autopilot"))
         val foods = dao.allFood()
@@ -158,10 +163,56 @@ class BackupTest {
         assertEquals(1L, t.long("rem_planned")); assertEquals(1000L, t.long("rem_pt"))
         assertEquals(1L, t.long("rem_workout")); assertEquals(1020L, t.long("rem_wt")); assertEquals(42L, t.long("rem_wd"))
         assertEquals(1L, t.long("auto_backup")); assertEquals(1995L, t.long("birth_year")); assertEquals(2L, t.long("activity_level"))
+        assertEquals(2L, t.long("energy_goal")); assertEquals(14L, t.long("auto_backup_keep"))
         assertEquals("m", t.str("sex")); assertEquals("moderate", t.str("activity"))
         assertTrue(t.str("recipes_json")!!.contains("Oats bowl"))
         // The AI key from the backup file is never restored, and must not have been exported.
         assertTrue(t.str("ai_key").isNullOrBlank())
+    }
+
+    @Test
+    fun backupRestoreSkipsRowsWithInvalidDatesInsteadOfCrashing() = runBlocking {
+        val file = File(ctx.cacheDir, "backup-bad-dates.json")
+        file.writeText(
+            """{"app":"HealthCoach","schema":${Backup.SCHEMA},"exportedAt":1,"profile":"","targets":{},"settings":{},"daily":[{"date":"not-a-date","steps":100},{"date":"2026-12-20","steps":500}],"body":[{"ts":0,"weightKg":80.0},{"ts":1700000000000,"weightKg":82.0}],"workouts":[{"id":1,"date":"bad-date","startTs":1,"name":"Bad","type":"Workout","durationMin":30,"distanceKm":0.0,"kcal":0.0,"avgHr":0.0,"description":"","source":"manual"},{"id":2,"date":"2026-12-20","startTs":1,"name":"Good","type":"Workout","durationMin":30,"distanceKm":0.0,"kcal":0.0,"avgHr":0.0,"description":"Squat: 100x5","source":"manual"}],"water":[{"id":1,"date":"2026-13-40","amountMl":250,"ts":1}],"reports":[],"customFoods":[],"templates":[],"threads":[],"chats":[],"routines":[],"fasts":[],"food":[{"id":1,"date":"oops","text":"Bad food","kcal":100},{"id":2,"date":"2026-12-20","text":"Good food","kcal":200}],"dishes":[{"id":1,"date":"x","meal":"lunch","name":"Bad dish","grams":100,"createdTs":1,"recipe":""}],"measurements":[{"id":1,"date":"bad","ts":1,"waistCm":80.0}]}""".trimIndent()
+        )
+        Backup.restoreJson(ctx, Uri.fromFile(file))
+        assertEquals(listOf("2026-12-20"), dao.allDaily().map { it.date })
+        assertEquals(82.0, dao.allBody().single().weightKg!!, 0.001)
+        assertEquals(listOf("Good"), dao.allWorkoutsList().map { it.name })
+        assertEquals(listOf("Good food"), dao.allFood().map { it.text })
+        assertTrue(dao.allWater().isEmpty())
+        assertTrue(dao.allDishes().isEmpty())
+        assertTrue(dao.allMeasurements().isEmpty())
+        // Sets are still derived for the valid workout.
+        assertEquals(listOf(5), dao.setsFor(2L).map { it.reps })
+    }
+
+    @Test
+    fun backupKeepsStructuredWorkoutSetsAndDerivesThemForOldBackups() = runBlocking {
+        val id = 77L
+        dao.upsertWorkouts(listOf(Workout(id, "2026-12-20", 1L, "Gym", "WeightTraining", 40, 0.0, 0.0, 0.0, "Bench Press: 80x8", "manual")))
+        dao.upsertSets(rowsFor(id, listOf(WorkoutExercise("Squat", listOf(SetEntry(100.0, 5), SetEntry(105.0, 3))))))
+        val file = File(ctx.cacheDir, "backup-sets.json")
+        file.delete()
+        Backup.exportJson(ctx, Uri.fromFile(file))
+        assertTrue(file.readText().contains("\"workoutSets\""))
+        runBlocking(Dispatchers.IO) { AppDb.get(ctx).clearAllTables() }
+        clearPrefs()
+        Backup.restoreJson(ctx, Uri.fromFile(file))
+        // The table rows win over the (different) description text.
+        assertEquals(listOf("Squat"), dao.setsFor(id).map { it.exercise }.distinct())
+        assertEquals(listOf(5, 3), dao.setsFor(id).map { it.reps })
+
+        // An old backup (schema 15, no workoutSets) derives the sets from the description.
+        val old = File(ctx.cacheDir, "backup-old-sets.json")
+        old.writeText(
+            """{"app":"HealthCoach","schema":15,"exportedAt":1,"profile":"","targets":{},"settings":{},"daily":[],"body":[],"workouts":[{"id":88,"date":"2026-12-20","startTs":1,"name":"Gym","type":"WeightTraining","durationMin":40,"distanceKm":0.0,"kcal":0.0,"avgHr":0.0,"description":"Pull-up: x10, x8","source":"manual"}],"water":[],"reports":[],"customFoods":[],"templates":[],"threads":[],"chats":[],"routines":[],"fasts":[],"food":[]}""".trimIndent()
+        )
+        Backup.restoreJson(ctx, Uri.fromFile(old))
+        assertNotNull(dao.workoutById(88L))
+        assertEquals(listOf(10, 8), dao.setsFor(88L).map { it.reps })
+        assertEquals(listOf(0.0, 0.0), dao.setsFor(88L).map { it.weightKg })
     }
 
     @Test

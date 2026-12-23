@@ -52,7 +52,7 @@ import com.example.healthcoach.data.Routine
 import com.example.healthcoach.data.Workout
 import com.example.healthcoach.data.WorkoutSort
 import com.example.healthcoach.data.exerciseNamesFromHistory
-import com.example.healthcoach.data.parseWorkout
+import com.example.healthcoach.data.parsedWorkout
 import com.example.healthcoach.data.sortWorkouts
 import com.example.healthcoach.data.workoutMatchesSource
 import com.example.healthcoach.data.workoutSummary
@@ -68,7 +68,8 @@ private val DAY_FMT = DateTimeFormatter.ofPattern("EEE d MMM")
 private val SHORT_FMT = DateTimeFormatter.ofPattern("d MMM")
 
 private fun weekStart(date: String): LocalDate =
-    LocalDate.parse(date).with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+    runCatching { LocalDate.parse(date).with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)) }
+        .getOrElse { LocalDate.now().with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)) }
 
 @Composable
 private fun sourceLabel(s: String): String = when (s) {
@@ -86,6 +87,8 @@ private fun editableSource(s: String) = s == "manual" || s == "csv" || s == "lif
 fun TrainingScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: () -> Unit) {
     val ctx = LocalContext.current
     val workouts by vm.allWorkouts.collectAsStateWithLifecycle()
+    val allSets by vm.workoutSets.collectAsStateWithLifecycle()
+    val setsByWorkout = remember(allSets) { allSets.groupBy { it.workoutId } }
     val routines by vm.routines.collectAsStateWithLifecycle()
     val workoutGoal by vm.workoutGoal.collectAsStateWithLifecycle()
     val haptic = LocalHapticFeedback.current
@@ -121,9 +124,11 @@ fun TrainingScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: (
         arrayOf("text/csv", "text/comma-separated-values", "application/csv", "application/vnd.ms-excel", "text/plain", "application/octet-stream")
     )
 
-    val parsed = remember(workouts) { workouts.associate { it.id to parseWorkout(it.description) } }
-    val knownExercises = remember(workouts) { exerciseNamesFromHistory(workouts) }
-    val progress = remember(workouts) { ExerciseStats.build(workouts) }
+    val parsed = remember(workouts, setsByWorkout) {
+        workouts.associate { w -> w.id to parsedWorkout(w, setsByWorkout[w.id].orEmpty()) }
+    }
+    val knownExercises = remember(workouts, setsByWorkout) { exerciseNamesFromHistory(workouts, setsByWorkout) }
+    val progress = remember(workouts, setsByWorkout) { ExerciseStats.build(workouts, setsByWorkout) }
     var openEx by remember { mutableStateOf<ExerciseHistory?>(null) }
     val today = LocalDate.now()
     val thisWeek = weekStart(today.toString())
@@ -409,7 +414,7 @@ private fun WorkoutCard(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(w.name, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, maxLines = 1)
-                Text("${LocalDate.parse(w.date).format(DAY_FMT)} \u00B7 ${sourceLabel(w.source)}", color = Muted, fontSize = 12.sp)
+                Text("${runCatching { LocalDate.parse(w.date).format(DAY_FMT) }.getOrDefault(w.date)} \u00B7 ${sourceLabel(w.source)}", color = Muted, fontSize = 12.sp)
             }
             Icon(Icons.Filled.KeyboardArrowDown, null, Modifier.rotate(rotation), tint = Muted)
         }

@@ -8,7 +8,9 @@ data class ParsedWorkout(
     /** volume in kg (explicit "total volume" wins, otherwise derived from the sets) */
     val volume: Int,
     val unit: String,
-    val notes: String
+    val notes: String,
+    /** volume from an explicit "total volume ... kg/lb" token in kg, or null when derived/none. */
+    val explicitKg: Int? = null
 )
 
 private val VOLUME = Regex("""total volume\s+(\d+(?:[.,]\d+)?)\s*(kg|lb)""", RegexOption.IGNORE_CASE)
@@ -50,5 +52,5 @@ fun parseWorkout(desc: String): ParsedWorkout {
             ExerciseStats.parseSets(sets).sumOf { it.weight * it.reps }
         }.roundToInt()
     }
-    return ParsedWorkout(exercises, volume, "kg", notes.joinToString("; "))
+    return ParsedWorkout(exercises, volume, "kg", notes.joinToString("; "), explicitKg = volume.takeIf { explicitUnit != null && volume > 0 })
 }

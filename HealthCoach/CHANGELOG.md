@@ -1,5 +1,24 @@
 # Changelog
 
+## Unreleased — Upgrade pass 2 (structured sets, self-healing, app review)
+
+### Reliability & background
+- **Self-healing reminders:** `Reminders.fire` arms the next exact alarm before any notification work runs, so the chain continues without permission or with empty data; `reschedule`/receivers never crash; a new 6-hour `ReminderHealthWorker` re-arms missing alarms, and `ensureArmed` is testable.
+- **Health Connect gaps:** sleep keeps only one origin per night (the one with the most asleep minutes); duplicate Health Connect sessions within ±5 minutes with the same type or title are skipped; body rows deleted in Health Connect are removed after a successful read of that metric (only `source = health_connect`, only inside the sync window); `body.source` added (DB v16).
+- **Background food queue notification:** queued AI food items post a notification (`pending_food` channel, plural text EN/DE) that opens the Nutrition tab; the notification is cancelled when the queue is confirmed, dismissed or cleared.
+- **CI:** `.github/workflows/android.yml` now cancels superseded runs and has an `instrumented` job that boots an API 34 emulator and runs `connectedDebugAndroidTest` (not runnable in the build VM).
+
+### Features & accuracy
+- **Structured workout sets (DB v16):** new `workout_set` table with index on `workoutId` (`MIGRATION_15_16`). Live workouts, manual/CSV/shared/AI workouts, edits, deletes, undo and restore keep the table in sync; legacy rows are backfilled once from their description and after restore. Stats, PRs, volume, exercise history, autocomplete, the Training tab and Today's workout card read the structured rows with the text description as fallback. Backup schema 16 exports/restores `workoutSets` and derives them when restoring older backups.
+- **Past-day statistics:** Nutrition stats dialog (30-day window ending on the selected day), usual-food suggestions, water totals and the training-day protein bonus all follow the selected day; daily/streak flows refresh at midnight.
+- **AI cost limits:** per-type `max_tokens` (chat 500/1200/2200 by style, estimates 600–4000, briefing 220, weekly 1400, monthly 2200, label 350, recipe 700, test 16) and per-call timeouts (45 s quick, 90 s chat, 180 s reports) through a tagged OkHttp client cache; 60-day food prompts list items only for the last 14 days and keep daily totals for older days.
+- **Review fixes across the app:** adaptive target suggestions pause for 14 days after applying or postponing (`adapt_until`); voice input uses the app language; handled intents are consumed so rotation does not re-import shares or reopen plans; fasting goals with minutes show `14:30` in the card and notification; workout screens tolerate invalid dates; backup restore skips rows with invalid dates/ids instead of crashing; widget protein target uses the shared clamped target reader.
+
+### Tests & docs
+- 374 unit tests per variant (Debug + Release), 59 classes, 0 failures/skipped. New: `WorkoutSetsTest` (6), `WorkoutSetsRepoTest` (4), `PendingFoodNotifyTest` (2), `TargetsReadTest` (1); extended: `RemindersTest` (self-healing), `HealthSyncMergeTest` (sleep origin, session dedupe, stale body), `MigrationTest` (v16), `BackupTest` (sets, old backups, invalid dates, `energy_goal`/`auto_backup_keep`), `CoachPhase1Test` (60-day prompt compression), `FastingStatsTest` (`fastGoalText`).
+- `:app:assembleDebugAndroidTest` green; instrumentation tests and the new CI emulator job were not executed here (no emulator/device in the VM).
+- README, PROJECT_STATE and this changelog updated (Room v16, backup schema 16, features, tests).
+
 ## Unreleased — Hardening & upgrade pass (after 1.5)
 
 ### Reliability & safety

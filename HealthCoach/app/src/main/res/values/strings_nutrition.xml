@@ -126,7 +126,7 @@
     <string name="nut_fast_sub">Track your eating window, e.g. 16:8 — fast for 16 h, eat for 8 h.</string>
     <string name="nut_fast_start">Start fast</string>
     <string name="nut_fast_end">End fast</string>
-    <string name="nut_fast_goal_value">%1$d h</string>
+    <string name="nut_fast_goal_value">%1$s h</string>
     <string name="nut_fast_goal_reached">🎉 Goal reached</string>
     <string name="nut_fast_remaining">%1$s to go</string>
     <string name="nut_fast_started_at">Started at %1$s</string>

@@ -17,7 +17,6 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.example.healthcoach.R
-import com.example.healthcoach.Targets
 import com.example.healthcoach.data.AppDb
 import com.example.healthcoach.data.ProactiveSuggestion
 import com.example.healthcoach.data.Repo
@@ -26,6 +25,7 @@ import com.example.healthcoach.data.autopilotMode
 import com.example.healthcoach.data.buildProactiveSuggestions
 import com.example.healthcoach.data.sleepGoalMinutes
 import com.example.healthcoach.data.waterGoalMl
+import com.example.healthcoach.readTargets
 import com.example.healthcoach.ui.MainActivity
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -88,13 +88,7 @@ object ProactiveNotify {
         val workouts = dao.workoutsSince(today.minusDays(1).toString())
         val foodToday = dao.foodOnList(today.toString())
         val waterToday = dao.waterTotalNow(today.toString())
-        val targets = Targets(
-            kcal = t.long("t_kcal").toInt(), protein = t.long("t_protein").toInt(),
-            carbs = t.long("t_carbs").toInt(), fat = t.long("t_fat").toInt(),
-            fiber = t.long("t_fiber").toInt().takeIf { it in 1..300 } ?: 30,
-            sugar = t.long("t_sugar").toInt().takeIf { it in 1..500 } ?: 50,
-            sodium = t.long("t_sodium").toInt().takeIf { it in 500..10000 } ?: 2300
-        )
+        val targets = t.readTargets()
         return buildProactiveSuggestions(
             ctx, daily, workouts, foodToday, waterToday, waterGoalMl(ctx), targets,
             at.hour, today, sleepGoalMinutes(ctx).toLong(), mode

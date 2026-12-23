@@ -212,6 +212,7 @@ const val DEFAULT_WATER_GOAL = 3000
 const val DEFAULT_STEP_GOAL = 10_000
 const val DEFAULT_SLEEP_GOAL_MIN = 480
 const val DEFAULT_WORKOUT_GOAL = 3
+const val DEFAULT_FAST_GOAL_MIN = 960
 
 /** Daily water goal in ml (user setting, default 3000). */
 fun waterGoalMl(ctx: Context): Int = Tokens(ctx).long("water_goal").toInt().takeIf { it in 500..10000 } ?: DEFAULT_WATER_GOAL
@@ -227,6 +228,9 @@ fun heightCentimeters(ctx: Context): Int? = Tokens(ctx).long("height_cm").toInt(
 
 /** Workout sessions per week goal (user setting, default 3). */
 fun workoutGoalSessions(ctx: Context): Int = Tokens(ctx).long("workout_goal").toInt().takeIf { it in 1..14 } ?: DEFAULT_WORKOUT_GOAL
+
+/** Fasting goal in minutes (user setting, default 960 = 16:8). */
+fun fastGoalMinutes(ctx: Context): Int = Tokens(ctx).long("fast_goal").toInt().takeIf { it in 600..1440 } ?: DEFAULT_FAST_GOAL_MIN
 
 /** Single place for food/water writes: DB + Health Connect export + widget refresh. Used by UI, Coach, tile and widget. */
 object Repo {
@@ -271,31 +275,52 @@ object Repo {
         refreshWidget(ctx)
     }
 
-    /** Adds a local workout row. Health Connect write-back stays explicit (Settings), as for food. */
-    suspend fun addWorkout(ctx: Context, w: Workout) {
-        AppDb.get(ctx).dao().upsertWorkouts(listOf(w))
+    /** Replaces the structured sets of [w]; [exercises] = null derives them from the description text. */
+    private suspend fun setWorkoutSets(dao: HealthDao, w: Workout, exercises: List<WorkoutExercise>? = null) {
+        dao.deleteSetsFor(w.id)
+        val rows = rowsFor(w.id, exercises ?: exercisesFromDescription(w.description))
+        if (rows.isNotEmpty()) dao.upsertSets(rows)
     }
 
-    /** Updates a workout and keeps its exported Health Connect record in sync (replace, never duplicate). */
-    suspend fun updateWorkout(ctx: Context, w: Workout) {
+    /** Adds a local workout row and its structured sets. Health Connect write-back stays explicit, as for food. */
+    suspend fun addWorkout(ctx: Context, w: Workout, exercises: List<WorkoutExercise>? = null) {
+        val dao = AppDb.get(ctx).dao()
+        dao.upsertWorkouts(listOf(w))
+        setWorkoutSets(dao, w, exercises)
+    }
+
+    /** Updates a workout and its structured sets, and keeps its exported Health Connect record in sync. */
+    suspend fun updateWorkout(ctx: Context, w: Workout, exercises: List<WorkoutExercise>? = null) {
         val dao = AppDb.get(ctx).dao()
         val old = dao.workoutById(w.id)
         val merged = w.copy(hcId = old?.hcId)
         dao.upsertWorkouts(listOf(merged))
+        setWorkoutSets(dao, merged, exercises)
         old?.hcId?.let { oldHc -> HcExport.replaceWorkout(ctx, dao, oldHc, merged) }
     }
 
-    /** Deletes a workout and removes its exported Health Connect record (if any). */
+    /** Deletes a workout and its structured sets and removes its exported Health Connect record (if any). */
     suspend fun deleteWorkout(ctx: Context, w: Workout) {
         val dao = AppDb.get(ctx).dao()
         val old = dao.workoutById(w.id) ?: w
         HcExport.removeWorkout(ctx, old)
         dao.deleteWorkout(w.id)
+        dao.deleteSetsFor(w.id)
     }
 
-    /** Restores an undone deleted workout as a local row; a fresh Health Connect write happens on the next export. */
+    /** Restores an undone deleted workout as a local row (sets from its description); HC export happens later. */
     suspend fun restoreWorkout(ctx: Context, w: Workout) {
-        AppDb.get(ctx).dao().upsertWorkouts(listOf(w.copy(hcId = null)))
+        val dao = AppDb.get(ctx).dao()
+        dao.upsertWorkouts(listOf(w.copy(hcId = null)))
+        setWorkoutSets(dao, w, null)
+    }
+
+    /** Writes imported workouts (CSV, shared files) and refreshes their structured sets from the descriptions. */
+    suspend fun saveWorkouts(ctx: Context, workouts: List<Workout>) {
+        if (workouts.isEmpty()) return
+        val dao = AppDb.get(ctx).dao()
+        dao.upsertWorkouts(workouts)
+        workouts.forEach { w -> setWorkoutSets(dao, w, null) }
     }
 
     /**

@@ -126,7 +126,7 @@
     <string name="nut_fast_sub">Verfolge dein Essensfenster, z. B. 16:8 — 16 h fasten, 8 h essen.</string>
     <string name="nut_fast_start">Fasten starten</string>
     <string name="nut_fast_end">Fasten beenden</string>
-    <string name="nut_fast_goal_value">%1$d h</string>
+    <string name="nut_fast_goal_value">%1$s h</string>
     <string name="nut_fast_goal_reached">🎉 Ziel erreicht</string>
     <string name="nut_fast_remaining">noch %1$s</string>
     <string name="nut_fast_started_at">Gestartet um %1$s</string>

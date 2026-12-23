@@ -9,6 +9,7 @@ import com.example.healthcoach.ai.Attachments
 import com.example.healthcoach.ai.Coach
 import com.example.healthcoach.data.*
 import com.example.healthcoach.notify.FastReminder
+import com.example.healthcoach.notify.PendingFoodNotify
 import com.example.healthcoach.notify.ProactiveNotify
 import com.example.healthcoach.notify.Reminders
 import com.example.healthcoach.sync.*
@@ -38,6 +39,15 @@ data class Targets(
     val fiber: Int = 30, val sugar: Int = 50, val sodium: Int = 2300
 )
 
+/** Reads the daily nutrition targets from the token store (single place for the default ranges). */
+fun Tokens.readTargets(): Targets = Targets(
+    kcal = long("t_kcal").toInt(), protein = long("t_protein").toInt(),
+    carbs = long("t_carbs").toInt(), fat = long("t_fat").toInt(),
+    fiber = long("t_fiber").toInt().takeIf { it in 1..300 } ?: 30,
+    sugar = long("t_sugar").toInt().takeIf { it in 1..500 } ?: 50,
+    sodium = long("t_sodium").toInt().takeIf { it in 500..10000 } ?: 2300
+)
+
 @OptIn(ExperimentalCoroutinesApi::class)
 class MainViewModel(app: Application) : AndroidViewModel(app) {
     companion object { private const val STALE_MS = 15 * 60_000L }
@@ -52,9 +62,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- data ----
     private val todayKey = MutableStateFlow(LocalDate.now().toString())
-    val daily = dao.dailyFlow(LocalDate.now().minusDays(89).toString()).state(emptyList())
+    /** day selected in the Nutrition tab (food + water) */
+    val selectedDate = MutableStateFlow(LocalDate.now())
+    /** 90 days ending today; follows todayKey so the 90-day view stays complete after midnight. */
+    val daily = todayKey.flatMapLatest { dao.dailyFlow(LocalDate.parse(it).minusDays(89).toString()) }.state(emptyList())
     val body = dao.bodyFlow().state(emptyList())
     val allWorkouts = dao.workoutsFlow("0000-01-01").state(emptyList())
+    /** Structured exercise sets of all workouts (source of truth for PRs, volume and display). */
+    val workoutSets = dao.allSetsFlow().state(emptyList())
     /** Body measurements (waist, hip, chest, neck, arm) newest first. */
     val measurements = dao.measurements().state(emptyList())
     /** food of the real "today" (Today tab, streak) */
@@ -64,17 +79,21 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val weekWater = todayKey.flatMapLatest { dao.waterSinceFlow(LocalDate.parse(it).minusDays(6).toString()) }.state(emptyList())
     /** water of the real "today" (Today tab, coach balance) */
     val todayWater = todayKey.flatMapLatest { dao.waterTotal(it) }.state(0)
-    /** food and water of the last 30 days (nutrition statistics) */
+    /** food and water of the last 30 days ending today (Today tab, adaptive targets, evening snack) */
     val statsFood = todayKey.flatMapLatest { dao.foodSinceFlow(LocalDate.parse(it).minusDays(29).toString()) }.state(emptyList())
     val statsWater = todayKey.flatMapLatest { dao.waterSinceFlow(LocalDate.parse(it).minusDays(29).toString()) }.state(emptyList())
-    /** day selected in the Nutrition tab (food + water) */
-    val selectedDate = MutableStateFlow(LocalDate.now())
+    /** 30-day window ending on the selected Nutrition day (week dots, statistics, previous-day copy). */
+    val dayStatsFood = selectedDate.flatMapLatest { dao.foodSinceFlow(it.minusDays(29).toString()) }.state(emptyList())
+    val dayStatsWater = selectedDate.flatMapLatest { dao.waterSinceFlow(it.minusDays(29).toString()) }.state(emptyList())
     val dayFood = selectedDate.flatMapLatest { dao.foodOn(it.toString()) }.state(emptyList())
     /** Dishes (ingredient groups) of the selected day. */
     val dayDishes = selectedDate.flatMapLatest { dao.dishesOn(it.toString()) }.state(emptyList())
     val water = selectedDate.flatMapLatest { dao.waterTotal(it.toString()) }.state(0)
     val recentFoods = dao.recentFoods().state(emptyList())
-    val streak = dao.foodDays(LocalDate.now().minusDays(60).toString()).map { computeStreak(it) }.state(0)
+    val streak = todayKey.flatMapLatest { key ->
+        val today = LocalDate.parse(key)
+        dao.foodDays(today.minusDays(400).toString()).map { computeStreak(it, today) }
+    }.state(0)
     val reports = dao.reports().state(emptyList())
     val customFoods = dao.customFoods().state(emptyList())
     val templates = dao.templates().state(emptyList())
@@ -186,19 +205,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** One-off messages for the app-wide Snackbar. */
     val messages = MutableSharedFlow<String>(extraBufferCapacity = 8)
 
-    private fun readTargets() = Targets(
-        tokens.long("t_kcal").toInt(), tokens.long("t_protein").toInt(),
-        tokens.long("t_carbs").toInt(), tokens.long("t_fat").toInt(),
-        fiber = tokens.long("t_fiber").toInt().takeIf { it in 1..300 } ?: 30,
-        sugar = tokens.long("t_sugar").toInt().takeIf { it in 1..500 } ?: 50,
-        sodium = tokens.long("t_sodium").toInt().takeIf { it in 500..10000 } ?: 2300
-    )
+    private fun readTargets() = tokens.readTargets()
     val targets = MutableStateFlow(readTargets())
     /** Today's targets: the protein target is raised on days with a logged workout. */
     val targetsToday = combine(targets, allWorkouts, todayKey) { t, w, day -> t.forTrainingDay(w.any { it.date == day }) }
         .state(readTargets())
     private fun readWeightGoal(): Double? = tokens.long("weight_goal").takeIf { it in 300..4000 }?.let { it / 10.0 }
-    private fun readFastGoal(): Int = tokens.long("fast_goal").toInt().takeIf { it in 600..1380 } ?: 960
+    private fun readFastGoal(): Int = fastGoalMinutes(ctx)
 
     init {
         refreshConnections(); syncIfStale(); openContext("general")
@@ -206,9 +219,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { ChatImageCleanup.cleanup(ctx) }
     }
 
-    private fun computeStreak(days: List<String>): Int {
+    private fun computeStreak(days: List<String>, today: LocalDate): Int {
         val set = days.toSet()
-        var d = LocalDate.now()
+        var d = today
         if (d.toString() !in set) d = d.minusDays(1)
         var n = 0
         while (d.toString() in set) { n++; d = d.minusDays(1) }
@@ -348,7 +361,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (res.workouts.isEmpty()) { messages.tryEmit(res.note); return@launch }
         val existing = dao.csvWorkoutIds().toSet()
         val added = res.workouts.count { it.id !in existing }
-        dao.upsertWorkouts(res.workouts)
+        Repo.saveWorkouts(ctx, res.workouts)
         messages.tryEmit(ctx.getString(R.string.data_csv_import_result, added, res.workouts.size - added, res.skipped))
     }
 
@@ -1181,7 +1194,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private fun setPending(list: List<FoodMatch>?) {
         val clean = list?.takeIf { it.isNotEmpty() }
         pendingItems.value = clean
-        if (clean == null) PendingFoodStore.clear(tokens) else PendingFoodStore.save(tokens, clean)
+        if (clean == null) {
+            PendingFoodStore.clear(tokens)
+            PendingFoodNotify.cancel(ctx)
+        } else PendingFoodStore.save(tokens, clean)
     }
     /** Clears the card and the durable queue. */
     private fun clearPending() { setPending(null) }
@@ -1189,7 +1205,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private fun loadPendingFromStore() {
         if (pendingItems.value != null) return
         val stored = PendingFoodStore.load(tokens)
-        if (stored.isNotEmpty()) pendingItems.value = stored
+        if (stored.isNotEmpty()) {
+            pendingItems.value = stored
+            // The confirmation card is on screen now, so the reminder notification is no longer needed.
+            PendingFoodNotify.cancel(ctx)
+        }
     }
     fun pendingItemGrams(index: Int, grams: Int) {
         val list = pendingItems.value ?: return
@@ -1317,7 +1337,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     // ---- training ----
-    fun logWorkout(name: String, minutes: Int, kcal: Int, notes: String, daysAgo: Int, distanceKm: Double = 0.0) = viewModelScope.launch {
+    fun logWorkout(
+        name: String, minutes: Int, kcal: Int, notes: String, daysAgo: Int, distanceKm: Double = 0.0,
+        exercises: List<WorkoutExercise>? = null
+    ) = viewModelScope.launch {
         val nowMs = System.currentTimeMillis()
         val day = LocalDate.now().minusDays(daysAgo.toLong())
         val start = if (daysAgo == 0) nowMs else day.atTime(LocalTime.now().withSecond(0).withNano(0))
@@ -1328,7 +1351,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 id = (1L shl 42) + nowMs, date = day.toString(), startTs = start, name = name, type = "Workout",
                 durationMin = minutes, distanceKm = distanceKm.coerceIn(0.0, 1000.0), kcal = kcal.toDouble(), avgHr = 0.0,
                 description = notes.lines().map { it.trim() }.filter { it.isNotEmpty() }.joinToString("; "), source = "manual"
-            )
+            ),
+            exercises
         )
         messages.tryEmit(ctx.getString(R.string.data_workout_logged))
     }
@@ -1482,6 +1506,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val pw = password?.takeIf { it.isNotBlank() } ?: tokens.str("backup_pw")?.takeIf { it.isNotBlank() }
             val result = Backup.restoreAny(ctx, uri, replace, pw)
             pendingRestore = null
+            runCatching { WorkoutSetBackfill.ensure(ctx, force = true) }
             reloadFromTokens()
             if (replace) {
                 activeThread.value = 0
