@@ -45,6 +45,16 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.healthcoach.MainViewModel
 import com.example.healthcoach.R
 import com.example.healthcoach.Targets
+import com.example.healthcoach.addFood
+import com.example.healthcoach.addWaterToday
+import com.example.healthcoach.askCoach
+import com.example.healthcoach.askCoachIdea
+import com.example.healthcoach.deleteReport
+import com.example.healthcoach.generateReport
+import com.example.healthcoach.loadBriefing
+import com.example.healthcoach.openPlan
+import com.example.healthcoach.saveTargets
+import com.example.healthcoach.send
 import com.example.healthcoach.data.TargetAdjustment
 import com.example.healthcoach.data.TargetAdjustmentReason
 import com.example.healthcoach.data.Tokens

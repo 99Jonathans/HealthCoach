@@ -31,6 +31,9 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.healthcoach.MainViewModel
 import com.example.healthcoach.R
+import com.example.healthcoach.lookupIngredient
+import com.example.healthcoach.saveDish
+import com.example.healthcoach.updateDish
 import com.example.healthcoach.data.CustomFood
 import com.example.healthcoach.data.Dish
 import com.example.healthcoach.data.Food

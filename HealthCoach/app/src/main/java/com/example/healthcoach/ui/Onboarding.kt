@@ -24,6 +24,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.healthcoach.BuildConfig
 import com.example.healthcoach.MainViewModel
 import com.example.healthcoach.R
+import com.example.healthcoach.saveTargets
 import com.example.healthcoach.sync.HealthConnectSource
 
 /** First-run flow: what the app does, Health Connect, AI key status, profile, targets and water goal. */

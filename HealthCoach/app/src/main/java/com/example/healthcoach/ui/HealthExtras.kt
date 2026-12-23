@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.healthcoach.MainViewModel
 import com.example.healthcoach.R
+import com.example.healthcoach.saveTargets
 import com.example.healthcoach.data.ActivityLevel
 import com.example.healthcoach.data.EnergyGoal
 import com.example.healthcoach.data.EnergyInput

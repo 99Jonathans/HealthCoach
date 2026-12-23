@@ -33,6 +33,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.health.connect.client.PermissionController
 import com.example.healthcoach.MainViewModel
 import com.example.healthcoach.R
+import com.example.healthcoach.saveWeightGoal
 import com.example.healthcoach.data.BmiCategory
 import com.example.healthcoach.data.Daily
 import com.example.healthcoach.data.HcExport

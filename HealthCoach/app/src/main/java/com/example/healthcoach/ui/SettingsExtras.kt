@@ -33,6 +33,8 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.healthcoach.MainViewModel
 import com.example.healthcoach.R
+import com.example.healthcoach.clearAiActionLog
+import com.example.healthcoach.undoLastAiAction
 import com.example.healthcoach.data.AppDb
 import com.example.healthcoach.data.CachedProduct
 import com.example.healthcoach.data.HcExport

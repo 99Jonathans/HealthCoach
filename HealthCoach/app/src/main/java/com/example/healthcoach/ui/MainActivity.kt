@@ -45,6 +45,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.healthcoach.MainViewModel
 import com.example.healthcoach.R
+import com.example.healthcoach.askCoach
+import com.example.healthcoach.closePlan
+import com.example.healthcoach.openPlan
+import com.example.healthcoach.setCoachContext
 import com.example.healthcoach.notify.RestTimer
 import kotlinx.coroutines.flow.collectLatest
 

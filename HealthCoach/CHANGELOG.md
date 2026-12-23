@@ -15,7 +15,7 @@
 ### Tests & docs
 - 402 unit tests per variant (Debug + Release), 62 classes, 0 failures/skipped. New: `MigrationSchemaTest` (14), `StringParityTest` (1), `MainViewModelWiringTest` (6); extended: `AutoBackupTest` (8), `CoachV2Test` (15), `CoachTagsTest` (`confirmSensitive`), `WorkoutSetsTest` (8). Reviewed with fresh eyes before commit: fixed routine free-text loss, truly atomic local backup replacement, encryption of migrated legacy JSON backups, stale briefing/plan-week rollover, and tab test selectors; added regression tests for each.
 - On-device smoke tests expanded to 5 tests in 4 classes: `MainActivitySmokeTest` (first-run onboarding + onboarded tabs), `PendingFoodCardTest` (pending-food card confirm saves the item), `LiveWorkoutSaveTest` (live workout saves the workout and structured set), plus `HealthDaoSmokeTest`. `:app:assembleDebugAndroidTest` is green; instrumented tests were not executed here (no emulator/device).
-- README, PROJECT_STATE and this changelog updated; optional split of `MainViewModel.kt`/`Coach.kt` was not started.
+- README, PROJECT_STATE and this changelog updated; the optional split of `MainViewModel.kt`/`Coach.kt` into extension files without behavior change followed in a separate change (402 tests per variant remain green).
 
 ## Unreleased — Upgrade pass 2 (structured sets, self-healing, app review)
 

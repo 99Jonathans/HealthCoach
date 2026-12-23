@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.example.healthcoach.ai.Coach
+import com.example.healthcoach.ai.applyActions
 import com.example.healthcoach.data.AiSettings
 import com.example.healthcoach.data.AppDb
 import com.example.healthcoach.data.FoodLookup

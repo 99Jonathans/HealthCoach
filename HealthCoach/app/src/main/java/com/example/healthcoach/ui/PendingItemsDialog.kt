@@ -23,6 +23,11 @@ import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.healthcoach.MainViewModel
 import com.example.healthcoach.R
+import com.example.healthcoach.confirmPendingItems
+import com.example.healthcoach.dismissPendingItems
+import com.example.healthcoach.pendingItemChoose
+import com.example.healthcoach.pendingItemGrams
+import com.example.healthcoach.pendingItemRemove
 import com.example.healthcoach.data.FoodMatch
 import com.example.healthcoach.data.LOOKUP_SOURCE_CACHE
 import com.example.healthcoach.data.LOOKUP_SOURCE_ESTIMATE

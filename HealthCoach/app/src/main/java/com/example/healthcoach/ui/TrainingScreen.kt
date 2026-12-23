@@ -45,6 +45,15 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.healthcoach.MainViewModel
 import com.example.healthcoach.R
+import com.example.healthcoach.deleteRoutine
+import com.example.healthcoach.deleteWorkout
+import com.example.healthcoach.duplicateRoutine
+import com.example.healthcoach.logWorkout
+import com.example.healthcoach.restoreRoutine
+import com.example.healthcoach.restoreWorkout
+import com.example.healthcoach.saveRoutine
+import com.example.healthcoach.updateRoutine
+import com.example.healthcoach.updateWorkout
 import com.example.healthcoach.data.ExerciseHistory
 import com.example.healthcoach.data.ExerciseStats
 import com.example.healthcoach.data.ParsedWorkout

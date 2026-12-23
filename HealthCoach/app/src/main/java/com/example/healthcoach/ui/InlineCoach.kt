@@ -49,6 +49,12 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.healthcoach.MainViewModel
 import com.example.healthcoach.R
+import com.example.healthcoach.deleteMessage
+import com.example.healthcoach.regenerate
+import com.example.healthcoach.retry
+import com.example.healthcoach.send
+import com.example.healthcoach.setCoachContext
+import com.example.healthcoach.stopReply
 import com.example.healthcoach.ai.Attachments
 import com.example.healthcoach.data.Chat
 import com.example.healthcoach.data.FileUtil
