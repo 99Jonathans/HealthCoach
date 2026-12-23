@@ -367,19 +367,20 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         refreshConnections()
     }
 
-    /** Imports a workout CSV; ids derive from date + name, so importing the same file twice only updates. */
-    fun importWorkoutsCsv(uri: Uri) = viewModelScope.launch {
-        val res = try {
-            withContext(Dispatchers.IO) { CsvImporter.parse(ctx.contentResolver, uri, ctx) }
+    /** Imports a workout or food CSV. The header row decides food vs. workout, and stable ids make re-imports safe. */
+    fun importWorkoutsCsv(uri: Uri) = importCsvFile(uri, R.string.data_csv_import_failed)
+
+    /** Imports food entries from a CSV (Cronometer "Daily Nutrition", own export, other apps) with stable ids. */
+    fun importFoodCsv(uri: Uri) = importCsvFile(uri, R.string.data_food_csv_import_failed)
+
+    /** Both CSV buttons accept both formats; [CsvImport] picks the right table by the header row. */
+    private fun importCsvFile(uri: Uri, failedRes: Int) = viewModelScope.launch {
+        val msg = try {
+            withContext(Dispatchers.IO) { CsvImport.importUri(ctx, uri).message }
         } catch (e: Exception) {
-            messages.tryEmit(ctx.getString(R.string.data_csv_import_failed, e.message?.take(100).orEmpty()))
-            return@launch
+            ctx.getString(failedRes, e.message?.take(100).orEmpty())
         }
-        if (res.workouts.isEmpty()) { messages.tryEmit(res.note); return@launch }
-        val existing = dao.csvWorkoutIds().toSet()
-        val added = res.workouts.count { it.id !in existing }
-        Repo.saveWorkouts(ctx, res.workouts)
-        messages.tryEmit(ctx.getString(R.string.data_csv_import_result, added, res.workouts.size - added, res.skipped))
+        messages.tryEmit(msg)
     }
 
     /** Imports workouts shared from LiftOff (or any app) as text / JSON / CSV. */
@@ -396,17 +397,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun importSharedUri(uri: Uri) = viewModelScope.launch {
         val msg = try {
             withContext(Dispatchers.IO) {
-                val text = ctx.contentResolver.openInputStream(uri)?.use { ins ->
-                    val out = java.io.ByteArrayOutputStream()
-                    val buf = ByteArray(16 * 1024)
-                    while (true) {
-                        val n = ins.read(buf)
-                        if (n <= 0) break
-                        if (out.size() + n > 4 * 1024 * 1024) error(ctx.getString(R.string.data_file_unreadable))
-                        out.write(buf, 0, n)
-                    }
-                    out.toString("UTF-8")
-                } ?: error(ctx.getString(R.string.data_could_not_open_shared_file))
+                // Encoding-aware read (UTF-8/UTF-16/Windows-1252), so shared CSV files from Excel keep their umlauts.
+                val text = CsvText.read(ctx.contentResolver, uri, 4 * 1024 * 1024)
+                    ?: error(ctx.getString(R.string.data_could_not_open_shared_file))
                 SharedImport.importInto(ctx, text)
             }
         } catch (e: Exception) {

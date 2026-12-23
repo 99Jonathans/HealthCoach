@@ -196,4 +196,6 @@
     <string name="a11y_chart_steps">Steps trend</string>
     <string name="a11y_chart_hr">Heart rate trend</string>
     <string name="a11y_chart_training">Training per week</string>
+    <string name="a11y_sleep_stages">Sleep stages</string>
+    <string name="a11y_chart_macros">Protein, carbs and fat per day</string>
 </resources>

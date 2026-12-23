@@ -96,7 +96,7 @@ private fun VitalCell(
         Text(label, color = Muted, fontSize = 11.sp, maxLines = 1)
         Text(value, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
         if (date != null) Text(date, color = Muted, fontSize = 9.5.sp, maxLines = 1)
-        if (trend.size >= 2) Sparkline(trend, color, height = 28.dp)
+        if (trend.size >= 2) Sparkline(trend, color, height = 28.dp, contentDescription = "$label $value")
     }
 }
 
@@ -453,7 +453,10 @@ fun HealthScreen(vm: MainViewModel, onAskCoach: () -> Unit, onOpenSettings: () -
                         }
                         var sleepSel by remember(lastSleep.date) { mutableStateOf<Int?>(null) }
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                            Donut(slices, Modifier.size(130.dp), selected = sleepSel, onSelect = { sleepSel = it }) {
+                            Donut(
+                                slices, Modifier.size(130.dp), selected = sleepSel, onSelect = { sleepSel = it },
+                                contentDescription = stringResource(R.string.a11y_sleep_stages)
+                            ) {
                                 val selSlice = sleepSel?.let { slices.getOrNull(it) }
                                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                     Text(hm(selSlice?.minutes ?: lastSleep.sleepMin), fontSize = 18.sp, fontWeight = FontWeight.Bold)

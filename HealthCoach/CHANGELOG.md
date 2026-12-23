@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased — CSV import for food & workouts, share text, UX polish
+
+### CSV import (food and workouts)
+- **Food CSV import:** new `FoodCsvImporter` reads Cronometer "Export Daily Nutrition" (`Date, Group, Energy (kcal), Net Carbs (g), Carbs (g), Fiber (g), Sugars (g), Fat (g), Protein (g), Sodium (mg), Completed`), the app's own food CSV export and tables from other food apps (English/German headers, comma/semicolon/tab, header row within the first 15 lines, sodium in g converted to mg, decimal commas). Cronometer meal rows become one entry per meal ("Cronometer · Breakfast"); "Total" rows are skipped so nothing is counted twice; `Carbs (g)` wins over `Net Carbs (g)`; repeated entries get an occurrence suffix. Stable IDs from date + meal + name make re-importing update the same rows (`HealthDao.upsertFoods`, `Repo.saveFoods`). "Gesättigte Fettsäuren" is not used as total fat, "Added Sugars" is not used as total sugar and "Menge (g)" is imported as grams. Numbers with thousands separators ("1,234", "1,234.5", "1.234,5") are parsed correctly while decimal commas ("12,5", "0,125") stay decimals.
+- **Cronometer `servings.csv` without nutrients:** recognised as a food table and answered with a hint to export "Daily Nutrition"; nothing is written and it never falls through to the workout parser.
+- **One CSV import path (`CsvImport`):** both Settings buttons accept both kinds; the header row decides food vs. workout, so a workout CSV is never written as food and a food CSV never becomes workouts. Workout headers (duration, workout, exercise, reps, repetitions, sets, routine, program) are rejected by the food parser.
+- **Excel encodings (`CsvText`):** UTF-8 (with/without BOM), UTF-16 LE/BE (BOM or NUL-byte pattern) and a Windows-1252 fallback are decoded for both Settings pickers, shared files and the watched folder; files are size-limited (8 MB pickers, 4 MB shares).
+- **Share text fallback:** plain text is imported only when it contains recognised exercise sets ("Bench Press: 80x8"); an ISO or German date line ("2026-12-15", "15.12.2026") picks the workout date, the first non-date/non-set line becomes the name (else the default workout name). Free text without sets returns "no workouts found" and writes nothing; JSON without workout objects no longer falls back to plain text. A name line with a date/time ("Push day 15.12.2026 18:30") keeps "Push day"; shared CSV files with a short preamble line before the header are detected too. Shared file URIs are decoded with `CsvText` too.
+- **Settings:** CSV card titled "CSV IMPORT" with a second button "Import Food (CSV)"; both notes explain that both buttons detect the format automatically.
+- **Accessibility & widget:** `Sparkline`, `Donut`, `StackedBar` and `StackedMacroChart` take content descriptions and use them for sleep stages, the macro chart and vitals cells; the home-screen widget follows the system light/dark theme via `values`/`values-night` colors.
+
+### Tests & docs
+- 439 unit tests per variant (Debug + Release), 66 classes, 0 failures/skipped. New: `FoodCsvImporterTest` (13), `SharedImportTest` (13), `CsvTextTest` (5), `CsvImportTest` (5); extended: `CsvImporterTest` (8).
+- README (CSV import & share text section, real-device checklist item 7b), PROJECT_STATE and this changelog updated. Device-only checks (widget light/dark rendering, TalkBack, real Cronometer/LiftOff exports) are not runnable in the build VM.
+
 ## Unreleased — Upgrade pass 3 (schema validation, smoke tests, confirmation gate, set editor)
 
 ### Reliability & safety

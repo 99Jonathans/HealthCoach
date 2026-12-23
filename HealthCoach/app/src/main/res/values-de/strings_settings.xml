@@ -35,9 +35,11 @@
     <string name="set_hours">%1$d Std.</string>
     <string name="set_from">Von</string>
     <string name="set_until">Bis</string>
-    <string name="set_csv_title">Workouts (LiftOff-CSV)</string>
-    <string name="set_csv_note">Exportiere deine Workouts aus LiftOff als CSV und importiere die Datei hier. Spalten (Datum, Name, Dauer, Beschreibung) werden automatisch erkannt; Exporte pro Satz werden zusammengefasst. Ein erneuter Import ist sicher und zeigt hinzugefügte / aktualisierte / übersprungene Einträge.</string>
+    <string name="set_csv_title">CSV-IMPORT</string>
+    <string name="set_csv_note">Importiere eine CSV-Datei: Workouts aus LiftOff oder jeder App sowie Essen aus Cronometer (Export „Daily Nutrition“) oder jeder App mit Essensprotokoll. Spalten werden automatisch erkannt; Exporte pro Satz werden zusammengefasst. Beide Buttons erkennen den Dateityp, also funktioniert jeder Button für Workouts und Essen. Ein erneuter Import ist sicher und zeigt hinzugefügte / aktualisierte / übersprungene Einträge.</string>
     <string name="set_csv_button">Workouts importieren (CSV)</string>
+    <string name="set_food_csv_note">Importiere Essenseinträge aus Cronometer (Export „Daily Nutrition“ als CSV) oder jeder App mit CSV-Essensprotokoll. Datum, Mahlzeit, Lebensmittel, Kalorien und Makros werden automatisch erkannt. Ein erneuter Import aktualisiert dieselben Einträge statt Duplikate anzulegen.</string>
+    <string name="set_food_csv_button">Essen importieren (CSV)</string>
     <string name="set_liftoff_title">LIFTOFF-INTEGRATION</string>
     <string name="set_liftoff_note">LiftOff hat keine öffentliche API und keine Health-Connect-Unterstützung. Drei Wege, Workouts zu importieren: teile einen Text-/JSON-/CSV-Export mit Health Coach, importiere automatisch aus einem überwachten Ordner oder importiere oben eine CSV-Datei. Strava-Sync ist in diesem Build nicht aktiviert.</string>
     <string name="set_choose_folder">Überwachten Ordner wählen (z. B. Downloads/LiftOff)</string>

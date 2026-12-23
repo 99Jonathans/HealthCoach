@@ -73,6 +73,9 @@ fun SettingsScreen(vm: MainViewModel) {
     val csvPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) vm.importWorkoutsCsv(uri)
     }
+    val foodCsvPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) vm.importFoodCsv(uri)
+    }
 
     val ctx = LocalContext.current
     var batteryOk by remember { mutableStateOf(batteryOptimizationIgnored(ctx)) }
@@ -160,6 +163,21 @@ fun SettingsScreen(vm: MainViewModel) {
                         },
                         Modifier.fillMaxWidth()
                     ) { Text(stringResource(R.string.set_csv_button)) }
+                    Text(
+                        stringResource(R.string.set_food_csv_note),
+                        color = Muted, fontSize = 12.sp
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            foodCsvPicker.launch(
+                                arrayOf(
+                                    "text/csv", "text/comma-separated-values", "application/csv",
+                                    "application/vnd.ms-excel", "text/plain", "application/octet-stream"
+                                )
+                            )
+                        },
+                        Modifier.fillMaxWidth()
+                    ) { Text(stringResource(R.string.set_food_csv_button)) }
                 }
             }
         }

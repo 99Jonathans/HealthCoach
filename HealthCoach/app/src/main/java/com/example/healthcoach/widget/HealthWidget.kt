@@ -118,9 +118,10 @@ private fun WidgetContent(
     s: Snap, ring: Bitmap, kcalLine: String, targetLine: String, plannedLine: String?, proteinLine: String, logFoodLabel: String,
     addWaterLabel: String, usualLine: String?, usualBtn: String, waterLine: String
 ) {
-    val text = ColorProvider(Color(0xFFEEF2F6))
-    val muted = ColorProvider(Color(0xFF8C97A8))
-    Column(GlanceModifier.fillMaxSize().background(ColorProvider(Color(0xFF11161D))).padding(14.dp).cornerRadius(22.dp)) {
+    // Colors come from resources so the widget follows the system light/dark theme (values vs. values-night).
+    val text = ColorProvider(R.color.widget_text)
+    val muted = ColorProvider(R.color.widget_muted)
+    Column(GlanceModifier.fillMaxSize().background(ColorProvider(R.color.widget_bg)).padding(14.dp).cornerRadius(22.dp)) {
         Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Image(ImageProvider(ring), null, GlanceModifier.size(72.dp))
             Spacer(GlanceModifier.width(12.dp))
@@ -133,7 +134,7 @@ private fun WidgetContent(
                 if (plannedLine != null) {
                     Text(
                         plannedLine,
-                        style = TextStyle(color = ColorProvider(Color(0xFFE8C57A)), fontSize = 10.sp)
+                        style = TextStyle(color = ColorProvider(R.color.widget_planned), fontSize = 10.sp)
                     )
                 }
                 Spacer(GlanceModifier.height(6.dp))
@@ -151,7 +152,7 @@ private fun WidgetContent(
                     Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Text(usualLine, modifier = GlanceModifier.defaultWeight(), style = TextStyle(color = muted, fontSize = 11.sp), maxLines = 1)
                         Box(
-                            GlanceModifier.background(ColorProvider(Color(0xFF2A3442))).cornerRadius(12.dp)
+                            GlanceModifier.background(ColorProvider(R.color.widget_chip)).cornerRadius(12.dp)
                                 .padding(horizontal = 10.dp, vertical = 6.dp).clickable(actionRunCallback<LogUsualAction>())
                         ) { Text(usualBtn, style = TextStyle(color = text, fontSize = 11.sp, fontWeight = FontWeight.Bold)) }
                     }

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Glance widget palette in dark mode (matches the app's Ink & Jade dark theme). -->
+    <color name="widget_bg">#11161D</color>
+    <color name="widget_text">#EEF2F6</color>
+    <color name="widget_muted">#8C97A8</color>
+    <color name="widget_chip">#2A3442</color>
+    <color name="widget_planned">#E8C57A</color>
+</resources>

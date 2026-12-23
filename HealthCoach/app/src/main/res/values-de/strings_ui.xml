@@ -196,4 +196,6 @@
     <string name="a11y_chart_steps">Schritte-Verlauf</string>
     <string name="a11y_chart_hr">Herzfrequenz-Verlauf</string>
     <string name="a11y_chart_training">Training pro Woche</string>
+    <string name="a11y_sleep_stages">Schlafphasen</string>
+    <string name="a11y_chart_macros">Eiweiß, Kohlenhydrate und Fett pro Tag</string>
 </resources>

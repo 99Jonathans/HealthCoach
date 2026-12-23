@@ -110,7 +110,8 @@ fun NutritionStatsDialog(food: List<Food>, water: List<WaterEntry>, targets: Tar
                         fat = dayLabels.map { d -> daySum(d) { it.fat } },
                         labels = dayLabels.map { it.format(longFmt) },
                         axisLabels = dayLabels.map { it.format(shortFmt) },
-                        height = 110.dp
+                        height = 110.dp,
+                        contentDescription = stringResource(R.string.a11y_chart_macros)
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                         NutStat(stringResource(R.string.nut_stats_logged), "${s.loggedDays} / ${s.days}", modifier = Modifier.weight(1f))

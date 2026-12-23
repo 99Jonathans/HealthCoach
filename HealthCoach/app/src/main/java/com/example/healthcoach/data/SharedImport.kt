@@ -120,16 +120,65 @@ object SharedImport {
         }
     }
 
-    private fun plainText(text: String, defaultName: String = "Workout"): Workout {
-        val date = LocalDate.now()
-        val zone = ZoneId.systemDefault()
-        val first = text.lines().map { it.trim() }.firstOrNull { it.isNotEmpty() } ?: defaultName
-        val start = System.currentTimeMillis()
+    private val TEXT_DATE = Regex("""\b(\d{4})-(\d{1,2})-(\d{1,2})\b|\b(\d{1,2})\.(\d{1,2})\.(\d{4})\b""")
+    private val TEXT_TIME = Regex("""\b\d{1,2}:\d{2}(?::\d{2})?\b""")
+
+    /** First valid date in shared plain text (ISO "2026-12-15" or "15.12.2026"), if any. */
+    private fun dateFromText(text: String): LocalDate? {
+        for (m in TEXT_DATE.findAll(text)) {
+            val g = m.groupValues
+            val d = if (g[1].isNotEmpty()) runCatching { LocalDate.of(g[1].toInt(), g[2].toInt(), g[3].toInt()) }.getOrNull()
+            else runCatching { LocalDate.of(g[6].toInt(), g[5].toInt(), g[4].toInt()) }.getOrNull()
+            if (d != null && d.year in 2000..2100) return d
+        }
+        return null
+    }
+
+    /** Plain-text share fallback: only text with recognised exercise sets ("Bench Press: 80x8") becomes a workout. */
+    private fun workoutFromText(text: String, defaultName: String): Workout? {
+        val trimmed = text.trim()
+        if (trimmed.isEmpty() || parseWorkout(trimmed).exercises.isEmpty()) return null
+        val date = dateFromText(trimmed) ?: LocalDate.now()
+        val lines = trimmed.lines().map { it.trim() }.filter { it.isNotEmpty() }
+        // The workout name is the first line that is not an exercise set; dates/times inside it are dropped
+        // ("Push day 15.12.2026 18:30" -> "Push day"), and pure date/time lines leave nothing to use.
+        val nameLine = lines.asSequence()
+            .map { it.replace(TEXT_DATE, " ").replace(TEXT_TIME, " ").trim(' ', ',', ';', '-', '|', '\u00B7') }
+            .firstOrNull { it.isNotEmpty() && parseWorkout(it).exercises.isEmpty() }
+            ?.take(60) ?: defaultName
+        val start = if (date == LocalDate.now()) System.currentTimeMillis()
+        else date.atTime(12, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
         return Workout(
-            id = stableId("text|${text.trim().take(500)}"), date = date.toString(), startTs = start,
-            name = first.take(60), type = "WeightTraining", durationMin = 0, distanceKm = 0.0, kcal = 0.0,
-            avgHr = 0.0, description = text.trim().take(2000), source = "liftoff"
+            id = stableId("text|${trimmed.take(500)}"), date = date.toString(), startTs = start,
+            name = nameLine.take(60), type = "WeightTraining", durationMin = 0, distanceKm = 0.0, kcal = 0.0,
+            avgHr = 0.0, description = trimmed.take(2000), source = "liftoff"
         )
+    }
+
+    private fun looksLikeCsv(raw: String): Boolean {
+        val lines = raw.lines().filter { it.isNotBlank() }.take(20)
+        if (lines.size < 2) return false
+        val headerWords = listOf(
+            "date", "datum", "day", "exercise", "workout", "food", "meal", "kcal", "calorie", "energy", "protein", "carbs", "group"
+        )
+        val dateRx = Regex("\\d{1,4}[-./]\\d{1,2}[-./]\\d{1,4}")
+        // The header row may follow a short preamble (e.g. "Export from Cronometer"), as in the CSV importers.
+        for (i in 0 until minOf(lines.size - 1, 15)) {
+            val line = lines[i]
+            val delim = listOf(',', ';', '\t').maxByOrNull { d -> line.count { it == d } } ?: continue
+            if (line.count { it == delim } < 2) continue
+            val lower = line.lowercase()
+            if (headerWords.any { lower.contains(it) } || dateRx.containsMatchIn(lines[i + 1])) return true
+        }
+        return false
+    }
+
+    private suspend fun saveWorkouts(dao: HealthDao, ctx: Context, workouts: List<Workout>): ImportSummary {
+        val existing = dao.allWorkoutsList().map { it.id }.toSet()
+        val added = workouts.count { it.id !in existing }
+        Repo.saveWorkouts(ctx, workouts)
+        val updated = workouts.size - added
+        return ImportSummary(added, updated, ctx.getString(R.string.data_liftoff_import, added, updated))
     }
 
     /** Result of one shared-file import, with counts so callers do not depend on the message text. */
@@ -142,26 +191,30 @@ object SharedImport {
         val raw = text.trim()
         if (raw.isEmpty()) return ImportSummary(0, 0, ctx.getString(R.string.data_nothing_to_import))
         val dao = AppDb.get(ctx).dao()
-        val workouts: List<Workout> = when {
-            raw.startsWith("{") || raw.startsWith("[") -> fromJson(raw)
-            else -> {
-                val lines = raw.lines().filter { it.isNotBlank() }
-                val delim = listOf(',', ';', '\t').maxByOrNull { d -> lines.firstOrNull().orEmpty().count { it == d } } ?: ','
-                val looksCsv = lines.size >= 2 && lines.first().count { it == delim } >= 2 &&
-                    (lines.first().lowercase().contains("date") || lines.first().lowercase().contains("datum") ||
-                        lines.first().lowercase().contains("exercise") || lines.first().lowercase().contains("workout") ||
-                        Regex("\\d{1,4}[-./]\\d{1,2}[-./]\\d{1,4}").containsMatchIn(lines[1]))
-                val csv = if (looksCsv) CsvImporter.parseText(raw, ctx) else null
-                if (csv != null && csv.workouts.isNotEmpty()) csv.workouts
-                else listOf(plainText(raw, ctx.getString(R.string.data_default_workout_name)))
+        if (raw.startsWith("{") || raw.startsWith("[")) {
+            val workouts = fromJson(raw)
+            if (workouts.isEmpty()) return ImportSummary(0, 0, ctx.getString(R.string.data_share_no_workouts))
+            return saveWorkouts(dao, ctx, workouts)
+        }
+        if (looksLikeCsv(raw)) {
+            // The router detects food tables (Cronometer, own export) first, then workout exports by their headers.
+            return when (val p = CsvImport.parse(ctx, raw)) {
+                is CsvImport.Parsed.Foods -> {
+                    val existing = dao.allFood().map { it.id }.toSet()
+                    val added = p.result.foods.count { it.id !in existing }
+                    Repo.saveFoods(ctx, p.result.foods)
+                    val updated = p.result.foods.size - added
+                    ImportSummary(added, updated, ctx.getString(R.string.data_food_import_summary, added, updated))
+                }
+                is CsvImport.Parsed.Workouts -> saveWorkouts(dao, ctx, p.result.workouts)
+                // A recognised food table without usable rows (e.g. Cronometer servings.csv without nutrients)
+                // or an unknown table returns its explanation instead of importing something wrong.
+                is CsvImport.Parsed.None -> ImportSummary(0, 0, p.note)
             }
         }
-        if (workouts.isEmpty()) return ImportSummary(0, 0, ctx.getString(R.string.data_share_no_workouts))
-        val existing = dao.allWorkoutsList().map { it.id }.toSet()
-        val added = workouts.count { it.id !in existing }
-        Repo.saveWorkouts(ctx, workouts)
-        val updated = workouts.size - added
-        return ImportSummary(added, updated, ctx.getString(R.string.data_liftoff_import, added, updated))
+        val workout = workoutFromText(raw, ctx.getString(R.string.data_default_workout_name))
+            ?: return ImportSummary(0, 0, ctx.getString(R.string.data_share_no_workouts))
+        return saveWorkouts(dao, ctx, listOf(workout))
     }
 }
 
@@ -229,7 +282,8 @@ object WatchFolder {
             if (!(lower.endsWith(".csv") || lower.endsWith(".json") || lower.endsWith(".txt"))) continue
             val key = "${docUri}:$modified"
             if (key in seen) continue
-            val text = runCatching { cr.openInputStream(docUri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } }.getOrNull()
+            // Encoding-aware (UTF-8/UTF-16/Windows-1252) and size-limited like the manual CSV import.
+            val text = CsvText.read(cr, docUri, 4 * 1024 * 1024)
             if (text.isNullOrBlank()) continue
             val res = runCatching { SharedImport.importSummary(ctx, text) }.getOrNull() ?: continue
             if (res.added > 0 || res.updated > 0) imported++

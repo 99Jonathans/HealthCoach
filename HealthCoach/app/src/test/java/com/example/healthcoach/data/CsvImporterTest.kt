@@ -97,6 +97,16 @@ class CsvImporterTest {
     }
 
     @Test
+    fun numbersHandleThousandsSeparatorsAndDecimalCommas() {
+        assertEquals(12.5, CsvImporter.num("12,5"), 0.0)
+        assertEquals(0.125, CsvImporter.num("0,125"), 0.0)
+        assertEquals(1234.0, CsvImporter.num("1,234"), 0.0)
+        assertEquals(1234.5, CsvImporter.num("1,234.5 kcal"), 0.0)
+        assertEquals(1234.5, CsvImporter.num("1.234,5 g"), 0.0)
+        assertEquals(0.0, CsvImporter.num("\u2014"), 0.0)
+    }
+
+    @Test
     fun emptyAndNonDateFilesReturnEmptyResultWithNote() {
         val empty = CsvImporter.parseText("", ctx)
         assertTrue(empty.workouts.isEmpty())

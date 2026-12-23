@@ -323,6 +323,13 @@ object Repo {
         workouts.forEach { w -> setWorkoutSets(dao, w, null) }
     }
 
+    /** Writes imported food entries (CSV, shared files). Health Connect export stays explicit, as for workouts. */
+    suspend fun saveFoods(ctx: Context, foods: List<Food>) {
+        if (foods.isEmpty()) return
+        AppDb.get(ctx).dao().upsertFoods(foods)
+        refreshWidget(ctx)
+    }
+
     /**
      * Saves confirmed AI food items. Items that share a non-blank [FoodMatch.dishKey] become one dish
      * ([Dish] row plus ingredient rows with `dishId`). Every confirmed product is remembered for later lookups.

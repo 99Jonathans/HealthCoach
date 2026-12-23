@@ -57,6 +57,23 @@
     <string name="data_recipes_imported">Rezepte importiert: %1$d Speisen, %2$d Vorlagen, %3$d übersprungen</string>
     <string name="data_workouts_csv_exported">Trainings exportiert (%1$d Einträge)</string>
 
+    <!-- FoodCsvImporter -->
+    <string name="data_food_csv_could_not_open">Food-CSV-Import: Datei konnte nicht geöffnet werden</string>
+    <string name="data_food_csv_empty">Food-CSV-Import: Die Datei ist leer</string>
+    <string name="data_food_csv_no_header">Food-CSV-Import: keine Lebensmitteltabelle gefunden (Datum- und Lebensmittelspalten nötig)</string>
+    <string name="data_food_csv_no_data_rows">Food-CSV-Import: keine Datenzeilen gefunden</string>
+    <string name="data_food_csv_no_nutrition">Food-CSV: Keine Kalorien oder Makros gefunden. Nutze in Cronometer „Export Daily Nutrition“.</string>
+    <string name="data_food_csv_bad_date_format">Food-CSV-Import: Datumsformat nicht erkannt</string>
+    <string name="data_food_csv_no_valid_rows">Food-CSV-Import: keine gültigen Zeilen gefunden</string>
+    <string name="data_food_csv_result">Food-CSV-Import: %1$d Einträge</string>
+    <string name="data_food_csv_result_skipped">, %1$d unlesbare Zeilen übersprungen</string>
+    <string name="data_food_csv_result_columns"> · Datum=%1$s Speise=%2$s kcal=%3$s</string>
+    <string name="data_food_csv_group_name">Cronometer · %1$s</string>
+    <string name="data_food_csv_cronometer_total">Cronometer Tagessumme</string>
+    <string name="data_food_csv_import_failed">Food-CSV-Import fehlgeschlagen: %1$s</string>
+    <string name="data_food_csv_import_result">Food-CSV-Import: %1$d neu, %2$d aktualisiert, %3$d übersprungen</string>
+    <string name="data_food_import_summary">Import Lebensmittel: %1$d neu, %2$d aktualisiert</string>
+
     <!-- SharedImport / WatchFolder -->
     <string name="data_nothing_to_import">Nichts zu importieren</string>
     <string name="data_share_no_workouts">Import über Teilen: keine Trainings gefunden</string>

@@ -29,12 +29,12 @@ object CsvImporter {
     private val Q_D = TemporalQuery<LocalDate> { LocalDate.from(it) }
 
     // Tried in order; the first one that parses (almost) every value wins, so d/M vs M/d is decided by the data.
-    private val DATE_FORMATS: List<DateTimeFormatter> = listOf(
+    internal val DATE_FORMATS: List<DateTimeFormatter> = listOf(
         "uuuu-M-d", "uuuu/M/d", "d.M.uuuu", "d/M/uuuu", "M/d/uuuu", "d-M-uuuu",
         "d MMM uuuu", "d MMMM uuuu", "MMM d, uuuu", "MMMM d, uuuu", "MMM d uuuu"
     ).map { DateTimeFormatter.ofPattern("$it[ H:mm[:ss]]", Locale.ENGLISH).withResolverStyle(ResolverStyle.STRICT) }
 
-    private fun cleanDate(raw: String): String {
+    internal fun cleanDate(raw: String): String {
         var s = raw.trim().trim('"')
         if (s.contains(':')) {
             s = s.replace(Regex("(?<=\\d)T(?=\\d)"), " ")
@@ -44,12 +44,12 @@ object CsvImporter {
         return s
     }
 
-    private fun parseDt(f: DateTimeFormatter, raw: String): LocalDateTime? = try {
+    internal fun parseDt(f: DateTimeFormatter, raw: String): LocalDateTime? = try {
         val t = f.parseBest(cleanDate(raw), Q_DT, Q_D)
         if (t is LocalDateTime) t else (t as LocalDate).atTime(12, 0)
     } catch (e: Exception) { null }
 
-    private fun parseCsv(text: String, delim: Char): List<List<String>> {
+    internal fun parseCsv(text: String, delim: Char): List<List<String>> {
         val rows = ArrayList<List<String>>()
         var row = ArrayList<String>()
         val sb = StringBuilder()
@@ -74,7 +74,19 @@ object CsvImporter {
         return rows.filter { r -> r.any { it.isNotBlank() } }
     }
 
-    private fun num(s: String?): Double = s?.trim()?.replace(',', '.')?.filter { it.isDigit() || it == '.' || it == '-' }?.toDoubleOrNull() ?: 0.0
+    /**
+     * Reads one number from a CSV cell (units are ignored). "12,5"/"0,125" stay decimal commas, while
+     * "1,234" or "1,234.5" (US thousands) and "1.234,5" (German thousands) are read correctly.
+     */
+    internal fun num(s: String?): Double {
+        val token = Regex("""-?[.,]?\d[\d.,]*""").find(s?.trim().orEmpty())?.value?.trimEnd('.', ',') ?: return 0.0
+        val v = when {
+            Regex("""^-?[1-9]\d{0,2}(,\d{3})+(\.\d+)?$""").matches(token) -> token.replace(",", "")
+            Regex("""^-?[1-9]\d{0,2}(\.\d{3})+,\d+$""").matches(token) -> token.replace(".", "").replace(',', '.')
+            else -> token.replace(',', '.')
+        }
+        return v.toDoubleOrNull() ?: 0.0
+    }
 
     /** "45", "45 min", "1h 5m", "01:05:00", "1:05", "3600" -> minutes. [hdr] is the normalised header text. */
     private fun minutes(raw: String, hdr: String): Int {
@@ -122,9 +134,7 @@ object CsvImporter {
     }
 
     fun parse(cr: ContentResolver, uri: Uri, ctx: Context): CsvResult {
-        val raw = runCatching {
-            cr.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
-        }.getOrNull() ?: return CsvResult(emptyList(), ctx.getString(R.string.data_csv_could_not_open))
+        val raw = CsvText.read(cr, uri) ?: return CsvResult(emptyList(), ctx.getString(R.string.data_csv_could_not_open))
         return parseText(raw, ctx)
     }
 

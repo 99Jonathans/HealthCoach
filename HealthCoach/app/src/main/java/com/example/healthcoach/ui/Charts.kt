@@ -117,7 +117,10 @@ private fun Modifier.scrubX(key: Any?, n: Int, onPick: (Int) -> Unit): Modifier 
 
 /** Small line-only trend graphic without labels or touch handling (e.g. in a vitals cell). */
 @Composable
-fun Sparkline(values: List<Float?>, color: Color, modifier: Modifier = Modifier, height: Dp = 34.dp) {
+fun Sparkline(
+    values: List<Float?>, color: Color, modifier: Modifier = Modifier, height: Dp = 34.dp,
+    contentDescription: String? = null
+) {
     val nn = values.filterNotNull()
     if (nn.size < 2) return
     val hi = nn.maxOrNull() ?: 0f
@@ -125,7 +128,9 @@ fun Sparkline(values: List<Float?>, color: Color, modifier: Modifier = Modifier,
     val span = (hi - lo).takeIf { it > 0.0001f } ?: 1f
     val reveal = remember(values) { Animatable(0f) }
     LaunchedEffect(values) { reveal.animateTo(1f, tween(600, easing = FastOutSlowInEasing)) }
-    Canvas(modifier.fillMaxWidth().height(height)) {
+    val chartModifier = if (contentDescription.isNullOrBlank()) modifier
+    else modifier.clearAndSetSemantics { this.contentDescription = contentDescription }
+    Canvas(chartModifier.fillMaxWidth().height(height)) {
         val pad = 4.dp.toPx()
         val n = values.size.coerceAtLeast(1)
         fun px(i: Int) = size.width * (i + 0.5f) / n
@@ -392,6 +397,7 @@ fun BarChart(
 fun Donut(
     slices: List<Slice>, modifier: Modifier = Modifier, stroke: Dp = 22.dp,
     selected: Int? = null, onSelect: ((Int?) -> Unit)? = null,
+    contentDescription: String? = null,
     content: @Composable BoxScope.() -> Unit = {}
 ) {
     val reveal = remember(slices) { Animatable(0f) }
@@ -447,8 +453,11 @@ fun Donut(
             }
         }
     }
+    // Describe only the ring itself; the centre text is separate content and stays readable for TalkBack.
+    val chartSem = if (contentDescription.isNullOrBlank()) Modifier
+    else Modifier.clearAndSetSemantics { this.contentDescription = contentDescription }
     Box(modifier, contentAlignment = Alignment.Center) {
-        Canvas(Modifier.fillMaxSize().then(touch)) {
+        Canvas(Modifier.fillMaxSize().then(touch).then(chartSem)) {
             val s = stroke.toPx()
             val d = size.minDimension - s
             val tl = Offset((size.width - d) / 2f, (size.height - d) / 2f)
@@ -474,8 +483,12 @@ fun Donut(
 
 /** Thin stacked bar (e.g. a mini sleep-stage breakdown). */
 @Composable
-fun StackedBar(slices: List<Slice>, modifier: Modifier = Modifier, height: Dp = 10.dp) {
-    Canvas(modifier.fillMaxWidth().height(height).clip(RoundedCornerShape(50))) {
+fun StackedBar(
+    slices: List<Slice>, modifier: Modifier = Modifier, height: Dp = 10.dp, contentDescription: String? = null
+) {
+    val chartModifier = if (contentDescription.isNullOrBlank()) modifier
+    else modifier.clearAndSetSemantics { this.contentDescription = contentDescription }
+    Canvas(chartModifier.fillMaxWidth().height(height).clip(RoundedCornerShape(50))) {
         val total = slices.sumOf { it.minutes }.coerceAtLeast(1L).toFloat()
         var x = 0f
         slices.forEach { sl ->
@@ -493,7 +506,7 @@ fun StackedBar(slices: List<Slice>, modifier: Modifier = Modifier, height: Dp = 
 @Composable
 fun StackedMacroChart(
     protein: List<Int>, carbs: List<Int>, fat: List<Int>, labels: List<String>, axisLabels: List<String>,
-    modifier: Modifier = Modifier, height: Dp = 120.dp
+    modifier: Modifier = Modifier, height: Dp = 120.dp, contentDescription: String? = null
 ) {
     val haptic = LocalHapticFeedback.current
     var sel by remember(protein, carbs, fat) { mutableStateOf<Int?>(null) }
@@ -526,8 +539,10 @@ fun StackedMacroChart(
             Row(Modifier.fillMaxWidth().padding(top = 2.dp), horizontalArrangement = Arrangement.End) {
                 Text(stringResource(R.string.chart_macro_max, rawTotals.maxOrNull() ?: 0), color = Muted, fontSize = 9.sp, maxLines = 1)
             }
+            val chartSem = if (contentDescription.isNullOrBlank()) Modifier
+            else Modifier.clearAndSetSemantics { this.contentDescription = contentDescription }
             Canvas(
-                Modifier.fillMaxWidth().height(height).scrubX(protein to (carbs to fat), n) { i ->
+                Modifier.fillMaxWidth().height(height).then(chartSem).scrubX(protein to (carbs to fat), n) { i ->
                     if (sel != i) {
                         sel = i
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)

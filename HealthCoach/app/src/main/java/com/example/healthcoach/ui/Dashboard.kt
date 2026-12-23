@@ -470,7 +470,7 @@ fun DashboardScreen(vm: MainViewModel, onNavigate: (Int) -> Unit, onOpenSettings
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Text(hm(lastSleep.sleepMin), fontSize = 26.sp, fontWeight = FontWeight.Bold)
                                 Text(scoreLabel(ctx, score), color = scoreColor(score), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                                StackedBar(stageSlices(ctx, lastSleep))
+                                StackedBar(stageSlices(ctx, lastSleep), contentDescription = stringResource(R.string.a11y_sleep_stages))
                             }
                         }
                     }

@@ -15,6 +15,7 @@ interface HealthDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun upsertWorkouts(l: List<Workout>)
     @Insert suspend fun addFood(f: Food): Long
     @Insert suspend fun addFoods(l: List<Food>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun upsertFoods(l: List<Food>)
     @Insert suspend fun addChat(c: Chat): Long
 
     // ---- food ----
