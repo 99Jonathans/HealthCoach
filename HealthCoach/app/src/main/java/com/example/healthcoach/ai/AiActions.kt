@@ -143,9 +143,9 @@ object AiActions {
         val portion = NutritionEstimate.fromPortion(
             grams,
             j.num("estKcal", "kcal", "calories")?.roundToInt() ?: 0,
-            j.num("estProtein", "protein")?.roundToInt() ?: 0,
-            j.num("estCarbs", "carbs", "carbohydrates")?.roundToInt() ?: 0,
-            j.num("estFat", "fat")?.roundToInt() ?: 0
+            j.num("estProtein", "protein", "proteins")?.roundToInt() ?: 0,
+            j.num("estCarbs", "carbs", "carbohydrates", "carbohydrate")?.roundToInt() ?: 0,
+            j.num("estFat", "fat", "fats")?.roundToInt() ?: 0
         )
         return NutritionEstimate.combine(j.declaredPer100(), portion)
     }

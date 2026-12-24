@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased — Quick commands, legacy tag lock-down, duplicate-tag guard
+
+### Coach commands & AI tags
+- **Report quick commands:** "weekly review" / "weekly report" (German: "Wochenrückblick", "Wochenrueckblick", "Wochenbericht", "Wochenreport") and "monthly review" / "monthly report" ("Monatsrückblick", "Monatsrueckblick", "Monatsbericht", "Monatsreport") now call the real report generators (`generateReport`) and store the report as `weekly`/`monthly` instead of sending a chat prompt. Commands ignore case, repeated spaces and trailing `?`/`!`/`.`; a full sentence ("weekly review please") still goes to the coach.
+- **New local quick commands:** "undo" ("undo last", "Rückgängig", "rueckgaengig") reverses the newest undoable AI action; "fast start" ("fasten starten", "fasten beginnen", "start fast") starts intermittent fasting; "fast end" ("fasten beenden", "fasten enden", "end fast") ends the active fast. All run offline with no AI call; starting a fast twice or ending one when no fast is active now shows a short hint instead of doing nothing silently.
+- **Legacy `<food>` locked down:** `Coach.applyActions` no longer resolves or writes `<food>` tags (no lookup, no write, no queue). The tag text is stripped from the reply and a new localized hint `data_coach_legacy_food_ignored` ("Food in the old format was not saved. Please send the message again." / DE) is added. New food must use `<item>` or `<dish>`.
+- **Duplicate tag guard:** `dedupeActionTags(raw)` removes exact duplicate tags (same tag name + same JSON content, key order and whitespace normalized) before any action runs. A repeated `<water>` or `<item>` tag runs once; tags with different content all run (two identical `<water>{"ml":250}</water>` plus one `<water>{"ml":500}</water>` log 750 ml).
+- **Aliases & labels:** `<item>`/`<dish>` ingredients and `AiActions.estimateFromTag` accept `proteins`, `carbohydrates`/`carbohydrate` and `fats` next to the existing macro keys; an unnamed AI dish falls back to the localized `dish_label` instead of "Dish"; `FoodLookup.fromHistory` and `FoodLookup.estimateCandidate` now require an explicit localized source label (no hardcoded "Verlauf"/"Estimate" defaults; `resolve()` passes `lookup_source_history`/`lookup_source_estimate`). A `<dish>` without usable ingredients keeps all top-level dish fields (including `kcal`, macro aliases and per-100 g values) when it falls back to a single product lookup.
+
+### Tests & docs
+- 455 unit tests per variant (Debug + Release), 68 classes, 0 failures/skipped. New: `MainViewModelQuickCommandTest` (5 — weekly review and "Monatsbericht" store sanitized reports via the `Coach.httpCall` seam, "undo" removes the newest AI food action, "fast start"/"fasten ende" toggle the active fast, free text still goes to the coach). Extended: `QuickCommandTest` (5 — report/undo/fasting routes and aliases, punctuation, German water/weight), `CoachTagsTest` (41 — `<food>` lock-down test + 5 duplicate-tag tests; the lookup/confirmation tests now use `<item>`).
+- README, PROJECT_STATE and this changelog updated; no database, backup schema or UI layout changed.
+- Not verifiable in the build VM: real AI replies that still emit the old `<food>` tag, and on-device keyboard/chat input for the new commands.
+
 ## Unreleased — Monthly report prompt (30 days + previous period)
 
 ### AI reports

@@ -118,14 +118,21 @@ fun MainViewModel.saveWeightGoal(kg: Double?) {
 
 // intermittent fasting
 fun MainViewModel.startFast() = viewModelScope.launch {
-    if (dao.activeFastNow() != null) return@launch
+    if (dao.activeFastNow() != null) {
+        messages.tryEmit(ctx.getString(R.string.data_coach_fast_already))
+        return@launch
+    }
     val f = Fast(startTs = System.currentTimeMillis(), goalMin = fastGoalMin.value)
     dao.addFast(f)
     FastReminder.schedule(ctx, f)
     messages.tryEmit(ctx.getString(R.string.data_fast_started))
 }
 fun MainViewModel.endFast() = viewModelScope.launch {
-    val active = dao.activeFastNow() ?: return@launch
+    val active = dao.activeFastNow()
+    if (active == null) {
+        messages.tryEmit(ctx.getString(R.string.data_coach_fast_none))
+        return@launch
+    }
     val now = System.currentTimeMillis()
     dao.endFast(active.id, now)
     FastReminder.cancel(ctx)
@@ -142,7 +149,7 @@ fun MainViewModel.setFastGoal(min: Int) {
 fun MainViewModel.deleteFast(f: Fast) = viewModelScope.launch { dao.deleteFast(f.id) }
 
 // quick commands + AI action undo
-/** Routes simple one-line commands ("250 ml water", "weight 82.5") locally without an AI call. */
+/** Routes simple one-line commands ("250 ml water", "weight 82.5", "weekly review", "undo") locally without an AI call. */
 fun MainViewModel.runQuickCommand(input: String): Boolean {
     val cmd = QuickCommand.parse(input)
     return when (cmd.route) {
@@ -154,6 +161,11 @@ fun MainViewModel.runQuickCommand(input: String): Boolean {
             true
         }
         "weight" -> { addWeight(cmd.kgValue, null); true }
+        "weekly_report" -> { generateReport(monthly = false); true }
+        "monthly_report" -> { generateReport(monthly = true); true }
+        "undo" -> { undoLastAiAction(); true }
+        "fast_start" -> { startFast(); true }
+        "fast_end" -> { endFast(); true }
         "empty" -> true
         else -> false
     }

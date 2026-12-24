@@ -42,7 +42,7 @@ class FoodLookupTest {
         val history = candidate("Bio Joghurt Natur", source = LOOKUP_SOURCE_HISTORY, kcal = 63.0, protein = 4.0, carbs = 5.0, fat = 3.5)
         val offOther = candidate("Joghurt Natur", brand = "Andere Marke", kcal = 60.0)
         val offMigros = candidate("Bio Joghurt Natur 3.5%", brand = "Migros", store = "Migros", kcal = 64.0)
-        val est = FoodLookup.estimateCandidate(q)!!
+        val est = FoodLookup.estimateCandidate(q, "Estimate")!!
         val ranked = FoodLookup.rankCandidates(q, listOf(offOther, est, offMigros, history))
         assertTrue(ranked.first().name.startsWith("Bio Joghurt Natur"))
         assertTrue(ranked.first().source == LOOKUP_SOURCE_HISTORY || ranked.first().source == LOOKUP_SOURCE_OFF)
@@ -56,7 +56,7 @@ class FoodLookupTest {
     @Test
     fun weakProductHitsDoNotReplaceGoodEstimate() {
         val q = LookupQuery("Bio Joghurt Natur", brand = "Migros", grams = 150, estPer100 = Per100Estimate(64.0, 4.0, 4.7, 3.5))
-        val est = FoodLookup.estimateCandidate(q)!!
+        val est = FoodLookup.estimateCandidate(q, "Estimate")!!
         val weakOtherBrand = candidate("Joghurt Natur", brand = "Andere Marke", kcal = 70.0)
         val unrelated = candidate("Vollkornbrot", brand = "Migros", store = "Migros", kcal = 250.0)
         val ranked = FoodLookup.rankCandidates(q, listOf(weakOtherBrand, unrelated, est))
@@ -71,7 +71,7 @@ class FoodLookupTest {
     @Test
     fun onlyWellMatchingProductsReplaceEstimate() {
         val q = LookupQuery("Bio Joghurt Natur", brand = "Migros", grams = 150, estPer100 = Per100Estimate(64.0, 4.0, 4.7, 3.5))
-        val est = FoodLookup.estimateCandidate(q)!!
+        val est = FoodLookup.estimateCandidate(q, "Estimate")!!
         val partial = candidate("Bio Joghurt", brand = "Migros", store = "Migros", kcal = 60.0)
         val otherName = candidate("Bio Joghurt Vanille", brand = "Migros", store = "Migros", kcal = 85.0)
         val wrongBrand = candidate("Bio Joghurt Natur", brand = "Coop", store = "Coop", kcal = 62.0)
@@ -103,7 +103,7 @@ class FoodLookupTest {
     @Test
     fun partialNameWithoutBrandDoesNotDisplaceEstimate() {
         val q = LookupQuery("Joghurt Natur", grams = 150, estPer100 = Per100Estimate(61.0, 3.5, 4.7, 3.3))
-        val est = FoodLookup.estimateCandidate(q)!!
+        val est = FoodLookup.estimateCandidate(q, "Estimate")!!
         val partial = candidate("Joghurt", brand = "Migros", store = "Migros", kcal = 60.0)
         val good = candidate("Bio Joghurt Natur 3.5%", brand = "Migros", store = "Migros", kcal = 63.0)
         assertEquals(LOOKUP_SOURCE_ESTIMATE, FoodLookup.rankCandidates(q, listOf(partial, est)).first().source)
@@ -115,7 +115,7 @@ class FoodLookupTest {
         val spelledOut = LookupQuery("Vollkorn Brot", grams = 80, estPer100 = Per100Estimate(230.0, 8.0, 42.0, 1.5))
         val joined = candidate("Vollkornbrot", brand = "Coop", store = "Coop", kcal = 220.0)
         assertTrue(FoodLookup.isStrongMatch(spelledOut, joined))
-        val est = FoodLookup.estimateCandidate(spelledOut)!!
+        val est = FoodLookup.estimateCandidate(spelledOut, "Estimate")!!
         val ranked = FoodLookup.rankCandidates(spelledOut, listOf(est, joined))
         assertEquals(LOOKUP_SOURCE_OFF, ranked.first().source)
         assertEquals("Vollkornbrot", ranked.first().name)
@@ -179,7 +179,7 @@ class FoodLookupTest {
         assertTrue(FoodLookup.isStrongMatch(LookupQuery("Magerquark", grams = 150), candidate("Naturaplan Magerquark", brand = "Naturaplan", kcal = 62.0)))
         // Weak packaged products stay behind the AI estimate.
         val q = LookupQuery("Apfel", grams = 150, estPer100 = Per100Estimate(52.0, 0.3, 14.0, 0.2))
-        val est = FoodLookup.estimateCandidate(q)!!
+        val est = FoodLookup.estimateCandidate(q, "Estimate")!!
         val ranked = FoodLookup.rankCandidates(q, listOf(est, candidate("Himbeere Apfel", brand = "alpro", kcal = 58.0), candidate("Bio Apfel", brand = "Coop", kcal = 52.0)))
         assertEquals(LOOKUP_SOURCE_OFF, ranked.first().source)
         assertEquals("Bio Apfel", ranked.first().name)
@@ -240,7 +240,7 @@ class FoodLookupTest {
     @Test
     fun estimateIsOnlyReturnedWhenNothingRealExists() {
         val q = LookupQuery("Mystery Bar", grams = 50, estKcal = 200, estProtein = 10, estCarbs = 20, estFat = 8)
-        val ranked = FoodLookup.rankCandidates(q, listOf(FoodLookup.estimateCandidate(q)!!))
+        val ranked = FoodLookup.rankCandidates(q, listOf(FoodLookup.estimateCandidate(q, "Estimate")!!))
         assertEquals(1, ranked.size)
         assertEquals(LOOKUP_SOURCE_ESTIMATE, ranked.first().source)
         assertEquals(400.0, ranked.first().kcal100, 0.01)
@@ -249,14 +249,14 @@ class FoodLookupTest {
     @Test
     fun historyConvertsToPer100g() {
         val f = Food(date = "2026-12-20", text = "Oats", kcal = 150, protein = 5, carbs = 27, fat = 3, grams = 50)
-        val c = FoodLookup.fromHistory(f)!!
+        val c = FoodLookup.fromHistory(f, "History")!!
         assertEquals(300.0, c.kcal100, 0.01)
         assertEquals(10.0, c.protein100, 0.01)
         assertEquals(54.0, c.carbs100, 0.01)
         assertEquals(6.0, c.fat100, 0.01)
         // Unknown weight cannot be scaled -> no candidate.
-        assertNull(FoodLookup.fromHistory(f.copy(grams = 0)))
-        assertNull(FoodLookup.fromHistory(f.copy(planned = true)))
+        assertNull(FoodLookup.fromHistory(f.copy(grams = 0), "History"))
+        assertNull(FoodLookup.fromHistory(f.copy(planned = true), "History"))
     }
 
     @Test
@@ -333,7 +333,7 @@ class FoodLookupTest {
     fun per100EstimateIsUsedAndChecked() {
         // Per-100 g estimate takes priority over legacy portion values and is scaled to the portion.
         val q = LookupQuery("Apfel", grams = 150, estPer100 = Per100Estimate(52.0, 0.3, 14.0, 0.2))
-        val c = FoodLookup.estimateCandidate(q)!!
+        val c = FoodLookup.estimateCandidate(q, "Estimate")!!
         assertEquals(LOOKUP_SOURCE_ESTIMATE, c.source)
         assertEquals(52.0, c.kcal100, 0.01)
         assertEquals(14.0, c.carbs100, 0.01)
@@ -344,14 +344,14 @@ class FoodLookupTest {
         assertEquals(21, scaled.carbs)
         // Broken energy (0 kcal) is repaired from the macros.
         val broken = LookupQuery("Test", grams = 100, estPer100 = Per100Estimate(0.0, 10.0, 20.0, 5.0))
-        val fixed = FoodLookup.estimateCandidate(broken)!!
+        val fixed = FoodLookup.estimateCandidate(broken, "Estimate")!!
         assertEquals(165.0, fixed.kcal100, 0.01)
     }
 
     @Test
     fun withEstimateReplacesValuesAndRescalesToPortion() {
         val q = LookupQuery("Hähnchenbrust", grams = 150, estKcal = 200, estProtein = 20, estCarbs = 0, estFat = 5)
-        val chosen = FoodLookup.estimateCandidate(q)!!
+        val chosen = FoodLookup.estimateCandidate(q, "Estimate")!!
         val m = FoodMatch(query = q, date = "2026-12-20", meal = "dinner", planned = false, chosen = chosen, alternatives = emptyList(), grams = 150, kcal = 0, protein = 0, carbs = 0, fat = 0)
         val refined = FoodLookup.withEstimate(m, Per100Estimate(165.0, 31.0, 0.0, 3.6))
         assertEquals(LOOKUP_SOURCE_ESTIMATE, refined.chosen.source)

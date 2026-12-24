@@ -320,8 +320,8 @@ object FoodLookup {
         return ordered.take(max)
     }
 
-    /** History row -> per-100 g candidate (only when the logged grams are known). */
-    fun fromHistory(f: Food, label: String = "Verlauf"): LookupCandidate? {
+    /** History row -> per-100 g candidate (only when the logged grams are known); [label] is the localized source badge. */
+    fun fromHistory(f: Food, label: String): LookupCandidate? {
         if (f.planned || f.grams <= 0 || f.kcal <= 0) return null
         val k = 100.0 / f.grams
         return LookupCandidate(
@@ -352,8 +352,9 @@ object FoodLookup {
     /**
      * Last-resort candidate from the AI's estimate. Per-100 g values are used directly when present,
      * otherwise the portion values are converted; both are checked and repaired by [NutritionEstimate].
+     * [label] is the localized source badge shown on the confirmation card.
      */
-    fun estimateCandidate(q: LookupQuery, label: String = "Estimate"): LookupCandidate? {
+    fun estimateCandidate(q: LookupQuery, label: String): LookupCandidate? {
         val portion = NutritionEstimate.fromPortion(q.grams, q.estKcal, q.estProtein, q.estCarbs, q.estFat)
         val per = NutritionEstimate.combine(q.estPer100, portion) ?: return null
         return LookupCandidate(

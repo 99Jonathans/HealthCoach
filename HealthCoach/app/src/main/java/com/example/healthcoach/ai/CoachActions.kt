@@ -67,7 +67,9 @@ internal suspend fun Coach.applyActions(
 ): String {
     // Chat mode ("answers only"): never mutate data, just remove any tag syntax the model sent.
     if (!allowActions) return stripTags(raw)
-    var reply = raw
+    // The model sometimes repeats an identical tag in one reply: execute each identical tag once.
+    val cleanedRaw = dedupeActionTags(raw)
+    var reply = cleanedRaw
     val notes = mutableListOf<String>()
     var logFailed = false
     // Audit/undo writes must never fail silently: remember the error and tell the user at the end.
@@ -96,26 +98,26 @@ internal suspend fun Coach.applyActions(
     // Destructive or stopping actions (deletes, clearing done shopping items, ending a fast) never run silently:
     // without confirmSensitive they are held back and returned/queued as pending until the user confirms.
     val pendingSensitive = mutableListOf<PendingAiAction>()
-    var actionRaw = raw
+    var actionRaw = cleanedRaw
     if (!confirmSensitive) {
         fun holdTag(tagText: String, action: PendingAiAction?) {
             if (action == null) return
             pendingSensitive += action
             actionRaw = actionRaw.replace(tagText, "")
         }
-        for (m in delTag.findAll(raw)) {
+        for (m in delTag.findAll(cleanedRaw)) {
             val id = obj(m.groupValues[1])?.get("id").lng()
             if (id != 0L) dao.foodById(id)?.let { old ->
                 holdTag(m.value, PendingAiAction(m.value, ctx.getString(R.string.ai_action_delete_food, old.text)))
             }
         }
-        for (m in delWorkoutTag.findAll(raw)) {
+        for (m in delWorkoutTag.findAll(cleanedRaw)) {
             val id = obj(m.groupValues[1])?.get("id").lng()
             if (id != 0L) dao.workoutById(id)?.let { old ->
                 holdTag(m.value, PendingAiAction(m.value, ctx.getString(R.string.ai_action_delete_workout, old.name)))
             }
         }
-        for (m in favoriteTag.findAll(raw)) {
+        for (m in favoriteTag.findAll(cleanedRaw)) {
             val j = obj(m.groupValues[1]) ?: continue
             if ((j["delete"] as? JsonPrimitive)?.booleanOrNull != true) continue
             val id = j["id"].lng()
@@ -124,34 +126,34 @@ internal suspend fun Coach.applyActions(
                 .firstOrNull { (id != 0L && it.id == id) || (name.isNotBlank() && it.name.equals(name, true)) }
             if (old != null) holdTag(m.value, PendingAiAction(m.value, ctx.getString(R.string.ai_action_delete_favorite, old.name)))
         }
-        for (m in templateTag.findAll(raw)) {
+        for (m in templateTag.findAll(cleanedRaw)) {
             val j = obj(m.groupValues[1]) ?: continue
             if ((j["delete"] as? JsonPrimitive)?.booleanOrNull != true) continue
             val id = j["id"].lng()
             val old = runCatching { dao.allTemplates() }.getOrNull()?.firstOrNull { it.id == id && id != 0L }
             if (old != null) holdTag(m.value, PendingAiAction(m.value, ctx.getString(R.string.ai_action_delete_template, old.name)))
         }
-        for (m in routineTag.findAll(raw)) {
+        for (m in routineTag.findAll(cleanedRaw)) {
             val j = obj(m.groupValues[1]) ?: continue
             if ((j["delete"] as? JsonPrimitive)?.booleanOrNull != true) continue
             val id = j["id"].lng()
             val old = runCatching { dao.allRoutines() }.getOrNull()?.firstOrNull { it.id == id && id != 0L }
             if (old != null) holdTag(m.value, PendingAiAction(m.value, ctx.getString(R.string.ai_action_delete_routine, old.name)))
         }
-        for (m in planTag.findAll(raw)) {
+        for (m in planTag.findAll(cleanedRaw)) {
             val j = obj(m.groupValues[1]) ?: continue
             if ((j["delete"] as? JsonPrimitive)?.booleanOrNull != true) continue
             val id = j["id"].lng()
             val old = runCatching { dao.allPlan() }.getOrNull()?.firstOrNull { it.id == id && id != 0L }
             if (old != null) holdTag(m.value, PendingAiAction(m.value, ctx.getString(R.string.ai_action_delete_plan, old.name)))
         }
-        for (m in shoppingTag.findAll(raw)) {
+        for (m in shoppingTag.findAll(cleanedRaw)) {
             val j = obj(m.groupValues[1]) ?: continue
             if ((j["clear_done"] as? JsonPrimitive)?.booleanOrNull != true) continue
             val done = runCatching { dao.allShopping().count { it.done } }.getOrDefault(0)
             if (done > 0) holdTag(m.value, PendingAiAction(m.value, ctx.getString(R.string.ai_action_clear_shopping, done)))
         }
-        for (m in fastTag.findAll(raw)) {
+        for (m in fastTag.findAll(cleanedRaw)) {
             val j = obj(m.groupValues[1]) ?: continue
             if (j["action"].str()?.lowercase() != "end") continue
             val active = runCatching { dao.activeFastNow() }.getOrNull() ?: continue
@@ -180,9 +182,9 @@ internal suspend fun Coach.applyActions(
             store = j["store"].str()?.trim().orEmpty().take(30),
             grams = grams,
             estKcal = j.num("estKcal", "kcal", "calories") ?: 0,
-            estProtein = j.num("estProtein", "protein") ?: 0,
-            estCarbs = j.num("estCarbs", "carbs") ?: 0,
-            estFat = j.num("estFat", "fat") ?: 0,
+            estProtein = j.num("estProtein", "protein", "proteins") ?: 0,
+            estCarbs = j.num("estCarbs", "carbs", "carbohydrates", "carbohydrate") ?: 0,
+            estFat = j.num("estFat", "fat", "fats") ?: 0,
             estPer100 = AiActions.estimateFromTag(j, grams)
         )
         val meal = mealOverride ?: normalizeMeal(j["meal"].str()) ?: suggestedMeal()
@@ -199,7 +201,7 @@ internal suspend fun Coach.applyActions(
                 ?.mapNotNull { runCatching { it.jsonObject }.getOrNull() }.orEmpty()
             val declaredTotal = j.num("grams", "weight", "totalGrams", "total_grams", "amount_g") ?: 0
             val key = "dish_${dishSeq++}_${date}_$meal"
-            val dishName = name.ifBlank { "Dish" }
+            val dishName = name.ifBlank { ctx.getString(R.string.dish_label) }
             val tasks = ingredients.map { ing ->
                 val merged = buildJsonObject {
                     ing.forEach { (k, v) -> put(k, v) }
@@ -210,14 +212,10 @@ internal suspend fun Coach.applyActions(
                 LookupTask(merged, dishName, key)
             }
             // A dish without usable ingredients is looked up by its own name as one product.
+            // All other fields (weight, macro names and aliases, per-100 g values) are kept.
             val fallback = if (name.isNotBlank()) LookupTask(buildJsonObject {
+                j.forEach { (k, v) -> if (k != "ingredients" && k != "items") put(k, v) }
                 put("desc", name)
-                j["brand"]?.let { put("brand", it) }
-                j["store"]?.let { put("store", it) }
-                j["grams"]?.let { put("grams", it) }
-                for (k in listOf("estKcal", "estProtein", "estCarbs", "estFat", "kcal100", "protein100", "carbs100", "fat100")) {
-                    j[k]?.let { put(k, it) }
-                }
                 put("date", date.toString()); put("meal", meal); put("planned", planned)
             }, name, key) else null
             groups += FoodGroup(dishName, key, declaredTotal, tasks, fallback)
@@ -228,22 +226,9 @@ internal suspend fun Coach.applyActions(
         obj(m.groupValues[1])?.let { j -> groups += FoodGroup("", "", 0, listOf(LookupTask(j, "", "")), null) }
         reply = reply.replace(m.value, "")
     }
-    // Legacy <food> tags are no longer written directly: they go through the same lookup pipeline
-    // as <item> (history, cache, Open Food Facts, web, estimate) and need the same confirmation.
-    for (m in addTag.findAll(actionRaw)) {
-        obj(m.groupValues[1])?.let { j ->
-            val legacy = buildJsonObject {
-                j.forEach { (k, v) -> put(k, v) }
-                if (j["desc"] == null && j["text"] == null && j["name"] == null) put("desc", userText.take(60))
-                if (j["estKcal"] == null && j["kcal"] == null) j["calories"]?.let { put("estKcal", it) }
-                if (j["estProtein"] == null && j["protein"] == null) j["proteins"]?.let { put("estProtein", it) }
-                if (j["estCarbs"] == null && j["carbs"] == null) j["carbohydrates"]?.let { put("estCarbs", it) }
-                if (j["estFat"] == null && j["fat"] == null) j["fats"]?.let { put("estFat", it) }
-            }
-            groups += FoodGroup("", "", 0, listOf(LookupTask(legacy, "", "")), null)
-        }
-        reply = reply.replace(m.value, "")
-    }
+    // Legacy <food> tags are locked down: they never run (no lookup, no write). New food must use
+    // <dish> or <item> and goes through the confirmation card. The tag text is still stripped below.
+    if (addTag.containsMatchIn(actionRaw)) notes += ctx.getString(R.string.data_coach_legacy_food_ignored)
     if (groups.isNotEmpty()) {
         // All lookups run in parallel (max 4 at once); results keep the tag order.
         val resolvedAll = coroutineScope {
@@ -784,6 +769,36 @@ internal suspend fun Coach.applyActions(
     // Remove complete leftover tags and any unfinished tag at the end so raw syntax never reaches the chat.
     reply = stripTags(reply).trim()
     return if (notes.isEmpty()) reply else reply + "\n\n" + notes.joinToString("\n")
+}
+
+private val actionTagBlock = Regex(
+    "<(dish|item|food|edit_food|delete_food|set_targets|water|workout|edit_workout|delete_workout|weight|set_goals|favorite|template|routine|meal_plan|shopping|reminder|fasting|measurement)>(.*?)</\\1>",
+    RegexOption.DOT_MATCHES_ALL
+)
+
+/** JSON with object keys sorted (also inside nested objects), so key order and whitespace do not matter. */
+private fun canonicalJson(el: JsonElement): JsonElement = when (el) {
+    is JsonObject -> JsonObject(
+        el.entries.sortedBy { it.key }.associateTo(LinkedHashMap()) { it.key to canonicalJson(it.value) }
+    )
+    is JsonArray -> JsonArray(el.map(::canonicalJson))
+    else -> el
+}
+
+/**
+ * Drops exact duplicate action tags from [raw]: the same tag name with the same JSON content (key order
+ * and whitespace ignored) runs only once. The first occurrence stays; other tags and text are unchanged.
+ */
+internal fun dedupeActionTags(raw: String): String {
+    val seen = HashSet<String>()
+    return actionTagBlock.replace(raw) { m ->
+        val tag = m.groupValues[1]
+        val body = m.groupValues[2]
+        val normalized = runCatching {
+            canonicalJson(Json.parseToJsonElement(body)).toString()
+        }.getOrDefault(body.trim())
+        if (seen.add("$tag|$normalized")) m.value else ""
+    }
 }
 
 /** Removes action tags (also an unfinished one at the end) so they never show up while streaming. */

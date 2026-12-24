@@ -47,7 +47,7 @@ class CoachEstimateTest {
 
     private fun estimateMatch(text: String, grams: Int): FoodMatch {
         val q = LookupQuery(text, grams = grams, estPer100 = Per100Estimate(52.0, 0.3, 14.0, 0.2))
-        val chosen = FoodLookup.estimateCandidate(q)!!
+        val chosen = FoodLookup.estimateCandidate(q, "Estimate")!!
         val zero = FoodMatch(query = q, date = today, meal = "snack", planned = false, chosen = chosen, alternatives = emptyList(), grams = grams, kcal = 0, protein = 0, carbs = 0, fat = 0)
         return FoodLookup.recalc(zero, grams, chosen)
     }

@@ -13,7 +13,8 @@ class QuickCommandTest {
         assertEquals(500, QuickCommand.parse("+500ml").amount)
         assertEquals(250, QuickCommand.parse("250").amount)
         assertEquals("water", QuickCommand.parse("250").route)
-        assertEquals("water", QuickCommand.parse("Wasser 400 ml".replace("Wasser", "water")).route)
+        assertEquals("water", QuickCommand.parse("Wasser 400 ml").route)
+        assertEquals(400, QuickCommand.parse("Wasser 400 ml").amount)
     }
 
     @Test
@@ -24,6 +25,8 @@ class QuickCommandTest {
         assertEquals("weight", b.route); assertEquals(82.5, b.kgValue, 0.001)
         val c = QuickCommand.parse("82.5")
         assertEquals("weight", c.route); assertEquals(82.5, c.kgValue, 0.001)
+        val d = QuickCommand.parse("Gewicht 82,5")
+        assertEquals("weight", d.route); assertEquals(82.5, d.kgValue, 0.001)
     }
 
     @Test
@@ -35,7 +38,37 @@ class QuickCommandTest {
         val plan = QuickCommand.parse("plan tomorrow")
         assertEquals("coach", plan.route)
         assertTrue(plan.prompt.contains("tomorrow"))
-        assertTrue(QuickCommand.parse("weekly review").prompt.contains("weekly review"))
+        // A full sentence is still a coach question, not a local report command.
+        assertEquals("coach", QuickCommand.parse("weekly review please").route)
+        assertEquals("coach", QuickCommand.parse("monthly report for me").route)
         assertTrue(QuickCommand.parse("").route == "empty")
+    }
+
+    @Test
+    fun reviewCommandsRouteToStoredReports() {
+        assertEquals("weekly_report", QuickCommand.parse("weekly review").route)
+        assertEquals("weekly_report", QuickCommand.parse("Weekly Review!").route)
+        assertEquals("weekly_report", QuickCommand.parse("  Weekly   review ? ").route)
+        assertEquals("weekly_report", QuickCommand.parse("weekly report").route)
+        assertEquals("weekly_report", QuickCommand.parse("wochenrückblick").route)
+        assertEquals("weekly_report", QuickCommand.parse("Wochenbericht").route)
+        assertEquals("weekly_report", QuickCommand.parse("wochenrueckblick").route)
+        assertEquals("monthly_report", QuickCommand.parse("monthly review").route)
+        assertEquals("monthly_report", QuickCommand.parse("monthly report").route)
+        assertEquals("monthly_report", QuickCommand.parse("Monatsbericht").route)
+        assertEquals("monthly_report", QuickCommand.parse("monatsrückblick").route)
+        assertEquals("monthly_report", QuickCommand.parse("Monatsreport.").route)
+    }
+
+    @Test
+    fun undoAndFastingCommandsRouteLocally() {
+        assertEquals("undo", QuickCommand.parse("undo").route)
+        assertEquals("undo", QuickCommand.parse("Undo last").route)
+        assertEquals("undo", QuickCommand.parse("Rückgängig").route)
+        assertEquals("undo", QuickCommand.parse("rueckgaengig").route)
+        assertEquals("fast_start", QuickCommand.parse("fast start").route)
+        assertEquals("fast_start", QuickCommand.parse("Fasten starten").route)
+        assertEquals("fast_end", QuickCommand.parse("end fast").route)
+        assertEquals("fast_end", QuickCommand.parse("fasten beenden").route)
     }
 }

@@ -53,6 +53,13 @@ Today | Nutrition | Training | Health | Coach (General, Dietitian, Trainer, Slee
 - **Share text fallback:** shared plain text becomes a workout only when it contains recognised exercise sets ("Bench Press: 80x8"); an ISO or German date line ("2026-12-15" or "15.12.2026") sets the workout date, and the first line that is not an exercise set becomes the name (a date or time inside it is dropped, e.g. "Push day 15.12.2026 18:30" -> "Push day"; otherwise the default workout name). Shared CSV files with a short preamble before the header are detected too. Other text returns "no workouts found" and writes nothing. JSON without workout objects no longer falls back to plain text.
 - **Accessibility & widget:** sleep-stage donut/bar, macro chart and vitals sparklines have content descriptions; the home-screen widget follows the system light/dark theme via `values`/`values-night` colors.
 
+## Upgrade pass 4: quick commands & AI tag safety (after 1.5)
+- **Quick commands for reports, undo and fasting:** "weekly review" / "weekly report" (German: "Wochenrückblick", "Wochenbericht", "Wochenreport") and "monthly review" / "monthly report" ("Monatsrückblick", "Monatsbericht", "Monatsreport") now generate the real weekly/monthly report (same as the Today buttons) and store it in the reports list instead of sending a chat prompt. "undo" ("Rückgängig", "undo last") reverses the newest undoable AI action. "fast start" ("fasten starten", "fasten beginnen", "start fast") and "fast end" ("fasten beenden", "fasten enden", "end fast") start and end intermittent fasting. Commands ignore case, repeated spaces and trailing `?`/`!`/`.`; full sentences such as "weekly review please" still go to the coach.
+- **Legacy `<food>` tag locked down:** `<food>` tags are never executed any more (no lookup, no write, no queue). The tag text is stripped from the reply and a localized hint asks the user to send the message again. New food must use `<item>` or `<dish>` and goes through the confirmation card or the durable queue.
+- **Duplicate tag guard:** exact duplicate tags in one reply (same tag name and same JSON content, key order and whitespace ignored) run only once. A repeated `<water>` or `<item>` tag logs/queues one entry; tags with different content still all run.
+- **Robustness and localization:** `<item>`/`<dish>` ingredients and the estimate parser accept the macro aliases `proteins`, `carbohydrates`/`carbohydrate` and `fats`; an unnamed AI dish falls back to the localized `dish_label` instead of a hardcoded English word; `FoodLookup.fromHistory` and `FoodLookup.estimateCandidate` require an explicit localized source label (the hardcoded "Verlauf"/"Estimate" defaults are gone).
+- **Tests:** `QuickCommandTest` (5), `CoachTagsTest` (41, including legacy-tag lock-down and duplicate-tag cases) and new `MainViewModelQuickCommandTest` (5: stored weekly/monthly report via mocked AI, undo of an AI food action, fasting start/end). 455 unit tests per variant, 68 classes.
+
 ## LiftOff
 LiftOff has no public API and no Health Connect support. Use one of:
 1. Share a text/JSON/CSV export to Health Coach (share sheet).
@@ -146,7 +153,7 @@ Do these checks on the phone after installing the latest debug build:
 - **Structured set editor:** manual workout and routine dialogs use an exercise/set editor with weight × reps and known-exercise chips; routine free-text notes stay in a notes field and are saved back.
 - **Date/time edge cases:** a minute ticker rolls Today over at midnight without dropping a user-chosen past day; a stale briefing is hidden and the plan week follows the new week unless the user picked another week; water undo on a past day removes the newest entry (timestamp + id order).
 - **Backup hardening:** local auto backups are always encrypted, app-private and atomic; legacy external-folder plaintext JSON backups are encrypted during migration; local auto backups restore without a manual password.
-- **Accessibility/localization:** key rings and charts expose content descriptions, checkbox rows use toggle semantics, saved-portion delete has a larger touch target; `StringParityTest` enforces EN/DE key parity (1,443 strings + 20 plurals per language).
+- **Accessibility/localization:** key rings and charts expose content descriptions, checkbox rows use toggle semantics, saved-portion delete has a larger touch target; `StringParityTest` enforces EN/DE key parity (1,463 strings + 20 plurals per language).
 
 ## Real-device checklist (Poco F8 Ultra / HyperOS)
 1. Onboarding: complete intro, Health Connect connect, AI key status, profile/water goal, battery/autostart hint.
@@ -158,7 +165,7 @@ Do these checks on the phone after installing the latest debug build:
 7. LiftOff: share target (text/JSON/CSV), watched folder auto-import, CSV import.
 8. Coach: Chat vs Co-pilot toggle; streaming + Stop; photo/voice/file; preview card for food; action cards for goals/plan/shopping/reminders/fasting/measurements; Settings -> AI action history -> Undo last; Data safety: reports/briefings never change data.
 9. Proactive cards on Today (readiness, hydration +250 ml, macro gap, sleep debt, Sunday review); Autopilot Off hides them.
-10. Quick commands ("250 ml water", "weight 82.5", "bench 80x8", "plan tomorrow").
+10. Quick commands ("250 ml water", "weight 82.5", "bench 80x8", "plan tomorrow", "weekly review", "monthly report", "undo", "fast start"/"fast end").
 11. Backup/restore: JSON, `.hcb` with photos, encrypted password backup, auto backup + retention + "Restore from auto backup"; replace-restore keeps AI key/theme/onboarding.
 12. Language: system German/English, per-app language screen (Android 13+); check key screens in both languages.
 13. Dark/light theme, font scaling, TalkBack labels on rings/charts, 48dp targets.
