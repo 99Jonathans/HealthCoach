@@ -1,6 +1,6 @@
 # PROJECT_STATE — HealthCoach (Android)
 
-Stand: 24.12.2026. Dieses Dokument beschreibt den aktuellen Code-Zustand (Branch `feature/daily-companion-v2`, letzter Code-Commit `dd4da71` = Food-CSV-Import, einheitlicher CSV-Router/Encoding-Erkennung, strikter Text-Fallback beim Teilen, A11y- und Widget-Anpassungen; Arbeitsbaum uncommittet: Monatsreport-Prompt mit explizitem 30-Tage-/Vorperioden-Bezug + neue Tests, siehe 1l) so vollständig, dass ein Reviewer ohne Codezugriff Bugs und Patches ableiten kann. Pfade sind relativ zum Android-Projektroot `HealthCoach/` (dort liegen `settings.gradle.kts`, `README.md`, `app/`); `app/src/main/...` ist jeweils gemeint, wo nichts anderes steht.
+Stand: 24.12.2026. Dieses Dokument beschreibt den aktuellen Code-Zustand (Branch `feature/daily-companion-v2`, letzter Code-Commit `0689070` = Monatsreport-Prompt mit explizitem 30-Tage-/Vorperioden-Bezug, 60-Tage-Fenster inkl. 90-Tage-Body und `CoachReportPromptTest`; Arbeitsbaum sauber, gepusht) so vollständig, dass ein Reviewer ohne Codezugriff Bugs und Patches ableiten kann. Pfade sind relativ zum Android-Projektroot `HealthCoach/` (dort liegen `settings.gradle.kts`, `README.md`, `app/`); `app/src/main/...` ist jeweils gemeint, wo nichts anderes steht.
 
 Pflege-Regel: Bei jeder Änderung am Code wird diese Datei im selben Arbeitsschritt aktualisiert (META mit Commit/Build-Status, betroffene Fachabschnitte sowie Test- und Risikoangaben).
 
@@ -11,8 +11,8 @@ Pflege-Regel: Bei jeder Änderung am Code wird diese Datei im selben Arbeitsschr
 | Feld | Wert |
 |---|---|
 | Branch | `feature/daily-companion-v2` |
-| Letzter Code-Commit | `dd4da71` (Food-CSV-Import, CSV-Router/Encoding, Share-Fallback, A11y, Widget-Thema; 439 Tests; auf `feature/daily-companion-v2` gepusht); danach uncommittet: Monatsreport-Prompt + `CoachReportPromptTest` (siehe 1l) |
-| Working Tree | geändert (uncommittet): `ai/CoachReports.kt` (Monatsreport-Prompt), neu `test/.../ai/CoachReportPromptTest.kt`, Doku `PROJECT_STATE.md`/`CHANGELOG.md`/`README.md` |
+| Letzter Code-Commit | `0689070` (Monatsreport-Prompt: letzte 30 Tage + Vorperiode explizit, Datenfenster 60 Tage inkl. 90-Tage-Body, neuer `CoachReportPromptTest` 3; 442 Tests; auf `feature/daily-companion-v2` gepusht) |
+| Working Tree | sauber (alles in `0689070` committet und gepusht; dieser Doku-Nachlauf in separatem Commit) |
 | Package / Namespace | `com.example.healthcoach` |
 | Application-ID | `com.example.healthcoach` (auch Release; lt. README unverändert) |
 | App-Version | `versionName "1.5"`, `versionCode 6` |
