@@ -1,6 +1,6 @@
 # PROJECT_STATE — HealthCoach (Android)
 
-Stand: 24.12.2026. Dieses Dokument beschreibt den aktuellen Code-Zustand (Branch `feature/daily-companion-v2`, letzter Commit `68ccd94` = Doku-Nachlauf nach `0689070`; die Runde 1m „Quick-Command-Upgrades, `<food>`-Sperre, Duplikat-Tag-Schutz“ liegt uncommittet im Arbeitsbaum) so vollständig, dass ein Reviewer ohne Codezugriff Bugs und Patches ableiten kann. Pfade sind relativ zum Android-Projektroot `HealthCoach/` (dort liegen `settings.gradle.kts`, `README.md`, `app/`); `app/src/main/...` ist jeweils gemeint, wo nichts anderes steht.
+Stand: 24.12.2026. Dieses Dokument beschreibt den aktuellen Code-Zustand (Branch `feature/daily-companion-v2`, letzter Code-Commit `2bfaf05` = Runde 1m „Quick-Command-Upgrades, `<food>`-Sperre, Duplikat-Tag-Schutz“ inkl. Review-Fix; Arbeitsbaum sauber, gepusht) so vollständig, dass ein Reviewer ohne Codezugriff Bugs und Patches ableiten kann. Pfade sind relativ zum Android-Projektroot `HealthCoach/` (dort liegen `settings.gradle.kts`, `README.md`, `app/`); `app/src/main/...` ist jeweils gemeint, wo nichts anderes steht.
 
 Pflege-Regel: Bei jeder Änderung am Code wird diese Datei im selben Arbeitsschritt aktualisiert (META mit Commit/Build-Status, betroffene Fachabschnitte sowie Test- und Risikoangaben).
 
@@ -11,8 +11,8 @@ Pflege-Regel: Bei jeder Änderung am Code wird diese Datei im selben Arbeitsschr
 | Feld | Wert |
 |---|---|
 | Branch | `feature/daily-companion-v2` |
-| Letzter Code-Commit | `68ccd94` (Doku-Nachlauf zu `0689070`); Runde 1m (Quick Commands, `<food>`-Sperre, Duplikat-Tag-Schutz) im Arbeitsbaum, nicht committet |
-| Working Tree | geändert (Runde 1m; nicht committet, kein Push) |
+| Letzter Code-Commit | `2bfaf05` (Runde 1m: Quick Commands für Reports/Undo/Fasten, `<food>`-Sperre, Duplikat-Tag-Schutz; Review-Fix: rekursive Schlüssel-Sortierung im Dedupe, Dish-Fallback, Fasten-Leerlauf-Hinweis; auf `feature/daily-companion-v2` gepusht) |
+| Working Tree | sauber (alles in `2bfaf05` committet und gepusht; dieser Doku-Nachlauf in separatem Commit) |
 | Package / Namespace | `com.example.healthcoach` |
 | Application-ID | `com.example.healthcoach` (auch Release; lt. README unverändert) |
 | App-Version | `versionName "1.5"`, `versionCode 6` |
