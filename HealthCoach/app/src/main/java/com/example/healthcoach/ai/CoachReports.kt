@@ -42,8 +42,9 @@ suspend fun Coach.monthlyReport(): String {
                 put(
                     "content",
                     "Write my monthly report for the last 30 days (today included) in the app language from the LANGUAGE rule. These sections separated by a blank line: " +
-                        "Overview, Sleep, Training, Nutrition & water, Trends, Goals for next month. Use real numbers from the data and " +
-                        "compare with the previous period where data exists. Under \"Goals for next month\" list exactly 3 numbered, " +
+                        "Overview, Sleep, Training, Nutrition & water, Trends, Goals for next month. The data covers the last 60 days (body data " +
+                        "up to 90 days): use the CURRENT PERIOD (last 30 days) for the report and compare every trend and change with the PREVIOUS PERIOD (the 30 days " +
+                        "before) from PERIOD COMPARISON. Use real numbers from the data. Under \"Goals for next month\" list exactly 3 numbered, " +
                         "measurable actions. Say what data is missing instead of guessing. Do not use any action tags."
                 )
             })

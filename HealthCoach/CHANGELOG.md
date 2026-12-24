@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased — Monthly report prompt (30 days + previous period)
+
+### AI reports
+- **Monthly report prompt:** `Coach.monthlyReport()` asks for the last 30 days and now names the 60-day data window and the comparison explicitly: the report uses the `CURRENT PERIOD (last 30 days)` and compares every trend and change with the `PREVIOUS PERIOD (the 30 days before)` from `PERIOD COMPARISON`. The request already sent 60 days of daily metrics, workouts, food totals and water plus 90 days of body data (`dataDays = 60, bodyDays = 90`); the prompt now states that window ("last 60 days (body data up to 90 days)") and tells the model to use that comparison instead of a vague "previous period". Sections, 3 numbered goals, the missing-data rule and the no-action-tags rule are unchanged; no string resources changed.
+- **Tests:** new `CoachReportPromptTest` (3) captures the real HTTP request of `monthlyReport()` and `weeklyReport()` via the `Coach.httpCall` seam. Monthly: `max_tokens 2200`, 60-day system prompt, daily rows for days 0, 29 and 59 present and day 60 absent, body day 80 kept and day 95 dropped, `PERIOD COMPARISON` with real 30-vs-30 numbers (sleep 7h00 vs. 8h00, 1 workout 40 vs. 50 min, avg kcal 300 vs. 320, avg water 2000 vs. 1500 ml), no data older than 60 days (workouts/food/water days 62–65, body day 95), summary rows for older food/workouts, read-only system prompt, 30-day user prompt with the current/previous-period reference and no "14 days", sanitized answer. Weekly stays at 14 days / 7-vs-7 (`max_tokens 1400`). The 30-day half boundaries (days 29/30/59/60) count in the right period.
+- 442 unit tests per variant (Debug + Release), 67 classes, 0 failures/skipped. README and PROJECT_STATE updated; the stale open monthly-report item (#3) and question (g) are closed.
+
 ## Unreleased — CSV import for food & workouts, share text, UX polish
 
 ### CSV import (food and workouts)
