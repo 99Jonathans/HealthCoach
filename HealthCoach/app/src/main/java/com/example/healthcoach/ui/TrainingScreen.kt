@@ -45,9 +45,12 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.healthcoach.MainViewModel
 import com.example.healthcoach.R
+import com.example.healthcoach.addTrainingFlag
 import com.example.healthcoach.deleteRoutine
 import com.example.healthcoach.deleteWorkout
 import com.example.healthcoach.duplicateRoutine
+import com.example.healthcoach.makeLighterRoutine
+import com.example.healthcoach.removeTrainingFlag
 import com.example.healthcoach.logWorkout
 import com.example.healthcoach.restoreRoutine
 import com.example.healthcoach.restoreWorkout
@@ -61,6 +64,9 @@ import com.example.healthcoach.data.Routine
 import com.example.healthcoach.data.Workout
 import com.example.healthcoach.data.WorkoutSort
 import com.example.healthcoach.data.exerciseNamesFromHistory
+import com.example.healthcoach.data.offerLighterWeek
+import com.example.healthcoach.data.stalledLifts
+import com.example.healthcoach.data.suggestedSwap
 import com.example.healthcoach.data.parseWorkout
 import com.example.healthcoach.data.parsedWorkout
 import com.example.healthcoach.data.sortWorkouts
@@ -100,9 +106,12 @@ fun TrainingScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: (
     val allSets by vm.workoutSets.collectAsStateWithLifecycle()
     val setsByWorkout = remember(allSets) { allSets.groupBy { it.workoutId } }
     val routines by vm.routines.collectAsStateWithLifecycle()
+    val flags by vm.trainingFlags.collectAsStateWithLifecycle()
     val workoutGoal by vm.workoutGoal.collectAsStateWithLifecycle()
     val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
+    var showSafety by remember { mutableStateOf(false) }
+    var showLighterPicker by remember { mutableStateOf(false) }
     var showLog by remember { mutableStateOf(false) }
     var editWorkout by remember { mutableStateOf<Workout?>(null) }
     var routinePrefill by remember { mutableStateOf<Routine?>(null) }
@@ -142,6 +151,8 @@ fun TrainingScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: (
     var openEx by remember { mutableStateOf<ExerciseHistory?>(null) }
     val today = LocalDate.now()
     val thisWeek = weekStart(today.toString())
+    val stalls = remember(workouts, setsByWorkout, today) { stalledLifts(workouts, setsByWorkout, today = today) }
+    val offerLighter = remember(stalls, flags, today) { offerLighterWeek(flags, stalls, today) }
     val summary = remember(workouts, workoutGoal, today) { workoutSummary(workouts, today, workoutGoal) }
     val sources = remember(workouts) { workouts.map { it.source }.distinct().sorted() }
     val byWeek = remember(workouts) {
@@ -189,6 +200,66 @@ fun TrainingScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: (
                 }
             }
             item { InlineCoach(vm, "training", Orange, onOpenFull = onAskCoach) }
+            // Training safety: pain flags, stalled lifts and lighter-week guidance (not medical advice).
+            item {
+                AppCard(stringResource(R.string.x_safety_title), Orange) {
+                    Text(stringResource(R.string.x_safety_note), color = Muted, fontSize = 11.sp)
+                    if (stalls.isNotEmpty()) {
+                        Text(stringResource(R.string.x_safety_stalls_title), fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                        stalls.take(3).forEach { s ->
+                            Text(
+                                stringResource(
+                                    R.string.x_safety_stall_line, s.exercise,
+                                    "%.1f".format(s.bestE1Rm), "%.1f".format(s.latestE1Rm), s.sessions
+                                ),
+                                fontSize = 12.sp
+                            )
+                            val swap = suggestedSwap(s.exercise)
+                            Text(
+                                if (swap != null) stringResource(R.string.x_safety_stall_advice, swap)
+                                else stringResource(R.string.x_safety_stall_no_swap),
+                                color = Muted, fontSize = 11.sp
+                            )
+                        }
+                    }
+                    val shownFlags = flags.takeLast(6).reversed()
+                    shownFlags.forEach { f ->
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                Text(
+                                    if (f.kind == "pain") stringResource(R.string.x_safety_pain_line, f.exercise, f.date)
+                                    else "${f.exercise} · ${f.date}",
+                                    fontSize = 12.sp, fontWeight = FontWeight.Medium
+                                )
+                                if (f.note.isNotBlank()) Text(f.note, color = Muted, fontSize = 11.sp)
+                                if (f.kind == "pain") {
+                                    val swap = suggestedSwap(f.exercise)
+                                    Text(
+                                        if (swap != null) stringResource(R.string.x_safety_pain_advice, swap)
+                                        else stringResource(R.string.x_safety_pain_no_swap),
+                                        color = Muted, fontSize = 11.sp
+                                    )
+                                }
+                            }
+                            TextButton(onClick = { vm.removeTrainingFlag(f.id) }, contentPadding = PaddingValues(horizontal = 4.dp)) {
+                                Text(stringResource(R.string.x_safety_remove), fontSize = 11.sp)
+                            }
+                        }
+                    }
+                    if (flags.isEmpty() && stalls.isEmpty()) {
+                        Text(stringResource(R.string.x_safety_no_flags), color = Muted, fontSize = 12.sp)
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = { showSafety = true }, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)) {
+                            Text(stringResource(R.string.x_safety_add), fontSize = 12.sp)
+                        }
+                        if (offerLighter) TextButton(
+                            onClick = { showLighterPicker = true }, contentPadding = PaddingValues(horizontal = 6.dp)
+                        ) { Text(stringResource(R.string.x_safety_make_lighter), fontSize = 12.sp) }
+                    }
+                    if (offerLighter) Text(stringResource(R.string.x_safety_lighter_note), color = Muted, fontSize = 11.sp)
+                }
+            }
             if (workouts.isNotEmpty()) item {
                 OutlinedTextField(
                     query, { query = it.take(50) }, Modifier.fillMaxWidth(), singleLine = true,
@@ -399,6 +470,10 @@ fun TrainingScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: (
             vm.updateWorkout(w.copy(name = n, durationMin = m, kcal = k.toDouble(), description = notes, distanceKm = dist))
         }
     }
+    if (showSafety) TrainingSafetyDialog(vm, knownExercises) { showSafety = false }
+    if (showLighterPicker) LighterRoutineDialog(routines, onPick = { r ->
+        vm.makeLighterRoutine(r); showLighterPicker = false
+    }) { showLighterPicker = false }
     if (showNewRoutine) RoutineDialog(onDismiss = { showNewRoutine = false }, knownExercises = knownExercises) { name, items -> vm.saveRoutine(name, items) }
     editRoutine?.let { r ->
         RoutineDialog(onDismiss = { editRoutine = null }, knownExercises = knownExercises, initial = r) { name, items ->

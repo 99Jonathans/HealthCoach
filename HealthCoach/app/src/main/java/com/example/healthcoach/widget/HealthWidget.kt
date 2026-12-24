@@ -33,6 +33,8 @@ import androidx.glance.unit.ColorProvider
 import androidx.work.*
 import com.example.healthcoach.R
 import com.example.healthcoach.data.AppDb
+import com.example.healthcoach.data.Food
+import com.example.healthcoach.data.FoodShortcuts
 import com.example.healthcoach.data.Repo
 import com.example.healthcoach.data.Tokens
 import com.example.healthcoach.data.forTrainingDay
@@ -83,9 +85,18 @@ class HealthWidget : GlanceAppWidget() {
             context.getString(R.string.widget_usual_label, it.text + if (it.grams > 0) " (${it.grams} g)" else "")
         }
         val usualBtn = context.getString(R.string.widget_usual_btn)
+        // A saved personal shortcut replaces the usual-food row, so one tap logs the exact saved portion.
+        val shortcut = runCatching { FoodShortcuts.load(t).firstOrNull() }.getOrNull()
+        val quickLine = shortcut?.let { context.getString(R.string.x_shortcut_widget_label, it.phrase) } ?: usualLine
+        val quickBtn = if (shortcut != null) context.getString(R.string.x_shortcut_widget_btn) else usualBtn
         val plannedLine = if (s.plannedKcal > 0) context.getString(R.string.widget_planned, s.plannedKcal) else null
         val waterLine = context.getString(R.string.widget_water_line, s.water, s.waterGoal)
-        provideContent { WidgetContent(s, ring, kcalLine, targetLine, plannedLine, proteinLine, logFoodLabel, addWaterLabel, usualLine, usualBtn, waterLine) }
+        provideContent {
+            WidgetContent(
+                s, ring, kcalLine, targetLine, plannedLine, proteinLine, logFoodLabel, addWaterLabel,
+                quickLine, quickBtn, waterLine, shortcutMode = shortcut != null
+            )
+        }
     }
 
     companion object {
@@ -116,7 +127,7 @@ private fun ringBitmap(progress: Float, color: Int, size: Int = 240): Bitmap {
 @Composable
 private fun WidgetContent(
     s: Snap, ring: Bitmap, kcalLine: String, targetLine: String, plannedLine: String?, proteinLine: String, logFoodLabel: String,
-    addWaterLabel: String, usualLine: String?, usualBtn: String, waterLine: String
+    addWaterLabel: String, usualLine: String?, usualBtn: String, waterLine: String, shortcutMode: Boolean = false
 ) {
     // Colors come from resources so the widget follows the system light/dark theme (values vs. values-night).
     val text = ColorProvider(R.color.widget_text)
@@ -151,9 +162,10 @@ private fun WidgetContent(
                     Spacer(GlanceModifier.height(5.dp))
                     Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Text(usualLine, modifier = GlanceModifier.defaultWeight(), style = TextStyle(color = muted, fontSize = 11.sp), maxLines = 1)
+                        val quickAction = if (shortcutMode) actionRunCallback<LogShortcutAction>() else actionRunCallback<LogUsualAction>()
                         Box(
                             GlanceModifier.background(ColorProvider(R.color.widget_chip)).cornerRadius(12.dp)
-                                .padding(horizontal = 10.dp, vertical = 6.dp).clickable(actionRunCallback<LogUsualAction>())
+                                .padding(horizontal = 10.dp, vertical = 6.dp).clickable(quickAction)
                         ) { Text(usualBtn, style = TextStyle(color = text, fontSize = 11.sp, fontWeight = FontWeight.Bold)) }
                     }
                 }
@@ -203,6 +215,20 @@ class LogUsualAction : ActionCallback {
         val from = today.minusDays(29).toString()
         val usual = habitFoods(dao.foodSince(from), meal, from, 1).firstOrNull() ?: return
         Repo.addFood(context, usual.copy(id = 0, date = today.toString(), meal = meal, hcId = null, planned = false))
+    }
+}
+
+/** One-tap logging of the first saved personal food shortcut (exact saved portion and meal, today). */
+class LogShortcutAction : ActionCallback {
+    override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
+        val s = FoodShortcuts.load(Tokens(context)).firstOrNull() ?: return
+        Repo.addFood(
+            context,
+            Food(
+                date = LocalDate.now().toString(), text = s.name, kcal = s.kcal, protein = s.protein, carbs = s.carbs,
+                fat = s.fat, meal = s.meal, fiber = s.fiber, sugar = s.sugar, sodium = s.sodium, grams = s.grams, planned = false
+            )
+        )
     }
 }
 

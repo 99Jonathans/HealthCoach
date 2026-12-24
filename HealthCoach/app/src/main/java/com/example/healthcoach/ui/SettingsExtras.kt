@@ -40,6 +40,7 @@ import com.example.healthcoach.data.CachedProduct
 import com.example.healthcoach.data.HcExport
 import com.example.healthcoach.data.Tokens
 import com.example.healthcoach.data.WatchFolder
+import com.example.healthcoach.notify.ReminderControls
 import com.example.healthcoach.notify.Reminders
 import com.example.healthcoach.notify.intOr
 
@@ -188,6 +189,11 @@ fun ReminderCard(vm: MainViewModel) {
     var workout by remember(epoch) { mutableStateOf(t.long("rem_workout") == 1L) }
     var wt by remember(epoch) { mutableStateOf(t.intOr("rem_wt", 1020)) }
     var wd by remember(epoch) { mutableStateOf(if (!t.has("rem_wd")) 0x1F else t.long("rem_wd").toInt()) }
+    var pausedUntil by remember(epoch) { mutableStateOf(t.long(ReminderControls.PAUSE_UNTIL)) }
+    var quiet by remember(epoch) { mutableStateOf(ReminderControls.quietEnabled(t)) }
+    var qs by remember(epoch) { mutableStateOf(ReminderControls.quietStart(t)) }
+    var qe by remember(epoch) { mutableStateOf(ReminderControls.quietEnd(t)) }
+    var cap by remember(epoch) { mutableStateOf(ReminderControls.dailyCap(t)) }
     val dayNames = remember { java.text.DateFormatSymbols.getInstance().shortWeekdays }
     var picking by remember { mutableStateOf<String?>(null) }
     val notifPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
@@ -269,19 +275,69 @@ fun ReminderCard(vm: MainViewModel) {
             }
             TimeRow(stringResource(R.string.set_workout_time), wt) { picking = "rem_wt" }
         }
+
+        HorizontalDivider()
+        // Pause, quiet hours and daily cap suppress notifications only; the alarm chain keeps running.
+        Text(stringResource(R.string.x_rem_pause_title), fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+        Text(stringResource(R.string.x_rem_pause_note), color = Muted, fontSize = 11.sp)
+        if (pausedUntil > System.currentTimeMillis()) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(R.string.x_rem_paused), Modifier.weight(1f), color = Orange, fontSize = 12.sp)
+                TextButton(onClick = {
+                    ReminderControls.resumeNow(ctx); pausedUntil = t.long(ReminderControls.PAUSE_UNTIL)
+                }) { Text(stringResource(R.string.x_rem_resume_button)) }
+            }
+        } else {
+            OutlinedButton(onClick = {
+                ReminderControls.pauseUntilTomorrow(ctx); pausedUntil = t.long(ReminderControls.PAUSE_UNTIL)
+            }, Modifier.fillMaxWidth()) { Text(stringResource(R.string.x_rem_pause_button)) }
+        }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(stringResource(R.string.x_rem_quiet_title), fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                Text(stringResource(R.string.x_rem_quiet_note), color = Muted, fontSize = 11.sp)
+            }
+            Switch(quiet, {
+                ReminderControls.setQuietEnabled(t, it); quiet = it
+            })
+        }
+        if (quiet) {
+            TimeRow(stringResource(R.string.x_rem_quiet_from), qs) { picking = "rem_qs" }
+            TimeRow(stringResource(R.string.x_rem_quiet_to), qe) { picking = "rem_qe" }
+        }
+        Text(stringResource(R.string.x_rem_cap_title), fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+        Text(stringResource(R.string.x_rem_cap_note), color = Muted, fontSize = 11.sp)
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            listOf(0, 2, 4, 6, 8, 12, 16, 20).forEach { n ->
+                FilterChip(
+                    selected = cap == n,
+                    onClick = { ReminderControls.setDailyCap(t, n); cap = ReminderControls.dailyCap(t) },
+                    label = { Text(if (n == 0) stringResource(R.string.x_rem_cap_off) else n.toString(), fontSize = 11.sp) }
+                )
+            }
+        }
+        Text(stringResource(R.string.x_rem_sent_today, ReminderControls.sentToday(t)), color = Muted, fontSize = 11.sp)
     }
     picking?.let { key ->
         TimeDialog(
             initial = when (key) {
                 "rem_m1" -> m1; "rem_m2" -> m2; "rem_ws" -> ws; "rem_et" -> et
-                "rem_pt" -> pt; "rem_wt" -> wt; else -> we
+                "rem_pt" -> pt; "rem_wt" -> wt; "rem_qs" -> qs; "rem_qe" -> qe; else -> we
             },
             onDismiss = { picking = null }
         ) { v ->
-            t.put(key, v.toLong())
+            when (key) {
+                "rem_qs" -> qs = v
+                "rem_qe" -> qe = v
+                else -> t.put(key, v.toLong())
+            }
             when (key) {
                 "rem_m1" -> m1 = v; "rem_m2" -> m2 = v; "rem_ws" -> ws = v; "rem_et" -> et = v
-                "rem_pt" -> pt = v; "rem_wt" -> wt = v; else -> we = v
+                "rem_pt" -> pt = v; "rem_wt" -> wt = v; "rem_qs", "rem_qe" -> ReminderControls.setQuietWindow(t, qs, qe)
+                else -> we = v
             }
             Reminders.reschedule(ctx)
         }

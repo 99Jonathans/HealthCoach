@@ -2,7 +2,10 @@ package com.example.healthcoach.ai
 
 import com.example.healthcoach.R
 import com.example.healthcoach.data.*
+import com.example.healthcoach.readTargets
 import kotlinx.serialization.json.*
+import java.time.LocalDate
+import java.time.ZoneId
 import kotlin.math.roundToInt
 
 /** Short "daily briefing" for the Today tab. Not stored in any chat thread. */
@@ -28,9 +31,47 @@ suspend fun Coach.briefing(): String {
     return sanitizeReport(completion(payload, Coach.TIMEOUT_QUICK_MS))
 }
 
-/** Structured monthly report over the last 30 days (plus the 30 days before for comparisons). */
+/**
+ * Fixed facts of a report (weekly or monthly), calculated locally from the database. Works offline and
+ * without an API key, so callers can show the fixed numbers when the AI interpretation is unavailable.
+ */
+suspend fun Coach.fixedReport(monthly: Boolean): String {
+    val today = LocalDate.now()
+    val dataDays = if (monthly) 60 else 14
+    val from = today.minusDays((dataDays - 1).toLong()).toString()
+    val zone = ZoneId.systemDefault()
+    val bodyFrom = today.minusDays(89).atStartOfDay(zone).toInstant().toEpochMilli()
+    val targets = tokens.readTargets()
+    val weightGoal = tokens.long("weight_goal").takeIf { it in 300..4000 }?.let { it / 10.0 }
+    val facts = LocalReports.build(
+        kind = if (monthly) LocalReports.MONTHLY else LocalReports.WEEKLY,
+        daily = dao.dailySince(from),
+        workouts = dao.workoutsSince(from),
+        food = dao.foodSince(from),
+        water = dao.waterSince(from),
+        body = dao.bodySince(bodyFrom),
+        targets = targets,
+        waterGoalMl = waterGoalMl(ctx),
+        sleepGoalMin = sleepGoalMinutes(ctx).toLong(),
+        workoutGoal = workoutGoalSessions(ctx),
+        today = today,
+        weightGoalKg = weightGoal,
+        zone = zone
+    )
+    return LocalReports.render(ctx, facts)
+}
+
+/** Appends the sanitized AI interpretation to the fixed fact sheet. Never lets AI text replace the facts. */
+private fun Coach.appendInterpretation(facts: String, rawAnswer: String): String {
+    val interpretation = sanitizeReport(rawAnswer)
+    if (interpretation.isBlank()) return facts
+    return facts + "\n\n" + ctx.getString(R.string.report_facts_ai_heading) + "\n" + interpretation
+}
+
+/** Fixed facts and AI interpretation for the last 30 days (compared with the 30 days before). */
 suspend fun Coach.monthlyReport(): String {
     check(cfg().apiKey.isNotBlank()) { "No AI_API_KEY set in local.properties" }
+    val facts = fixedReport(monthly = true)
     val payload = buildJsonObject {
         put("model", cfg().model)
         put("temperature", 0.4)
@@ -41,21 +82,23 @@ suspend fun Coach.monthlyReport(): String {
                 put("role", "user")
                 put(
                     "content",
-                    "Write my monthly report for the last 30 days (today included) in the app language from the LANGUAGE rule. These sections separated by a blank line: " +
-                        "Overview, Sleep, Training, Nutrition & water, Trends, Goals for next month. The data covers the last 60 days (body data " +
-                        "up to 90 days): use the CURRENT PERIOD (last 30 days) for the report and compare every trend and change with the PREVIOUS PERIOD (the 30 days " +
-                        "before) from PERIOD COMPARISON. Use real numbers from the data. Under \"Goals for next month\" list exactly 3 numbered, " +
-                        "measurable actions. Say what data is missing instead of guessing. Do not use any action tags."
+                    "Write ONLY the interpretation of my monthly report for the last 30 days (today included) in the app language from the LANGUAGE rule. " +
+                        "The fixed facts below cover the last 30 days and the 30 days before, so they already include the previous-period comparison. " +
+                        "Use ONLY numbers from FIXED FACTS. Never invent, estimate, recalculate or change a number. If a value is missing, say that it is missing. " +
+                        "Do not repeat the whole fact sheet; add interpretation, trends and priorities. Write these sections separated by a blank line: " +
+                        "Overview, Sleep, Training, Nutrition & water, Trends, Goals for next month. Under \"Goals for next month\" list exactly 3 numbered, " +
+                        "measurable actions that use only numbers from FIXED FACTS. Do not use any action tags.\n\nFIXED FACTS:\n$facts"
                 )
             })
         })
     }
-    return sanitizeReport(completion(payload, Coach.TIMEOUT_REPORT_MS))
+    return appendInterpretation(facts, completion(payload, Coach.TIMEOUT_REPORT_MS))
 }
 
-/** Structured report over the last 7 days (plus the 7 days before for comparisons). Not stored in a chat thread. */
+/** Fixed facts and AI interpretation for the last 7 days (compared with the 7 days before). */
 suspend fun Coach.weeklyReport(): String {
     check(cfg().apiKey.isNotBlank()) { "No AI_API_KEY set in local.properties" }
+    val facts = fixedReport(monthly = false)
     val payload = buildJsonObject {
         put("model", cfg().model)
         put("temperature", 0.4)
@@ -66,15 +109,17 @@ suspend fun Coach.weeklyReport(): String {
                 put("role", "user")
                 put(
                     "content",
-                    "Write my weekly report for the last 7 days (today included) in the app language from the LANGUAGE rule. These sections separated by a blank line: " +
-                        "Overview, Sleep, Training, Nutrition & water, Achievements, Goals for next week. Use real numbers and compare " +
-                        "with the previous week where data exists. Under \"Goals for next week\" list exactly 3 numbered, measurable " +
-                        "actions. Say what data is missing instead of guessing. Do not use any action tags."
+                    "Write ONLY the interpretation of my weekly report for the last 7 days (today included) in the app language from the LANGUAGE rule. " +
+                        "The fixed facts below cover the last 7 days and the 7 days before, so they already include the previous-week comparison. " +
+                        "Use ONLY numbers from FIXED FACTS. Never invent, estimate, recalculate or change a number. If a value is missing, say that it is missing. " +
+                        "Do not repeat the whole fact sheet; add interpretation, trends and priorities. Write these sections separated by a blank line: " +
+                        "Overview, Sleep, Training, Nutrition & water, Achievements, Goals for next week. Under \"Goals for next week\" list exactly 3 numbered, " +
+                        "measurable actions that use only numbers from FIXED FACTS. Do not use any action tags.\n\nFIXED FACTS:\n$facts"
                 )
             })
         })
     }
-    return sanitizeReport(completion(payload, Coach.TIMEOUT_REPORT_MS))
+    return appendInterpretation(facts, completion(payload, Coach.TIMEOUT_REPORT_MS))
 }
 
 /** First JSON object inside a model answer (tolerates text or code fences around it). */

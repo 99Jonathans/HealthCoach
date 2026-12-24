@@ -3,6 +3,7 @@ package com.example.healthcoach.ai
 import android.app.Application
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import com.example.healthcoach.R
 import com.example.healthcoach.data.AiSettings
 import com.example.healthcoach.data.AppDb
 import com.example.healthcoach.data.Body
@@ -127,14 +128,28 @@ class CoachReportPromptTest {
         val system = message(payload, 0)
         val user = message(payload, 1)
 
-        // User prompt: last 30 days and an explicit previous-period comparison, not 14 days.
+        // User prompt: interpretation only, anchored on the fixed facts calculated by the app.
         assertTrue(user.contains("last 30 days (today included)"))
-        assertTrue(user.contains("data covers the last 60 days (body data up to 90 days)"))
-        assertTrue(user.contains("CURRENT PERIOD (last 30 days)"))
-        assertTrue(user.contains("PREVIOUS PERIOD (the 30 days before)"))
-        assertTrue(user.contains("PERIOD COMPARISON"))
+        assertTrue(user.contains("previous-period comparison"))
         assertTrue(user.contains("Overview, Sleep, Training, Nutrition & water, Trends, Goals for next month"))
         assertTrue(user.contains("exactly 3 numbered, measurable actions"))
+        assertTrue(user.contains("Use ONLY numbers from FIXED FACTS"))
+        assertTrue(user.contains("Never invent, estimate, recalculate or change a number"))
+        assertTrue(user.contains("FIXED FACTS:"))
+        assertTrue(user.contains(ctx.getString(R.string.report_facts_title)))
+        assertTrue(user.contains("Average calories: 300 kcal/day"))
+        assertTrue(user.contains("Average calories: 320 kcal/day"))
+        assertTrue(user.contains("Average protein: 10 g/day"))
+        assertTrue(user.contains("Water: average 2000 ml/day over 1 days (goal 3000 ml)"))
+        assertTrue(user.contains("Sleep: average 7h00 over 30 nights (goal 8h00)"))
+        assertTrue(user.contains("Sleep: average 8h00 over 30 nights (goal 8h00)"))
+        assertTrue(user.contains("Workouts: 1 sessions, 40 min"))
+        assertTrue(user.contains("Workouts: 1 sessions, 50 min"))
+        assertTrue(user.contains("Average calories: 300 vs 320 kcal/day (change -20 kcal/day)"))
+        assertTrue(user.contains("Workouts: 1 vs 1 sessions, 40 vs 50 min (change 0 sessions, -10 min)"))
+        assertTrue(user.contains("Weight: 81.0 kg over 1 entry (change needs at least 2 entries)"))
+        assertTrue(user.contains("Weight: 84.0 kg first (${today.minusDays(80)}) to 81.0 kg last (${today.minusDays(5)}), change -3.0 kg over 2 entries"))
+        assertTrue(user.contains("No calorie or protein target is set."))
         assertFalse(user.contains("14 days"))
         assertFalse(user.contains("last 7 days"))
 
@@ -170,10 +185,14 @@ class CoachReportPromptTest {
         assertTrue(system.contains("${today.minusDays(80)}: weight 84.0 kg"))
         assertFalse(system.contains("${today.minusDays(95)}: weight"))
 
-        // Reports are read-only and their answer is sanitized.
+        // Reports are read-only: fixed facts stay first, the sanitized interpretation is appended.
         assertTrue(system.contains("No data-changing actions exist"))
         assertFalse(system.contains("ACTIONS - you can change"))
-        assertEquals("Report overview", out)
+        assertTrue(out.startsWith(ctx.getString(R.string.report_facts_title)))
+        assertTrue(out.contains(ctx.getString(R.string.report_facts_ai_heading)))
+        assertTrue(out.endsWith("Report overview"))
+        assertFalse(out.contains("<water>"))
+        assertFalse(out.contains("<set_goals>"))
     }
 
     @Test
@@ -192,8 +211,15 @@ class CoachReportPromptTest {
         val system = message(payload, 0)
         val user = message(payload, 1)
 
-        assertTrue(user.contains("last 7 days"))
-        assertTrue(user.contains("previous week"))
+        assertTrue(user.contains("last 7 days (today included)"))
+        assertTrue(user.contains("previous-week comparison"))
+        assertTrue(user.contains("Overview, Sleep, Training, Nutrition & water, Achievements, Goals for next week"))
+        assertTrue(user.contains("exactly 3 numbered, measurable actions"))
+        assertTrue(user.contains("Use ONLY numbers from FIXED FACTS"))
+        assertTrue(user.contains(ctx.getString(R.string.report_facts_title)))
+        assertTrue(user.contains("Sleep: average 7h30 over 7 nights (goal 8h00)"))
+        assertTrue(user.contains("Workouts: 1 sessions, 30 min"))
+        assertTrue(user.contains("Workouts: 1 vs 1 sessions, 30 vs 20 min (change 0 sessions, +10 min)"))
         assertFalse(user.contains("30 days"))
         assertTrue(system.contains("last 14 days"))
         assertTrue(system.contains("${today.minusDays(13)}: sleep 7h30"))
@@ -201,7 +227,9 @@ class CoachReportPromptTest {
         assertTrue(system.contains("CURRENT PERIOD (${today.minusDays(6)}..$today): avg sleep 7h30, workouts 1 (30 min)"))
         assertTrue(system.contains("PREVIOUS PERIOD (${today.minusDays(13)}..${today.minusDays(7)}): avg sleep 7h30, workouts 1 (20 min)"))
         assertFalse(system.contains("Too old run"))
-        assertEquals("Report overview", out)
+        assertTrue(out.startsWith(ctx.getString(R.string.report_facts_title)))
+        assertTrue(out.contains(ctx.getString(R.string.report_facts_ai_heading)))
+        assertTrue(out.endsWith("Report overview"))
     }
 
     @Test
@@ -217,7 +245,9 @@ class CoachReportPromptTest {
             )
         )
         val out = coach.monthlyReport()
-        val system = message(captured ?: error("monthlyReport() sent no request"), 0)
+        val payload = captured ?: error("monthlyReport() sent no request")
+        val system = message(payload, 0)
+        val user = message(payload, 1)
         val curFrom = today.minusDays(29)
         val prevFrom = today.minusDays(59)
         val prevTo = today.minusDays(30)
@@ -237,7 +267,28 @@ class CoachReportPromptTest {
         assertTrue(system.contains("Cur first"))
         assertTrue(system.contains("Cur last"))
         assertFalse(system.contains("Outside window"))
-        assertEquals("Report overview", out)
+        // The same exact boundary split is visible in the fixed facts block sent to the AI.
+        assertTrue(user.contains("Workouts: 2 sessions, 15 min"))
+        assertTrue(user.contains("Workouts: 2 sessions, 50 min"))
+        assertTrue(user.contains("Workouts: 2 vs 2 sessions, 15 vs 50 min (change 0 sessions, -35 min)"))
+        assertTrue(user.contains("Average calories: no data"))
+        assertTrue(user.contains("Food logged: 0 of 30 days"))
+        assertFalse(user.contains("Outside window"))
+        assertTrue(out.startsWith(ctx.getString(R.string.report_facts_title)))
+        assertTrue(out.contains(ctx.getString(R.string.report_facts_ai_heading)))
+        assertTrue(out.endsWith("Report overview"))
+    }
+
+    @Test
+    fun fixedReportReturnsFactsOnlyAndDoesNotCallTheAi() = runBlocking {
+        var called = false
+        Coach.httpCall = { called = true; error("fixedReport must not call the AI") }
+        val out = coach.fixedReport(monthly = false)
+        assertFalse(called)
+        assertTrue(out.startsWith(ctx.getString(R.string.report_facts_title)))
+        assertTrue(out.contains("WEEKLY REPORT FACTS"))
+        assertFalse(out.contains(ctx.getString(R.string.report_facts_ai_heading)))
+        assertFalse(out.contains("Report overview"))
     }
 
     private companion object {

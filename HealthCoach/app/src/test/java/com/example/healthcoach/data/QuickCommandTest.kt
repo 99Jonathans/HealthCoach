@@ -71,4 +71,53 @@ class QuickCommandTest {
         assertEquals("fast_end", QuickCommand.parse("end fast").route)
         assertEquals("fast_end", QuickCommand.parse("fasten beenden").route)
     }
+
+    @Test
+    fun shortcutPhrasesRouteLocallyWithIdAndName() {
+        val shortcuts = listOf(
+            FoodShortcut(id = 7, phrase = "My Shake", name = "Protein Shake", kcal = 320, protein = 30, grams = 450, meal = "breakfast"),
+            FoodShortcut(id = 8, phrase = "usual breakfast", name = "Oats", kcal = 350, protein = 15)
+        )
+        val a = QuickCommand.parse("my shake", shortcuts = shortcuts)
+        assertEquals("shortcut", a.route)
+        assertEquals(7L, a.shortcutId)
+        assertEquals("Protein Shake", a.shortcutName)
+        val b = QuickCommand.parse("  MY   SHAKE! ", shortcuts = shortcuts)
+        assertEquals("shortcut", b.route)
+        assertEquals(7L, b.shortcutId)
+        val c = QuickCommand.parse("Usual Breakfast?", shortcuts = shortcuts)
+        assertEquals("shortcut", c.route)
+        assertEquals(8L, c.shortcutId)
+        // Without matching shortcuts the same text still goes to the coach.
+        assertEquals("coach", QuickCommand.parse("my shake", shortcuts = emptyList()).route)
+        assertEquals("coach", QuickCommand.parse("my shakes", shortcuts = shortcuts).route)
+    }
+
+    @Test
+    fun offlineDataQuestionsRouteToLocalQuery() {
+        listOf(
+            "When did I last eat pizza?",
+            "When did I last drink water?",
+            "Wann habe ich zuletzt Pizza gegessen?",
+            "How is my bench press trending?",
+            "Wie entwickelt sich mein Bankdrücken?",
+            "Water today",
+            "How much water today?",
+            "Wasser heute",
+            "workouts this week",
+            "How many workouts this week?",
+            "Training diese Woche",
+            "What did I eat yesterday?",
+            "Was habe ich gestern gegessen?"
+        ).forEach { q ->
+            val parsed = QuickCommand.parse(q)
+            assertEquals("local_query", parsed.route)
+            assertEquals(q, parsed.prompt)
+        }
+        // Normal questions and commands stay with the coach / existing routes.
+        assertEquals("coach", QuickCommand.parse("How are you today?").route)
+        assertEquals("coach", QuickCommand.parse("What should I eat for dinner?").route)
+        assertEquals("coach", QuickCommand.parse("bench 80x8").route)
+        assertEquals("water", QuickCommand.parse("Water 300").route)
+    }
 }

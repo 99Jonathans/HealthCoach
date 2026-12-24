@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="shortcut_logged">Logged %1$s (%2$d kcal).</string>
+    <string name="shortcut_saved">Shortcut \"%1$s\" saved.</string>
+    <string name="shortcut_removed">Shortcut removed.</string>
+</resources>

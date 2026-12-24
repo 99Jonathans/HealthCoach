@@ -5,6 +5,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -44,6 +45,7 @@ import com.example.healthcoach.addPlanEntry
 import com.example.healthcoach.addPlanFromRecipe
 import com.example.healthcoach.addShoppingItem
 import com.example.healthcoach.autoFillPlanWeek
+import com.example.healthcoach.batchCook
 import com.example.healthcoach.clearDoneShopping
 import com.example.healthcoach.clearPlanShopping
 import com.example.healthcoach.clearPlanWeek
@@ -82,6 +84,7 @@ fun MealPlanScreen(vm: MainViewModel, onBack: () -> Unit) {
     var addFor by remember { mutableStateOf<Pair<String, String>?>(null) }
     var confirmClear by remember { mutableStateOf(false) }
     var servingsFor by remember { mutableStateOf<PlanEntry?>(null) }
+    var batchFor by remember { mutableStateOf<PlanEntry?>(null) }
     val today = LocalDate.now()
     val weekDays = remember(weekStart) { (0..6).map { weekStart.plusDays(it.toLong()) } }
     // When switching weeks keep a day inside the shown week selected.
@@ -214,7 +217,8 @@ fun MealPlanScreen(vm: MainViewModel, onBack: () -> Unit) {
                 items(listOf("breakfast", "lunch", "dinner", "snack")) { meal ->
                     MealSection(
                         vm = vm, date = day, meal = meal, entries = dayEntries.filter { it.meal == meal },
-                        onAdd = { addFor = selectedDay to meal }, onEditServings = { servingsFor = it }
+                        onAdd = { addFor = selectedDay to meal }, onEditServings = { servingsFor = it },
+                        onBatch = { batchFor = it }
                     )
                 }
                 item { Spacer(Modifier.height(24.dp)) }
@@ -257,6 +261,32 @@ fun MealPlanScreen(vm: MainViewModel, onBack: () -> Unit) {
             dismissButton = { TextButton(onClick = { confirmClear = false }) { Text(stringResource(R.string.common_cancel)) } }
         )
     }
+    batchFor?.let { p ->
+        var portions by remember(p.id) { mutableStateOf(2) }
+        AlertDialog(
+            onDismissRequest = { batchFor = null },
+            title = { Text(stringResource(R.string.x_plan_batch_dialog_title, p.name), maxLines = 2, overflow = TextOverflow.Ellipsis) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(stringResource(R.string.x_plan_batch_dialog_note), fontSize = 13.sp)
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        (2..8).forEach { n ->
+                            FilterChip(
+                                selected = portions == n, onClick = { portions = n },
+                                label = { Text(stringResource(R.string.x_plan_batch_portions, n), fontSize = 12.sp) }
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { vm.batchCook(p, portions); batchFor = null }) {
+                    Text(stringResource(R.string.x_plan_batch_confirm))
+                }
+            },
+            dismissButton = { TextButton(onClick = { batchFor = null }) { Text(stringResource(R.string.common_cancel)) } }
+        )
+    }
     servingsFor?.let { p ->
         AlertDialog(
             onDismissRequest = { servingsFor = null },
@@ -285,7 +315,7 @@ fun MealPlanScreen(vm: MainViewModel, onBack: () -> Unit) {
 @Composable
 private fun MealSection(
     vm: MainViewModel, date: LocalDate, meal: String, entries: List<PlanEntry>, onAdd: () -> Unit,
-    onEditServings: (PlanEntry) -> Unit = {}
+    onEditServings: (PlanEntry) -> Unit = {}, onBatch: (PlanEntry) -> Unit = {}
 ) {
     val accent = when (meal) {
         "breakfast" -> Orange
@@ -308,12 +338,19 @@ private fun MealSection(
                         "${p.kcal} kcal · P ${p.protein} · C ${p.carbs} · F ${p.fat}",
                         color = Muted, fontSize = 11.sp
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             stringResource(R.string.plan_edit_portions, com.example.healthcoach.data.servingsLabel(p.servingsX100)),
                             color = accent, fontSize = 11.sp, fontWeight = FontWeight.Medium,
                             modifier = Modifier.clickable { onEditServings(p) }
                         )
+                        if (p.ingredients.isNotBlank()) {
+                            TextButton(
+                                onClick = { onBatch(p) },
+                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
+                                modifier = Modifier.height(24.dp)
+                            ) { Text(stringResource(R.string.x_plan_batch_action), fontSize = 11.sp) }
+                        }
                     }
                 }
                 IconButton(onClick = { vm.planEntryEaten(p) }, modifier = Modifier.size(36.dp)) {

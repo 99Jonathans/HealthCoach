@@ -9,6 +9,22 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.*
 import java.io.File
 
+/** Summary of a backup file shown before a restore; reading it never touches the database. */
+data class BackupPreview(
+    val schema: Int?,
+    val exportedAt: Long,
+    val food: Int,
+    val workouts: Int,
+    val water: Int,
+    val body: Int,
+    val mealPlan: Int,
+    val shopping: Int,
+    val chats: Int,
+    val photos: Int,
+    val isEncrypted: Boolean,
+    val isArchive: Boolean
+)
+
 /** JSON backup / restore of every table (+ profile, targets and settings) and CSV export of food / workouts. */
 object Backup {
     /** Current backup JSON schema. Older backups (12-15) stay readable; newer ones are rejected. */
@@ -19,12 +35,14 @@ object Backup {
         "step_goal", "sleep_goal", "height_cm", "workout_goal",
         "rem_meals", "rem_water", "rem_m1", "rem_m2", "rem_ws", "rem_we", "rem_wi", "rem_evening", "rem_et",
         "rem_planned", "rem_pt", "rem_workout", "rem_wt", "rem_wd", "auto_backup",
+        "rem_quiet_enabled", "rem_quiet_start", "rem_quiet_end", "rem_daily_cap",
         "birth_year", "activity_level", "energy_goal", "auto_backup_keep", "autopilot", "web_lookup"
     )
     // Note: "ai_key" (API key) is deliberately NOT backed up.
     private val STRING_SETTINGS = listOf(
         "profile", "style_general", "style_nutrition", "style_training", "style_health", "sex", "activity", "recipes_json",
-        "coach_facts", "coach_mode"
+        "coach_facts", "coach_mode", "food_shortcuts", "weekly_focus_current", "weekly_focus_prev", "min_day_actions",
+        "training_flags", "data_check_hidden"
     )
 
     private fun JsonObject.s(k: String) = this[k].str().orEmpty()
@@ -45,15 +63,18 @@ object Backup {
     private const val ZIP_PREFIX = "HCZIP:"
     private const val MAX_BACKUP_BYTES = 128 * 1024 * 1024
 
-    /** ZIP archive (.hcb) with backup.json and all chat photos; the complete archive is encrypted when a password is set. */
-    suspend fun archiveBytes(ctx: Context): ByteArray = withContext(Dispatchers.IO) {
+    /**
+     * ZIP archive (.hcb) with backup.json and all chat photos. The whole archive is encrypted with
+     * [encryptionKey] when given, otherwise with the stored backup password when one is set.
+     */
+    suspend fun archiveBytes(ctx: Context, encryptionKey: String? = null): ByteArray = withContext(Dispatchers.IO) {
         val photos = collectPhotos(ctx)
         val refs = buildJsonArray {
             photos.forEach { add(buildJsonObject { put("entry", it.entry); put("path", it.file.absolutePath) }) }
         }
         val json = buildPayload(ctx, refs)
         val zip = BackupArchive.buildZip(json, photos.map { it.entry to it.file.readBytes() })
-        val pw = Tokens(ctx).str("backup_pw")?.takeIf { it.isNotBlank() }
+        val pw = encryptionKey?.takeIf { it.isNotBlank() } ?: Tokens(ctx).str("backup_pw")?.takeIf { it.isNotBlank() }
         // Encrypt the whole ZIP (photos included) so no chat photo stays readable in a protected backup.
         if (pw != null) BackupCrypto.encrypt(ZIP_PREFIX + java.util.Base64.getEncoder().encodeToString(zip), pw).toByteArray()
         else zip
@@ -286,38 +307,108 @@ object Backup {
     suspend fun restoreJson(ctx: Context, uri: Uri, replace: Boolean = false): String =
         restoreAny(ctx, uri, replace, Tokens(ctx).str("backup_pw")?.takeIf { it.isNotBlank() })
 
+    private data class DecodedBackup(
+        val jsonText: String,
+        val photos: Map<String, ByteArray>,
+        val encrypted: Boolean,
+        val archive: Boolean
+    )
+
+    /** Decodes plain JSON, encrypted envelopes and .hcb archives (also encrypted ones) without touching the DB. */
+    private suspend fun decodeBackup(ctx: Context, uri: Uri, password: String?): DecodedBackup {
+        val raw = ctx.contentResolver.openInputStream(uri)?.use { readLimited(ctx, it, MAX_BACKUP_BYTES) }
+            ?: error(ctx.getString(R.string.data_could_not_open_file))
+        if (BackupArchive.isZip(raw)) {
+            val z = BackupArchive.readZip(raw) ?: error(ctx.getString(R.string.data_not_hc_backup))
+            return DecodedBackup(z.first, z.second, encrypted = false, archive = true)
+        }
+        val text = raw.toString(Charsets.UTF_8)
+        var encrypted = false
+        val plain = if (BackupCrypto.isEncrypted(text)) {
+            encrypted = true
+            if (password.isNullOrBlank()) throw BackupPasswordRequired()
+            try {
+                BackupCrypto.decrypt(text, password)
+            } catch (e: Exception) {
+                throw BackupWrongPassword()
+            }
+        } else text
+        if (plain.startsWith(ZIP_PREFIX)) {
+            val zip = runCatching { java.util.Base64.getDecoder().decode(plain.removePrefix(ZIP_PREFIX)) }.getOrNull()
+                ?: error(ctx.getString(R.string.data_not_hc_backup))
+            val z = BackupArchive.readZip(zip) ?: error(ctx.getString(R.string.data_not_hc_backup))
+            return DecodedBackup(z.first, z.second, encrypted = encrypted, archive = true)
+        }
+        return DecodedBackup(plain, emptyMap(), encrypted = encrypted, archive = false)
+    }
+
     /**
      * Restores any backup: plain JSON, encrypted envelope, or ZIP archive (.hcb with photos).
      * Throws [BackupPasswordRequired] when the file is encrypted and no password was given.
      */
     suspend fun restoreAny(ctx: Context, uri: Uri, replace: Boolean = false, password: String? = null): String = withContext(Dispatchers.IO) {
-        val raw = ctx.contentResolver.openInputStream(uri)?.use { readLimited(ctx, it, MAX_BACKUP_BYTES) }
-            ?: error(ctx.getString(R.string.data_could_not_open_file))
-        var jsonText: String
-        var photos: Map<String, ByteArray> = emptyMap()
-        if (BackupArchive.isZip(raw)) {
-            val z = BackupArchive.readZip(raw) ?: error(ctx.getString(R.string.data_not_hc_backup))
-            jsonText = z.first
-            photos = z.second
-        } else {
-            val text = raw.toString(Charsets.UTF_8)
-            val plain = if (BackupCrypto.isEncrypted(text)) {
-                if (password.isNullOrBlank()) throw BackupPasswordRequired()
-                try {
-                    BackupCrypto.decrypt(text, password)
-                } catch (e: Exception) {
-                    throw BackupWrongPassword()
-                }
-            } else text
-            if (plain.startsWith(ZIP_PREFIX)) {
-                val zip = runCatching { java.util.Base64.getDecoder().decode(plain.removePrefix(ZIP_PREFIX)) }.getOrNull()
-                    ?: error(ctx.getString(R.string.data_not_hc_backup))
-                val z = BackupArchive.readZip(zip) ?: error(ctx.getString(R.string.data_not_hc_backup))
-                jsonText = z.first
-                photos = z.second
-            } else jsonText = plain
+        val decoded = decodeBackup(ctx, uri, password)
+        restoreFromText(ctx, decoded.jsonText, replace, decoded.photos)
+    }
+
+    /**
+     * Reads [uri] and returns what the backup contains (row counts, schema, time, photo count) without
+     * modifying the database. Local automatic backups use the stored backup password or device key when
+     * [password] is not given. Throws [BackupPasswordRequired]/[BackupWrongPassword] like [restoreAny].
+     */
+    suspend fun preview(ctx: Context, uri: Uri, password: String? = null): BackupPreview = withContext(Dispatchers.IO) {
+        val local = runCatching { AutoBackup.isLocal(ctx, uri) }.getOrDefault(false)
+        val decoded = try {
+            decodeBackup(ctx, uri, password ?: if (local) AutoBackup.localKey(ctx) else null)
+        } catch (e: BackupWrongPassword) {
+            // Local files encrypted with the user's backup password fall back to that key when none was typed.
+            val stored = Tokens(ctx).str("backup_pw")?.takeIf { it.isNotBlank() }
+            if (password == null && local && stored != null) decodeBackup(ctx, uri, stored) else throw e
         }
-        restoreFromText(ctx, jsonText, replace, photos)
+        val root = try {
+            Json.parseToJsonElement(decoded.jsonText).jsonObject
+        } catch (e: Exception) {
+            throw IllegalArgumentException(ctx.getString(R.string.data_not_hc_backup))
+        }
+        require(root["app"].str() == "HealthCoach") { ctx.getString(R.string.data_not_hc_backup) }
+        val schema = (root["schema"] as? JsonPrimitive)?.intOrNull
+        require(schema == null || schema <= SCHEMA) { ctx.getString(R.string.data_backup_newer) }
+        validateBackupRoot(ctx, root)
+        fun count(key: String): Int = (root[key] as? JsonArray)?.size ?: 0
+        return@withContext BackupPreview(
+            schema = schema,
+            exportedAt = (root["exportedAt"] as? JsonPrimitive)?.longOrNull ?: 0L,
+            food = count("food"),
+            workouts = count("workouts"),
+            water = count("water"),
+            body = count("body"),
+            mealPlan = count("mealPlan"),
+            shopping = count("shopping"),
+            chats = count("chats"),
+            photos = count("photoFiles"),
+            isEncrypted = decoded.encrypted,
+            isArchive = decoded.archive
+        )
+    }
+
+    private val ARRAY_KEYS = listOf(
+        "daily", "body", "measurements", "workouts", "workoutSets", "dishes", "food", "water", "reports",
+        "customFoods", "templates", "threads", "chats", "routines", "fasts", "portions", "mealPlan",
+        "shopping", "productCache", "photoFiles"
+    )
+
+    /** Rejects malformed top-level shapes before preview accepts or a replace-restore wipes local data. */
+    private fun validateBackupRoot(ctx: Context, root: JsonObject) {
+        val bad = ctx.getString(R.string.data_not_hc_backup)
+        for (key in ARRAY_KEYS) {
+            val value = root[key] ?: continue
+            val arr = value as? JsonArray ?: throw IllegalArgumentException(bad)
+            if (arr.any { it !is JsonObject }) throw IllegalArgumentException(bad)
+        }
+        for (key in listOf("targets", "settings")) {
+            val value = root[key] ?: continue
+            if (value !is JsonObject) throw IllegalArgumentException(bad)
+        }
     }
 
     /** Reads at most [max] bytes and fails clearly instead of loading an enormous file into memory. */
@@ -336,10 +427,12 @@ object Backup {
     /** Keys that belong to the phone, never to the backup file (kept on a replace-restore). */
     private val DEVICE_STRING_KEYS = listOf(
         "ai_key", "ai_base", "ai_model", "backup_tree", "backup_pw", "auto_backup_key", "watch_folder", "theme_mode", "last_meal",
-        "wf_seen", "wf_last", "last_sync", "err_hc", "last_grams", "hc_exported_workouts", "briefing_date", "briefing_text"
+        "wf_seen", "wf_last", "last_sync", "err_hc", "last_grams", "hc_exported_workouts", "briefing_date", "briefing_text",
+        "rem_sent_date"
     )
     private val DEVICE_LONG_KEYS = listOf(
-        "onboarded", "hc_export", "hc_backfill", "hc_body_backfill", "last_sync_ms", "auto_backup_last"
+        "onboarded", "hc_export", "hc_backfill", "hc_body_backfill", "last_sync_ms", "auto_backup_last",
+        "rem_pause_until", "rem_sent_count"
     )
 
     private suspend fun restoreFromText(ctx: Context, text: String, replace: Boolean, photos: Map<String, ByteArray>): String {
@@ -347,6 +440,7 @@ object Backup {
         require(root["app"].str() == "HealthCoach") { ctx.getString(R.string.data_not_hc_backup) }
         val schema = (root["schema"] as? JsonPrimitive)?.intOrNull
         require(schema == null || schema <= SCHEMA) { ctx.getString(R.string.data_backup_newer) }
+        validateBackupRoot(ctx, root)
         // Device-local settings: keep AI settings, backup folder/password, watched folder, Health Connect export,
         // theme, last meal, sync flags and photos/gram memory when replacing data. Never read them from the file.
         val old = Tokens(ctx)

@@ -137,8 +137,10 @@ fun SettingsScreen(vm: MainViewModel) {
         item { WebLookupCard() }
         item { CachedProductsCard() }
         item { GoalsCard(vm) }
+        item { MinimumDaySettingsCard(vm) }
         item { AutopilotCard(vm) }
         item { CoachMemoryCard(vm) }
+        item { FoodShortcutsCard(vm) }
         item { AiActionsCard(vm) }
         item { ReminderCard(vm) }
         item { BackupCard(vm) }

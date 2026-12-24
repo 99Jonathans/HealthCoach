@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.healthcoach.ai.Attachments
 import com.example.healthcoach.ai.applyActions
 import com.example.healthcoach.ai.briefing
+import com.example.healthcoach.ai.fixedReport
 import com.example.healthcoach.ai.monthlyReport
 import com.example.healthcoach.ai.stripTags
 import com.example.healthcoach.ai.weeklyReport
@@ -258,12 +259,44 @@ fun MainViewModel.generateReport(monthly: Boolean = false) = viewModelScope.laun
     if (reportLoading.value) return@launch
     reportLoading.value = true
     try {
-        val text = if (monthly) coach.monthlyReport() else coach.weeklyReport()
-        val start = if (monthly) LocalDate.now().withDayOfMonth(1).toString() else weekStart(LocalDate.now()).toString()
+        val today = LocalDate.now()
+        var aiUnavailable = false
+        // Facts are calculated locally. If the AI call fails, the fixed numbers are still saved.
+        val base = try {
+            if (monthly) coach.monthlyReport() else coach.weeklyReport()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            val fixed = runCatching { coach.fixedReport(monthly) }.getOrNull()
+            if (fixed == null) {
+                messages.tryEmit(coach.friendly(e))
+                return@launch
+            }
+            aiUnavailable = true
+            fixed
+        }
+        var text = base
+        if (!monthly) {
+            // Roll over first so last week's review uses the archived focus. Keep a focus the user already set.
+            syncWeeklyFocus(today)
+            focusReviewBlock(today)?.let { text += "\n\n" + it }
+            val existing = currentFocus(today)?.takeIf { it.items.isNotEmpty() }
+            val weekFocus = existing ?: proposeFocusFor(today).also {
+                if (it.items.isNotEmpty()) WeeklyFocusStore.saveCurrent(tokens, it)
+            }
+            if (weekFocus.items.isNotEmpty()) text += "\n\n" + focusBlock(weekFocus)
+            weeklyFocus.value = WeeklyFocusStore.loadCurrent(tokens)
+        }
+        val start = if (monthly) today.withDayOfMonth(1).toString() else weekStart(today).toString()
         val kind = if (monthly) "monthly" else "weekly"
         dao.deleteReportByDay(kind, start) // one report per week / month: a new one replaces the old one
         dao.addReport(Report(weekStart = start, createdTs = System.currentTimeMillis(), text = text, kind = kind))
-        messages.tryEmit(ctx.getString(if (monthly) R.string.data_monthly_report_ready else R.string.data_weekly_report_ready))
+        val msg = if (aiUnavailable) ctx.getString(R.string.x_report_fixed_only)
+        else ctx.getString(if (monthly) R.string.data_monthly_report_ready else R.string.data_weekly_report_ready)
+        messages.tryEmit(msg)
+        refreshDataIssues()
+    } catch (e: CancellationException) {
+        throw e
     } catch (e: Exception) {
         messages.tryEmit(coach.friendly(e))
     } finally {

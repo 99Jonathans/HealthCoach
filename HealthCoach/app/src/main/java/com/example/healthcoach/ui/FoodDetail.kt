@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.sp
 import com.example.healthcoach.R
 import com.example.healthcoach.data.Dish
 import com.example.healthcoach.data.Food
+import com.example.healthcoach.data.FoodShortcuts
 import com.example.healthcoach.data.MEALS
 import com.example.healthcoach.data.dishTotals
 import com.example.healthcoach.data.mealLabel
@@ -56,12 +57,15 @@ internal fun MacroTile(label: String, value: String, accent: Color, modifier: Mo
 @Composable
 fun FoodDetailDialog(
     f: Food, dish: Dish?, onDismiss: () -> Unit, onSave: (Food) -> Unit,
-    onEdit: () -> Unit, onDelete: () -> Unit, onEaten: () -> Unit
+    onEdit: () -> Unit, onDelete: () -> Unit, onEaten: () -> Unit,
+    onSaveShortcut: ((Food, String) -> Unit)? = null
 ) {
     val ctx = LocalContext.current
     var gramsText by remember(f.id) { mutableStateOf(f.grams.takeIf { it > 0 }?.toString() ?: "") }
     var meal by remember(f.id) { mutableStateOf(normalizeMeal(f.meal) ?: f.meal) }
     var planned by remember(f.id) { mutableStateOf(f.planned) }
+    var shortcutOpen by remember(f.id) { mutableStateOf(false) }
+    var phrase by remember(f.id) { mutableStateOf(FoodShortcuts.normalizePhrase(f.text).take(40)) }
     val current = remember(f, gramsText, meal, planned) {
         val newG = gramsText.toIntOrNull() ?: 0
         val base = if (f.grams > 0 && newG > 0) scaledTo(f, newG) else f.copy(grams = newG.coerceIn(0, 5000))
@@ -126,6 +130,11 @@ fun FoodDetailDialog(
             if (f.planned && !planned) TextButton(onClick = onEaten, contentPadding = PaddingValues(horizontal = 4.dp)) {
                 Text(stringResource(R.string.plan_eaten_action), fontSize = 12.5.sp)
             }
+            if (onSaveShortcut != null) {
+                TextButton(onClick = { phrase = FoodShortcuts.normalizePhrase(f.text).take(40); shortcutOpen = true }, contentPadding = PaddingValues(horizontal = 4.dp)) {
+                    Text(stringResource(R.string.x_shortcut_save_action), fontSize = 12.5.sp)
+                }
+            }
             Spacer(Modifier.weight(1f))
             TextButton(onClick = onDelete, contentPadding = PaddingValues(horizontal = 4.dp)) {
                 Icon(Icons.Filled.Delete, null, Modifier.size(16.dp), tint = Warn)
@@ -133,6 +142,28 @@ fun FoodDetailDialog(
                 Text(stringResource(R.string.common_delete), color = Warn, fontSize = 12.5.sp)
             }
         }
+    }
+    if (shortcutOpen && onSaveShortcut != null) {
+        AlertDialog(
+            onDismissRequest = { shortcutOpen = false },
+            title = { Text(stringResource(R.string.x_shortcut_save_dialog_title)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(stringResource(R.string.x_shortcut_save_dialog_note), color = Muted, fontSize = 12.sp)
+                    OutlinedTextField(
+                        phrase, { phrase = it.take(40) }, Modifier.fillMaxWidth(), singleLine = true,
+                        label = { Text(stringResource(R.string.x_shortcut_phrase), maxLines = 1) }
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = { onSaveShortcut.invoke(current, phrase); shortcutOpen = false },
+                    enabled = phrase.isNotBlank()
+                ) { Text(stringResource(R.string.common_save)) }
+            },
+            dismissButton = { TextButton(onClick = { shortcutOpen = false }) { Text(stringResource(R.string.common_cancel)) } }
+        )
     }
 }
 

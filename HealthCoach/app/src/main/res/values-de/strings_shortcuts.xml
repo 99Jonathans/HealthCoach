@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="shortcut_logged">%1$s geloggt (%2$d kcal).</string>
+    <string name="shortcut_saved">Kürzel \"%1$s\" gespeichert.</string>
+    <string name="shortcut_removed">Kürzel entfernt.</string>
+</resources>

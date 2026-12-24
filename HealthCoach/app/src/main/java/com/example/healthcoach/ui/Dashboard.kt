@@ -49,7 +49,9 @@ import com.example.healthcoach.addFood
 import com.example.healthcoach.addWaterToday
 import com.example.healthcoach.askCoach
 import com.example.healthcoach.askCoachIdea
+import com.example.healthcoach.createWeeklyFocus
 import com.example.healthcoach.deleteReport
+import com.example.healthcoach.focusLabel
 import com.example.healthcoach.generateReport
 import com.example.healthcoach.loadBriefing
 import com.example.healthcoach.openPlan
@@ -57,6 +59,10 @@ import com.example.healthcoach.saveTargets
 import com.example.healthcoach.send
 import com.example.healthcoach.data.TargetAdjustment
 import com.example.healthcoach.data.TargetAdjustmentReason
+import com.example.healthcoach.data.evaluateMinimumDay
+import com.example.healthcoach.data.evaluateWeeklyFocus
+import com.example.healthcoach.data.keptMinimumDays
+import com.example.healthcoach.data.weekStart
 import com.example.healthcoach.data.Tokens
 import com.example.healthcoach.data.ReviewActionType
 import com.example.healthcoach.data.buildProactiveSuggestions
@@ -106,8 +112,16 @@ fun DashboardScreen(vm: MainViewModel, onNavigate: (Int) -> Unit, onOpenSettings
     val todayWater by vm.todayWater.collectAsStateWithLifecycle()
     val sleepGoal by vm.sleepGoal.collectAsStateWithLifecycle()
     val workoutGoal by vm.workoutGoal.collectAsStateWithLifecycle()
+    val stepGoal by vm.stepGoal.collectAsStateWithLifecycle()
+    val statsWater by vm.statsWater.collectAsStateWithLifecycle()
+    val minimumDay by vm.minimumDay.collectAsStateWithLifecycle()
+    val weeklyFocus by vm.weeklyFocus.collectAsStateWithLifecycle()
+    val previousFocus by vm.previousFocus.collectAsStateWithLifecycle()
+    val dataIssues by vm.dataIssues.collectAsStateWithLifecycle()
     val lastBackup by vm.lastBackupMs.collectAsStateWithLifecycle()
     var showReports by remember { mutableStateOf(false) }
+    var showDataCheck by remember { mutableStateOf(false) }
+    LaunchedEffect(dataIssues.isEmpty()) { if (dataIssues.isEmpty()) showDataCheck = false }
 
     val ctx = LocalContext.current
     var batteryOk by remember { mutableStateOf(batteryOptimizationIgnored(ctx)) }
@@ -178,6 +192,28 @@ fun DashboardScreen(vm: MainViewModel, onNavigate: (Int) -> Unit, onOpenSettings
             waterGoal, workoutGoal, sleepGoal.toLong()
         )
     }
+    // Weekly focus for this week and the review of last week's focus.
+    val focus = weeklyFocus?.takeIf { it.weekStart == weekStart }
+    val focusResults = remember(focus, daily, workouts, statsFood, statsWater, targets, waterGoal, sleepGoal, stepGoal, todayStr) {
+        focus?.let {
+            evaluateWeeklyFocus(it, today, daily, workouts, statsFood, statsWater, targets, waterGoal, sleepGoal.toLong(), stepGoal)
+        }.orEmpty()
+    }
+    val lastWeekStart = LocalDate.parse(weekStart).minusWeeks(1)
+    val prevFocus = previousFocus?.takeIf { it.weekStart == lastWeekStart.toString() }
+    val prevFocusResults = remember(prevFocus, daily, workouts, statsFood, statsWater, targets, waterGoal, sleepGoal, stepGoal) {
+        prevFocus?.let {
+            evaluateWeeklyFocus(it, lastWeekStart.plusDays(6), daily, workouts, statsFood, statsWater, targets, waterGoal, sleepGoal.toLong(), stepGoal)
+        }.orEmpty()
+    }
+    // Minimum day: today's small actions and how many of the last 7 days were kept.
+    val minResults = remember(minimumDay, food, weekWater, waterGoal, workouts, daily) {
+        evaluateMinimumDay(today, minimumDay, food, weekWater, waterGoal, workouts, daily)
+    }
+    val minKept = minimumDay.isNotEmpty() && minResults.all { it.done }
+    val minWeek = remember(minimumDay, weekFood, weekWater, waterGoal, workouts, daily) {
+        keptMinimumDays(today, 7, minimumDay, weekFood, weekWater, waterGoal, workouts, daily)
+    }
     val backupDays = if (lastBackup > 0L) ((System.currentTimeMillis() - lastBackup) / 86_400_000L).toInt() else null
     val hasAnyData = food.isNotEmpty() || workouts.isNotEmpty() || reports.isNotEmpty() ||
         daily.isNotEmpty() || body.isNotEmpty() || weekWater.isNotEmpty()
@@ -228,6 +264,17 @@ fun DashboardScreen(vm: MainViewModel, onNavigate: (Int) -> Unit, onOpenSettings
                             fontSize = 13.sp, modifier = Modifier.weight(1f)
                         )
                         Icon(Icons.Filled.ChevronRight, null, tint = Muted, modifier = Modifier.size(18.dp))
+                    }
+                }
+            }
+
+            // Data check: suspicious rows can distort trends until reviewed.
+            if (dataIssues.isNotEmpty()) item {
+                AppCard(stringResource(R.string.x_check_title), Orange, onClick = { showDataCheck = true }) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("\u26A0\uFE0F", fontSize = 16.sp)
+                        Text(stringResource(R.string.x_check_found, dataIssues.size), fontSize = 13.sp, modifier = Modifier.weight(1f))
+                        TextButton(onClick = { showDataCheck = true }) { Text(stringResource(R.string.x_check_review), fontSize = 12.sp) }
                     }
                 }
             }
@@ -283,6 +330,79 @@ fun DashboardScreen(vm: MainViewModel, onNavigate: (Int) -> Unit, onOpenSettings
                                     Text(stringResource(R.string.data_proactive_ask))
                                 }
                             }
+                        }
+                    }
+                }
+            }
+
+            // Weekly focus: measurable commitments for this week with progress and last week's review.
+            item {
+                AppCard(stringResource(R.string.x_focus_title), Purple, enterIndex = 1) {
+                    if (focus != null && focusResults.isNotEmpty()) {
+                        focusResults.forEach { r ->
+                            val target = r.item.target.coerceAtLeast(1)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(vm.focusLabel(r.item), Modifier.weight(1f), fontSize = 13.sp)
+                                Text(
+                                    stringResource(R.string.x_focus_progress, r.current, target),
+                                    fontWeight = FontWeight.SemiBold, fontSize = 13.sp,
+                                    color = if (r.done) Green else Muted
+                                )
+                            }
+                            LinearProgressIndicator(
+                                progress = { (r.current.toFloat() / target).coerceIn(0f, 1f) },
+                                modifier = Modifier.fillMaxWidth().height(6.dp),
+                                color = if (r.done) Green else Purple
+                            )
+                            Spacer(Modifier.height(2.dp))
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (prevFocusResults.isNotEmpty()) {
+                                Text(
+                                    stringResource(
+                                        R.string.x_focus_previous,
+                                        prevFocusResults.sumOf { it.current }, prevFocusResults.sumOf { it.item.target }
+                                    ),
+                                    color = Muted, fontSize = 11.sp, modifier = Modifier.weight(1f)
+                                )
+                            } else Spacer(Modifier.weight(1f))
+                            TextButton(onClick = { vm.createWeeklyFocus(today) }) {
+                                Text(stringResource(R.string.x_focus_new), fontSize = 12.sp)
+                            }
+                        }
+                    } else {
+                        Text(stringResource(R.string.x_focus_empty), color = Muted, fontSize = 13.sp)
+                        if (prevFocusResults.isNotEmpty()) {
+                            Text(
+                                stringResource(
+                                    R.string.x_focus_previous,
+                                    prevFocusResults.sumOf { it.current }, prevFocusResults.sumOf { it.item.target }
+                                ),
+                                color = Muted, fontSize = 11.sp
+                            )
+                        }
+                        FilledTonalButton(onClick = { vm.createWeeklyFocus(today) }) {
+                            Text(stringResource(R.string.x_focus_create))
+                        }
+                    }
+                }
+            }
+
+            // Minimum day: small actions that make a day good enough.
+            if (minimumDay.isNotEmpty()) item {
+                AppCard(stringResource(R.string.x_min_title), Green, enterIndex = 1) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            stringResource(if (minKept) R.string.x_min_kept else R.string.x_min_open),
+                            Modifier.weight(1f), fontWeight = FontWeight.SemiBold, fontSize = 14.sp,
+                            color = if (minKept) Green else Orange
+                        )
+                        Text(stringResource(R.string.x_min_week, minWeek), color = Muted, fontSize = 11.sp)
+                    }
+                    minResults.forEach { r ->
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(if (r.done) "\u2713" else "\u25CB", color = if (r.done) Green else Muted, fontSize = 14.sp)
+                            Text(stringResource(minActionLabel(r.action)), color = if (r.done) Green else Muted, fontSize = 13.sp)
                         }
                     }
                 }
@@ -492,7 +612,10 @@ fun DashboardScreen(vm: MainViewModel, onNavigate: (Int) -> Unit, onOpenSettings
         }
     }
 
-    if (showReports) ReportsDialog(reports, onDelete = { vm.deleteReport(it) }) { showReports = false }
+    if (showReports) ReportsDialog(vm, reports, onDelete = { vm.deleteReport(it) }) { showReports = false }
+    if (showDataCheck && dataIssues.isNotEmpty()) {
+        DataCheckDialog(vm, dataIssues, workouts) { showDataCheck = false }
+    }
 }
 
 /** Cronometer-style hero card: calorie ring, what is left, macros, micro targets, macro split and quick actions. */

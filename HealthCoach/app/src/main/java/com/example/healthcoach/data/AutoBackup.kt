@@ -10,6 +10,8 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.example.healthcoach.R
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
 import java.net.URLDecoder
@@ -36,6 +38,10 @@ object AutoBackup {
     const val TREE_KEY = "backup_tree"
     /** Device-bound key for local automatic backups when no user password is set (never exported). */
     const val LOCAL_KEY = "auto_backup_key"
+    /** Prefix of the encrypted safety archives written before a restore; separate from automatic backups. */
+    const val SAFETY_PREFIX = "healthcoach-safety-"
+    /** How many pre-restore safety archives are kept (newest first). */
+    const val SAFETY_KEEP = 3
 
     fun enabled(ctx: Context): Boolean = Tokens(ctx).long(KEY) == 1L
 
@@ -46,6 +52,37 @@ object AutoBackup {
     fun listLocal(ctx: Context): List<File> =
         folder(ctx).listFiles { f -> f.isFile && f.name.startsWith("healthcoach-auto-") && (f.name.endsWith(".json") || f.name.endsWith(".hcb")) }
             ?.sortedByDescending { it.name }.orEmpty()
+
+    private fun safetyStamp(f: File): Long =
+        f.name.removePrefix(SAFETY_PREFIX).substringBeforeLast('.').toLongOrNull() ?: f.lastModified()
+
+    /** Pre-restore safety archives in the private backup folder, newest first. Never part of automatic backups. */
+    fun listSafety(ctx: Context): List<File> =
+        folder(ctx).listFiles { f -> f.isFile && f.name.startsWith(SAFETY_PREFIX) && f.name.endsWith(".hcb") }
+            ?.sortedWith(compareByDescending<File> { safetyStamp(it) }.thenByDescending { it.lastModified() }.thenByDescending { it.name })
+            .orEmpty()
+
+    /**
+     * Writes an encrypted archive (data plus chat photos) before a restore changes anything. It uses the
+     * backup password or the device-bound key, keeps the newest [SAFETY_KEEP] archives and never deletes
+     * [protect], the file currently selected for restore. Safety files are excluded from [listLocal],
+     * [latest], [lastMs] and automatic-backup retention.
+     */
+    suspend fun snapshotBeforeRestore(ctx: Context, protect: File? = null): File = withContext(Dispatchers.IO) {
+        val dir = folder(ctx)
+        val newest = listSafety(ctx).firstOrNull()?.let { safetyStamp(it) } ?: 0L
+        // Keep names strictly increasing even when two snapshots are taken in the same millisecond.
+        val stamp = maxOf(System.currentTimeMillis(), newest + 1)
+        val file = File(dir, "$SAFETY_PREFIX$stamp.hcb")
+        val pw = Tokens(ctx).str("backup_pw")?.takeIf { it.isNotBlank() } ?: localKey(ctx)
+        writeAtomic(ctx, file, Backup.archiveBytes(ctx, pw))
+        val protected = protect?.let { runCatching { it.canonicalFile }.getOrNull() }
+        listSafety(ctx).drop(SAFETY_KEEP).forEach { old ->
+            val canon = runCatching { old.canonicalFile }.getOrNull()
+            if (canon == null || canon != protected) runCatching { old.delete() }
+        }
+        file
+    }
 
     fun schedule(ctx: Context) {
         val wm = WorkManager.getInstance(ctx)
@@ -97,14 +134,17 @@ object AutoBackup {
         return key
     }
 
-    /** True when [uri] points to a file inside the app-private automatic backup folder. */
-    fun isLocal(ctx: Context, uri: Uri): Boolean {
-        if (uri.scheme != "file") return false
-        val path = uri.path ?: return false
-        val dir = runCatching { folder(ctx).canonicalFile }.getOrNull() ?: return false
-        val f = runCatching { File(path).canonicalFile }.getOrNull() ?: return false
-        return f.parentFile == dir
+    /** Local file behind [uri] when it is inside the app-private backup folder, otherwise null. */
+    fun localFile(ctx: Context, uri: Uri): File? {
+        if (uri.scheme != "file") return null
+        val path = uri.path ?: return null
+        val dir = runCatching { folder(ctx).canonicalFile }.getOrNull() ?: return null
+        val f = runCatching { File(path).canonicalFile }.getOrNull() ?: return null
+        return f.takeIf { it.parentFile == dir }
     }
+
+    /** True when [uri] points to a file inside the app-private backup folder. */
+    fun isLocal(ctx: Context, uri: Uri): Boolean = localFile(ctx, uri) != null
 
     /** SAF tree folder chosen by the user, or null. */
     fun folderUri(ctx: Context): Uri? =

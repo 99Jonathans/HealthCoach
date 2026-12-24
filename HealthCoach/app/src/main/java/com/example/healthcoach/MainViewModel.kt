@@ -127,9 +127,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val backupFolder = MutableStateFlow(tokens.str("backup_tree"))
     val backupPasswordSet = MutableStateFlow(!tokens.str("backup_pw").isNullOrBlank())
     val lastBackupMs = MutableStateFlow(AutoBackup.lastMs(ctx))
-    /** True after a restore tried to open an encrypted backup without the right password. */
-    val restoreNeedsPassword = MutableStateFlow(false)
-    internal var pendingRestore: Pair<Uri, Boolean>? = null
+    /** Preview of the backup picked for restore; never changes the database. */
+    val restorePreview = MutableStateFlow<RestorePreviewState?>(null)
+    internal var restorePreviewJob: Job? = null
+    internal var previewRestorePassword: String? = null
+
+    // ---- companion features (focus, data check, minimum day, shortcuts, safety, flags) ----
+    val foodShortcuts = MutableStateFlow(FoodShortcuts.load(tokens))
+    val minimumDay = MutableStateFlow(MinimumDayStore.load(tokens))
+    val weeklyFocus = MutableStateFlow(WeeklyFocusStore.loadCurrent(tokens))
+    val previousFocus = MutableStateFlow(WeeklyFocusStore.loadPrevious(tokens))
+    val trainingFlags = MutableStateFlow(TrainingFlags.load(tokens))
+    val dataIssues = MutableStateFlow<List<DataIssue>>(emptyList())
 
     // ---- coach ----
     /** "copilot" = may propose and execute actions; "chat" = answers only, never writes data. */
@@ -208,8 +217,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     internal fun readFastGoal(): Int = fastGoalMinutes(ctx)
 
     init {
+        syncWeeklyFocus()
         refreshConnections(); syncIfStale(); openContext("general")
         loadPendingFromStore()
+        refreshDataIssues()
         viewModelScope.launch { ChatImageCleanup.cleanup(ctx) }
     }
 
@@ -308,6 +319,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun onResumed() {
         refreshToday()
         loadPendingFromStore()
+        refreshDataIssues()
         viewModelScope.launch { ChatImageCleanup.cleanup(ctx) }
     }
 
@@ -316,6 +328,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * tab was showing the old "today", it follows the new day; a past day chosen by the user stays.
      */
     internal fun refreshToday(now: LocalDate = LocalDate.now()) {
+        // Roll over before the first read and on every resume, including a cold start on Monday.
+        syncWeeklyFocus(now)
         val oldKey = todayKey.value
         val newKey = now.toString()
         if (newKey != oldKey) {
@@ -330,6 +344,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             // Roll the plan week only when the user was looking at the week that just ended.
             val oldWeek = runCatching { weekStart(LocalDate.parse(oldKey)) }.getOrNull()
             if (oldWeek != null && planWeekStart.value == oldWeek) planWeekStart.value = weekStart(now)
+            refreshDataIssues()
         }
         if (selectedDate.value.isAfter(now)) selectedDate.value = now
     }

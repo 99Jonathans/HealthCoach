@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="clinician_title">Health Coach — Übersicht für Arzt oder Ernährungsberatung</string>
+    <string name="clinician_generated">Erstellt: %1$s · Zeitraum: %2$s bis %3$s</string>
+    <string name="clinician_profile">Profil: %1$s</string>
+    <string name="clinician_profile_none">Profil: nicht gesetzt</string>
+    <string name="clinician_goals_title">Ziele</string>
+    <string name="clinician_goal_kcal">Kalorien: %1$d kcal pro Tag</string>
+    <string name="clinician_goal_protein">Protein: %1$d g pro Tag</string>
+    <string name="clinician_goal_water">Wasser: %1$d ml pro Tag</string>
+    <string name="clinician_goal_weight">Gewichtsziel: %1$s kg</string>
+    <string name="clinician_goal_none">Keine Tagesziele gesetzt.</string>
+    <string name="clinician_averages_title">Durchschnitt pro geloggtem Tag</string>
+    <string name="clinician_avg_kcal">Kalorien: %1$d kcal (%2$d von %3$d Tagen geloggt)</string>
+    <string name="clinician_avg_protein">Protein: %1$d g (%2$d von %3$d Tagen geloggt)</string>
+    <string name="clinician_avg_water">Wasser: %1$d ml (%2$d von %3$d Tagen geloggt)</string>
+    <string name="clinician_avg_sleep">Schlaf: %1$d h %2$d min (%3$d von %4$d Nächten geloggt)</string>
+    <string name="clinician_avg_steps">Schritte: %1$d pro Tag (%2$d von %3$d Tagen geloggt)</string>
+    <string name="clinician_avg_missing">Keine Ernährungs-, Wasser-, Schlaf- oder Schrittdaten in diesem Zeitraum.</string>
+    <string name="clinician_weight_title">Gewicht</string>
+    <string name="clinician_weight_change">Gewichtsänderung: %1$s kg (%2$s kg am %3$s bis %4$s kg am %5$s).</string>
+    <string name="clinician_weight_one">Letztes Gewicht: %1$s kg am %2$s. Kein früherer Wert in diesem Zeitraum.</string>
+    <string name="clinician_weight_none">Keine Gewichtseinträge in diesem Zeitraum.</string>
+    <string name="clinician_training_title">Training</string>
+    <string name="clinician_training">%1$d Einheiten, %2$d Minuten insgesamt.</string>
+    <string name="clinician_training_volume">Strukturiertes Volumen: %1$d kg.</string>
+    <string name="clinician_training_none">Keine Trainings in diesem Zeitraum.</string>
+    <string name="clinician_flags_title">Schmerz- oder Trainingshinweise</string>
+    <string name="clinician_flags_none">Keine gemeldet.</string>
+    <string name="clinician_flags_item">• %1$s</string>
+    <string name="clinician_gaps_title">Fehlende Daten</string>
+    <string name="clinician_gaps_none">Die wichtigsten Daten sind in diesem Zeitraum vorhanden.</string>
+    <string name="clinician_gaps_list">Keine Einträge: %1$s.</string>
+    <string name="clinician_gap_food">Essen</string>
+    <string name="clinician_gap_water">Wasser</string>
+    <string name="clinician_gap_sleep">Schlaf</string>
+    <string name="clinician_gap_steps">Schritte</string>
+    <string name="clinician_gap_weight">Gewicht</string>
+    <string name="clinician_gap_training">Training</string>
+    <string name="clinician_disclaimer">Diese Übersicht stammt aus selbst erfassten Daten und Gerätedaten. Sie ist keine Diagnose.</string>
+</resources>

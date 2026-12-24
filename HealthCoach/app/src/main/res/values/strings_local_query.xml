@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="local_last_food">Last time: %1$s on %2$s — %3$d kcal, %4$d g protein.</string>
+    <string name="local_last_food_none">I found no logged entry for \"%1$s\".</string>
+    <string name="local_last_food_ask">Which food do you mean? Try: When did I last eat pizza?</string>
+    <string name="local_last_water">Last water: %1$d ml on %2$s.</string>
+    <string name="local_last_water_none">No water logged yet.</string>
+    <string name="local_exercise_trend">%1$s: %2$d sessions. Last session on %3$s: %4$s. Best e1RM: %5$s kg.</string>
+    <string name="local_exercise_trend_line">From first to latest session: %1$s → %2$s kg e1RM.</string>
+    <string name="local_exercise_trend_reps">%1$s: %2$d sessions. Last session on %3$s: %4$s reps. Best set: %5$d reps.</string>
+    <string name="local_exercise_none">I found no workout for \"%1$s\".</string>
+    <string name="local_water_today">Water today: %1$d of %2$d ml (%3$d%%).</string>
+    <string name="local_water_today_no_goal">Water today: %1$d ml. No water goal is set.</string>
+    <string name="local_workouts_week">This week: %1$d workouts, %2$d minutes.</string>
+    <string name="local_yesterday_summary">Yesterday: %1$d kcal, %2$d g protein from %3$d entries (%4$s).</string>
+    <string name="local_yesterday_none">I found no eaten entries for yesterday.</string>
+    <string name="local_yesterday_names_more">%1$s and %2$d more</string>
+</resources>

@@ -1,0 +1,162 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Weekly focus -->
+    <string name="x_focus_title">This week’s focus</string>
+    <string name="x_focus_empty">No focus set for this week yet.</string>
+    <string name="x_focus_create">Set focus</string>
+    <string name="x_focus_new">New focus</string>
+    <string name="x_focus_saved">Weekly focus saved.</string>
+    <string name="x_focus_previous">Last week: %1$d of %2$d done</string>
+    <string name="x_focus_progress">%1$d / %2$d</string>
+    <string name="x_focus_kind_protein_days">Protein goal on %1$d days</string>
+    <string name="x_focus_kind_workouts">Workouts: %1$d</string>
+    <string name="x_focus_kind_water_days">Water goal on %1$d days</string>
+    <string name="x_focus_kind_sleep_nights">Sleep goal on %1$d nights</string>
+    <string name="x_focus_kind_steps_days">Step goal on %1$d days</string>
+    <string name="x_focus_review_title">Last week’s focus</string>
+    <string name="x_focus_review_line">• %1$s: %2$d / %3$d (%4$s)</string>
+    <string name="x_focus_status_done">done</string>
+    <string name="x_focus_status_missed">not done</string>
+    <string name="x_focus_new_title">This week’s focus</string>
+    <string name="x_report_fixed_only">Report saved with fixed numbers. AI interpretation is unavailable.</string>
+
+    <!-- Data check -->
+    <string name="x_check_title">Data check</string>
+    <string name="x_check_found">%1$d suspicious entries can distort trends.</string>
+    <string name="x_check_review">Review</string>
+    <string name="x_check_weight_title">Sudden weight change</string>
+    <string name="x_check_weight_text">Weight changed by %1$.1f kg on %2$s. Delete the row if it is a typo.</string>
+    <string name="x_check_weight_hc">This value comes from Health Connect. Delete it there or hide this warning.</string>
+    <string name="x_check_confirm_title">Delete this entry?</string>
+    <string name="x_check_confirm_text">This removes the suspicious entry. It cannot be undone.</string>
+    <string name="x_check_dup_title">Possible duplicate workout</string>
+    <string name="x_check_dup_text">%1$s on %2$s appears twice. Delete the duplicate if it is the same session.</string>
+    <string name="x_check_zero_title">Meal with 0 kcal</string>
+    <string name="x_check_zero_text">Food on %1$s adds up to 0 kcal. Check it or hide this warning.</string>
+    <string name="x_check_delete_weight">Delete row</string>
+    <string name="x_check_delete_workout">Delete duplicate</string>
+    <string name="x_check_hide">Hide</string>
+    <string name="x_check_deleted">Suspicious row deleted.</string>
+    <string name="x_check_hidden">Warning hidden.</string>
+
+    <!-- Minimum day -->
+    <string name="x_min_title">Minimum day</string>
+    <string name="x_min_kept">Kept day</string>
+    <string name="x_min_open">Not complete yet</string>
+    <string name="x_min_week">%1$d of 7 days kept</string>
+    <string name="x_min_action_meal">Log one meal</string>
+    <string name="x_min_action_water">Drink half your water</string>
+    <string name="x_min_action_move">Move 10 min or 3,000 steps</string>
+    <string name="x_min_action_sleep">Sleep at least 6 h</string>
+    <string name="x_min_settings_note">Pick the small actions that matter to you. A day counts as kept when all are done. Turn all off to hide the card.</string>
+    <string name="x_min_off">Off. Select at least one action.</string>
+    <string name="x_min_saved">Minimum day saved.</string>
+
+    <!-- Food shortcuts -->
+    <string name="x_shortcut_title">Personal food shortcuts</string>
+    <string name="x_shortcut_note">Save a food from its detail card with a phrase. Type the phrase in chat or voice to log it in one step.</string>
+    <string name="x_shortcut_empty">No shortcuts yet.</string>
+    <string name="x_shortcut_phrase">Phrase (for example: my shake)</string>
+    <string name="x_shortcut_save_action">Save shortcut</string>
+    <string name="x_shortcut_save_dialog_title">Save as quick phrase</string>
+    <string name="x_shortcut_save_dialog_note">Type this phrase in chat or voice to log this food with this portion and meal.</string>
+    <string name="x_shortcut_phrase_missing">Enter a phrase.</string>
+    <string name="x_shortcut_replaced">Shortcut saved. Oldest shortcut removed (max 20).</string>
+    <string name="x_shortcut_not_found">Shortcut not found.</string>
+    <string name="x_shortcut_use_hint">Try typing: %1$s</string>
+    <string name="x_shortcut_widget_label">Shortcut: %1$s</string>
+    <string name="x_shortcut_widget_btn">Log</string>
+
+    <!-- Restore preview and safety copies -->
+    <string name="x_restore_preview_title">Restore preview</string>
+    <string name="x_restore_preview_note">This backup contains:</string>
+    <string name="x_restore_preview_meta">Schema %1$d, exported %2$s</string>
+    <string name="x_restore_preview_meta_unknown">Exported %1$s</string>
+    <string name="x_restore_preview_food">Food entries: %1$d</string>
+    <string name="x_restore_preview_workouts">Workouts: %1$d</string>
+    <string name="x_restore_preview_water">Water entries: %1$d</string>
+    <string name="x_restore_preview_body">Body rows: %1$d</string>
+    <string name="x_restore_preview_plan">Meal plan entries: %1$d</string>
+    <string name="x_restore_preview_shopping">Shopping items: %1$d</string>
+    <string name="x_restore_preview_chats">Chat messages: %1$d</string>
+    <string name="x_restore_preview_photos">Chat photos: %1$d</string>
+    <string name="x_restore_preview_encrypted">Encrypted</string>
+    <string name="x_restore_preview_archive">Archive with photos</string>
+    <string name="x_restore_preview_safety_note">The app saves a protected copy of your current data before restoring.</string>
+    <string name="x_restore_preview_replace_warn">Replace deletes current data first. The protected copy stays.</string>
+    <string name="x_restore_preview_merge">Merge</string>
+    <string name="x_restore_preview_replace">Replace everything</string>
+    <string name="x_restore_loading">Reading backup…</string>
+    <string name="x_restore_failed">Could not read backup: %1$s</string>
+    <string name="x_restore_pw_prompt">This backup is encrypted. Enter the backup password to preview and restore it.</string>
+    <string name="x_restore_pw_wrong">Wrong password. Try again.</string>
+    <string name="x_restore_safety_title">Before-restore copies</string>
+    <string name="x_restore_safety_note">Protected copies of data from earlier restores. Kept on this phone.</string>
+    <string name="x_restore_safety_restore">Restore</string>
+    <string name="x_restore_snapshot_failed">Could not create a safety copy. Restore stopped: %1$s</string>
+    <string name="x_restore_cancel">Close</string>
+
+    <!-- Doctor / dietitian summary -->
+    <string name="x_doctor_title">Doctor / dietitian summary</string>
+    <string name="x_doctor_note">One page with goals, averages, weight, training and flags. Built locally, no AI.</string>
+    <string name="x_doctor_30">Last 30 days</string>
+    <string name="x_doctor_90">Last 90 days</string>
+    <string name="x_doctor_create">Create summary</string>
+    <string name="x_doctor_save">Save .txt</string>
+    <string name="x_doctor_share">Share</string>
+    <string name="x_doctor_saved">Summary saved.</string>
+    <string name="x_doctor_failed">Could not build summary: %1$s</string>
+
+    <!-- Reminder controls -->
+    <string name="x_rem_pause_title">Pause reminders</string>
+    <string name="x_rem_pause_note">Temporarily stops reminder notifications. Reminders resume at midnight.</string>
+    <string name="x_rem_pause_button">Pause until tomorrow</string>
+    <string name="x_rem_paused">Paused until tomorrow</string>
+    <string name="x_rem_resume_button">Resume now</string>
+    <string name="x_rem_quiet_title">Quiet hours</string>
+    <string name="x_rem_quiet_note">No reminder notifications during this window.</string>
+    <string name="x_rem_quiet_from">From</string>
+    <string name="x_rem_quiet_to">To</string>
+    <string name="x_rem_cap_title">Daily reminder cap</string>
+    <string name="x_rem_cap_note">Maximum reminder notifications per day across all reminder types. Rest timer and fasting goal are not counted.</string>
+    <string name="x_rem_cap_off">Off</string>
+    <string name="x_rem_sent_today">%1$d sent today</string>
+
+    <!-- Batch cooking leftovers -->
+    <string name="x_plan_batch_action">Cooked, made portions</string>
+    <string name="x_plan_batch_dialog_title">Batch cook: %1$s</string>
+    <string name="x_plan_batch_dialog_note">How many portions did you cook? Extra portions become planned leftovers on the next days. Used ingredients are subtracted from the shopping list.</string>
+    <string name="x_plan_batch_portions">%1$d portions</string>
+    <string name="x_plan_batch_confirm">Cook and plan leftovers</string>
+    <string name="x_plan_leftover_label">Leftovers</string>
+    <string name="x_plan_batch_done">Logged %1$s. %2$d leftovers planned. Shopping list updated.</string>
+
+    <!-- Training safety -->
+    <string name="x_safety_title">Training safety</string>
+    <string name="x_safety_note">Not medical advice. Stop if pain is sharp, swollen or lasts.</string>
+    <string name="x_safety_add">Pain or missed lift?</string>
+    <string name="x_safety_dialog_title">Report pain or a missed lift</string>
+    <string name="x_safety_kind">What happened?</string>
+    <string name="x_safety_kind_pain">Pain</string>
+    <string name="x_safety_kind_stall">Missed lift / no progress</string>
+    <string name="x_safety_exercise">Exercise</string>
+    <string name="x_safety_note_label">Note (optional)</string>
+    <string name="x_safety_save">Save note</string>
+    <string name="x_safety_saved">Training note saved.</string>
+    <string name="x_safety_deleted">Training note removed.</string>
+    <string name="x_safety_stalls_title">No progress in recent sessions</string>
+    <string name="x_safety_stall_line">%1$s: best e1RM %2$s kg, latest %3$s kg (%4$d sessions)</string>
+    <string name="x_safety_pain_line">Pain: %1$s on %2$s</string>
+    <string name="x_safety_pain_advice">Rest the area and train another area or take a rest day. Try %1$s when it feels easy again.</string>
+    <string name="x_safety_pain_no_swap">Rest the area and train another area or take a rest day.</string>
+    <string name="x_safety_stall_advice">Repeat the same weight next time or take a lighter week. Try %1$s if the lift stays hard.</string>
+    <string name="x_safety_stall_no_swap">Repeat the same weight next time or take a lighter week.</string>
+    <string name="x_safety_lighter_title">Offer a lighter week</string>
+    <string name="x_safety_lighter_note">A lighter week uses about 70% of the weight in a copy of a routine. Keep the same reps and stop early if form breaks.</string>
+    <string name="x_safety_make_lighter">Create lighter routine</string>
+    <string name="x_safety_pick_routine">Pick a routine</string>
+    <string name="x_safety_lighter_done">Lighter routine saved: %1$s</string>
+    <string name="x_safety_lighter_suffix">light</string>
+    <string name="x_safety_remove">Remove note</string>
+    <string name="x_safety_no_flags">No pain or missed-lift notes yet.</string>
+</resources>

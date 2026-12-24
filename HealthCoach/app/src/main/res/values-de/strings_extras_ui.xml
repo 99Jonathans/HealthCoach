@@ -1,0 +1,162 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Weekly focus -->
+    <string name="x_focus_title">Fokus dieser Woche</string>
+    <string name="x_focus_empty">Für diese Woche ist noch kein Fokus gesetzt.</string>
+    <string name="x_focus_create">Fokus setzen</string>
+    <string name="x_focus_new">Neuer Fokus</string>
+    <string name="x_focus_saved">Wochenfokus gespeichert.</string>
+    <string name="x_focus_previous">Letzte Woche: %1$d von %2$d geschafft</string>
+    <string name="x_focus_progress">%1$d / %2$d</string>
+    <string name="x_focus_kind_protein_days">Proteinziel an %1$d Tagen</string>
+    <string name="x_focus_kind_workouts">Trainingseinheiten: %1$d</string>
+    <string name="x_focus_kind_water_days">Wasserziel an %1$d Tagen</string>
+    <string name="x_focus_kind_sleep_nights">Schlafziel in %1$d Nächten</string>
+    <string name="x_focus_kind_steps_days">Schrittziel an %1$d Tagen</string>
+    <string name="x_focus_review_title">Fokus der letzten Woche</string>
+    <string name="x_focus_review_line">• %1$s: %2$d / %3$d (%4$s)</string>
+    <string name="x_focus_status_done">geschafft</string>
+    <string name="x_focus_status_missed">nicht geschafft</string>
+    <string name="x_focus_new_title">Fokus dieser Woche</string>
+    <string name="x_report_fixed_only">Bericht mit festen Zahlen gespeichert. Die KI-Deutung ist nicht verfügbar.</string>
+
+    <!-- Data check -->
+    <string name="x_check_title">Datenprüfung</string>
+    <string name="x_check_found">%1$d auffällige Einträge können Trends verzerren.</string>
+    <string name="x_check_review">Prüfen</string>
+    <string name="x_check_weight_title">Plötzliche Gewichtsänderung</string>
+    <string name="x_check_weight_text">Das Gewicht änderte sich um %1$.1f kg am %2$s. Lösche die Zeile, wenn es ein Tippfehler ist.</string>
+    <string name="x_check_weight_hc">Dieser Wert kommt aus Health Connect. Lösche ihn dort oder blende diesen Hinweis aus.</string>
+    <string name="x_check_confirm_title">Diesen Eintrag löschen?</string>
+    <string name="x_check_confirm_text">Der auffällige Eintrag wird entfernt. Das lässt sich nicht rückgängig machen.</string>
+    <string name="x_check_dup_title">Mögliches doppeltes Training</string>
+    <string name="x_check_dup_text">%1$s am %2$s erscheint zweimal. Lösche das Doppel, wenn es dieselbe Einheit ist.</string>
+    <string name="x_check_zero_title">Mahlzeit mit 0 kcal</string>
+    <string name="x_check_zero_text">Essen am %1$s ergibt zusammen 0 kcal. Prüfe es oder blende diesen Hinweis aus.</string>
+    <string name="x_check_delete_weight">Zeile löschen</string>
+    <string name="x_check_delete_workout">Doppel löschen</string>
+    <string name="x_check_hide">Ausblenden</string>
+    <string name="x_check_deleted">Auffällige Zeile gelöscht.</string>
+    <string name="x_check_hidden">Hinweis ausgeblendet.</string>
+
+    <!-- Minimum day -->
+    <string name="x_min_title">Minimaltag</string>
+    <string name="x_min_kept">Tag geschafft</string>
+    <string name="x_min_open">Noch nicht komplett</string>
+    <string name="x_min_week">%1$d von 7 Tagen geschafft</string>
+    <string name="x_min_action_meal">Eine Mahlzeit loggen</string>
+    <string name="x_min_action_water">Die Hälfte des Wassers trinken</string>
+    <string name="x_min_action_move">10 Min. bewegen oder 3.000 Schritte</string>
+    <string name="x_min_action_sleep">Mindestens 6 Std. schlafen</string>
+    <string name="x_min_settings_note">Wähle die kleinen Aktionen, die dir wichtig sind. Ein Tag zählt als geschafft, wenn alle erledigt sind. Schalte alle aus, um die Karte auszublenden.</string>
+    <string name="x_min_off">Aus. Wähle mindestens eine Aktion.</string>
+    <string name="x_min_saved">Minimaltag gespeichert.</string>
+
+    <!-- Food shortcuts -->
+    <string name="x_shortcut_title">Persönliche Essens-Kürzel</string>
+    <string name="x_shortcut_note">Speichere ein Essen in seiner Detailkarte mit einem Kürzel. Tippe das Kürzel im Chat oder per Sprache ein, um es in einem Schritt zu loggen.</string>
+    <string name="x_shortcut_empty">Noch keine Kürzel.</string>
+    <string name="x_shortcut_phrase">Kürzel (zum Beispiel: mein Shake)</string>
+    <string name="x_shortcut_save_action">Kürzel speichern</string>
+    <string name="x_shortcut_save_dialog_title">Als Kürzel speichern</string>
+    <string name="x_shortcut_save_dialog_note">Tippe dieses Kürzel im Chat oder per Sprache ein, um dieses Essen mit dieser Portion und Mahlzeit zu loggen.</string>
+    <string name="x_shortcut_phrase_missing">Gib ein Kürzel ein.</string>
+    <string name="x_shortcut_replaced">Kürzel gespeichert. Ältestes Kürzel entfernt (max. 20).</string>
+    <string name="x_shortcut_not_found">Kürzel nicht gefunden.</string>
+    <string name="x_shortcut_use_hint">Tippe zum Beispiel: %1$s</string>
+    <string name="x_shortcut_widget_label">Kürzel: %1$s</string>
+    <string name="x_shortcut_widget_btn">Loggen</string>
+
+    <!-- Restore preview and safety copies -->
+    <string name="x_restore_preview_title">Wiederherstellung prüfen</string>
+    <string name="x_restore_preview_note">Dieses Backup enthält:</string>
+    <string name="x_restore_preview_meta">Schema %1$d, exportiert am %2$s</string>
+    <string name="x_restore_preview_meta_unknown">Exportiert am %1$s</string>
+    <string name="x_restore_preview_food">Essenseinträge: %1$d</string>
+    <string name="x_restore_preview_workouts">Trainingseinheiten: %1$d</string>
+    <string name="x_restore_preview_water">Wassereinträge: %1$d</string>
+    <string name="x_restore_preview_body">Körperzeilen: %1$d</string>
+    <string name="x_restore_preview_plan">Speiseplan-Einträge: %1$d</string>
+    <string name="x_restore_preview_shopping">Einkaufslisten-Einträge: %1$d</string>
+    <string name="x_restore_preview_chats">Chatnachrichten: %1$d</string>
+    <string name="x_restore_preview_photos">Chatfotos: %1$d</string>
+    <string name="x_restore_preview_encrypted">Verschlüsselt</string>
+    <string name="x_restore_preview_archive">Archiv mit Fotos</string>
+    <string name="x_restore_preview_safety_note">Die App speichert vor der Wiederherstellung eine geschützte Kopie deiner aktuellen Daten.</string>
+    <string name="x_restore_preview_replace_warn">Ersetzen löscht zuerst die aktuellen Daten. Die geschützte Kopie bleibt.</string>
+    <string name="x_restore_preview_merge">Zusammenführen</string>
+    <string name="x_restore_preview_replace">Alles ersetzen</string>
+    <string name="x_restore_loading">Backup wird gelesen…</string>
+    <string name="x_restore_failed">Backup konnte nicht gelesen werden: %1$s</string>
+    <string name="x_restore_pw_prompt">Dieses Backup ist verschlüsselt. Gib das Backup-Passwort ein, um es zu prüfen und wiederherzustellen.</string>
+    <string name="x_restore_pw_wrong">Falsches Passwort. Versuche es erneut.</string>
+    <string name="x_restore_safety_title">Kopien vor Wiederherstellungen</string>
+    <string name="x_restore_safety_note">Geschützte Kopien der Daten vor früheren Wiederherstellungen. Sie bleiben auf diesem Telefon.</string>
+    <string name="x_restore_safety_restore">Wiederherstellen</string>
+    <string name="x_restore_snapshot_failed">Sicherungskopie konnte nicht erstellt werden. Wiederherstellung gestoppt: %1$s</string>
+    <string name="x_restore_cancel">Schließen</string>
+
+    <!-- Doctor / dietitian summary -->
+    <string name="x_doctor_title">Zusammenfassung für Arzt / Ernährungsberatung</string>
+    <string name="x_doctor_note">Eine Seite mit Zielen, Durchschnitten, Gewicht, Training und Hinweisen. Lokal erstellt, ohne KI.</string>
+    <string name="x_doctor_30">Letzte 30 Tage</string>
+    <string name="x_doctor_90">Letzte 90 Tage</string>
+    <string name="x_doctor_create">Zusammenfassung erstellen</string>
+    <string name="x_doctor_save">Als .txt speichern</string>
+    <string name="x_doctor_share">Teilen</string>
+    <string name="x_doctor_saved">Zusammenfassung gespeichert.</string>
+    <string name="x_doctor_failed">Zusammenfassung konnte nicht erstellt werden: %1$s</string>
+
+    <!-- Reminder controls -->
+    <string name="x_rem_pause_title">Erinnerungen pausieren</string>
+    <string name="x_rem_pause_note">Stoppt Erinnerungen vorübergehend. Ab Mitternacht laufen sie wieder.</string>
+    <string name="x_rem_pause_button">Bis morgen pausieren</string>
+    <string name="x_rem_paused">Pausiert bis morgen</string>
+    <string name="x_rem_resume_button">Jetzt fortsetzen</string>
+    <string name="x_rem_quiet_title">Ruhezeiten</string>
+    <string name="x_rem_quiet_note">In diesem Zeitfenster kommen keine Erinnerungen.</string>
+    <string name="x_rem_quiet_from">Von</string>
+    <string name="x_rem_quiet_to">Bis</string>
+    <string name="x_rem_cap_title">Tageslimit für Erinnerungen</string>
+    <string name="x_rem_cap_note">Höchstzahl Erinnerungen pro Tag über alle Erinnerungsarten. Pausentimer und Fastenziel zählen nicht mit.</string>
+    <string name="x_rem_cap_off">Aus</string>
+    <string name="x_rem_sent_today">%1$d heute gesendet</string>
+
+    <!-- Batch cooking leftovers -->
+    <string name="x_plan_batch_action">Gekocht, Portionen gemacht</string>
+    <string name="x_plan_batch_dialog_title">In Menge kochen: %1$s</string>
+    <string name="x_plan_batch_dialog_note">Wie viele Portionen hast du gekocht? Extra Portionen werden als geplante Reste für die nächsten Tage eingetragen. Verbrauchte Zutaten werden von der Einkaufsliste abgezogen.</string>
+    <string name="x_plan_batch_portions">%1$d Portionen</string>
+    <string name="x_plan_batch_confirm">Kochen und Reste planen</string>
+    <string name="x_plan_leftover_label">Reste</string>
+    <string name="x_plan_batch_done">%1$s geloggt. %2$d Reste geplant. Einkaufsliste aktualisiert.</string>
+
+    <!-- Training safety -->
+    <string name="x_safety_title">Trainings-Sicherheit</string>
+    <string name="x_safety_note">Kein medizinischer Rat. Höre auf, wenn der Schmerz stechend, geschwollen oder anhaltend ist.</string>
+    <string name="x_safety_add">Schmerz oder verpasstes Gewicht?</string>
+    <string name="x_safety_dialog_title">Schmerz oder verpasstes Gewicht melden</string>
+    <string name="x_safety_kind">Was ist passiert?</string>
+    <string name="x_safety_kind_pain">Schmerz</string>
+    <string name="x_safety_kind_stall">Gewicht verpasst / kein Fortschritt</string>
+    <string name="x_safety_exercise">Übung</string>
+    <string name="x_safety_note_label">Notiz (optional)</string>
+    <string name="x_safety_save">Notiz speichern</string>
+    <string name="x_safety_saved">Trainingsnotiz gespeichert.</string>
+    <string name="x_safety_deleted">Trainingsnotiz entfernt.</string>
+    <string name="x_safety_stalls_title">Kein Fortschritt in letzten Einheiten</string>
+    <string name="x_safety_stall_line">%1$s: bestes e1RM %2$s kg, zuletzt %3$s kg (%4$d Einheiten)</string>
+    <string name="x_safety_pain_line">Schmerz: %1$s am %2$s</string>
+    <string name="x_safety_pain_advice">Schone die Stelle und trainiere woanders oder mache einen Ruhetag. Versuche %1$s, wenn es wieder leicht geht.</string>
+    <string name="x_safety_pain_no_swap">Schone die Stelle und trainiere woanders oder mache einen Ruhetag.</string>
+    <string name="x_safety_stall_advice">Wiederhole das gleiche Gewicht oder mache eine leichtere Woche. Versuche %1$s, wenn die Übung schwer bleibt.</string>
+    <string name="x_safety_stall_no_swap">Wiederhole das gleiche Gewicht oder mache eine leichtere Woche.</string>
+    <string name="x_safety_lighter_title">Leichtere Woche anbieten</string>
+    <string name="x_safety_lighter_note">Eine leichtere Woche nutzt etwa 70 % des Gewichts in einer Kopie eines Plans. Gleiche Wiederholungen, früh stoppen, wenn die Technik leidet.</string>
+    <string name="x_safety_make_lighter">Leichteren Plan erstellen</string>
+    <string name="x_safety_pick_routine">Plan wählen</string>
+    <string name="x_safety_lighter_done">Leichterer Plan gespeichert: %1$s</string>
+    <string name="x_safety_lighter_suffix">leicht</string>
+    <string name="x_safety_remove">Notiz entfernen</string>
+    <string name="x_safety_no_flags">Noch keine Schmerz- oder Trainingsnotizen.</string>
+</resources>

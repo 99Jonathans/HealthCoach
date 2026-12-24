@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="clinician_title">Health Coach — summary for a doctor or dietitian</string>
+    <string name="clinician_generated">Created: %1$s · Period: %2$s to %3$s</string>
+    <string name="clinician_profile">Profile: %1$s</string>
+    <string name="clinician_profile_none">Profile: not set</string>
+    <string name="clinician_goals_title">Goals</string>
+    <string name="clinician_goal_kcal">Calories: %1$d kcal per day</string>
+    <string name="clinician_goal_protein">Protein: %1$d g per day</string>
+    <string name="clinician_goal_water">Water: %1$d ml per day</string>
+    <string name="clinician_goal_weight">Weight goal: %1$s kg</string>
+    <string name="clinician_goal_none">No daily goals set.</string>
+    <string name="clinician_averages_title">Average per logged day</string>
+    <string name="clinician_avg_kcal">Calories: %1$d kcal (%2$d of %3$d days logged)</string>
+    <string name="clinician_avg_protein">Protein: %1$d g (%2$d of %3$d days logged)</string>
+    <string name="clinician_avg_water">Water: %1$d ml (%2$d of %3$d days logged)</string>
+    <string name="clinician_avg_sleep">Sleep: %1$d h %2$d min (%3$d of %4$d nights logged)</string>
+    <string name="clinician_avg_steps">Steps: %1$d per day (%2$d of %3$d days logged)</string>
+    <string name="clinician_avg_missing">No nutrition, water, sleep or step data in this period.</string>
+    <string name="clinician_weight_title">Weight</string>
+    <string name="clinician_weight_change">Weight change: %1$s kg (%2$s kg on %3$s to %4$s kg on %5$s).</string>
+    <string name="clinician_weight_one">Latest weight: %1$s kg on %2$s. No earlier value in this period.</string>
+    <string name="clinician_weight_none">No weight entries in this period.</string>
+    <string name="clinician_training_title">Training</string>
+    <string name="clinician_training">%1$d sessions, %2$d minutes in total.</string>
+    <string name="clinician_training_volume">Structured volume: %1$d kg.</string>
+    <string name="clinician_training_none">No workouts in this period.</string>
+    <string name="clinician_flags_title">Pain or training flags</string>
+    <string name="clinician_flags_none">None reported.</string>
+    <string name="clinician_flags_item">• %1$s</string>
+    <string name="clinician_gaps_title">Missing data</string>
+    <string name="clinician_gaps_none">Core data is present for this period.</string>
+    <string name="clinician_gaps_list">No entries: %1$s.</string>
+    <string name="clinician_gap_food">food</string>
+    <string name="clinician_gap_water">water</string>
+    <string name="clinician_gap_sleep">sleep</string>
+    <string name="clinician_gap_steps">steps</string>
+    <string name="clinician_gap_weight">weight</string>
+    <string name="clinician_gap_training">workouts</string>
+    <string name="clinician_disclaimer">This summary comes from self-reported and device data. It is not a diagnosis.</string>
+</resources>

@@ -17,7 +17,10 @@ android {
     namespace = "com.example.healthcoach"
     compileSdk = 35
     defaultConfig {
-        applicationId = "com.example.healthcoach"
+        // Optional product app id for signed builds: set HC_APP_ID (environment or local.properties).
+        // The default stays com.example.healthcoach until a real brand id is chosen.
+        val productAppId = (System.getenv("HC_APP_ID") ?: p("HC_APP_ID")).trim().ifBlank { "com.example.healthcoach" }
+        applicationId = productAppId
         minSdk = 28
         targetSdk = 35
         versionCode = 6

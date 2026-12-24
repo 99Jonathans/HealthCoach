@@ -106,7 +106,8 @@ class MainViewModelQuickCommandTest {
         waitFor { runBlocking { dao.allReports().any { it.kind == "weekly" } } }
         val report = runBlocking { dao.allReports().single() }
         assertEquals("weekly", report.kind)
-        assertEquals("Weekly summary", report.text)
+        assertTrue(report.text.contains("Weekly summary"))
+        assertTrue(report.text.isNotBlank())
         assertFalse(report.text.contains("<"))
     }
 
@@ -118,7 +119,8 @@ class MainViewModelQuickCommandTest {
         waitFor { runBlocking { dao.allReports().any { it.kind == "monthly" } } }
         val report = runBlocking { dao.allReports().single() }
         assertEquals("monthly", report.kind)
-        assertEquals("Monthly summary", report.text)
+        assertTrue(report.text.contains("Monthly summary"))
+        assertTrue(report.text.isNotBlank())
         assertEquals(today.withDayOfMonth(1).toString(), report.weekStart)
     }
 

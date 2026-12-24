@@ -118,6 +118,7 @@ import com.example.healthcoach.shiftDay
 import com.example.healthcoach.startFast
 import com.example.healthcoach.undoWater
 import com.example.healthcoach.updateFood
+import com.example.healthcoach.saveFoodShortcut
 import com.example.healthcoach.voiceLog
 import com.example.healthcoach.data.*
 import kotlinx.coroutines.launch
@@ -704,7 +705,8 @@ fun NutritionScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: 
             onSave = { n -> vm.updateFood(n); savedHint() },
             onEdit = { detailFood = null; editor = Editor(f, normalizeMeal(f.meal) ?: "snack") },
             onDelete = { detailFood = null; delete(f) },
-            onEaten = { detailFood = null; vm.setFoodPlanned(f, false) }
+            onEaten = { detailFood = null; vm.setFoodPlanned(f, false) },
+            onSaveShortcut = { food, phrase -> vm.saveFoodShortcut(phrase, food) }
         )
     }
     detailDish?.let { d ->

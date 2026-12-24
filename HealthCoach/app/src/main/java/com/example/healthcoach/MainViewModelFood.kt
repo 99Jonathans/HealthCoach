@@ -151,8 +151,17 @@ fun MainViewModel.deleteFast(f: Fast) = viewModelScope.launch { dao.deleteFast(f
 // quick commands + AI action undo
 /** Routes simple one-line commands ("250 ml water", "weight 82.5", "weekly review", "undo") locally without an AI call. */
 fun MainViewModel.runQuickCommand(input: String): Boolean {
-    val cmd = QuickCommand.parse(input)
+    val cmd = QuickCommand.parse(input, shortcuts = foodShortcuts.value)
     return when (cmd.route) {
+        "shortcut" -> {
+            val shortcut = foodShortcuts.value.firstOrNull { it.id == cmd.shortcutId }
+                ?: FoodShortcuts.find(foodShortcuts.value, input)
+            if (shortcut == null) {
+                messages.tryEmit(ctx.getString(R.string.x_shortcut_not_found))
+            } else logShortcut(shortcut)
+            true
+        }
+        "local_query" -> { answerLocalQuery(cmd.prompt.ifBlank { input }); true }
         "water" -> {
             viewModelScope.launch {
                 Repo.addWater(ctx, cmd.amount, LocalDate.now().toString())
@@ -476,6 +485,12 @@ fun MainViewModel.lookupIngredient(text: String, grams: Int, onResult: (FoodMatc
 }
 
 fun MainViewModel.voiceLog(text: String) = viewModelScope.launch {
+    // Shortcuts and offline data questions never need an AI call.
+    val quick = QuickCommand.parse(text, shortcuts = foodShortcuts.value)
+    if (quick.route == "shortcut" || quick.route == "local_query") {
+        runQuickCommand(text)
+        return@launch
+    }
     busy.value = ctx.getString(R.string.data_voice_logging, text.take(40))
     clearPending(); clearPendingActions()
     try {

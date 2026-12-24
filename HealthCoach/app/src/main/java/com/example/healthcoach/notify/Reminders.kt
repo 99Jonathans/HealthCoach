@@ -322,18 +322,27 @@ object Reminders {
         if (!isEnabled(t, slot)) return
         // Self-healing: arm the next regular occurrence BEFORE the notification work. An error while reading
         // data or showing the notification can then never stop the reminder chain until the app is opened.
+        // Pause, quiet hours and the daily cap only suppress the notification, never the alarm chain.
         if (!snooze) runCatching { schedule(c, slot, k, nextDelay(t, slot)) }
+        val now = ZonedDateTime.now()
+        if (!ReminderControls.allow(t, k, now)) return
         runCatching {
+            var shown = false
             when (k) {
-                "meal" -> show(c, notificationId(k, slot), c.getString(R.string.notify_meal_title), c.getString(R.string.notify_meal_text), 1, k, slot)
+                "meal" -> {
+                    show(c, notificationId(k, slot), c.getString(R.string.notify_meal_title), c.getString(R.string.notify_meal_text), 1, k, slot)
+                    shown = true
+                }
                 "water" -> {
-                    val now = LocalTime.now()
-                    val m = now.hour * 60 + now.minute
+                    val clock = LocalTime.now()
+                    val m = clock.hour * 60 + clock.minute
                     val inWindow = inWaterWindow(m, t.intOr("rem_ws", 540).coerceIn(0, 1439), t.intOr("rem_we", 1260).coerceIn(0, 1439))
                     val ml = AppDb.get(c).dao().waterTotalNow(LocalDate.now().toString())
                     val goal = waterGoalMl(c)
-                    if (inWindow && ml < goal)
+                    if (inWindow && ml < goal) {
                         show(c, 77, c.getString(R.string.notify_water_title), c.getString(R.string.notify_water_text, ml, goal), 1, k, slot)
+                        shown = true
+                    }
                 }
                 "evening" -> {
                     val today = LocalDate.now()
@@ -356,6 +365,7 @@ object Reminders {
                         } else c.getString(R.string.notify_evening_over, -remKcal)
                     } else c.getString(R.string.notify_evening_no_target, kcal, protein)
                     showEvening(c, c.getString(R.string.notify_evening_title), text, ideaLabel)
+                    shown = true
                 }
                 "planned" -> {
                     val today = LocalDate.now().toString()
@@ -365,6 +375,7 @@ object Reminders {
                             c, 79, c.getString(R.string.notify_planned_title),
                             c.getString(R.string.notify_planned_text, "%,d".format(planned.sumOf { it.kcal }), planned.size), 1, k, slot
                         )
+                        shown = true
                     }
                 }
                 "workout" -> {
@@ -372,9 +383,11 @@ object Reminders {
                     val bit = weekdayBit(LocalDate.now().dayOfWeek.value)
                     if (mask and bit != 0) {
                         show(c, 80, c.getString(R.string.notify_workout_title), c.getString(R.string.notify_workout_text), 2, k, slot)
+                        shown = true
                     }
                 }
             }
+            if (shown) ReminderControls.record(t, now)
         }
     }
 }

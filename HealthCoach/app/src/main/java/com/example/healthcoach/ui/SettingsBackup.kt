@@ -6,7 +6,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -22,7 +24,10 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.healthcoach.MainViewModel
 import com.example.healthcoach.R
-import com.example.healthcoach.cancelRestorePassword
+import com.example.healthcoach.RestorePreviewState
+import com.example.healthcoach.clearRestorePreview
+import com.example.healthcoach.previewRestore
+import com.example.healthcoach.safetySnapshots
 import com.example.healthcoach.clearBackupFolder
 import com.example.healthcoach.exportBackup
 import com.example.healthcoach.exportFoodCsv
@@ -52,24 +57,26 @@ import java.time.format.DateTimeFormatter
 @Composable
 fun BackupCard(vm: MainViewModel) {
     val ctx = LocalContext.current
-    var confirm by remember { mutableStateOf<Uri?>(null) }
     val stamp = remember { LocalDate.now().toString() }
     val auto by vm.autoBackup.collectAsStateWithLifecycle()
     val folder by vm.backupFolder.collectAsStateWithLifecycle()
     val pwSet by vm.backupPasswordSet.collectAsStateWithLifecycle()
     val lastMs by vm.lastBackupMs.collectAsStateWithLifecycle()
     val keepCount by vm.autoBackupKeep.collectAsStateWithLifecycle()
-    val needsPw by vm.restoreNeedsPassword.collectAsStateWithLifecycle()
+    val epoch by vm.dataEpoch.collectAsStateWithLifecycle()
+    val previewState by vm.restorePreview.collectAsStateWithLifecycle()
     var pwInput by remember { mutableStateOf("") }
     var restorePw by remember { mutableStateOf("") }
     var showPwDialog by remember { mutableStateOf(false) }
-    var pwSubmitted by remember { mutableStateOf(false) }
     var pwWrong by remember { mutableStateOf(false) }
-    LaunchedEffect(needsPw) {
-        if (needsPw) {
-            if (pwSubmitted) pwWrong = true
+    LaunchedEffect(previewState) {
+        val p = previewState
+        if (p is RestorePreviewState.NeedsPassword) {
+            pwWrong = p.wrong
             restorePw = ""
             showPwDialog = true
+        } else if (p !is RestorePreviewState.NeedsPassword) {
+            showPwDialog = false
         }
     }
     val folderLabel = folder?.takeIf { it.isNotBlank() }?.let { AutoBackup.folderName(ctx) ?: it }
@@ -88,7 +95,7 @@ fun BackupCard(vm: MainViewModel) {
         if (uri != null) vm.exportWorkoutsCsv(uri)
     }
     val restore = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) confirm = uri
+        if (uri != null) { vm.clearRestorePreview(); vm.previewRestore(uri) }
     }
     val recipeOut = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         if (uri != null) vm.exportRecipes(uri)
@@ -183,13 +190,29 @@ fun BackupCard(vm: MainViewModel) {
         }
         Text(stringResource(R.string.set_auto_backup_keep_note), color = Muted, fontSize = 11.sp)
         // Restore directly from one of the automatic backups stored on this phone.
-        val localAuto = remember(lastMs, keepCount) { vm.localAutoBackups() }
+        val localAuto = remember(lastMs, keepCount, epoch) { vm.localAutoBackups() }
         if (localAuto.isNotEmpty()) {
             Text(stringResource(R.string.set_auto_backup_list_title), fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
             localAuto.forEach { file ->
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(file.name, Modifier.weight(1f), color = Muted, fontSize = 11.sp, maxLines = 1)
-                    TextButton(onClick = { confirm = Uri.fromFile(file) }) { Text(stringResource(R.string.set_auto_backup_restore)) }
+                    TextButton(onClick = {
+                        vm.clearRestorePreview(); vm.previewRestore(Uri.fromFile(file))
+                    }) { Text(stringResource(R.string.set_auto_backup_restore)) }
+                }
+            }
+        }
+        // Protected copies written before earlier restores.
+        val safety = remember(lastMs, epoch, previewState) { vm.safetySnapshots() }
+        if (safety.isNotEmpty()) {
+            Text(stringResource(R.string.x_restore_safety_title), fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+            Text(stringResource(R.string.x_restore_safety_note), color = Muted, fontSize = 11.sp)
+            safety.forEach { file ->
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(file.name, Modifier.weight(1f), color = Muted, fontSize = 11.sp, maxLines = 1)
+                    TextButton(onClick = {
+                        vm.clearRestorePreview(); vm.previewRestore(Uri.fromFile(file))
+                    }) { Text(stringResource(R.string.x_restore_safety_restore)) }
                 }
             }
         }
@@ -207,38 +230,78 @@ fun BackupCard(vm: MainViewModel) {
             ) { Text(stringResource(R.string.set_import_recipes), fontSize = 12.sp) }
         }
     }
-    confirm?.let { uri ->
-        AlertDialog(
-            onDismissRequest = { confirm = null },
-            title = { Text(stringResource(R.string.set_restore_title)) },
-            text = { Text(stringResource(R.string.set_restore_choice_note)) },
-            confirmButton = {
-                TextButton(onClick = { vm.restoreBackup(uri, replace = true); confirm = null }) {
-                    Text(stringResource(R.string.set_restore_replace), color = Warn)
-                }
-            },
-            dismissButton = {
-                Row {
-                    TextButton(onClick = { confirm = null }) { Text(stringResource(R.string.common_cancel)) }
-                    TextButton(onClick = { vm.restoreBackup(uri, replace = false); confirm = null }) {
-                        Text(stringResource(R.string.set_restore_merge))
+    when (val p = previewState) {
+        is RestorePreviewState.Ready -> {
+            val pv = p.preview
+            val whenText = if (pv.exportedAt > 0L) DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm")
+                .withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(pv.exportedAt)) else "?"
+            AlertDialog(
+                onDismissRequest = { vm.clearRestorePreview() },
+                title = { Text(stringResource(R.string.x_restore_preview_title)) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(stringResource(R.string.x_restore_preview_note), fontWeight = FontWeight.SemiBold)
+                        Text(
+                            if (pv.schema != null) stringResource(R.string.x_restore_preview_meta, pv.schema, whenText)
+                            else stringResource(R.string.x_restore_preview_meta_unknown, whenText),
+                            color = Muted, fontSize = 12.sp
+                        )
+                        if (pv.isEncrypted) Text(stringResource(R.string.x_restore_preview_encrypted), color = Green, fontSize = 12.sp)
+                        if (pv.isArchive) Text(stringResource(R.string.x_restore_preview_archive), color = Green, fontSize = 12.sp)
+                        Text(stringResource(R.string.x_restore_preview_food, pv.food))
+                        Text(stringResource(R.string.x_restore_preview_workouts, pv.workouts))
+                        Text(stringResource(R.string.x_restore_preview_water, pv.water))
+                        Text(stringResource(R.string.x_restore_preview_body, pv.body))
+                        Text(stringResource(R.string.x_restore_preview_plan, pv.mealPlan))
+                        Text(stringResource(R.string.x_restore_preview_shopping, pv.shopping))
+                        Text(stringResource(R.string.x_restore_preview_chats, pv.chats))
+                        if (pv.photos > 0) Text(stringResource(R.string.x_restore_preview_photos, pv.photos))
+                        Spacer(Modifier.height(6.dp))
+                        Text(stringResource(R.string.x_restore_preview_safety_note), color = Muted, fontSize = 12.sp)
+                        Text(stringResource(R.string.x_restore_preview_replace_warn), color = Warn, fontSize = 12.sp)
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { vm.restoreBackup(p.uri, replace = true) }) {
+                        Text(stringResource(R.string.x_restore_preview_replace), color = Warn)
+                    }
+                },
+                dismissButton = {
+                    Row {
+                        TextButton(onClick = { vm.clearRestorePreview() }) { Text(stringResource(R.string.common_cancel)) }
+                        TextButton(onClick = { vm.restoreBackup(p.uri, replace = false) }) {
+                            Text(stringResource(R.string.x_restore_preview_merge))
+                        }
                     }
                 }
-            }
+            )
+        }
+        is RestorePreviewState.Loading -> AlertDialog(
+            onDismissRequest = { vm.clearRestorePreview() },
+            title = { Text(stringResource(R.string.x_restore_preview_title)) },
+            text = { Text(stringResource(R.string.x_restore_loading)) },
+            confirmButton = { TextButton(onClick = { vm.clearRestorePreview() }) { Text(stringResource(R.string.x_restore_cancel)) } }
         )
+        is RestorePreviewState.Error -> AlertDialog(
+            onDismissRequest = { vm.clearRestorePreview() },
+            title = { Text(stringResource(R.string.x_restore_preview_title)) },
+            text = { Text(stringResource(R.string.x_restore_failed, p.message)) },
+            confirmButton = { TextButton(onClick = { vm.clearRestorePreview() }) { Text(stringResource(R.string.x_restore_cancel)) } }
+        )
+        else -> Unit
     }
     if (showPwDialog) {
         AlertDialog(
             onDismissRequest = {
-                showPwDialog = false; restorePw = ""; pwSubmitted = false; pwWrong = false; vm.cancelRestorePassword()
+                showPwDialog = false; restorePw = ""; pwWrong = false; vm.clearRestorePreview()
             },
             title = { Text(stringResource(R.string.set_backup_pw_dialog_title)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(stringResource(R.string.set_backup_pw_dialog_note), fontSize = 13.sp)
-                    if (pwWrong) Text(stringResource(R.string.set_backup_pw_dialog_wrong), color = Warn, fontSize = 12.sp)
+                    Text(stringResource(R.string.x_restore_pw_prompt), fontSize = 13.sp)
+                    if (pwWrong) Text(stringResource(R.string.x_restore_pw_wrong), color = Warn, fontSize = 12.sp)
                     OutlinedTextField(
-                        restorePw, { restorePw = it.take(80); pwWrong = false }, Modifier.fillMaxWidth(), singleLine = true,
+                        restorePw, { restorePw = it.take(80) }, Modifier.fillMaxWidth(), singleLine = true,
                         label = { Text(stringResource(R.string.set_backup_pw_label), maxLines = 1) },
                         visualTransformation = PasswordVisualTransformation(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password)
@@ -249,8 +312,7 @@ fun BackupCard(vm: MainViewModel) {
                 TextButton(
                     onClick = {
                         val p = restorePw
-                        // Keep the dialog state until the VM answers: a wrong password re-opens it with a hint.
-                        showPwDialog = false; restorePw = ""; pwSubmitted = true
+                        showPwDialog = false; restorePw = ""
                         vm.submitRestorePassword(p)
                     },
                     enabled = restorePw.isNotBlank()
@@ -258,7 +320,7 @@ fun BackupCard(vm: MainViewModel) {
             },
             dismissButton = {
                 TextButton(onClick = {
-                    showPwDialog = false; restorePw = ""; pwSubmitted = false; pwWrong = false; vm.cancelRestorePassword()
+                    showPwDialog = false; restorePw = ""; pwWrong = false; vm.clearRestorePreview()
                 }) {
                     Text(stringResource(R.string.common_cancel))
                 }
