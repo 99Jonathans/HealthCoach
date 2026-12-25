@@ -72,6 +72,11 @@ Today | Nutrition | Training | Health | Coach (General, Dietitian, Trainer, Slee
 - **More accurate food estimates:** estimates include fiber, sugar and sodium and receive user context (profile, facts, targets and saved foods, recipes, shortcuts, portions, products and history).
 - **AI estimate button in manual editor:** `FoodEditorDialog` has an "AI estimate" button that fills kcal, macros and micros for name and grams. Changing grams rescales the estimate (also for new foods; empty grams defaults to 100 g).
 - **Review fixes:** undo refreshes profile, saved items, focus, flags, minimum day and data issues; estimated sugar cannot exceed carbs; recipe edits/deletes use stable list indices; AI dish rows store summed ingredient grams.
+- **Phone checklist for the new AI features:**
+  - [ ] **AI estimate button:** open Nutrition -> add or edit a food manually -> enter a name (leave grams empty or enter grams) -> tap "Estimate values with AI". Check that kcal, macros and micros fill in and a hint asks you to review them. Change grams -> values rescale. Clear grams and estimate again -> grams become 100 g.
+  - [ ] **Read access:** open Coach and ask a data question outside the offline quick commands (for example "Which saved recipes do I have?" or "Show my latest body measurements"). Check that the reply matches the app data and nothing changes in the app. Try it in Chat (answers-only) mode and in a report or briefing: reports and briefings must not change data.
+  - [ ] **Extended AI actions:** in Co-pilot mode ask for an extended action (for example "Delete my water entry from yesterday" or "Rename my saved recipe ..."). Check that deletes show a confirmation card first, and that the change appears on the right tab or in Settings after you confirm.
+  - [ ] **Undo:** after an AI change open Settings -> "AI action history" -> "Undo last" (or type "undo" in chat). Check that the newest AI change is reversed and the affected card refreshes at once, for example profile, focus, flags, saved recipes or shortcuts.
 - **Tests:** 557 unit tests per variant (Debug + Release), 82 classes, 0 failures/skipped; new `CoachAccessTest` (10, including context/read budgets and single context append). On-device checks for the new button and real AI read-round/context behaviour remain open.
 
 ## Upgrade pass 4: quick commands & AI tag safety (after 1.5)
