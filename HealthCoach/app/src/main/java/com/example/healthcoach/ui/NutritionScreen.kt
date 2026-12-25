@@ -88,6 +88,7 @@ import com.example.healthcoach.deleteRecipe
 import com.example.healthcoach.deleteTemplate
 import com.example.healthcoach.dismissScan
 import com.example.healthcoach.endFast
+import com.example.healthcoach.estimateFoodEntry
 import com.example.healthcoach.goToToday
 import com.example.healthcoach.isOnline
 import com.example.healthcoach.lastGrams
@@ -570,7 +571,7 @@ fun NutritionScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: 
 
     editor?.let { e ->
         FoodEditorDialog(
-            initial = e.food, defaultMeal = e.meal, onDismiss = { editor = null },
+            vm = vm, initial = e.food, defaultMeal = e.meal, onDismiss = { editor = null },
             onSave = { name, k, p, c, f, fib, sug, sod, gr, meal, planned, fav ->
                 if (e.food == null) {
                     vm.addFood(name, k, p, c, f, meal, date = date, fiber = fib, sugar = sug, sodium = sod, grams = gr, planned = planned)
@@ -1183,7 +1184,7 @@ private fun FoodEntryRow(f: Food, onTap: () -> Unit, onEdit: () -> Unit, onDelet
 
 @Composable
 private fun FoodEditorDialog(
-    initial: Food?, defaultMeal: String, onDismiss: () -> Unit,
+    vm: MainViewModel, initial: Food?, defaultMeal: String, onDismiss: () -> Unit,
     onSave: (String, Int, Int, Int, Int, Int, Int, Int, Int, String, Boolean, Boolean) -> Unit,
     onDelete: (() -> Unit)? = null
 ) {
@@ -1201,6 +1202,10 @@ private fun FoodEditorDialog(
     var fav by remember { mutableStateOf(false) }
     // Original values when editing an entry with a known weight: changing grams rescales all macros.
     val orig = remember { initial?.takeIf { it.grams > 0 } }
+    val scope = rememberCoroutineScope()
+    var aiLoading by remember { mutableStateOf(false) }
+    // Base grams and values of the last AI estimate, so changing grams rescales the estimate too.
+    var aiBase by remember { mutableStateOf<Pair<Int, FoodEstimate>?>(null) }
 
     val ctx = LocalContext.current
     AppSheet(
@@ -1220,9 +1225,18 @@ private fun FoodEditorDialog(
         OutlinedTextField(name, { name = it.take(60) }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.common_name)) }, singleLine = true)
         NumField(stringResource(R.string.nut_amount_g_optional), grams, Modifier.fillMaxWidth()) { newText ->
             grams = newText
+            val base = aiBase
             val o = orig
             val newG = newText.toIntOrNull() ?: 0
-            if (o != null && o.grams > 0 && newG > 0 && newG != o.grams) {
+            if (base != null && newG > 0 && newG != base.first) {
+                val ratio = newG.toDouble() / base.first
+                val e = base.second
+                fun s(v: Int) = (v * ratio).roundToInt().toString()
+                kcal = s(e.kcal); protein = s(e.protein); carbs = s(e.carbs); fat = s(e.fat)
+                fiber = if (e.fiber > 0) s(e.fiber) else ""
+                sugar = if (e.sugar > 0) s(e.sugar) else ""
+                sodium = if (e.sodium > 0) s(e.sodium) else ""
+            } else if (o != null && o.grams > 0 && newG > 0 && newG != o.grams) {
                 val ratio = newG.toDouble() / o.grams
                 fun s(v: Int) = (v * ratio).roundToInt().toString()
                 kcal = s(o.kcal); protein = s(o.protein); carbs = s(o.carbs); fat = s(o.fat)
@@ -1230,6 +1244,41 @@ private fun FoodEditorDialog(
                 sugar = if (o.sugar > 0) s(o.sugar) else ""
                 sodium = if (o.sodium > 0) s(o.sodium) else ""
             }
+        }
+        OutlinedButton(
+            onClick = {
+                if (name.isBlank() || aiLoading) return@OutlinedButton
+                aiLoading = true
+                scope.launch {
+                    try {
+                        val g = grams.toIntOrNull()?.takeIf { it > 0 } ?: 100
+                        val e = vm.estimateFoodEntry(name.trim(), g)
+                        aiBase = g to e
+                        if (grams.isBlank()) grams = g.toString()
+                        kcal = e.kcal.toString(); protein = e.protein.toString(); carbs = e.carbs.toString(); fat = e.fat.toString()
+                        fiber = e.fiber.takeIf { it > 0 }?.toString() ?: ""
+                        sugar = e.sugar.takeIf { it > 0 }?.toString() ?: ""
+                        sodium = e.sodium.takeIf { it > 0 }?.toString() ?: ""
+                        vm.say(ctx.getString(R.string.nut_ai_estimate_done))
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        vm.say(vm.coach.friendly(e))
+                    } finally {
+                        aiLoading = false
+                    }
+                }
+            },
+            enabled = name.isNotBlank() && !aiLoading,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            if (aiLoading) {
+                CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+            } else {
+                Icon(Icons.Filled.AutoAwesome, null, Modifier.size(18.dp))
+            }
+            Spacer(Modifier.width(8.dp))
+            Text(stringResource(if (aiLoading) R.string.nut_ai_estimate_loading else R.string.nut_ai_estimate_button))
         }
         NumField(stringResource(R.string.nut_calories_kcal), kcal, Modifier.fillMaxWidth()) { kcal = it }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

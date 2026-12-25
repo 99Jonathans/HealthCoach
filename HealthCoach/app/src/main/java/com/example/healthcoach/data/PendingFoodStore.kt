@@ -43,10 +43,11 @@ object PendingFoodStore {
 
     private fun per100Json(p: Per100Estimate) = buildJsonObject {
         put("kcal", p.kcal); put("protein", p.protein); put("carbs", p.carbs); put("fat", p.fat)
+        put("fiber", p.fiber); put("sugar", p.sugar); put("sodium", p.sodium)
     }
 
     private fun per100From(o: JsonObject?) = o?.let {
-        Per100Estimate(it.d("kcal"), it.d("protein"), it.d("carbs"), it.d("fat"))
+        Per100Estimate(it.d("kcal"), it.d("protein"), it.d("carbs"), it.d("fat"), it.d("fiber"), it.d("sugar"), it.d("sodium"))
     }
 
     private fun queryJson(q: LookupQuery) = buildJsonObject {

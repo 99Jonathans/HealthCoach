@@ -388,4 +388,23 @@ object Repo {
         refreshWidget(ctx)
         return true
     }
+
+    /** Updates an existing water entry (amount/date) and keeps its Health Connect link in sync. */
+    suspend fun updateWater(ctx: Context, w: WaterEntry) {
+        val dao = AppDb.get(ctx).dao()
+        val old = dao.waterById(w.id)
+        val merged = w.copy(hcId = old?.hcId)
+        dao.restoreWater(listOf(merged))
+        HcExport.pushWater(ctx, dao, merged.id, merged)
+        refreshWidget(ctx)
+    }
+
+    /** Deletes one water entry and removes its exported Health Connect record. */
+    suspend fun deleteWater(ctx: Context, w: WaterEntry) {
+        val dao = AppDb.get(ctx).dao()
+        val old = dao.waterById(w.id) ?: w
+        HcExport.removeWater(ctx, old)
+        dao.deleteWater(old.id)
+        refreshWidget(ctx)
+    }
 }

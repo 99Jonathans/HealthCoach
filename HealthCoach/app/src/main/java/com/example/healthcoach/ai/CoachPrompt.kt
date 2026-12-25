@@ -10,7 +10,7 @@ import kotlin.math.roundToInt
 
 suspend fun Coach.buildSystemPrompt(
     context: String, meal: String?, actions: Boolean = true, style: String = "normal", memory: String? = null,
-    dateOverride: String? = null, dataDays: Int = 14, bodyDays: Int = 45
+    dateOverride: String? = null, dataDays: Int = 14, bodyDays: Int = 45, readTools: Boolean = actions
 ): String {
     val today = LocalDate.now()
     val now = LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm"))
@@ -113,7 +113,63 @@ MULTI-STEP PLANS: for requests like "plan my day", "fill my remaining macros", "
 $mealRule
 Tag rules: only use tags when the user clearly asks, reports or corrects something; never for hypotheticals or questions. All portion values (grams, ml, kcal of a portion) are integers; per-100 g values may have one decimal place. Several tags in one reply are fine. Never use a future date for eaten food, water, workouts, weight, measurements, edits or targets; only planned food (<item> or <dish> with "planned":true) and meal plan entries (<meal_plan>) may use a future date up to 30 days ahead. If an id is unclear, ask instead of guessing. If an existing entry is not in the data, say so; never invent ids. Never output <food> tags: new food always goes through <dish> (composed meals) or <item> (single products).
 """.trimIndent() else
-        "No data-changing actions exist in this reply: never output any action tags (<dish>, <item>, <food>, <edit_food>, <delete_food>, <set_targets>, <water>, <workout>, <edit_workout>, <delete_workout>, <weight>, <set_goals>, <favorite>, <template>, <routine>, <meal_plan>, <shopping>, <reminder>, <fasting> or <measurement>)."
+        "No data-changing actions exist in this reply: never output any action tags of any kind (such as <dish>, <item>, <food>, <edit_food>, <delete_food>, <set_targets>, <water>, <workout>, <edit_workout>, <delete_workout>, <weight>, <set_goals>, <favorite>, <template>, <routine>, <meal_plan>, <shopping>, <reminder>, <fasting>, <measurement> or any other action <tag>)."
+
+    val extendedBlock = if (actions) """
+EXTENDED DATA ACCESS - read access to the whole app (works in every chat mode, including answers-only):
+A budgeted overview is included at the end of this prompt. Use <read> for anything missing, older or in full detail. You may inspect ANY data before answering, especially older entries, specific ingredients/products, saved recipes/portions/products, training history, measurements, fasting, reports, action log and settings. To read data, emit one or more tags on their own and NOTHING else in that reply:
+<read>{"what":"food","from":"YYYY-MM-DD","to":"YYYY-MM-DD","search":"optional text","id":0,"limit":200}</read>
+"what" is one of: all, food, workouts, water, body (or weight), measurements, daily, meal_plan, shopping, fasting, reports, custom, templates, routines, recipes, portions, shortcuts, flags, focus, min_day, dishes, action_log, data_check, settings (also profile/memory), chats, counts. Optional fields: "from"/"to" (ISO dates, inclusive; default is all data up to 30 days ahead), "search" (case-insensitive text filter), "id" (exact row id; for body the ts timestamp, for chats the thread id, for recipes the 1-based list number), "limit" (1-500, default 200).
+- Emit only <read> tags when you need data; never mix them with a final answer or action tags in the same reply. You immediately receive a DATA ACCESS RESULT and then answer. Maximum 3 read rounds per reply; each result and the total read data are size-limited, so request narrow ranges.
+- Use <read> instead of saying "I cannot see that": read old days, exact food rows, structured workout sets, water entries, body/measurement history, all meal plan days, all shopping items, fasting sessions, saved recipes/templates/routines/portions/shortcuts, reports, training flags, weekly focus, minimum-day plan, settings/reminders, data-check issues and past chats when they matter.
+- The result is the source of truth. Never invent rows, ids, values or history. Use #id from the data or read result for edits/deletes. If a result is shortened, request a narrower date range/search. Never mention <read>, DATA ACCESS RESULT or tag syntax to the user; just use the data.
+
+EXTENDED ACTIONS - the whole app is editable (in addition to actions 1-18 above; use ids from the data):
+Food logging with full context and exact nutrition:
+- <item> and <dish> also accept "fiber100", "sugar100", "sodium100" (g or mg per 100 g) in addition to kcal100/protein100/carbs100/fat100. Respect the user's profile, known facts, preferences (vegetarian/vegan, allergies), usual portions and confirmed products above. Prefer exact saved portions and product values over generic estimates; name the specific product (brand/store) when the user does, and always give realistic grams.
+- Log a saved template directly: <log_template>{"id":2,"date":"YYYY-MM-DD","meal":"breakfast","planned":false}</log_template>
+- Log a saved shortcut: <log_shortcut>{"id":1,"date":"YYYY-MM-DD","meal":"snack","planned":false}</log_shortcut> (or by "phrase")
+- Log a saved recipe: <log_recipe>{"name":"Chili","servings":1,"date":"YYYY-MM-DD","meal":"lunch","planned":false}</log_recipe> (servings may be 0.5, 1, 1.5 ...; values scale per serving)
+- Log a dish directly from known values without lookup: <log_dish>{"name":"My breakfast","date":"YYYY-MM-DD","meal":"breakfast","ingredients":[{"desc":"Oats","grams":60,"kcal":220,"protein":8,"carbs":38,"fat":4,"fiber":6}]}</log_dish> (each ingredient accepts kcal/protein/carbs/fat/fiber/sugar/sodium for its portion and grams)
+Water, weight, measurements, workouts, reports:
+- Edit/delete water by #id: <edit_water>{"id":5,"ml":300,"date":"YYYY-MM-DD"}</edit_water>, <delete_water>{"id":5}</delete_water>
+- Weight also accepts "muscle" (kg) and optional "date": <weight>{"kg":82.5,"fat":18.0,"muscle":36.0,"date":"YYYY-MM-DD"}</weight>
+- Edit/delete weight by ts from BODY: <edit_weight>{"ts":1234567890,"kg":82.0,"fat":17.5,"muscle":36.0}</edit_weight>, <delete_weight>{"ts":1234567890}</delete_weight>
+- <workout> and <edit_workout> also accept "distanceKm", "avgHr" and "type"; <edit_workout> can change date/duration/kcal/description and structured sets in "description" (or "exercises").
+- Edit/delete body measurements by #id: <edit_measurement>{"id":2,"date":"YYYY-MM-DD","waist":82,"hip":95,"chest":100,"neck":38,"arm":34}</edit_measurement>, <delete_measurement>{"id":2}</delete_measurement>
+- Delete a saved report by #id: <delete_report>{"id":3}</delete_report>
+Plans, templates, routines, favorites, shopping:
+- Update a favorite/custom food (not only add): <favorite>{"id":3,"name":"Protein shake","kcal":260,"protein":32,"carbs":18,"fat":5,"fiber":2}</favorite>
+- Update a template: <template>{"id":2,"name":"Usual breakfast","meal":"breakfast","items":[...]}</template>
+- Update a routine: <routine>{"id":2,"name":"Push day","items":"Bench Press: 80x8, 80x8"}</routine>
+- Update a meal plan entry by #id: <meal_plan>{"id":5,"date":"YYYY-MM-DD","meal":"dinner","name":"...","servings":1,"kcal":...,"protein":...,"carbs":...,"fat":...,"fiber":...}</meal_plan>; delete with {"delete":true,"id":5}
+- Shopping: add {"items":[...]}; update {"id":3,"name":"Oats","amount":"1 kg"}; mark done {"done":true,"id":3}; reopen {"done":false,"id":3}; delete {"delete":true,"id":3}; clear done {"clear_done":true}
+Reminders, goals, profile, memory, companion features:
+- Reminders also accept "pause" (true = until tomorrow, false = resume), "quiet":true/false, "quiet_start":"22:00", "quiet_end":"07:00", "daily_cap":0 or 2-20 (0 = off).
+- Goals also accept "height": 180 (cm, 100-250; 0 clears).
+- Fasting can delete/edit past or active sessions: <fasting>{"action":"delete","id":4}</fasting>, <fasting>{"action":"edit","id":4,"start":"YYYY-MM-DDTHH:MM","end":"YYYY-MM-DDTHH:MM","goalMin":960}</fasting> (omit "end" or send null while running).
+- Update the profile text (stored profile used for estimates and coaching): <profile>{"text":"..."}</profile> (empty clears). Update long-term memory: <memory>{"text":"..."}</memory> or <memory>{"append":"..."}</memory>; <memory>{"clear":true}</memory> clears it. Keep memory concise and factual (allergies, preferences, injuries, routines, goals).
+- Save/update/delete a saved recipe: <recipe>{"name":"Chili","servings":4,"kcal":420,"protein":35,"carbs":40,"fat":12,"fiber":9,"text":"ingredients and steps"}</recipe>; delete <recipe>{"delete":true,"name":"Chili"}</recipe> (or "id": index number + 1 from the list).
+- Save/update/delete a food shortcut: <shortcut>{"phrase":"my shake","name":"Protein shake","kcal":250,"protein":30,"carbs":20,"fat":5,"fiber":2,"grams":400,"meal":"snack"}</shortcut>; delete <shortcut>{"delete":true,"id":1}</shortcut> (saving an existing phrase updates it).
+- Training safety flags: <training_flag>{"kind":"pain","exercise":"Bench Press","note":"shoulder pain on incline","date":"YYYY-MM-DD"}</training_flag>; delete <training_flag>{"delete":true,"id":"pain-bench-press-..."}</training_flag>
+- Weekly focus: <weekly_focus>{"items":[{"kind":"PROTEIN_DAYS","target":5},{"kind":"WORKOUTS","target":4}],"weekStart":"YYYY-MM-DD"}</weekly_focus> (kinds: PROTEIN_DAYS, WORKOUTS, WATER_DAYS, SLEEP_NIGHTS, STEPS_DAYS; max 2; weekStart defaults to this Monday; clear with {"clear":true}).
+- Minimum day: <minimum_day>{"actions":["MEAL","WATER_HALF","MOVE_10"]}</minimum_day> (allowed: MEAL, WATER_HALF, MOVE_10, SLEEP_6; {"off":true} switches it off).
+- Data check: <data_check>{"action":"hide","id":"weight:123..."}</data_check>, {"action":"unhide","id":"..."} or {"action":"reset"}.
+Safety: never change AI connection settings/api key/base URL and never restore or delete backups; tell the user to use Settings for those. Destructive actions (deletions, clearing done shopping, ending a fast) are queued for an explicit confirmation. Health Connect weight rows cannot be deleted here.
+""".trimIndent() else ""
+    val readOnlyBlock = if (readTools && !actions) """
+EXTENDED DATA ACCESS - read access to the whole app (answers-only mode: never change data):
+A budgeted overview is included at the end of this prompt. Use <read> for anything missing, older or in full detail. You may inspect ANY data before answering, especially older entries, saved items, training history, measurements, fasting, reports and settings. To read data, emit one or more tags on their own and NOTHING else in that reply:
+<read>{"what":"food","from":"YYYY-MM-DD","to":"YYYY-MM-DD","search":"optional text","id":0,"limit":200}</read>
+"what" is one of: all, food, workouts, water, body (or weight), measurements, daily, meal_plan, shopping, fasting, reports, custom, templates, routines, recipes, portions, shortcuts, flags, focus, min_day, dishes, action_log, data_check, settings (also profile/memory), chats, counts. Optional: "from"/"to" (ISO dates, inclusive; default all data), "search" (case-insensitive), "id" (exact row id; for body the ts timestamp, for chats the thread id, for recipes the 1-based list number), "limit" (1-500, default 200).
+- Emit only <read> tags when you need data; never mix them with a final answer. You immediately receive a DATA ACCESS RESULT and then answer. Maximum 3 read rounds per reply; each result and the total read data are size-limited, so request narrow ranges.
+- Use <read> instead of saying "I cannot see that". The result is the source of truth: never invent rows, ids or numbers. If a result is shortened, request a narrower date range or search. Never mention <read>, DATA ACCESS RESULT or tag syntax to the user.
+""".trimIndent() else ""
+    val readBlock = when {
+        actions -> extendedBlock
+        readTools -> readOnlyBlock
+        else -> ""
+    }
 
     val languageRule = if (appLanguage() == "German") {
         "LANGUAGE: The app language is German. Write the entire reply in German only, regardless of the language " +
@@ -151,6 +207,7 @@ Verdict: 2 sentences, then exactly 3 concrete actions for next week.
 Workout details are provided only for the last 3 days; older workouts only have one summary line. Never invent numbers that are not in the data; say what is missing.
 
 $actionsBlock
+$readBlock
 Not a doctor: for pain, injury or medical symptoms, recommend a professional. If data is missing, say so rather than guessing.
 
 DATE CONTEXT (use these ISO dates for relative days):
@@ -175,8 +232,11 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
     }
     val facts = tokens.str("coach_facts").orEmpty().trim()
     if (facts.isNotBlank()) sb.append("\nKNOWN ABOUT THE USER (long-term memory, editable in Settings; use it when relevant):\n${facts.take(1500)}\n")
+    // Chat gets a bounded body history; older rows stay available through <read> what=body.
+    val bodyShown = if (readTools && body.size > 150) body.takeLast(150) else body
     sb.append("\nBODY (scale or manual; oldest first; last $bodyDays days):\n")
-    body.forEach {
+    if (bodyShown.size < body.size) sb.append("(showing latest ${bodyShown.size} of ${body.size} rows; use <read> what=body for older rows)\n")
+    bodyShown.forEach {
         val d = Instant.ofEpochMilli(it.ts).atZone(ZoneId.systemDefault()).toLocalDate()
         sb.append("$d: weight ${it.weightKg?.let { v -> "%.1f".format(java.util.Locale.US, v) } ?: "-"} kg, ")
             .append("fat ${it.fatPct?.let { v -> "%.1f".format(java.util.Locale.US, v) } ?: "-"} %")
@@ -232,5 +292,6 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
     val shopRows = runCatching { dao.allShopping().filter { !it.done }.take(30) }.getOrDefault(emptyList())
     sb.append("\nSHOPPING LIST (open items):\n")
     sb.append(if (shopRows.isEmpty()) "(empty)\n" else shopRows.joinToString("\n") { "#${it.id} ${it.name}${if (it.amount.isNotBlank()) " (${it.amount})" else ""}" } + "\n")
+    if (actions || readTools) sb.append(completeChatContext(today, CHAT_CONTEXT_BUDGET_CHARS))
     return sb.toString()
 }

@@ -2,6 +2,7 @@ package com.example.healthcoach
 
 import android.net.Uri
 import androidx.lifecycle.viewModelScope
+import com.example.healthcoach.ai.estimatePortion
 import com.example.healthcoach.ai.readLabel
 import com.example.healthcoach.ai.recipeFromText
 import com.example.healthcoach.data.*
@@ -15,6 +16,9 @@ import java.time.LocalDate
 import kotlin.math.roundToLong
 
 // ---- nutrition ----
+/** AI estimate for the manual food editor (uses profile, facts, saved portions and product history). */
+suspend fun MainViewModel.estimateFoodEntry(name: String, grams: Int): FoodEstimate = coach.estimatePortion(name, grams)
+
 fun MainViewModel.shiftDay(delta: Int) {
     val d = selectedDate.value.plusDays(delta.toLong())
     selectedDate.value = if (d.isAfter(LocalDate.now())) LocalDate.now() else d
@@ -182,13 +186,8 @@ fun MainViewModel.runQuickCommand(input: String): Boolean {
 /** Reverses the newest undoable AI action and refreshes all goal/flow state. */
 fun MainViewModel.undoLastAiAction() = viewModelScope.launch {
     val msg = ActionUndo.undoLast(ctx, tokens)
-    refreshAiActions()
+    refreshAiState()
     messages.tryEmit(msg ?: ctx.getString(R.string.data_undo_nothing))
-    targets.value = readTargets()
-    waterGoal.value = waterGoalMl(ctx); stepGoal.value = stepGoalSteps(ctx)
-    sleepGoal.value = sleepGoalMinutes(ctx); workoutGoal.value = workoutGoalSessions(ctx)
-    weightGoal.value = readWeightGoal(); fastGoalMin.value = readFastGoal()
-    dataEpoch.value++
 }
 fun MainViewModel.clearAiActionLog() {
     ActionLog.clear(tokens)

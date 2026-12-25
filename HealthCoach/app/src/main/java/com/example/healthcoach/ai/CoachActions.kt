@@ -14,6 +14,33 @@ import java.time.LocalTime
 import java.time.ZoneId
 import kotlin.math.roundToInt
 
+/** Estimates a portion for a manual food editor entry with the user's full nutrition context. */
+suspend fun Coach.estimatePortion(name: String, grams: Int): FoodEstimate {
+    check(cfg().apiKey.isNotBlank()) { "AI_API_KEY is not set" }
+    val g = grams.coerceIn(1, 5000)
+    val context = runCatching { estimationContext(LocalDate.now()) }.getOrDefault("")
+    val items = buildJsonArray {
+        add(buildJsonObject { put("id", 0); put("food", name.trim().take(90)); put("grams", g) })
+    }
+    val payload = buildJsonObject {
+        put("model", cfg().model)
+        put("temperature", 0.1)
+        put("max_tokens", 500)
+        put("messages", buildJsonArray {
+            add(buildJsonObject { put("role", "system"); put("content", NutritionPrompts.ESTIMATOR_SYSTEM) })
+            add(buildJsonObject {
+                put("role", "user")
+                put("content", NutritionPrompts.estimatorUser("Manual entry: ${name.trim()}, $g g", items.toString(), context))
+            })
+        })
+    }
+    val raw = completion(payload, Coach.TIMEOUT_QUICK_MS)
+    val per = AiActions.parseEstimateResponse(raw, 1).firstOrNull() ?: error("The AI returned no nutrition values")
+    val f = g / 100.0
+    fun i(v: Double) = (v * f).roundToInt().coerceAtLeast(0)
+    return FoodEstimate(i(per.kcal), i(per.protein), i(per.carbs), i(per.fat), i(per.fiber), i(per.sugar), i(per.sodium))
+}
+
 /**
  * Second, focused estimate pass for items without a real product match: one batched low-temperature
  * request with strict estimation rules and the reference table. Any error keeps the tag estimate.
@@ -36,6 +63,7 @@ internal suspend fun Coach.refineEstimates(
             })
         }
     }
+    val context = runCatching { estimationContext(LocalDate.now()) }.getOrDefault("")
     val payload = buildJsonObject {
         put("model", cfg().model)
         put("temperature", 0.1)
@@ -44,7 +72,7 @@ internal suspend fun Coach.refineEstimates(
             add(buildJsonObject { put("role", "system"); put("content", NutritionPrompts.ESTIMATOR_SYSTEM) })
             add(buildJsonObject {
                 put("role", "user")
-                put("content", NutritionPrompts.estimatorUser(userText.trim().take(600), inputs.toString()))
+                put("content", NutritionPrompts.estimatorUser(userText.trim().take(600), inputs.toString(), context))
             })
         })
     }
@@ -155,9 +183,65 @@ internal suspend fun Coach.applyActions(
         }
         for (m in fastTag.findAll(cleanedRaw)) {
             val j = obj(m.groupValues[1]) ?: continue
-            if (j["action"].str()?.lowercase() != "end") continue
-            val active = runCatching { dao.activeFastNow() }.getOrNull() ?: continue
-            holdTag(m.value, PendingAiAction(m.value, ctx.getString(R.string.ai_action_end_fast, active.goalMin)))
+            when (j["action"].str()?.lowercase()) {
+                "end" -> {
+                    val active = runCatching { dao.activeFastNow() }.getOrNull() ?: continue
+                    holdTag(m.value, PendingAiAction(m.value, ctx.getString(R.string.ai_action_end_fast, active.goalMin)))
+                }
+                "delete" -> {
+                    val id = j["id"].lng()
+                    val old = runCatching { dao.allFasts() }.getOrNull()?.firstOrNull { it.id == id && id != 0L } ?: continue
+                    holdTag(m.value, PendingAiAction(m.value, ctx.getString(R.string.ai_action_delete_fast, CoachData.localDateTime(old.startTs))))
+                }
+            }
+        }
+        for (m in delWaterTag.findAll(cleanedRaw)) {
+            val id = obj(m.groupValues[1])?.get("id").lng() ?: 0L
+            val old = if (id != 0L) dao.waterById(id) else null
+            if (old != null) holdTag(m.value, PendingAiAction(m.value, ctx.getString(R.string.ai_action_delete_water, old.amountMl, old.date)))
+        }
+        for (m in delWeightTag.findAll(cleanedRaw)) {
+            val ts = obj(m.groupValues[1])?.get("ts").lng() ?: 0L
+            val old = if (ts != 0L) dao.bodyAt(ts) else null
+            if (old != null) holdTag(m.value, PendingAiAction(m.value, ctx.getString(R.string.ai_action_delete_weight, CoachData.localDate(old.ts))))
+        }
+        for (m in delMeasureTag.findAll(cleanedRaw)) {
+            val id = obj(m.groupValues[1])?.get("id").lng() ?: 0L
+            val old = if (id != 0L) runCatching { dao.allMeasurements() }.getOrNull()?.firstOrNull { it.id == id } else null
+            if (old != null) holdTag(m.value, PendingAiAction(m.value, ctx.getString(R.string.ai_action_delete_measurement, old.date)))
+        }
+        for (m in delReportTag.findAll(cleanedRaw)) {
+            val id = obj(m.groupValues[1])?.get("id").lng() ?: 0L
+            val old = if (id != 0L) runCatching { dao.allReports() }.getOrNull()?.firstOrNull { it.id == id } else null
+            if (old != null) holdTag(m.value, PendingAiAction(m.value, ctx.getString(R.string.ai_action_delete_report, old.kind, old.weekStart)))
+        }
+        for (m in trainingFlagTag.findAll(cleanedRaw)) {
+            val j = obj(m.groupValues[1]) ?: continue
+            if ((j["delete"] as? JsonPrimitive)?.booleanOrNull != true) continue
+            val raw = j["id"].str()?.trim().orEmpty().ifBlank { j["id"].lng().takeIf { it != 0L }?.toString().orEmpty() }
+            val old = TrainingFlags.load(tokens).firstOrNull { it.id == raw } ?: continue
+            holdTag(m.value, PendingAiAction(m.value, ctx.getString(R.string.ai_action_delete_flag, old.exercise)))
+        }
+        for (m in recipeTag.findAll(cleanedRaw)) {
+            val j = obj(m.groupValues[1]) ?: continue
+            if ((j["delete"] as? JsonPrimitive)?.booleanOrNull != true) continue
+            val name = j["name"].str()?.trim().orEmpty()
+            val id = j["id"].lng()
+            val all = recipesGet(tokens.str("recipes_json"))
+            val old = all.indices.firstOrNull { i ->
+                (id != 0L && i + 1L == id) || (id == 0L && name.isNotBlank() && all[i].name.equals(name, true))
+            }?.let { all[it] } ?: continue
+            holdTag(m.value, PendingAiAction(m.value, ctx.getString(R.string.data_coach_recipe_deleted, old.name)))
+        }
+        for (m in shortcutTag.findAll(cleanedRaw)) {
+            val j = obj(m.groupValues[1]) ?: continue
+            if ((j["delete"] as? JsonPrimitive)?.booleanOrNull != true) continue
+            val phrase = j["phrase"].str()?.trim().orEmpty()
+            val id = j["id"].lng()
+            val old = FoodShortcuts.load(tokens).firstOrNull {
+                (id != 0L && it.id == id) || (id == 0L && phrase.isNotBlank() && it.phrase == FoodShortcuts.normalizePhrase(phrase))
+            } ?: continue
+            holdTag(m.value, PendingAiAction(m.value, ctx.getString(R.string.data_coach_shortcut_deleted, old.name)))
         }
     }
     // New-style food logging: the AI names dishes (<dish> with ingredients) or single products (<item>);
@@ -378,7 +462,9 @@ internal suspend fun Coach.applyActions(
                     id = workoutId,
                     date = date.toString(), startTs = start, name = name.take(80), type = j["type"].str() ?: "Workout",
                     durationMin = durationMin,
-                    distanceKm = 0.0, kcal = (j["kcal"].dbl() ?: 0.0).coerceIn(0.0, 5000.0), avgHr = 0.0,
+                    distanceKm = (j["distanceKm"]?.dbl() ?: 0.0).coerceIn(0.0, 500.0),
+                    kcal = (j["kcal"].dbl() ?: 0.0).coerceIn(0.0, 5000.0),
+                    avgHr = (j["avgHr"]?.dbl() ?: 0.0).coerceIn(0.0, 250.0),
                     description = description, source = "manual"
                 )
                 Repo.addWorkout(ctx, w)
@@ -403,7 +489,9 @@ internal suspend fun Coach.applyActions(
                 name = j["name"].str()?.takeIf { it.isNotBlank() }?.take(80) ?: old.name,
                 type = j["type"].str() ?: old.type,
                 durationMin = j.i("durationMin")?.coerceIn(0, 600) ?: old.durationMin,
+                distanceKm = (j["distanceKm"]?.dbl() ?: old.distanceKm).coerceIn(0.0, 500.0),
                 kcal = (j["kcal"].dbl() ?: old.kcal).coerceIn(0.0, 5000.0),
+                avgHr = (j["avgHr"]?.dbl() ?: old.avgHr).coerceIn(0.0, 250.0),
                 description = (j["description"].str() ?: j["notes"].str() ?: old.description).take(2000)
             )
             Repo.updateWorkout(ctx, n)
@@ -433,7 +521,8 @@ internal suspend fun Coach.applyActions(
                 val ts = if (date == today) System.currentTimeMillis()
                 else date.atTime(12, 0).atZone(zone).toInstant().toEpochMilli()
                 val fat = j["fat"]?.dbl()?.takeIf { it in 1.0..80.0 }
-                dao.upsertBody(listOf(Body(ts, kg, fat, null)))
+                val muscle = j["muscle"]?.dbl()?.takeIf { it in 1.0..150.0 }
+                dao.upsertBody(listOf(Body(ts, kg, fat, muscle)))
                 logAction { ActionLog.add(tokens, "weight_added", kg.toString(), buildJsonObject { put("ts", ts) }) }
                 val kgText = String.format(java.util.Locale.getDefault(), "%.1f", kg)
                 notes += if (date == today) ctx.getString(R.string.data_coach_weight_logged, kgText)
@@ -452,7 +541,7 @@ internal suspend fun Coach.applyActions(
     }
     for (m in goalTag.findAll(actionRaw)) {
         obj(m.groupValues[1])?.let { j ->
-            val keys = listOf("water_goal", "step_goal", "sleep_goal", "workout_goal", "weight_goal", "fast_goal")
+            val keys = listOf("water_goal", "step_goal", "sleep_goal", "workout_goal", "weight_goal", "fast_goal", "height_cm")
             val old = buildJsonObject { keys.forEach { k -> put(k, tokens.long(k)) } }
             j.i("water")?.let { tokens.put("water_goal", it.coerceIn(500, 10000).toLong()) }
             j.i("steps")?.let { tokens.put("step_goal", it.coerceIn(1000, 50000).toLong()) }
@@ -460,6 +549,7 @@ internal suspend fun Coach.applyActions(
             j.i("workouts")?.let { tokens.put("workout_goal", it.coerceIn(1, 14).toLong()) }
             j["weight"]?.dbl()?.takeIf { it in 20.0..400.0 }?.let { tokens.put("weight_goal", ActionUndo.kg10(it)) }
             j.i("fast")?.let { tokens.put("fast_goal", it.coerceIn(600, 1440).toLong()) }
+            j.i("height")?.let { if (it == 0) tokens.remove("height_cm") else tokens.put("height_cm", it.coerceIn(100, 250).toLong()) }
             notes += ctx.getString(
                 R.string.data_coach_goals_updated, tokens.long("water_goal"), tokens.long("step_goal"),
                 tokens.long("sleep_goal"), tokens.long("workout_goal")
@@ -491,9 +581,29 @@ internal suspend fun Coach.applyActions(
             } else {
                 val name = (j["name"].str() ?: j["desc"].str() ?: "").trim().take(60)
                 if (name.isNotBlank()) {
-                    val existing = runCatching { dao.allCustom() }.getOrDefault(emptyList()).firstOrNull { it.name.equals(name, true) }
-                    if (existing != null) {
+                    val editId = j["id"].lng()
+                    val explicitUpdate = editId != 0L || (j["update"] as? JsonPrimitive)?.booleanOrNull == true
+                    val existing = runCatching { dao.allCustom() }.getOrDefault(emptyList())
+                        .firstOrNull { (editId != 0L && it.id == editId) || (editId == 0L && it.name.equals(name, true)) }
+                    if (existing != null && !explicitUpdate) {
                         notes += ctx.getString(R.string.data_coach_favorite_exists, existing.name)
+                    } else if (existing != null) {
+                        val c = existing.copy(
+                            name = name,
+                            kcal = (j.num("kcal", "calories") ?: existing.kcal).coerceIn(0, 5000),
+                            protein = (j.num("protein") ?: existing.protein).coerceIn(0, 500),
+                            carbs = (j.num("carbs") ?: existing.carbs).coerceIn(0, 1000),
+                            fat = (j.num("fat") ?: existing.fat).coerceIn(0, 500),
+                            fiber = (j.num("fiber") ?: existing.fiber).coerceIn(0, 300),
+                            favorite = (j["favorite"] as? JsonPrimitive)?.booleanOrNull ?: existing.favorite
+                        )
+                        dao.restoreCustom(listOf(c))
+                        logAction {
+                            ActionLog.add(tokens, "favorite_edited", c.name, buildJsonObject {
+                                put("old", ActionUndo.customJson(existing))
+                            })
+                        }
+                        notes += ctx.getString(R.string.data_coach_favorite_updated, c.name)
                     } else {
                         val c = CustomFood(
                             name = name, kcal = (j.num("kcal", "calories") ?: 0).coerceIn(0, 5000),
@@ -540,10 +650,25 @@ internal suspend fun Coach.applyActions(
                     )
                 }.orEmpty()
                 if (name.isNotBlank() && entries.isNotEmpty()) {
-                    val t = MealTemplate(name = name, meal = meal, items = encodeItems(entries))
-                    val id = dao.addTemplate(t)
-                    logAction { ActionLog.add(tokens, "template_added", t.name, buildJsonObject { put("id", id) }) }
-                    notes += ctx.getString(R.string.data_coach_template_saved, t.name, entries.size)
+                    val editId = j["id"].lng().takeIf { it != 0L }
+                    val old = editId?.let { id -> runCatching { dao.allTemplates() }.getOrNull()?.firstOrNull { it.id == id } }
+                    if (old != null) {
+                        val t = old.copy(name = name, meal = meal, items = encodeItems(entries))
+                        dao.restoreTemplates(listOf(t))
+                        logAction {
+                            ActionLog.add(tokens, "template_edited", t.name, buildJsonObject {
+                                put("old", buildJsonObject {
+                                    put("id", old.id); put("name", old.name); put("meal", old.meal); put("items", old.items)
+                                })
+                            })
+                        }
+                        notes += ctx.getString(R.string.data_coach_template_updated, t.name)
+                    } else {
+                        val t = MealTemplate(name = name, meal = meal, items = encodeItems(entries))
+                        val id = dao.addTemplate(t)
+                        logAction { ActionLog.add(tokens, "template_added", t.name, buildJsonObject { put("id", id) }) }
+                        notes += ctx.getString(R.string.data_coach_template_saved, t.name, entries.size)
+                    }
                 }
             }
         }
@@ -573,10 +698,25 @@ internal suspend fun Coach.applyActions(
                     else -> emptyList()
                 }.filter { it.isNotEmpty() }
                 if (name.isNotBlank() && lines.isNotEmpty()) {
-                    val r = Routine(name = name, createdTs = System.currentTimeMillis(), items = lines.joinToString("\n").take(4000))
-                    val id = dao.addRoutine(r)
-                    logAction { ActionLog.add(tokens, "routine_added", r.name, buildJsonObject { put("id", id) }) }
-                    notes += ctx.getString(R.string.data_coach_routine_saved, r.name, lines.size)
+                    val editId = j["id"].lng().takeIf { it != 0L }
+                    val old = editId?.let { id -> runCatching { dao.allRoutines() }.getOrNull()?.firstOrNull { it.id == id } }
+                    val text = lines.joinToString("\n").take(4000)
+                    if (old != null) {
+                        dao.updateRoutine(old.id, name, text)
+                        logAction {
+                            ActionLog.add(tokens, "routine_edited", name, buildJsonObject {
+                                put("old", buildJsonObject {
+                                    put("id", old.id); put("name", old.name); put("createdTs", old.createdTs); put("items", old.items)
+                                })
+                            })
+                        }
+                        notes += ctx.getString(R.string.data_coach_routine_updated, name)
+                    } else {
+                        val r = Routine(name = name, createdTs = System.currentTimeMillis(), items = text)
+                        val id = dao.addRoutine(r)
+                        logAction { ActionLog.add(tokens, "routine_added", r.name, buildJsonObject { put("id", id) }) }
+                        notes += ctx.getString(R.string.data_coach_routine_saved, r.name, lines.size)
+                    }
                 }
             }
         }
@@ -604,24 +744,42 @@ internal suspend fun Coach.applyActions(
             } else {
                 val rawDate = j["date"].str()?.trim().orEmpty()
                 val parsedDate = AiActions.parseDate(rawDate, today)
-                val date = parsedDate ?: today
-                val meal = normalizeMeal(j["meal"].str()) ?: suggestedMeal()
-                val name = (j["name"].str() ?: j["desc"].str() ?: "").trim().take(80)
+                val editId = j["id"].lng().takeIf { it != 0L }
+                val old = editId?.let { id -> runCatching { dao.allPlan() }.getOrNull()?.firstOrNull { it.id == id } }
+                val date = parsedDate ?: old?.let { runCatching { LocalDate.parse(it.date) }.getOrNull() } ?: today
+                val meal = normalizeMeal(j["meal"].str()) ?: old?.meal ?: suggestedMeal()
+                val name = (j["name"].str() ?: j["desc"].str() ?: old?.name ?: "").trim().take(80)
                 if (parsedDate != null && parsedDate.isAfter(today.plusDays(30))) {
                     notes += ctx.getString(R.string.data_coach_date_too_far, rawDate)
                 } else if (name.isNotBlank()) {
-                    val servings = (j["servings"]?.dbl() ?: 1.0).coerceIn(0.1, 20.0)
-                    val p = PlanEntry(
-                        date = date.toString(), meal = meal, name = name,
-                        servingsX100 = (servings * 100).roundToInt(),
-                        kcal = (j.num("kcal", "calories") ?: 0).coerceIn(0, 10000),
-                        protein = (j.num("protein") ?: 0).coerceIn(0, 1000), carbs = (j.num("carbs") ?: 0).coerceIn(0, 2000),
-                        fat = (j.num("fat") ?: 0).coerceIn(0, 1000), fiber = (j.num("fiber") ?: 0).coerceIn(0, 300),
-                        grams = (j.num("grams") ?: 0).coerceIn(0, 10000)
-                    )
-                    val id = dao.addPlan(p)
-                    logAction { ActionLog.add(tokens, "plan_added", p.name, ActionUndo.idsJson(listOf(id))) }
-                    notes += ctx.getString(R.string.data_coach_plan_added, p.name, p.date, mealLabel(ctx, p.meal))
+                    if (old != null) {
+                        val p = old.copy(
+                            date = date.toString(), meal = meal, name = name,
+                            servingsX100 = (j["servings"]?.dbl()?.coerceIn(0.1, 20.0)?.let { (it * 100).roundToInt() } ?: old.servingsX100),
+                            kcal = (j.num("kcal", "calories") ?: old.kcal).coerceIn(0, 10000),
+                            protein = (j.num("protein") ?: old.protein).coerceIn(0, 1000),
+                            carbs = (j.num("carbs") ?: old.carbs).coerceIn(0, 2000),
+                            fat = (j.num("fat") ?: old.fat).coerceIn(0, 1000),
+                            fiber = (j.num("fiber") ?: old.fiber).coerceIn(0, 300),
+                            grams = (j.num("grams") ?: old.grams).coerceIn(0, 10000)
+                        )
+                        dao.restorePlan(listOf(p))
+                        logAction { ActionLog.add(tokens, "plan_edited", p.name, buildJsonObject { put("old", ActionUndo.planJson(old)) }) }
+                        notes += ctx.getString(R.string.data_coach_plan_updated, p.name, p.date)
+                    } else {
+                        val servings = (j["servings"]?.dbl() ?: 1.0).coerceIn(0.1, 20.0)
+                        val p = PlanEntry(
+                            date = date.toString(), meal = meal, name = name,
+                            servingsX100 = (servings * 100).roundToInt(),
+                            kcal = (j.num("kcal", "calories") ?: 0).coerceIn(0, 10000),
+                            protein = (j.num("protein") ?: 0).coerceIn(0, 1000), carbs = (j.num("carbs") ?: 0).coerceIn(0, 2000),
+                            fat = (j.num("fat") ?: 0).coerceIn(0, 1000), fiber = (j.num("fiber") ?: 0).coerceIn(0, 300),
+                            grams = (j.num("grams") ?: 0).coerceIn(0, 10000)
+                        )
+                        val id = dao.addPlan(p)
+                        logAction { ActionLog.add(tokens, "plan_added", p.name, ActionUndo.idsJson(listOf(id))) }
+                        notes += ctx.getString(R.string.data_coach_plan_added, p.name, p.date, mealLabel(ctx, p.meal))
+                    }
                 }
             }
         }
@@ -629,57 +787,81 @@ internal suspend fun Coach.applyActions(
     }
     for (m in shoppingTag.findAll(actionRaw)) {
         obj(m.groupValues[1])?.let { j ->
-            if ((j["clear_done"] as? JsonPrimitive)?.booleanOrNull == true) {
-                val done = runCatching { dao.allShopping().filter { it.done } }.getOrDefault(emptyList())
-                if (done.isNotEmpty()) {
-                    dao.clearDoneShopping()
-                    logAction {
-                        ActionLog.add(tokens, "shopping_cleared", "shopping", buildJsonObject {
-                            put("items", buildJsonArray {
-                                done.forEach { e ->
-                                    add(buildJsonObject {
-                                        put("id", e.id); put("name", e.name); put("amount", e.amount); put("done", e.done)
-                                        put("createdTs", e.createdTs); put("fromPlan", e.fromPlan)
-                                    })
-                                }
+            val allShopping = runCatching { dao.allShopping() }.getOrDefault(emptyList())
+            val id = j["id"].lng()
+            val old = allShopping.firstOrNull { it.id == id && id != 0L }
+            val delete = (j["delete"] as? JsonPrimitive)?.booleanOrNull == true
+            val doneVal = (j["done"] as? JsonPrimitive)?.booleanOrNull
+            when {
+                (j["clear_done"] as? JsonPrimitive)?.booleanOrNull == true -> {
+                    val done = allShopping.filter { it.done }
+                    if (done.isNotEmpty()) {
+                        dao.clearDoneShopping()
+                        logAction {
+                            ActionLog.add(tokens, "shopping_cleared", "shopping", buildJsonObject {
+                                put("items", buildJsonArray {
+                                    done.forEach { e ->
+                                        add(buildJsonObject {
+                                            put("id", e.id); put("name", e.name); put("amount", e.amount); put("done", e.done)
+                                            put("createdTs", e.createdTs); put("fromPlan", e.fromPlan)
+                                        })
+                                    }
+                                })
                             })
-                        })
+                        }
+                        notes += ctx.getString(R.string.data_coach_shopping_cleared, done.size)
                     }
-                    notes += ctx.getString(R.string.data_coach_shopping_cleared, done.size)
                 }
-            } else if ((j["done"] as? JsonPrimitive)?.booleanOrNull == true) {
-                val id = j["id"].lng()
-                val old = runCatching { dao.allShopping() }.getOrNull()?.firstOrNull { it.id == id && id != 0L }
-                if (old != null) {
-                    dao.setShoppingDone(old.id, true)
-                    logAction { ActionLog.add(tokens, "shopping_done", old.name, buildJsonObject { put("id", old.id); put("old", old.done) }) }
-                    notes += ctx.getString(R.string.data_coach_shopping_done, old.name)
+                delete -> {
+                    if (old != null) {
+                        dao.deleteShopping(old.id)
+                        logAction { ActionLog.add(tokens, "shopping_deleted", old.name, buildJsonObject { put("item", ActionUndo.shoppingJson(old)) }) }
+                        notes += ctx.getString(R.string.data_coach_shopping_deleted, old.name)
+                    } else notes += ctx.getString(R.string.data_coach_item_not_found)
                 }
-            } else {
-                val names: List<Pair<String, String>> = when (val it0 = j["items"] ?: j["name"].takeIf { j["item"] == null }) {
-                    is kotlinx.serialization.json.JsonArray -> it0.mapNotNull { e ->
-                        when (e) {
-                            is JsonPrimitive -> e.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }?.let { it to "" }
-                            is JsonObject -> (e["name"].str() ?: e["item"].str())?.trim()?.takeIf { it.isNotEmpty() }?.let { it to (e["amount"].str()?.trim().orEmpty()) }
-                            else -> null
+                id != 0L && old != null && doneVal != null -> {
+                    if (old.done != doneVal) {
+                        dao.setShoppingDone(old.id, doneVal)
+                        logAction { ActionLog.add(tokens, "shopping_done", old.name, buildJsonObject { put("id", old.id); put("old", old.done) }) }
+                        notes += if (doneVal) ctx.getString(R.string.data_coach_shopping_done, old.name)
+                        else ctx.getString(R.string.data_coach_shopping_reopened, old.name)
+                    }
+                }
+                id != 0L && old != null && (j["name"] != null || j["amount"] != null || (j["update"] as? JsonPrimitive)?.booleanOrNull == true) -> {
+                    val n = old.copy(
+                        name = j["name"].str()?.trim()?.take(70)?.takeIf { it.isNotBlank() } ?: old.name,
+                        amount = j["amount"].str()?.trim()?.take(40) ?: old.amount
+                    )
+                    dao.upsertShopping(n)
+                    logAction { ActionLog.add(tokens, "shopping_edited", n.name, buildJsonObject { put("old", ActionUndo.shoppingJson(old)) }) }
+                    notes += ctx.getString(R.string.data_coach_shopping_updated, n.name)
+                }
+                id != 0L && delete -> notes += ctx.getString(R.string.data_coach_item_not_found)
+                else -> {
+                    val names: List<Pair<String, String>> = when (val it0 = j["items"] ?: j["name"].takeIf { j["item"] == null }) {
+                        is kotlinx.serialization.json.JsonArray -> it0.mapNotNull { e ->
+                            when (e) {
+                                is JsonPrimitive -> e.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }?.let { it to "" }
+                                is JsonObject -> (e["name"].str() ?: e["item"].str())?.trim()?.takeIf { it.isNotEmpty() }?.let { it to (e["amount"].str()?.trim().orEmpty()) }
+                                else -> null
+                            }
+                        }
+                        is JsonPrimitive -> it0.contentOrNull.orEmpty().lines().map { it.trim() }.filter { it.isNotEmpty() }
+                            .map { line -> line.substringBefore('|').trim() to line.substringAfter('|', "").trim() }
+                        else -> emptyList()
+                    }
+                    val newIds = mutableListOf<Long>()
+                    names.take(30).forEachIndexed { idx, (name, amount) ->
+                        val clean = name.take(70)
+                        if (clean.isNotBlank() && allShopping.none { !it.done && it.name.equals(clean, true) }) {
+                            val sid = dao.addShopping(ShoppingItem(name = clean, amount = amount.take(40), createdTs = System.currentTimeMillis() + idx))
+                            newIds += sid
                         }
                     }
-                    is JsonPrimitive -> it0.contentOrNull.orEmpty().lines().map { it.trim() }.filter { it.isNotEmpty() }
-                        .map { line -> line.substringBefore('|').trim() to line.substringAfter('|', "").trim() }
-                    else -> emptyList()
-                }
-                val open = runCatching { dao.allShopping() }.getOrDefault(emptyList())
-                val newIds = mutableListOf<Long>()
-                names.take(30).forEachIndexed { idx, (name, amount) ->
-                    val clean = name.take(70)
-                    if (clean.isNotBlank() && open.none { !it.done && it.name.equals(clean, true) }) {
-                        val sid = dao.addShopping(ShoppingItem(name = clean, amount = amount.take(40), createdTs = System.currentTimeMillis() + idx))
-                        newIds += sid
+                    if (newIds.isNotEmpty()) {
+                        logAction { ActionLog.add(tokens, "shopping_added", newIds.size.toString(), ActionUndo.idsJson(newIds)) }
+                        notes += ctx.resources.getQuantityString(R.plurals.data_coach_shopping_added, newIds.size, newIds.size)
                     }
-                }
-                if (newIds.isNotEmpty()) {
-                    logAction { ActionLog.add(tokens, "shopping_added", newIds.size.toString(), ActionUndo.idsJson(newIds)) }
-                    notes += ctx.resources.getQuantityString(R.plurals.data_coach_shopping_added, newIds.size, newIds.size)
                 }
             }
         }
@@ -687,17 +869,32 @@ internal suspend fun Coach.applyActions(
     }
     for (m in reminderTag.findAll(actionRaw)) {
         obj(m.groupValues[1])?.let { j ->
+            val rc = com.example.healthcoach.notify.ReminderControls
             val boolKeys = listOf("rem_meals" to "meals", "rem_water" to "water", "rem_planned" to "planned", "rem_workout" to "workout")
             val timeKeys = listOf("rem_ws" to "water_start", "rem_we" to "water_end", "rem_pt" to "plan_time", "rem_wt" to "workout_time", "rem_et" to "evening")
+            val controlKeys = listOf(rc.PAUSE_UNTIL, rc.QUIET_ENABLED, rc.QUIET_START, rc.QUIET_END, rc.DAILY_CAP)
             val old = buildJsonObject {
-                boolKeys.forEach { (k, _) -> put(k, tokens.long(k)) }
-                timeKeys.forEach { (k, _) -> put(k, tokens.long(k)) }
+                (boolKeys.map { it.first } + timeKeys.map { it.first } + controlKeys).forEach { k ->
+                    if (tokens.has(k)) put(k, tokens.long(k))
+                }
             }
             var changed = false
             boolKeys.forEach { (k, jk) ->
                 ((j[jk] as? JsonPrimitive)?.booleanOrNull)?.let { tokens.put(k, if (it) 1L else 0L); changed = true }
             }
             timeKeys.forEach { (k, jk) -> hhmm(j[jk].str())?.let { tokens.put(k, it.toLong()); changed = true } }
+            ((j["pause"] as? JsonPrimitive)?.booleanOrNull)?.let {
+                if (it) rc.pauseUntilTomorrow(ctx) else rc.resumeNow(ctx); changed = true
+            }
+            ((j["quiet"] as? JsonPrimitive)?.booleanOrNull)?.let {
+                rc.setQuietEnabled(tokens, it); changed = true
+            }
+            val qs = hhmm(j["quiet_start"].str())
+            val qe = hhmm(j["quiet_end"].str())
+            if (qs != null || qe != null) {
+                rc.setQuietWindow(tokens, qs ?: rc.quietStart(tokens), qe ?: rc.quietEnd(tokens)); changed = true
+            }
+            j.i("daily_cap")?.let { rc.setDailyCap(tokens, it); changed = true }
             if (changed) {
                 runCatching { com.example.healthcoach.notify.Reminders.reschedule(ctx) }
                 notes += ctx.getString(R.string.data_coach_reminders_updated)
@@ -705,6 +902,15 @@ internal suspend fun Coach.applyActions(
             }
         }
         reply = reply.replace(m.value, "")
+    }
+    fun parseTs(v: JsonElement?): Long? {
+        val p = v as? JsonPrimitive ?: return null
+        p.longOrNull?.takeIf { it > 0 }?.let { return it }
+        val s = p.contentOrNull?.trim().orEmpty()
+        if (s.isEmpty()) return null
+        runCatching { java.time.LocalDateTime.parse(s).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli() }.getOrNull()?.let { return it }
+        runCatching { LocalDate.parse(s).atTime(12, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli() }.getOrNull()?.let { return it }
+        return null
     }
     for (m in fastTag.findAll(actionRaw)) {
         obj(m.groupValues[1])?.let { j ->
@@ -715,7 +921,10 @@ internal suspend fun Coach.applyActions(
                         notes += ctx.getString(R.string.data_coach_fast_already)
                     } else {
                         val goalMin = (j.i("goalMin") ?: tokens.long("fast_goal").toInt().takeIf { it in 600..1440 } ?: 960).coerceIn(600, 1440)
-                        val id = dao.addFast(Fast(startTs = System.currentTimeMillis(), goalMin = goalMin))
+                        val startTs = parseTs(j["start"]) ?: System.currentTimeMillis()
+                        val id = dao.addFast(Fast(startTs = startTs, goalMin = goalMin))
+                        runCatching { com.example.healthcoach.notify.FastReminder.cancel(ctx) }
+                        runCatching { dao.activeFastNow()?.let { com.example.healthcoach.notify.FastReminder.schedule(ctx, it) } }
                         logAction { ActionLog.add(tokens, "fast_started", "$goalMin", buildJsonObject { put("id", id) }) }
                         notes += ctx.getString(R.string.data_coach_fast_started, goalMin)
                     }
@@ -724,6 +933,7 @@ internal suspend fun Coach.applyActions(
                     val active = runCatching { dao.activeFastNow() }.getOrNull()
                     if (active != null) {
                         dao.endFast(active.id, System.currentTimeMillis())
+                        runCatching { com.example.healthcoach.notify.FastReminder.cancel(ctx) }
                         logAction {
                             ActionLog.add(tokens, "fast_ended", "fast", buildJsonObject {
                                 put("old", buildJsonObject {
@@ -733,6 +943,50 @@ internal suspend fun Coach.applyActions(
                         }
                         notes += ctx.getString(R.string.data_coach_fast_ended)
                     } else notes += ctx.getString(R.string.data_coach_fast_none)
+                }
+                "delete" -> {
+                    val id = j["id"].lng()
+                    val old = runCatching { dao.allFasts() }.getOrDefault(emptyList()).firstOrNull { it.id == id && id != 0L }
+                    if (old != null) {
+                        dao.deleteFast(old.id)
+                        runCatching { if (dao.activeFastNow() == null) com.example.healthcoach.notify.FastReminder.cancel(ctx) }
+                        logAction {
+                            ActionLog.add(tokens, "fast_deleted", "fast", buildJsonObject {
+                                put("item", buildJsonObject {
+                                    put("id", old.id); put("startTs", old.startTs); put("goalMin", old.goalMin)
+                                    if (old.endTs != null) put("endTs", old.endTs) else put("endTsSet", false)
+                                })
+                            })
+                        }
+                        notes += ctx.getString(R.string.data_coach_fast_deleted)
+                    } else notes += ctx.getString(R.string.data_coach_item_not_found)
+                }
+                "edit" -> {
+                    val id = j["id"].lng()
+                    val old = runCatching { dao.allFasts() }.getOrDefault(emptyList()).firstOrNull { it.id == id && id != 0L }
+                    if (old != null) {
+                        val startTs = parseTs(j["start"]) ?: old.startTs
+                        val endTs = when {
+                            j["end"] != null -> parseTs(j["end"])
+                            else -> old.endTs
+                        }
+                        val goalMin = (j.i("goalMin") ?: old.goalMin).coerceIn(600, 1440)
+                        val n = old.copy(startTs = startTs, endTs = endTs, goalMin = goalMin)
+                        dao.restoreFasts(listOf(n))
+                        runCatching {
+                            val active = dao.activeFastNow()
+                            if (active != null) { com.example.healthcoach.notify.FastReminder.cancel(ctx); com.example.healthcoach.notify.FastReminder.schedule(ctx, active) }
+                        }
+                        logAction {
+                            ActionLog.add(tokens, "fast_edited", "fast", buildJsonObject {
+                                put("old", buildJsonObject {
+                                    put("id", old.id); put("startTs", old.startTs); put("goalMin", old.goalMin)
+                                    if (old.endTs != null) put("endTs", old.endTs) else put("endTsSet", false)
+                                })
+                            })
+                        }
+                        notes += ctx.getString(R.string.data_coach_fast_updated)
+                    } else notes += ctx.getString(R.string.data_coach_item_not_found)
                 }
             }
         }
@@ -758,6 +1012,500 @@ internal suspend fun Coach.applyActions(
         }
         reply = reply.replace(m.value, "")
     }
+    // ---- full-access tags: edit/delete every data type, log saved items, edit saved items, profile/memory/companion ----
+    suspend fun applyFullAccess() {
+    for (m in editWaterTag.findAll(actionRaw)) {
+        obj(m.groupValues[1])?.let { j ->
+            val id = j["id"].lng()
+            val old = if (id != 0L) dao.waterById(id) else null
+            if (old != null) {
+                val ml = (j.num("ml", "amount") ?: old.amountMl).coerceIn(1, 5000)
+                val rawDate = j["date"].str()
+                val parsed = rawDate?.let { AiActions.parseDate(it, today) }
+                if (parsed != null && parsed.isAfter(today)) {
+                    notes += ctx.getString(R.string.data_coach_future_date_not_saved)
+                } else {
+                    val date = parsed ?: runCatching { LocalDate.parse(old.date) }.getOrNull() ?: today
+                    val ts = if (date.toString() == old.date) old.ts
+                    else date.atTime(12, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+                    val n = old.copy(date = date.toString(), amountMl = ml, ts = ts)
+                    Repo.updateWater(ctx, n)
+                    logAction { ActionLog.add(tokens, "water_edited", "$ml ml", buildJsonObject { put("old", ActionUndo.waterJson(old)) }) }
+                    notes += ctx.getString(R.string.data_coach_water_updated, ml, date.toString())
+                }
+            } else notes += ctx.getString(R.string.data_coach_item_not_found)
+        }
+        reply = reply.replace(m.value, "")
+    }
+    for (m in delWaterTag.findAll(actionRaw)) {
+        obj(m.groupValues[1])?.let { j ->
+            val id = j["id"].lng()
+            val old = if (id != 0L) dao.waterById(id) else null
+            if (old != null) {
+                Repo.deleteWater(ctx, old)
+                logAction { ActionLog.add(tokens, "water_deleted", "${old.amountMl} ml", buildJsonObject { put("water", ActionUndo.waterJson(old)) }) }
+                notes += ctx.getString(R.string.data_coach_water_deleted, old.amountMl)
+            } else notes += ctx.getString(R.string.data_coach_item_not_found)
+        }
+        reply = reply.replace(m.value, "")
+    }
+    for (m in editWeightTag.findAll(actionRaw)) {
+        obj(m.groupValues[1])?.let { j ->
+            val ts = j["ts"].lng()
+            val old = if (ts != 0L) dao.bodyAt(ts) else null
+            if (old != null) {
+                val rawDate = j["date"].str()
+                val parsed = rawDate?.let { AiActions.parseDate(it, today) }
+                if (parsed != null && parsed.isAfter(today)) {
+                    notes += ctx.getString(R.string.data_coach_future_date_not_saved)
+                } else {
+                    val kg = (j["kg"]?.dbl()?.takeIf { it in 20.0..400.0 }) ?: old.weightKg
+                    val fat = if (j.containsKey("fat")) j["fat"]?.dbl()?.takeIf { it in 1.0..80.0 } else old.fatPct
+                    val muscle = if (j.containsKey("muscle")) j["muscle"]?.dbl()?.takeIf { it in 1.0..150.0 } else old.muscleKg
+                    val newTs = if (parsed != null && parsed.toString() != CoachData.localDate(old.ts)) {
+                        if (parsed == today) System.currentTimeMillis()
+                        else parsed.atTime(12, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+                    } else old.ts
+                    if (kg != null) {
+                        val n = old.copy(ts = newTs, weightKg = kg, fatPct = fat, muscleKg = muscle)
+                        if (newTs != old.ts) {
+                            dao.deleteBody(old.ts)
+                            dao.upsertBody(listOf(n))
+                        } else dao.upsertBody(listOf(n))
+                        logAction {
+                            ActionLog.add(tokens, "weight_edited", kg.toString(), buildJsonObject {
+                                put("old", ActionUndo.bodyJson(old)); put("newTs", newTs)
+                            })
+                        }
+                        notes += ctx.getString(R.string.data_coach_weight_updated, CoachData.fmt1(kg))
+                    }
+                }
+            } else notes += ctx.getString(R.string.data_coach_item_not_found)
+        }
+        reply = reply.replace(m.value, "")
+    }
+    for (m in delWeightTag.findAll(actionRaw)) {
+        obj(m.groupValues[1])?.let { j ->
+            val ts = j["ts"].lng()
+            val old = if (ts != 0L) dao.bodyAt(ts) else null
+            if (old != null) {
+                if (old.source == "health_connect") {
+                    notes += ctx.getString(R.string.data_coach_weight_hc_locked)
+                } else {
+                    dao.deleteBody(old.ts)
+                    logAction { ActionLog.add(tokens, "weight_deleted", "weight", buildJsonObject { put("body", ActionUndo.bodyJson(old)) }) }
+                    notes += ctx.getString(R.string.data_coach_weight_deleted)
+                }
+            } else notes += ctx.getString(R.string.data_coach_item_not_found)
+        }
+        reply = reply.replace(m.value, "")
+    }
+    for (m in editMeasureTag.findAll(actionRaw)) {
+        obj(m.groupValues[1])?.let { j ->
+            val id = j["id"].lng()
+            val old = if (id != 0L) runCatching { dao.allMeasurements() }.getOrDefault(emptyList()).firstOrNull { it.id == id } else null
+            if (old != null) {
+                fun cm(k: String, oldV: Double): Double =
+                    if (j.containsKey(k)) (j[k]?.dbl() ?: 0.0).takeIf { it in 20.0..300.0 } ?: 0.0 else oldV
+                val rawDate = j["date"].str()
+                val parsed = rawDate?.let { AiActions.parseDate(it, today) }
+                if (parsed != null && parsed.isAfter(today)) {
+                    notes += ctx.getString(R.string.data_coach_future_date_not_saved)
+                } else {
+                    val date = parsed ?: runCatching { LocalDate.parse(old.date) }.getOrNull() ?: today
+                    val ts = if (date.toString() == old.date) old.ts
+                    else date.atTime(12, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+                    val n = old.copy(
+                        date = date.toString(), ts = ts,
+                        waistCm = cm("waist", old.waistCm), hipCm = cm("hip", old.hipCm), chestCm = cm("chest", old.chestCm),
+                        neckCm = cm("neck", old.neckCm), armCm = cm("arm", old.armCm)
+                    )
+                    dao.restoreMeasurements(listOf(n))
+                    logAction { ActionLog.add(tokens, "measurement_edited", date.toString(), buildJsonObject { put("old", ActionUndo.measurementJson(old)) }) }
+                    notes += ctx.getString(R.string.data_coach_measurement_updated, date.toString())
+                }
+            } else notes += ctx.getString(R.string.data_coach_item_not_found)
+        }
+        reply = reply.replace(m.value, "")
+    }
+    for (m in delMeasureTag.findAll(actionRaw)) {
+        obj(m.groupValues[1])?.let { j ->
+            val id = j["id"].lng()
+            val old = if (id != 0L) runCatching { dao.allMeasurements() }.getOrDefault(emptyList()).firstOrNull { it.id == id } else null
+            if (old != null) {
+                dao.deleteMeasurement(old.id)
+                logAction { ActionLog.add(tokens, "measurement_deleted", old.date, buildJsonObject { put("item", ActionUndo.measurementJson(old)) }) }
+                notes += ctx.getString(R.string.data_coach_measurement_deleted, old.date)
+            } else notes += ctx.getString(R.string.data_coach_item_not_found)
+        }
+        reply = reply.replace(m.value, "")
+    }
+    for (m in delReportTag.findAll(actionRaw)) {
+        obj(m.groupValues[1])?.let { j ->
+            val id = j["id"].lng()
+            val old = if (id != 0L) runCatching { dao.allReports() }.getOrDefault(emptyList()).firstOrNull { it.id == id } else null
+            if (old != null) {
+                dao.deleteReport(old.id)
+                logAction { ActionLog.add(tokens, "report_deleted", "${old.kind} ${old.weekStart}", buildJsonObject { put("item", ActionUndo.reportJson(old)) }) }
+                notes += ctx.getString(R.string.data_coach_report_deleted, old.kind, old.weekStart)
+            } else notes += ctx.getString(R.string.data_coach_item_not_found)
+        }
+        reply = reply.replace(m.value, "")
+    }
+    fun tokenUndo(key: String): () -> Unit {
+        val snapshot = ActionUndo.tokensJson(tokens, listOf(key))
+        return { ActionLog.add(tokens, "tokens_restore", key, snapshot) }
+    }
+    for (m in logTemplateTag.findAll(actionRaw)) {
+        obj(m.groupValues[1])?.let { j ->
+            val id = j["id"].lng()
+            val name = j["name"].str()?.trim().orEmpty()
+            val t = runCatching { dao.allTemplates() }.getOrDefault(emptyList())
+                .firstOrNull { (id != 0L && it.id == id) || (id == 0L && it.name.equals(name, true)) }
+            if (t != null) {
+                val planned = (j["planned"] as? JsonPrimitive)?.booleanOrNull ?: false
+                val date = j.date(planned)
+                val meal = mealOverride ?: normalizeMeal(j["meal"].str()) ?: t.meal
+                val ids = mutableListOf<Long>()
+                decodeTemplate(t.items).forEach { (f, _) ->
+                    if (f.text.isNotBlank()) ids += Repo.addFood(ctx, f.copy(date = date.toString(), meal = meal, planned = planned))
+                }
+                if (ids.isNotEmpty()) {
+                    logAction { ActionLog.add(tokens, "food_added", t.name, ActionUndo.idsJson(ids)) }
+                    notes += ctx.getString(R.string.data_coach_template_logged, t.name, ids.size)
+                }
+            } else notes += ctx.getString(R.string.data_coach_item_not_found)
+        }
+        reply = reply.replace(m.value, "")
+    }
+    for (m in logShortcutTag.findAll(actionRaw)) {
+        obj(m.groupValues[1])?.let { j ->
+            val id = j["id"].lng()
+            val phrase = j["phrase"].str()?.trim().orEmpty()
+            val s = FoodShortcuts.load(tokens).firstOrNull {
+                (id != 0L && it.id == id) || (id == 0L && phrase.isNotBlank() && it.phrase == FoodShortcuts.normalizePhrase(phrase)) ||
+                    (id == 0L && phrase.isBlank() && it.name.equals(j["name"].str()?.trim().orEmpty(), true))
+            }
+            if (s != null) {
+                val planned = (j["planned"] as? JsonPrimitive)?.booleanOrNull ?: false
+                val date = j.date(planned)
+                val meal = mealOverride ?: normalizeMeal(j["meal"].str()) ?: s.meal
+                val fid = Repo.addFood(ctx, Food(
+                    date = date.toString(), text = s.name, kcal = s.kcal, protein = s.protein, carbs = s.carbs, fat = s.fat,
+                    fiber = s.fiber, sugar = s.sugar, sodium = s.sodium, meal = meal, grams = s.grams, planned = planned
+                ))
+                logAction { ActionLog.add(tokens, "food_added", s.name, ActionUndo.idsJson(listOf(fid))) }
+                notes += ctx.getString(R.string.data_coach_shortcut_logged, s.name)
+            } else notes += ctx.getString(R.string.data_coach_item_not_found)
+        }
+        reply = reply.replace(m.value, "")
+    }
+    for (m in logRecipeTag.findAll(actionRaw)) {
+        obj(m.groupValues[1])?.let { j ->
+            val name = j["name"].str()?.trim().orEmpty()
+            val id = j["id"].lng()
+            val all = recipesGet(tokens.str("recipes_json"))
+            val recipe = all.indices.firstOrNull { i ->
+                (id != 0L && i + 1L == id) || (name.isNotBlank() && all[i].name.equals(name, true))
+            }?.let { all[it] }
+            if (recipe != null) {
+                val servings = (j["servings"]?.dbl() ?: 1.0).coerceIn(0.1, 20.0)
+                val r = recipe.scaled(servings)
+                val planned = (j["planned"] as? JsonPrimitive)?.booleanOrNull ?: false
+                val date = j.date(planned)
+                val meal = mealOverride ?: normalizeMeal(j["meal"].str()) ?: suggestedMeal()
+                val fid = Repo.addFood(ctx, Food(
+                    date = date.toString(), text = recipe.name, kcal = r.kcal, protein = r.protein, carbs = r.carbs, fat = r.fat,
+                    fiber = r.fiber, meal = meal, planned = planned
+                ))
+                logAction { ActionLog.add(tokens, "food_added", recipe.name, ActionUndo.idsJson(listOf(fid))) }
+                notes += ctx.getString(R.string.data_coach_recipe_logged, recipe.name, CoachData.fmt1(servings))
+            } else notes += ctx.getString(R.string.data_coach_item_not_found)
+        }
+        reply = reply.replace(m.value, "")
+    }
+    for (m in logDishTag.findAll(actionRaw)) {
+        obj(m.groupValues[1])?.let { j ->
+            val name = (j["name"].str() ?: j["desc"].str() ?: "").trim().take(70)
+            if (name.isNotBlank()) {
+                val planned = (j["planned"] as? JsonPrimitive)?.booleanOrNull ?: false
+                val date = j.date(planned)
+                val meal = mealOverride ?: normalizeMeal(j["meal"].str()) ?: suggestedMeal()
+                val ingredients = (j["ingredients"]?.jsonArray)?.mapNotNull { runCatching { it.jsonObject }.getOrNull() }.orEmpty()
+                fun portion(ing: JsonObject, grams: Int, keys: List<String>, per100: List<String>): Int {
+                    ing.num(*keys.toTypedArray())?.let { return it }
+                    val p100 = per100.firstNotNullOfOrNull { ing[it]?.dbl() }
+                    return if (p100 != null && grams > 0) (p100 * grams / 100.0).roundToInt() else 0
+                }
+                if (ingredients.isEmpty()) {
+                    val grams = (j.num("grams", "weight") ?: 0).coerceIn(0, 5000)
+                    val kcal = portion(j, grams, listOf("kcal", "calories"), listOf("kcal100"))
+                    if (kcal > 0) {
+                        val fid = Repo.addFood(ctx, Food(
+                            date = date.toString(), text = name, kcal = kcal,
+                            protein = portion(j, grams, listOf("protein"), listOf("protein100")),
+                            carbs = portion(j, grams, listOf("carbs"), listOf("carbs100")),
+                            fat = portion(j, grams, listOf("fat"), listOf("fat100")),
+                            fiber = portion(j, grams, listOf("fiber"), listOf("fiber100")),
+                            sugar = portion(j, grams, listOf("sugar"), listOf("sugar100")),
+                            sodium = portion(j, grams, listOf("sodium"), listOf("sodium100")),
+                            meal = meal, grams = grams, planned = planned
+                        ))
+                        logAction { ActionLog.add(tokens, "food_added", name, ActionUndo.idsJson(listOf(fid))) }
+                        notes += ctx.getString(R.string.data_coach_dish_logged, name, 1)
+                    }
+                } else {
+                    val totalGrams = ingredients.sumOf { (it.num("grams", "weight") ?: 0).coerceIn(0, 5000) }
+                    val dishId = dao.addDish(Dish(date = date.toString(), meal = meal, name = name, grams = totalGrams, createdTs = System.currentTimeMillis()))
+                    val ids = mutableListOf<Long>()
+                    ingredients.forEach { ing ->
+                        val desc = (ing["desc"].str() ?: ing["name"].str() ?: ing["text"].str() ?: "").trim()
+                        if (desc.isBlank()) return@forEach
+                        val grams = (ing.num("grams", "weight") ?: 0).coerceIn(0, 5000)
+                        val kcal = portion(ing, grams, listOf("kcal", "calories"), listOf("kcal100"))
+                        ids += Repo.addFood(ctx, Food(
+                            date = date.toString(), text = desc.take(80), kcal = kcal,
+                            protein = portion(ing, grams, listOf("protein"), listOf("protein100")),
+                            carbs = portion(ing, grams, listOf("carbs"), listOf("carbs100")),
+                            fat = portion(ing, grams, listOf("fat"), listOf("fat100")),
+                            fiber = portion(ing, grams, listOf("fiber"), listOf("fiber100")),
+                            sugar = portion(ing, grams, listOf("sugar"), listOf("sugar100")),
+                            sodium = portion(ing, grams, listOf("sodium"), listOf("sodium100")),
+                            meal = meal, grams = grams, planned = planned, dishId = dishId
+                        ))
+                    }
+                    if (ids.isEmpty()) dao.deleteDish(dishId)
+                    else {
+                        logAction { ActionLog.add(tokens, "food_added", name, ActionUndo.idsJson(ids)) }
+                        notes += ctx.getString(R.string.data_coach_dish_logged, name, ids.size)
+                    }
+                }
+            }
+        }
+        reply = reply.replace(m.value, "")
+    }
+    for (m in recipeTag.findAll(actionRaw)) {
+        obj(m.groupValues[1])?.let { j ->
+            val all = recipesGet(tokens.str("recipes_json"))
+            val del = (j["delete"] as? JsonPrimitive)?.booleanOrNull == true
+            val name = (j["name"].str() ?: j["title"].str() ?: "").trim().take(80)
+            val id = j["id"].lng()
+            val idx = all.indices.firstOrNull { i ->
+                (id != 0L && i + 1L == id) || (id == 0L && name.isNotBlank() && all[i].name.equals(name, true))
+            } ?: -1
+            if (del) {
+                if (idx >= 0) {
+                    val old = all[idx]
+                    val undo = tokenUndo("recipes_json")
+                    recipesPut(all.filterIndexed { i, _ -> i != idx }).let { tokens.put("recipes_json", it) }
+                    logAction { undo() }
+                    notes += ctx.getString(R.string.data_coach_recipe_deleted, old.name)
+                } else notes += ctx.getString(R.string.data_coach_item_not_found)
+            } else if (name.isNotBlank()) {
+                val old = all.getOrNull(idx)
+                val r = SavedRecipe(
+                    name = name,
+                    servings = (j["servings"]?.dbl()?.roundToInt() ?: old?.servings ?: 1).coerceIn(1, 50),
+                    kcal = (j.num("kcal", "calories") ?: old?.kcal ?: 0).coerceIn(0, 20000),
+                    protein = (j.num("protein") ?: old?.protein ?: 0).coerceIn(0, 1000),
+                    carbs = (j.num("carbs") ?: old?.carbs ?: 0).coerceIn(0, 2000),
+                    fat = (j.num("fat") ?: old?.fat ?: 0).coerceIn(0, 1000),
+                    fiber = (j.num("fiber") ?: old?.fiber ?: 0).coerceIn(0, 300),
+                    text = (j["text"].str() ?: old?.text ?: "").take(4000),
+                    createdTs = old?.createdTs ?: System.currentTimeMillis()
+                )
+                val undo = tokenUndo("recipes_json")
+                val next = if (idx >= 0) all.toMutableList().also { it[idx] = r } else (all + r).takeLast(100)
+                tokens.put("recipes_json", recipesPut(next))
+                logAction { undo() }
+                notes += ctx.getString(if (old != null) R.string.data_coach_recipe_updated else R.string.data_coach_recipe_saved, r.name)
+            }
+        }
+        reply = reply.replace(m.value, "")
+    }
+    for (m in shortcutTag.findAll(actionRaw)) {
+        obj(m.groupValues[1])?.let { j ->
+            val all = FoodShortcuts.load(tokens)
+            val del = (j["delete"] as? JsonPrimitive)?.booleanOrNull == true
+            val id = j["id"].lng()
+            val phrase = j["phrase"].str()?.trim().orEmpty()
+            if (del) {
+                val old = all.firstOrNull { (id != 0L && it.id == id) || (id == 0L && phrase.isNotBlank() && it.phrase == FoodShortcuts.normalizePhrase(phrase)) }
+                if (old != null) {
+                    val undo = tokenUndo(FoodShortcuts.KEY)
+                    FoodShortcuts.remove(tokens, old.id)
+                    logAction { undo() }
+                    notes += ctx.getString(R.string.data_coach_shortcut_deleted, old.name)
+                } else notes += ctx.getString(R.string.data_coach_item_not_found)
+            } else {
+                val p = FoodShortcuts.normalizePhrase(phrase)
+                val old = all.firstOrNull { it.phrase == p || (id != 0L && it.id == id) }
+                val s = FoodShortcut(
+                    id = old?.id ?: id,
+                    phrase = phrase,
+                    name = (j["name"].str()?.trim()?.takeIf { it.isNotBlank() } ?: old?.name ?: "").take(80),
+                    kcal = (j.num("kcal", "calories") ?: old?.kcal ?: 0).coerceIn(0, 10000),
+                    protein = (j.num("protein") ?: old?.protein ?: 0).coerceIn(0, 1000),
+                    carbs = (j.num("carbs") ?: old?.carbs ?: 0).coerceIn(0, 2000),
+                    fat = (j.num("fat") ?: old?.fat ?: 0).coerceIn(0, 1000),
+                    fiber = (j.num("fiber") ?: old?.fiber ?: 0).coerceIn(0, 1000),
+                    sugar = (j.num("sugar") ?: old?.sugar ?: 0).coerceIn(0, 1000),
+                    sodium = (j.num("sodium") ?: old?.sodium ?: 0).coerceIn(0, 30000),
+                    grams = (j.num("grams", "weight") ?: old?.grams ?: 0).coerceIn(0, 5000),
+                    meal = normalizeMeal(j["meal"].str()) ?: old?.meal ?: "snack"
+                )
+                if (s.phrase.isNotBlank() && s.name.isNotBlank()) {
+                    val undo = tokenUndo(FoodShortcuts.KEY)
+                    FoodShortcuts.upsert(tokens, s)
+                    logAction { undo() }
+                    notes += ctx.getString(if (old != null) R.string.data_coach_shortcut_updated else R.string.data_coach_shortcut_saved, s.name)
+                }
+            }
+        }
+        reply = reply.replace(m.value, "")
+    }
+    for (m in trainingFlagTag.findAll(actionRaw)) {
+        obj(m.groupValues[1])?.let { j ->
+            val del = (j["delete"] as? JsonPrimitive)?.booleanOrNull == true
+            val rawId = j["id"].str()?.trim().orEmpty()
+            val id = rawId.ifBlank { j["id"].lng().takeIf { it != 0L }?.toString().orEmpty() }
+            if (del) {
+                val old = TrainingFlags.load(tokens).firstOrNull { it.id == id }
+                if (old != null) {
+                    val undo = tokenUndo(TrainingFlags.KEY)
+                    TrainingFlags.remove(tokens, old.id)
+                    logAction { undo() }
+                    notes += ctx.getString(R.string.data_coach_flag_deleted, old.exercise)
+                } else notes += ctx.getString(R.string.data_coach_item_not_found)
+            } else {
+                val kind = j["kind"].str()?.trim()?.lowercase()?.takeIf { it == "pain" || it == "stall" } ?: "pain"
+                val exercise = (j["exercise"].str() ?: j["name"].str() ?: "").trim().take(60)
+                val rawDate = j["date"].str()
+                val parsed = rawDate?.let { AiActions.parseDate(it, today) }
+                if (parsed != null && parsed.isAfter(today)) {
+                    notes += ctx.getString(R.string.data_coach_future_date_not_saved)
+                } else if (exercise.isNotBlank()) {
+                    val undo = tokenUndo(TrainingFlags.KEY)
+                    val date = (parsed ?: today).toString()
+                    val cleanId = id.ifBlank { "$kind-${exercise.lowercase().replace(Regex("[^\\p{L}\\p{N}]+"), "-").trim('-')}-${System.currentTimeMillis()}" }
+                    TrainingFlags.add(tokens, TrainingFlag(
+                        id = cleanId, date = date, exercise = exercise, kind = kind,
+                        note = (j["note"].str() ?: j["text"].str() ?: "").trim().take(300), createdTs = System.currentTimeMillis()
+                    ))
+                    logAction { undo() }
+                    notes += ctx.getString(R.string.data_coach_flag_saved, exercise)
+                }
+            }
+        }
+        reply = reply.replace(m.value, "")
+    }
+    for (m in weeklyFocusTag.findAll(actionRaw)) {
+        obj(m.groupValues[1])?.let { j ->
+            val undo = ActionUndo.tokensJson(tokens, listOf(WeeklyFocusStore.CURRENT, WeeklyFocusStore.PREVIOUS))
+            if ((j["clear"] as? JsonPrimitive)?.booleanOrNull == true || j["delete"]?.let { (it as? JsonPrimitive)?.booleanOrNull } == true) {
+                tokens.remove(WeeklyFocusStore.CURRENT)
+                logAction { ActionLog.add(tokens, "tokens_restore", "weekly_focus", undo) }
+                notes += ctx.getString(R.string.data_coach_focus_cleared)
+            } else {
+                val items = (j["items"]?.jsonArray)?.mapNotNull { e ->
+                    val o = runCatching { e.jsonObject }.getOrNull() ?: return@mapNotNull null
+                    val kind = o["kind"].str()?.trim()?.uppercase()?.let { k -> runCatching { FocusKind.valueOf(k) }.getOrNull() } ?: return@mapNotNull null
+                    val target = o["target"].dbl()?.roundToInt() ?: o["target"].str()?.toIntOrNull() ?: 0
+                    if (target > 0) FocusItem(kind, target) else null
+                }.orEmpty()
+                if (items.isNotEmpty()) {
+                    val monday = today.with(java.time.temporal.TemporalAdjusters.previousOrSame(java.time.DayOfWeek.MONDAY))
+                    val ws = AiActions.parseDate(j["weekStart"].str(), today) ?: monday
+                    WeeklyFocusStore.saveCurrent(tokens, WeeklyFocus(ws.toString(), items))
+                    logAction { ActionLog.add(tokens, "tokens_restore", "weekly_focus", undo) }
+                    notes += ctx.getString(R.string.data_coach_focus_updated)
+                }
+            }
+        }
+        reply = reply.replace(m.value, "")
+    }
+    for (m in minDayTag.findAll(actionRaw)) {
+        obj(m.groupValues[1])?.let { j ->
+            val undo = tokenUndo(MinimumDayStore.KEY)
+            if ((j["off"] as? JsonPrimitive)?.booleanOrNull == true || (j["actions"]?.jsonArray?.isEmpty() == true)) {
+                MinimumDayStore.save(tokens, emptySet())
+                logAction { undo() }
+                notes += ctx.getString(R.string.data_coach_min_day_updated)
+            } else {
+                val picked = (j["actions"]?.jsonArray)?.mapNotNull { e ->
+                    val raw = (e as? JsonPrimitive)?.contentOrNull?.trim()?.uppercase().orEmpty()
+                    runCatching { MinAction.valueOf(raw) }.getOrNull()
+                }.orEmpty().toSet()
+                if (picked.isNotEmpty()) {
+                    MinimumDayStore.save(tokens, picked)
+                    logAction { undo() }
+                    notes += ctx.getString(R.string.data_coach_min_day_updated)
+                }
+            }
+        }
+        reply = reply.replace(m.value, "")
+    }
+    for (m in profileTag.findAll(actionRaw)) {
+        obj(m.groupValues[1])?.let { j ->
+            val undo = tokenUndo("profile")
+            val clear = (j["clear"] as? JsonPrimitive)?.booleanOrNull == true || (j["delete"] as? JsonPrimitive)?.booleanOrNull == true
+            val text = (j["text"].str() ?: j["profile"].str() ?: "").trim().take(1500)
+            if (clear || text.isBlank()) {
+                tokens.remove("profile")
+                logAction { undo() }
+                notes += ctx.getString(R.string.data_coach_profile_cleared)
+            } else {
+                tokens.put("profile", text)
+                logAction { undo() }
+                notes += ctx.getString(R.string.data_coach_profile_updated)
+            }
+        }
+        reply = reply.replace(m.value, "")
+    }
+    for (m in memoryTag.findAll(actionRaw)) {
+        obj(m.groupValues[1])?.let { j ->
+            val undo = tokenUndo("coach_facts")
+            val clear = (j["clear"] as? JsonPrimitive)?.booleanOrNull == true || (j["delete"] as? JsonPrimitive)?.booleanOrNull == true
+            if (clear) {
+                tokens.remove("coach_facts")
+                logAction { undo() }
+                notes += ctx.getString(R.string.data_coach_memory_cleared)
+            } else {
+                val append = j["append"].str()?.trim().orEmpty()
+                val text = j["text"].str()?.trim().takeIf { !it.isNullOrBlank() }
+                    ?: (if (append.isNotBlank()) listOf(tokens.str("coach_facts").orEmpty().trim(), append).filter { it.isNotBlank() }.joinToString("; ") else "")
+                if (text.isNotBlank()) {
+                    tokens.put("coach_facts", text.take(1500))
+                    logAction { undo() }
+                    notes += ctx.getString(R.string.data_coach_memory_updated)
+                }
+            }
+        }
+        reply = reply.replace(m.value, "")
+    }
+    for (m in dataCheckTag.findAll(actionRaw)) {
+        obj(m.groupValues[1])?.let { j ->
+            val all = runCatching { findDataIssues(dao.allBody(), dao.allWorkoutsList(), dao.allFood()) }.getOrDefault(emptyList())
+            val hidden = tokens.str("data_check_hidden").orEmpty().split(',').map { it.trim() }.filter { it.isNotEmpty() }.toMutableSet()
+            val action = j["action"].str()?.trim()?.lowercase() ?: "hide"
+            val id = j["id"].str()?.trim().orEmpty()
+            val before = hidden.toSet()
+            when (action) {
+                "reset" -> hidden.clear()
+                "unhide" -> hidden.remove(id)
+                else -> if (all.any { it.id == id }) hidden.add(id)
+            }
+            if (hidden != before) {
+                val undo = tokenUndo("data_check_hidden")
+                if (hidden.isEmpty()) tokens.remove("data_check_hidden") else tokens.put("data_check_hidden", hidden.joinToString(","))
+                logAction { undo() }
+                notes += ctx.getString(R.string.data_coach_data_check_updated)
+            } else notes += ctx.getString(R.string.data_coach_item_not_found)
+        }
+        reply = reply.replace(m.value, "")
+    }
+    }
+    applyFullAccess()
     if (pendingSensitive.isNotEmpty()) {
         if (onSensitive != null) onSensitive(pendingSensitive)
         else PendingAiActionStore.append(tokens, pendingSensitive)
@@ -771,8 +1519,14 @@ internal suspend fun Coach.applyActions(
     return if (notes.isEmpty()) reply else reply + "\n\n" + notes.joinToString("\n")
 }
 
+private const val ALL_TAGS =
+    "dish|item|food|edit_food|delete_food|set_targets|water|edit_water|delete_water|workout|edit_workout|delete_workout|" +
+        "weight|edit_weight|delete_weight|set_goals|favorite|template|routine|meal_plan|shopping|reminder|fasting|measurement|" +
+        "edit_measurement|delete_measurement|delete_report|log_template|log_shortcut|log_recipe|log_dish|recipe|shortcut|" +
+        "training_flag|weekly_focus|minimum_day|profile|memory|data_check"
+
 private val actionTagBlock = Regex(
-    "<(dish|item|food|edit_food|delete_food|set_targets|water|workout|edit_workout|delete_workout|weight|set_goals|favorite|template|routine|meal_plan|shopping|reminder|fasting|measurement)>(.*?)</\\1>",
+    "<($ALL_TAGS)>(.*?)</\\1>",
     RegexOption.DOT_MATCHES_ALL
 )
 
@@ -803,10 +1557,4 @@ internal fun dedupeActionTags(raw: String): String {
 
 /** Removes action tags (also an unfinished one at the end) so they never show up while streaming. */
 fun Coach.stripTags(s: String): String =
-    s.replace(
-        Regex(
-            "<(dish|item|food|edit_food|delete_food|set_targets|water|workout|edit_workout|delete_workout|weight|set_goals|favorite|template|routine|meal_plan|shopping|reminder|fasting|measurement)>.*?(</\\1>|$)",
-            RegexOption.DOT_MATCHES_ALL
-        ),
-        ""
-    ).trimEnd()
+    s.replace(Regex("<($ALL_TAGS|read)>.*?(</\\1>|$)", RegexOption.DOT_MATCHES_ALL), "").trimEnd()

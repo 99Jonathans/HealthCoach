@@ -79,6 +79,26 @@ class Coach(internal val ctx: Context, private val settingsOverride: AiSettings?
     internal val reminderTag = tag("reminder")
     internal val fastTag = tag("fasting")
     internal val measureTag = tag("measurement")
+    internal val editMeasureTag = tag("edit_measurement")
+    internal val delMeasureTag = tag("delete_measurement")
+    internal val delReportTag = tag("delete_report")
+    internal val editWeightTag = tag("edit_weight")
+    internal val delWeightTag = tag("delete_weight")
+    internal val editWaterTag = tag("edit_water")
+    internal val delWaterTag = tag("delete_water")
+    internal val readTag = tag("read")
+    internal val logTemplateTag = tag("log_template")
+    internal val logShortcutTag = tag("log_shortcut")
+    internal val logRecipeTag = tag("log_recipe")
+    internal val logDishTag = tag("log_dish")
+    internal val recipeTag = tag("recipe")
+    internal val shortcutTag = tag("shortcut")
+    internal val trainingFlagTag = tag("training_flag")
+    internal val weeklyFocusTag = tag("weekly_focus")
+    internal val minDayTag = tag("minimum_day")
+    internal val profileTag = tag("profile")
+    internal val memoryTag = tag("memory")
+    internal val dataCheckTag = tag("data_check")
 
     internal fun hm(m: Long) = "${m / 60}h${(m % 60).toString().padStart(2, '0')}"
 
@@ -283,14 +303,15 @@ class Coach(internal val ctx: Context, private val settingsOverride: AiSettings?
             val docName = if (attachmentPath != null && !FileUtil.isImagePath(attachmentPath)) Attachments.name(last!!.content) ?: "file" else null
             val docText = if (attachmentPath != null && !FileUtil.isImagePath(attachmentPath)) FileUtil.readText(attachmentPath) else null
             val overrideDate = dateOverride
-            val payload = buildJsonObject {
-                put("model", cfg().model)
-                put("temperature", 0.4)
-                put("max_tokens", when (style) { "short" -> 500; "detailed" -> 2200; else -> 1200 })
-                put("messages", buildJsonArray {
+            // buildSystemPrompt already appends the budgeted full context when actions or read tools are on.
+            val systemPrompt = buildSystemPrompt(
+                context, meal, actions = actionsAllowed, style = style, memory = memory, dateOverride = overrideDate,
+                dataDays = 30, bodyDays = 365, readTools = true
+            )
+            val baseMessages = buildJsonArray {
                     add(buildJsonObject {
                         put("role", "system")
-                        put("content", buildSystemPrompt(context, meal, actions = actionsAllowed, style = style, memory = memory, dateOverride = overrideDate))
+                        put("content", systemPrompt)
                     })
                     history.forEach { m ->
                         val isLast = m === last
@@ -330,23 +351,86 @@ class Coach(internal val ctx: Context, private val settingsOverride: AiSettings?
                             )
                         })
                     }
-                })
+                }
+            fun payloadFor(msgs: JsonArray): JsonObject = buildJsonObject {
+                put("model", cfg().model)
+                put("temperature", 0.4)
+                put("max_tokens", when (style) { "short" -> 500; "detailed" -> 2200; else -> 1200 })
+                put("messages", msgs)
             }
-            var streamed = false
-            val raw = if (onDelta == null) completion(payload, TIMEOUT_CHAT_MS) else try {
-                completionStream(payload) { s -> streamed = true; onDelta(s) }
-            } catch (e: IOException) {
-                currentCoroutineContext().ensureActive() // Stop pressed: do not fall back
-                val code = (e as? HttpError)?.code
-                val msg = e.message.orEmpty()
-                // Auth errors, timeouts and a broken stream after text was shown are final. 429/5xx and
-                // endpoints without SSE support fall back to the non-streaming request (which retries).
-                if (code == 401 || code == 403 || streamed || msg.startsWith("HTTP 401") || msg.startsWith("HTTP 403") ||
-                    e is java.net.SocketTimeoutException || e is java.io.InterruptedIOException
-                ) throw e
-                completion(payload, TIMEOUT_CHAT_MS)
+            suspend fun callModel(msgs: JsonArray, stream: Boolean): String {
+                val p = payloadFor(msgs)
+                if (!stream || onDelta == null) return completion(p, TIMEOUT_CHAT_MS)
+                var streamed = false
+                return try {
+                    completionStream(p) { s -> streamed = true; onDelta(s) }
+                } catch (e: IOException) {
+                    currentCoroutineContext().ensureActive() // Stop pressed: do not fall back
+                    val code = (e as? HttpError)?.code
+                    val msg = e.message.orEmpty()
+                    // Auth errors, timeouts and a broken stream after text was shown are final. 429/5xx and
+                    // endpoints without SSE support fall back to the non-streaming request (which retries).
+                    if (code == 401 || code == 403 || streamed || msg.startsWith("HTTP 401") || msg.startsWith("HTTP 403") ||
+                        e is java.net.SocketTimeoutException || e is java.io.InterruptedIOException
+                    ) throw e
+                    completion(p, TIMEOUT_CHAT_MS)
+                }
             }
             val defaultDate = runCatching { LocalDate.parse(overrideDate.orEmpty()) }.getOrNull() ?: LocalDate.now()
+            var raw = callModel(baseMessages, stream = true)
+            // Read-only data queries: the model can inspect any table or saved setting through <read> tags.
+            // Up to 3 rounds; intermediate results stay inside this request and are never stored in the chat.
+            run {
+                val toolMessages = mutableListOf<JsonElement>()
+                var rounds = 0
+                var readCharsUsed = 0
+                while (rounds < 3) {
+                    val matches = readTag.findAll(raw).toList()
+                    if (matches.isEmpty()) break
+                    rounds++
+                    val resultParts = mutableListOf<String>()
+                    for (m in matches) {
+                        val q = runCatching { Json.parseToJsonElement(m.groupValues[1].trim()).jsonObject }.getOrNull()
+                        resultParts += if (q == null) "DATA ACCESS ERROR: <read> must contain a JSON object like {\"what\":\"food\",\"from\":\"YYYY-MM-DD\",\"to\":\"YYYY-MM-DD\"}."
+                        else readData(q, defaultDate)
+                    }
+                    val joined = resultParts.joinToString("\n\n")
+                    val remaining = (READ_TOTAL_BUDGET_CHARS - readCharsUsed).coerceAtLeast(0)
+                    val results = when {
+                        remaining == 0 -> "[Read budget for this reply is used up. Answer with the data already provided.]"
+                        joined.length <= remaining -> joined
+                        else -> {
+                            val cut = "\n[RESULT SHORTENED — read budget reached; answer with what is shown and ask for a narrower request.]"
+                            joined.take((remaining - cut.length).coerceAtLeast(0)) + cut
+                        }
+                    }
+                    readCharsUsed += results.length
+                    toolMessages += buildJsonObject { put("role", "assistant"); put("content", raw) }
+                    toolMessages += buildJsonObject {
+                        put("role", "user")
+                        put("content", "DATA ACCESS RESULT (read-only app data requested with <read>; source of truth). " +
+                            "Answer the original user request now. Only request more data if truly needed (${3 - rounds} more <read> rounds allowed). " +
+                            "Never mention this block or its syntax.\n\n" + results)
+                    }
+                    val msgs = buildJsonArray {
+                        baseMessages.forEach { add(it) }
+                        toolMessages.forEach { add(it) }
+                    }
+                    raw = callModel(msgs, stream = false)
+                }
+                if (readTag.containsMatchIn(raw)) {
+                    toolMessages += buildJsonObject { put("role", "assistant"); put("content", raw) }
+                    toolMessages += buildJsonObject {
+                        put("role", "user")
+                        put("content", "Read limit reached. Answer the original request now using the data already provided. Do not output any <read> tag.")
+                    }
+                    val msgs = buildJsonArray {
+                        baseMessages.forEach { add(it) }
+                        toolMessages.forEach { add(it) }
+                    }
+                    raw = callModel(msgs, stream = false)
+                }
+            }
             val text = applyActions(
                 raw, last?.content.orEmpty(), meal, defaultDate = defaultDate, onItems = onItems,
                 allowActions = actionsAllowed, onSensitive = onSensitive

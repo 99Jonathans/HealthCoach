@@ -131,8 +131,13 @@ object AiActions {
         val p = num("protein100", "protein_100", "protein_100g", "protein100g", "proteinPer100", "protein_per_100g")
         val c = num("carbs100", "carbs_100", "carbs_100g", "carbs100g", "carbsPer100", "carbs_per_100g", "carbohydrates100")
         val f = num("fat100", "fat_100", "fat_100g", "fat100g", "fatPer100", "fat_per_100g")
-        if (k == null && p == null && c == null && f == null) return null
-        return NutritionEstimate.sanitizePer100(k ?: 0.0, p ?: 0.0, c ?: 0.0, f ?: 0.0)
+        val fib = num("fiber100", "fibre100", "fiber_100", "fiber_100g", "fiber100g", "fiberPer100")
+        val sug = num("sugar100", "sugar_100", "sugar_100g", "sugar100g", "sugarPer100")
+        val sod = num("sodium100", "sodium_100", "sodium_100g", "sodium100g", "sodiumPer100", "sodium_mg100")
+        if (k == null && p == null && c == null && f == null && fib == null && sug == null && sod == null) return null
+        return NutritionEstimate.sanitizePer100(
+            k ?: 0.0, p ?: 0.0, c ?: 0.0, f ?: 0.0, fib ?: 0.0, sug ?: 0.0, sod ?: 0.0
+        )
     }
 
     /**
@@ -145,7 +150,10 @@ object AiActions {
             j.num("estKcal", "kcal", "calories")?.roundToInt() ?: 0,
             j.num("estProtein", "protein", "proteins")?.roundToInt() ?: 0,
             j.num("estCarbs", "carbs", "carbohydrates", "carbohydrate")?.roundToInt() ?: 0,
-            j.num("estFat", "fat", "fats")?.roundToInt() ?: 0
+            j.num("estFat", "fat", "fats")?.roundToInt() ?: 0,
+            j.num("estFiber", "fiber", "fibre")?.roundToInt() ?: 0,
+            j.num("estSugar", "sugar")?.roundToInt() ?: 0,
+            j.num("estSodium", "sodium")?.roundToInt() ?: 0
         )
         return NutritionEstimate.combine(j.declaredPer100(), portion)
     }
@@ -210,8 +218,11 @@ object AiActions {
             val p = o.num("protein100", "protein_100", "protein_100g", "proteinPer100", "protein_per_100g", "protein") ?: 0.0
             val c = o.num("carbs100", "carbs_100", "carbs_100g", "carbsPer100", "carbs_per_100g", "carbs", "carbohydrates") ?: 0.0
             val f = o.num("fat100", "fat_100", "fat_100g", "fatPer100", "fat_per_100g", "fat") ?: 0.0
-            if (k == null && p == 0.0 && c == 0.0 && f == 0.0) continue
-            out[n] = NutritionEstimate.sanitizePer100(k ?: 0.0, p, c, f)
+            val fib = o.num("fiber100", "fibre100", "fiber_100", "fiber100g", "fiberPer100", "fiber") ?: 0.0
+            val sug = o.num("sugar100", "sugar_100", "sugar100g", "sugarPer100", "sugar") ?: 0.0
+            val sod = o.num("sodium100", "sodium_100", "sodium100g", "sodiumPer100", "sodium", "sodium_mg") ?: 0.0
+            if (k == null && p == 0.0 && c == 0.0 && f == 0.0 && fib == 0.0 && sug == 0.0 && sod == 0.0) continue
+            out[n] = NutritionEstimate.sanitizePer100(k ?: 0.0, p, c, f, fib, sug, sod)
         }
         return out
     }

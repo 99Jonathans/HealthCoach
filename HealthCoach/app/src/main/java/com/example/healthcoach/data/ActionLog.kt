@@ -86,8 +86,15 @@ object ActionLog {
  */
 object ActionUndo {
     private val TARGET_KEYS = setOf("t_kcal", "t_protein", "t_carbs", "t_fat", "t_fiber", "t_sugar", "t_sodium")
-    private val GOAL_KEYS = setOf("water_goal", "step_goal", "sleep_goal", "workout_goal", "weight_goal", "fast_goal")
-    private val REMINDER_KEYS = setOf("rem_meals", "rem_water", "rem_planned", "rem_workout", "rem_ws", "rem_we", "rem_pt", "rem_wt", "rem_et")
+    private val GOAL_KEYS = setOf("water_goal", "step_goal", "sleep_goal", "workout_goal", "weight_goal", "fast_goal", "height_cm")
+    private val REMINDER_KEYS = setOf(
+        "rem_meals", "rem_water", "rem_planned", "rem_workout", "rem_ws", "rem_we", "rem_pt", "rem_wt", "rem_et",
+        "rem_pause_until", "rem_quiet_enabled", "rem_quiet_start", "rem_quiet_end", "rem_daily_cap"
+    )
+    private val TOKEN_UNDO_KEYS = setOf(
+        "profile", "coach_facts", "recipes_json", "food_shortcuts", "training_flags",
+        "weekly_focus_current", "weekly_focus_prev", "min_day_actions", "data_check_hidden"
+    )
 
     suspend fun undoLast(ctx: Context, tokens: Tokens): String? {
         val dao = AppDb.get(ctx).dao()
@@ -106,7 +113,7 @@ object ActionUndo {
         }
         fun validOld(allowed: Set<String>): List<Pair<String, Long>>? {
             val old = objAt(p, "old") ?: return null
-            if (old.isEmpty() || old.keys.any { it !in allowed }) return null
+            if (old.keys.any { it !in allowed }) return null
             return old.map { (k, v) -> k to ((v as? JsonPrimitive)?.longOrNull ?: return null) }
         }
         fun validFood(o: JsonObject?): Boolean = o != null && (longAt(o, "id") ?: 0L) > 0 &&
@@ -114,6 +121,19 @@ object ActionUndo {
         fun validWorkout(o: JsonObject?): Boolean = o != null && (longAt(o, "id") ?: 0L) > 0 &&
             (longAt(o, "startTs") ?: 0L) > 0 && !strAt(o, "date").isNullOrBlank() && !strAt(o, "name").isNullOrBlank()
         fun validIsoDate(s: String?): Boolean = s != null && runCatching { LocalDate.parse(s) }.isSuccess
+        fun dblAt(o: JsonObject, k: String): Double? = (o[k] as? JsonPrimitive)?.contentOrNull?.toDoubleOrNull()
+        fun validWater(o: JsonObject?): Boolean = o != null && (longAt(o, "id") ?: 0L) > 0 &&
+            validIsoDate(strAt(o, "date")) && int(o, "amountMl") in 1..20000
+        fun validBody(o: JsonObject?): Boolean = o != null && (longAt(o, "ts") ?: 0L) > 0 &&
+            listOf(dblAt(o, "weightKg"), dblAt(o, "fatPct"), dblAt(o, "muscleKg")).any { it != null }
+        fun fastFrom(o: JsonObject): Fast? {
+            val id = longAt(o, "id") ?: return null
+            val startTs = longAt(o, "startTs") ?: return null
+            val goalMin = int(o, "goalMin")
+            if (id <= 0 || startTs <= 0 || goalMin !in 600..1440) return null
+            val endTs = if (boolAt(o, "endTsSet") == false) null else longAt(o, "endTs")?.takeIf { it > 0 }
+            return Fast(id = id, startTs = startTs, endTs = endTs, goalMin = goalMin)
+        }
 
         try {
             when (rec.kind) {
@@ -165,10 +185,11 @@ object ActionUndo {
                         else -> REMINDER_KEYS
                     }
                     val old = validOld(allowed) ?: return failed
-                    old.forEach { (k, v) -> tokens.put(k, v) }
-                    if (rec.kind == "reminder") runCatching {
-                        com.example.healthcoach.notify.Reminders.reschedule(ctx)
-                    }
+                    if (rec.kind == "reminder") {
+                        REMINDER_KEYS.forEach { tokens.remove(it) }
+                        old.forEach { (k, v) -> tokens.put(k, v) }
+                        runCatching { com.example.healthcoach.notify.Reminders.reschedule(ctx) }
+                    } else old.forEach { (k, v) -> tokens.put(k, v) }
                 }
                 "favorite_added" -> {
                     val id = longAt(p, "id") ?: return failed
@@ -286,6 +307,96 @@ object ActionUndo {
                     if (id <= 0 || startTs <= 0 || goalMin !in 600..1440) return failed
                     dao.restoreFasts(listOf(Fast(id = id, startTs = startTs, endTs = null, goalMin = goalMin)))
                 }
+                "water_edited" -> {
+                    val o = objAt(p, "old")
+                    if (!validWater(o)) return failed
+                    Repo.updateWater(ctx, waterFrom(o!!))
+                }
+                "water_deleted" -> {
+                    val o = objAt(p, "water")
+                    if (!validWater(o)) return failed
+                    val w = waterFrom(o!!)
+                    dao.restoreWater(listOf(w))
+                    runCatching { HcExport.pushWater(ctx, dao, w.id, w) }
+                }
+                "weight_edited" -> {
+                    val o = objAt(p, "old")
+                    if (!validBody(o)) return failed
+                    val old = bodyFrom(o!!)
+                    val newTs = longAt(p, "newTs") ?: old.ts
+                    if (newTs <= 0) return failed
+                    if (newTs != old.ts) dao.deleteBody(newTs)
+                    dao.upsertBody(listOf(old))
+                }
+                "weight_deleted" -> {
+                    val o = objAt(p, "body")
+                    if (!validBody(o)) return failed
+                    dao.upsertBody(listOf(bodyFrom(o!!)))
+                }
+                "measurement_edited", "measurement_deleted" -> {
+                    val o = objAt(p, if (rec.kind == "measurement_edited") "old" else "item")
+                    if (o == null || (longAt(o, "id") ?: 0L) <= 0 || !validIsoDate(strAt(o, "date"))) return failed
+                    dao.restoreMeasurements(listOf(measurementFrom(o)))
+                }
+                "report_deleted" -> {
+                    val o = objAt(p, "item")
+                    if (o == null || (longAt(o, "id") ?: 0L) <= 0 || strAt(o, "text").isNullOrBlank()) return failed
+                    dao.restoreReports(listOf(reportFrom(o)))
+                }
+                "favorite_edited" -> {
+                    val o = objAt(p, "old")
+                    if (o == null || (longAt(o, "id") ?: 0L) <= 0 || strAt(o, "name").isNullOrBlank()) return failed
+                    dao.restoreCustom(listOf(customFrom(o)))
+                }
+                "template_edited" -> {
+                    val o = objAt(p, "old")
+                    if (o == null || (longAt(o, "id") ?: 0L) <= 0 || strAt(o, "name").isNullOrBlank()) return failed
+                    dao.restoreTemplates(listOf(MealTemplate(
+                        id = longAt(o, "id")!!, name = strAt(o, "name").orEmpty(),
+                        meal = strAt(o, "meal").orEmpty(), items = strAt(o, "items").orEmpty()
+                    )))
+                }
+                "routine_edited" -> {
+                    val o = objAt(p, "old")
+                    val id = o?.let { longAt(it, "id") } ?: 0L
+                    if (o == null || id <= 0 || strAt(o, "name").isNullOrBlank()) return failed
+                    dao.restoreRoutines(listOf(Routine(
+                        id = id, name = strAt(o, "name").orEmpty(),
+                        createdTs = longAt(o, "createdTs") ?: 0L, items = strAt(o, "items").orEmpty()
+                    )))
+                }
+                "plan_edited" -> {
+                    val o = objAt(p, "old")
+                    val id = o?.let { longAt(it, "id") } ?: 0L
+                    if (o == null || id <= 0 || !validIsoDate(strAt(o, "date")) || strAt(o, "name").isNullOrBlank()) return failed
+                    dao.restorePlan(listOf(planFrom(o)))
+                }
+                "shopping_edited", "shopping_deleted" -> {
+                    val o = objAt(p, if (rec.kind == "shopping_edited") "old" else "item")
+                    if (o == null || (longAt(o, "id") ?: 0L) <= 0 || strAt(o, "name").isNullOrBlank()) return failed
+                    dao.restoreShopping(listOf(shoppingFrom(o)))
+                }
+                "fast_edited", "fast_deleted" -> {
+                    val o = objAt(p, if (rec.kind == "fast_edited") "old" else "item") ?: return failed
+                    val f = fastFrom(o) ?: return failed
+                    dao.restoreFasts(listOf(f))
+                    runCatching {
+                        val active = dao.activeFastNow()
+                        com.example.healthcoach.notify.FastReminder.cancel(ctx)
+                        if (active != null) com.example.healthcoach.notify.FastReminder.schedule(ctx, active)
+                    }
+                }
+                "tokens_restore" -> {
+                    val vals = objAt(p, "values") ?: return failed
+                    if (vals.isEmpty() || vals.keys.any { it !in TOKEN_UNDO_KEYS }) return failed
+                    val entries = vals.map { (k, v) ->
+                        val o = v as? JsonObject ?: return failed
+                        val had = boolAt(o, "had") ?: return failed
+                        val value = if (had) (strAt(o, "value") ?: return failed) else ""
+                        Triple(k, had, value)
+                    }
+                    entries.forEach { (k, had, value) -> if (had) tokens.put(k, value) else tokens.remove(k) }
+                }
                 else -> return failed
             }
         } catch (e: Exception) {
@@ -329,4 +440,84 @@ object ActionUndo {
     )
     fun idsJson(ids: List<Long>): JsonObject = buildJsonObject { put("ids", buildJsonArray { ids.forEach { add(JsonPrimitive(it)) } }) }
     fun kg10(kg: Double): Long = (kg * 10).roundToLong()
+
+    fun waterJson(w: WaterEntry): JsonObject = buildJsonObject {
+        put("id", w.id); put("date", w.date); put("amountMl", w.amountMl); put("ts", w.ts)
+        w.hcId?.let { put("hcId", it) }
+    }
+    private fun waterFrom(o: JsonObject): WaterEntry = WaterEntry(
+        id = long(o, "id"), date = str(o, "date"), amountMl = int(o, "amountMl"), ts = long(o, "ts"),
+        hcId = str(o, "hcId").ifBlank { null }
+    )
+    fun bodyJson(b: Body): JsonObject = buildJsonObject {
+        put("ts", b.ts); b.weightKg?.let { put("weightKg", it) }; b.fatPct?.let { put("fatPct", it) }
+        b.muscleKg?.let { put("muscleKg", it) }; put("source", b.source)
+    }
+    private fun bodyFrom(o: JsonObject): Body = Body(
+        ts = long(o, "ts"), weightKg = (o["weightKg"] as? JsonPrimitive)?.contentOrNull?.toDoubleOrNull(),
+        fatPct = (o["fatPct"] as? JsonPrimitive)?.contentOrNull?.toDoubleOrNull(),
+        muscleKg = (o["muscleKg"] as? JsonPrimitive)?.contentOrNull?.toDoubleOrNull(),
+        source = str(o, "source").ifBlank { "manual" }
+    )
+    fun measurementJson(m: Measurement): JsonObject = buildJsonObject {
+        put("id", m.id); put("date", m.date); put("ts", m.ts); put("waistCm", m.waistCm); put("hipCm", m.hipCm)
+        put("chestCm", m.chestCm); put("neckCm", m.neckCm); put("armCm", m.armCm)
+    }
+    private fun measurementFrom(o: JsonObject): Measurement = Measurement(
+        id = long(o, "id"), date = str(o, "date"), ts = long(o, "ts"),
+        waistCm = (o["waistCm"] as? JsonPrimitive)?.contentOrNull?.toDoubleOrNull() ?: 0.0,
+        hipCm = (o["hipCm"] as? JsonPrimitive)?.contentOrNull?.toDoubleOrNull() ?: 0.0,
+        chestCm = (o["chestCm"] as? JsonPrimitive)?.contentOrNull?.toDoubleOrNull() ?: 0.0,
+        neckCm = (o["neckCm"] as? JsonPrimitive)?.contentOrNull?.toDoubleOrNull() ?: 0.0,
+        armCm = (o["armCm"] as? JsonPrimitive)?.contentOrNull?.toDoubleOrNull() ?: 0.0
+    )
+    fun reportJson(r: Report): JsonObject = buildJsonObject {
+        put("id", r.id); put("weekStart", r.weekStart); put("createdTs", r.createdTs); put("text", r.text); put("kind", r.kind)
+    }
+    private fun reportFrom(o: JsonObject): Report = Report(
+        id = long(o, "id"), weekStart = str(o, "weekStart"), createdTs = long(o, "createdTs"),
+        text = str(o, "text"), kind = str(o, "kind").ifBlank { "weekly" }
+    )
+    fun customJson(c: CustomFood): JsonObject = buildJsonObject {
+        put("id", c.id); put("name", c.name); put("kcal", c.kcal); put("protein", c.protein)
+        put("carbs", c.carbs); put("fat", c.fat); put("fiber", c.fiber); put("favorite", c.favorite)
+    }
+    private fun customFrom(o: JsonObject): CustomFood = CustomFood(
+        id = long(o, "id"), name = str(o, "name"), kcal = int(o, "kcal"), protein = int(o, "protein"),
+        carbs = int(o, "carbs"), fat = int(o, "fat"), fiber = int(o, "fiber"),
+        favorite = o["favorite"]?.jsonPrimitive?.booleanOrNull ?: true
+    )
+    fun shoppingJson(s: ShoppingItem): JsonObject = buildJsonObject {
+        put("id", s.id); put("name", s.name); put("amount", s.amount); put("done", s.done)
+        put("createdTs", s.createdTs); put("fromPlan", s.fromPlan)
+    }
+    private fun shoppingFrom(o: JsonObject): ShoppingItem = ShoppingItem(
+        id = long(o, "id"), name = str(o, "name"), amount = str(o, "amount"),
+        done = o["done"]?.jsonPrimitive?.booleanOrNull ?: false, createdTs = long(o, "createdTs"),
+        fromPlan = o["fromPlan"]?.jsonPrimitive?.booleanOrNull ?: false
+    )
+    fun planJson(p: PlanEntry): JsonObject = buildJsonObject {
+        put("id", p.id); put("date", p.date); put("meal", p.meal); put("name", p.name)
+        put("servingsX100", p.servingsX100); put("kcal", p.kcal); put("protein", p.protein)
+        put("carbs", p.carbs); put("fat", p.fat); put("fiber", p.fiber); put("grams", p.grams)
+        put("recipe", p.recipe); put("ingredients", p.ingredients)
+    }
+    private fun planFrom(o: JsonObject): PlanEntry = PlanEntry(
+        id = long(o, "id"), date = str(o, "date"), meal = str(o, "meal"), name = str(o, "name"),
+        servingsX100 = int(o, "servingsX100").takeIf { it > 0 } ?: 100,
+        kcal = int(o, "kcal"), protein = int(o, "protein"), carbs = int(o, "carbs"), fat = int(o, "fat"),
+        fiber = int(o, "fiber"), grams = int(o, "grams"), recipe = str(o, "recipe"), ingredients = str(o, "ingredients")
+    )
+
+    /** Snapshot of token keys before an AI edit; restores exact presence (set/unset) and value on undo. */
+    fun tokensJson(tokens: Tokens, keys: List<String>): JsonObject = buildJsonObject {
+        put("values", buildJsonObject {
+            keys.forEach { k ->
+                put(k, buildJsonObject {
+                    put("had", tokens.has(k))
+                    tokens.str(k)?.let { v -> put("value", v) }
+                })
+            }
+        })
+    }
 }

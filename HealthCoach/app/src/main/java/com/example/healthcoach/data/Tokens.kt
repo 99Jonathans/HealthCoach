@@ -29,6 +29,8 @@ class Tokens(ctx: Context) {
     fun has(k: String): Boolean = sp.contains(k)
     fun put(k: String, v: String) = sp.edit().putString(k, v).apply()
     fun put(k: String, v: Long) = sp.edit().putLong(k, v).apply()
+    /** Deletes one stored key (used when an undone AI action restores "not set"). */
+    fun remove(k: String) { sp.edit().remove(k).apply() }
     /** Removes every stored setting (used by "delete all data"). */
     fun clear() { sp.edit().clear().commit() }
 }

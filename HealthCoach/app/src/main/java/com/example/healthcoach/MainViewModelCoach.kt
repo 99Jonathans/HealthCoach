@@ -110,13 +110,7 @@ private fun MainViewModel.launchReply(
                 actionsAllowed = coachMode.value != "chat",
                 onSensitive = { actions -> if (gen == replyGen) setPendingActions(actions) }
             )
-            if (gen == replyGen) {
-                targets.value = readTargets() // the coach may have changed targets or goals
-                waterGoal.value = waterGoalMl(ctx); stepGoal.value = stepGoalSteps(ctx)
-                sleepGoal.value = sleepGoalMinutes(ctx); workoutGoal.value = workoutGoalSessions(ctx)
-                weightGoal.value = readWeightGoal(); fastGoalMin.value = readFastGoal()
-                refreshAiActions()
-            }
+            if (gen == replyGen) refreshAiState()
         } catch (e: CancellationException) {
             // Keep the partial text in the thread it belongs to and make it retryable.
             if (threadId != 0L && prepared) withContext(NonCancellable) {
@@ -387,12 +381,7 @@ fun MainViewModel.confirmPendingActions() = viewModelScope.launch {
     } catch (e: Exception) {
         coach.friendly(e)
     }
-    refreshAiActions()
-    targets.value = readTargets()
-    waterGoal.value = waterGoalMl(ctx); stepGoal.value = stepGoalSteps(ctx)
-    sleepGoal.value = sleepGoalMinutes(ctx); workoutGoal.value = workoutGoalSessions(ctx)
-    weightGoal.value = readWeightGoal(); fastGoalMin.value = readFastGoal()
-    dataEpoch.value++
+    refreshAiState()
     messages.tryEmit(
         result.lines().map { it.trim() }.filter { it.isNotEmpty() }.lastOrNull()
             ?: ctx.getString(R.string.data_ai_actions_done)

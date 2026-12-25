@@ -11,6 +11,26 @@ import java.time.LocalDate
 import java.time.LocalTime
 import kotlin.math.roundToInt
 
+/** Reloads token-backed flows after the AI changed data (profile, memory, saved items, focus, flags, settings). */
+internal fun MainViewModel.refreshAiState() {
+    targets.value = readTargets()
+    waterGoal.value = waterGoalMl(ctx); stepGoal.value = stepGoalSteps(ctx)
+    sleepGoal.value = sleepGoalMinutes(ctx); workoutGoal.value = workoutGoalSessions(ctx)
+    heightCm.value = heightCentimeters(ctx)
+    weightGoal.value = readWeightGoal(); fastGoalMin.value = readFastGoal()
+    profile.value = tokens.str("profile") ?: ""
+    recipes.value = recipesGet(tokens.str("recipes_json"))
+    foodShortcuts.value = FoodShortcuts.load(tokens)
+    minimumDay.value = MinimumDayStore.load(tokens)
+    weeklyFocus.value = WeeklyFocusStore.loadCurrent(tokens)
+    previousFocus.value = WeeklyFocusStore.loadPrevious(tokens)
+    trainingFlags.value = TrainingFlags.load(tokens)
+    refreshAiActions()
+    refreshDataIssues()
+    dataEpoch.value++
+    viewModelScope.launch { runCatching { Repo.refreshWidget(ctx) } }
+}
+
 // ---- weekly focus ----
 internal fun MainViewModel.focusLabel(item: FocusItem): String = when (item.kind) {
     FocusKind.PROTEIN_DAYS -> ctx.getString(R.string.x_focus_kind_protein_days, item.target)

@@ -360,7 +360,8 @@ object FoodLookup {
         return LookupCandidate(
             name = q.desc.ifBlank { q.brand }, brand = q.brand, store = canonicalStore(q.store).ifBlank { canonicalStore(q.brand) },
             source = LOOKUP_SOURCE_ESTIMATE, sourceLabel = label,
-            kcal100 = per.kcal, protein100 = per.protein, carbs100 = per.carbs, fat100 = per.fat
+            kcal100 = per.kcal, protein100 = per.protein, carbs100 = per.carbs, fat100 = per.fat,
+            fiber100 = per.fiber, sugar100 = per.sugar, sodium100 = per.sodium
         )
     }
 
@@ -368,7 +369,8 @@ object FoodLookup {
     fun withEstimate(m: FoodMatch, per: Per100Estimate): FoodMatch {
         val c = m.chosen.copy(
             source = LOOKUP_SOURCE_ESTIMATE, kcal100 = per.kcal, protein100 = per.protein,
-            carbs100 = per.carbs, fat100 = per.fat, fiber100 = 0.0, sugar100 = 0.0, sodium100 = 0.0
+            carbs100 = per.carbs, fat100 = per.fat,
+            fiber100 = per.fiber, sugar100 = per.sugar, sodium100 = per.sodium
         )
         return recalc(m, m.grams, c)
     }

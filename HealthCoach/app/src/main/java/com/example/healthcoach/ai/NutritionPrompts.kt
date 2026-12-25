@@ -18,6 +18,7 @@ REFERENCE VALUES per 100 g (cooked/as eaten unless marked; drinks per 100 ml):
 - Olive or vegetable oil 884 kcal, P 0, C 0, F 100; mayonnaise 680, P 1, C 0.6, F 75; almonds 579, P 21, C 22, F 50; peanuts 567, P 26, C 16, F 49; walnuts 654, P 15, C 14, F 65; peanut butter 588, P 25, C 20, F 50; chocolate 546, P 5, C 61, F 31; hazelnut spread 539, P 6, C 58, F 31; sugar 387, P 0, C 100, F 0; honey 304, P 0.3, C 82, F 0; jam 250, P 0.4, C 62, F 0.1
 - Pizza Margherita 266 kcal, P 11, C 33, F 10; croissant 406, P 8, C 46, F 21; fast-food burger 254, P 13, C 24, F 12; doner kebab 215, P 15, C 20, F 9
 - Drinks per 100 ml: water, black coffee, unsweetened tea 0-1 kcal; cola or lemonade 42, P 0, C 10.6, F 0; orange juice 45, P 0.7, C 10.4, F 0.2; milk 3.5% 64; beer 43 kcal (alcohol!) and wine 85 kcal (alcohol!). Alcohol itself has 7 kcal per gram.
+- More everyday foods per 100 g: protein powder (whey) 400 kcal, P 80, C 8, F 6; hummus 166, P 8, C 14, F 10; pesto 450, P 5, C 6, F 44; tortilla/wrap 310, P 8, C 51, F 7; rösti 180, P 2.5, C 22, F 9; Bircher muesli (with yogurt) 150, P 5, C 20, F 5; muesli 370, P 11, C 60, F 8; dark chocolate 70% 580, P 8, C 34, F 43; sausage/bratwurst 300, P 13, C 1, F 27; tofu smoked 150, P 17, C 2, F 9; soy yogurt 60, P 4, C 6, F 2.5; cottage cheese 98; rice cake 380, P 8, C 82, F 2.5
 """.trim()
 
     /** Realistic household portion weights and typical energy ranges of mixed dishes. */
@@ -28,12 +29,13 @@ RESTAURANT / MIXED DISHES usually contain hidden fat and come in larger portions
 
     /** Estimation rules included in the main chat system prompt next to the <item>/<dish> rules. */
     val ESTIMATION_RULES: String = """
-ACCURATE ESTIMATION (for kcal100, protein100, carbs100, fat100 in every <item> and every dish ingredient):
+ACCURATE ESTIMATION (for kcal100, protein100, carbs100, fat100 and optionally fiber100, sugar100, sodium100 in every <item> and every dish ingredient):
 - Give values PER 100 g (drinks per 100 ml), NOT for the portion: the app multiplies them by "grams". Start from the closest entry in the reference values below and adjust it to the actual food.
 - Identify the food as eaten: raw/dry vs. cooked, with or without skin, drained, fried vs. grilled. Plain pasta, rice, oats, couscous or lentils logged on their own are DRY weight unless the user says "cooked"; in a ready dish or restaurant meal they are COOKED weight. Put the cooking state in "desc" when it matters (e.g. "Spaghetti (cooked)").
 - Composed meals and branded products: use the closest ingredients/category, include cooking oil, butter, sauces, dressings and sugar, and pick the middle of the plausible range instead of the lowest value. Fried and restaurant food contains extra oil or butter - add it.
-- "grams" (drinks in ml) must be a realistic weight for the stated portion; use the typical portions below when the user gives no weight.
-- Check the numbers: kcal100 must match 4 x protein100 + 4 x carbs100 + 9 x fat100 (±10%); protein100 + carbs100 + fat100 must not exceed 100 g; kcal100 must not exceed 900. Never output all zeros. Use at most one decimal place.
+- "grams" (drinks in ml) must be a realistic weight for the stated portion; use the typical portions below when the user gives no weight. Check the user's saved portions, confirmed products and food history in the context first: if a food was logged before, reuse its exact per-100 g values and usual portion instead of estimating again.
+- For packaged products: read the brand, variant (light, zero, 3.5%, protein, etc.) and label values when the user supplies them or the product is remembered; do not use full-fat values for a light product or vice versa.
+- Check the numbers: kcal100 must match 4 x protein100 + 4 x carbs100 + 9 x fat100 (±10%); protein100 + carbs100 + fat100 must not exceed 100 g; kcal100 must not exceed 900. Fiber100, sugar100 and sodium100 (mg) are optional extras: fill them with realistic label-like values when known, otherwise 0. Use at most one decimal place.
 $REFERENCE
 $PORTIONS
 """.trim()
@@ -48,20 +50,27 @@ Rules:
 - Never return all zeros. For mixed, fried or restaurant dishes use the middle or upper part of the typical range, not the lowest value.
 - Plain pasta, rice, oats, couscous and lentils are DRY weight; in a ready dish they are COOKED weight. Use the cooking state named in "food", "dish" or the user message.
 - Alcoholic drinks: include the alcohol energy (7 kcal per gram; beer about 43 kcal/100 ml, wine about 85 kcal/100 ml).
+- Use the user context (profile, goals, remembered facts, saved foods, confirmed products, usual portions and recent food history) to choose the right product variant and realistic portion; reuse known exact per-100 g values from that context when the same food appears.
+- Fill fiber100, sugar100 and sodium100 (mg) when you know them; otherwise 0. Sugar100 must not exceed carbs100.
 - Use at most one decimal place. Reply with ONLY one JSON object and nothing else.
 
 $REFERENCE
 $PORTIONS
 
-OUTPUT FORMAT: {"items":[{"id":0,"kcal100":0,"protein100":0,"carbs100":0,"fat100":0}]}
+OUTPUT FORMAT: {"items":[{"id":0,"kcal100":0,"protein100":0,"carbs100":0,"fat100":0,"fiber100":0,"sugar100":0,"sodium100":0}]}
 Return exactly one object per input item with the same "id" and "food".
 """.trim()
 
-    /** User prompt for the dedicated estimate pass: original user message as context plus the item list JSON. */
-    fun estimatorUser(userMessage: String, itemsJson: String): String = buildString {
+    /** User prompt for the dedicated estimate pass: original user message, optional user context and the item list JSON. */
+    fun estimatorUser(userMessage: String, itemsJson: String, userContext: String = ""): String = buildString {
         appendLine("USER MESSAGE (context for portion size, cooking method, brand, restaurant or homemade):")
         appendLine(userMessage.trim().ifBlank { "(none)" })
         appendLine()
+        if (userContext.isNotBlank()) {
+            appendLine("USER CONTEXT (use for product variant, usual portions and known exact values; never ignore it):")
+            appendLine(userContext.trim())
+            appendLine()
+        }
         appendLine("ITEMS TO ESTIMATE (portion in grams; drinks in ml):")
         appendLine(itemsJson)
         appendLine()
@@ -70,7 +79,7 @@ Return exactly one object per input item with the same "id" and "food".
 
     /** Prompt used when a meal photo has no caption. */
     val VISION_ASK: String = """
-Identify every food and drink in this photo. If it shows a composed dish or plate (e.g. spaghetti bolognese, burger with fries, salad bowl), emit ONE <dish> tag: name = the dish, ingredients = the visible components, each with desc, grams (realistic cooked weight; use a 26 cm dinner plate, standard cutlery and a 200-250 ml glass as scale and add hidden oil, sauces and dressings), kcal100, protein100, carbs100, fat100 (per 100 g) and brand/store if visible. The grams of the ingredients should add up to the visible portion. For single packaged products or drinks, emit ONE <item> tag each: desc = product name without weight/brand, brand and store if visible on the packaging, grams = portion weight (net weight on the package or a typical portion for drinks in ml), kcal100/protein100/carbs100/fat100 = values per 100 g (drinks per 100 ml). Estimate the values accurately from standard food-composition data and check that kcal100 matches 4 x protein100 + 4 x carbs100 + 9 x fat100. Never emit <food>, never merge several separate products into one entry and never log only calories. The app looks the products up and asks the user to confirm.
+Identify every food and drink in this photo. If it shows a composed dish or plate (e.g. spaghetti bolognese, burger with fries, salad bowl), emit ONE <dish> tag: name = the dish, ingredients = the visible components, each with desc, grams (realistic cooked weight; use a 26 cm dinner plate, standard cutlery and a 200-250 ml glass as scale and add hidden oil, sauces and dressings), kcal100, protein100, carbs100, fat100, fiber100, sugar100, sodium100 (per 100 g) and brand/store if visible. The grams of the ingredients should add up to the visible portion. For single packaged products or drinks, emit ONE <item> tag each: desc = product name without weight/brand, brand and store if visible on the packaging, grams = portion weight (net weight on the package or a typical portion for drinks in ml), kcal100/protein100/carbs100/fat100/fiber100/sugar100/sodium100 = values per 100 g (drinks per 100 ml). Use the user's known products, usual portions and reference values for accuracy. Estimate the values accurately from standard food-composition data and check that kcal100 matches 4 x protein100 + 4 x carbs100 + 9 x fat100. Never emit <food>, never merge several separate products into one entry and never log only calories. The app looks the products up and asks the user to confirm.
 """.trim()
 
     /** System prompt for turning a recipe text or web page into per-serving nutrition values. */
