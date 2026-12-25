@@ -60,8 +60,8 @@ object HcExport {
             if (f.planned) {
                 // Planned meals are not eaten yet: remove a previously exported record, if any.
                 f.hcId?.let { old ->
-                    runCatching { c.deleteRecords(NutritionRecord::class, listOf(old), emptyList()) }
-                    dao.setFoodHcId(id, null)
+                    val removed = runCatching { c.deleteRecords(NutritionRecord::class, listOf(old), emptyList()) }.isSuccess
+                    if (removed) dao.setFoodHcId(id, null)
                 }
                 return
             }
@@ -160,8 +160,8 @@ object HcExport {
         try {
             val c = workoutClient(ctx) ?: return
             if (w.source != "manual" || w.durationMin <= 0) {
-                runCatching { c.deleteRecords(ExerciseSessionRecord::class, listOf(oldHcId), emptyList()) }
-                dao.setWorkoutHcId(w.id, null)
+                val removed = runCatching { c.deleteRecords(ExerciseSessionRecord::class, listOf(oldHcId), emptyList()) }.isSuccess
+                if (removed) dao.setWorkoutHcId(w.id, null)
                 return
             }
             val newId = c.insertRecords(listOf(workoutRecord(w))).recordIdsList.firstOrNull() ?: return
@@ -236,6 +236,17 @@ fun fastGoalMinutes(ctx: Context): Int = Tokens(ctx).long("fast_goal").toInt().t
 object Repo {
     suspend fun refreshWidget(ctx: Context) {
         try { HealthWidget().updateAll(ctx) } catch (ex: CancellationException) { throw ex } catch (ex: Exception) { }
+    }
+
+    /** Workouts that [HcExport.pushWorkouts] would still write (manual, valid duration, not linked or legacy-marked). */
+    suspend fun pendingWorkoutCount(ctx: Context): Int {
+        val done = Tokens(ctx).str("hc_exported_workouts").orEmpty()
+            .split(',').mapNotNull { it.trim().toLongOrNull() }.toSet()
+        return runCatching {
+            AppDb.get(ctx).dao().allWorkoutsList().count {
+                it.source == "manual" && it.durationMin > 0 && it.hcId == null && it.id !in done
+            }
+        }.getOrDefault(0)
     }
 
     /** Keeps the dish header in sync with its ingredient rows (weight total, meal, delete when empty). */
@@ -335,10 +346,14 @@ object Repo {
      * ([Dish] row plus ingredient rows with `dishId`). Every confirmed product is remembered for later lookups.
      * Returns the number of saved food rows.
      */
-    suspend fun addMatches(ctx: Context, matches: List<FoodMatch>): Int {
-        if (matches.isEmpty()) return 0
+    suspend fun addMatches(ctx: Context, matches: List<FoodMatch>): Int = addMatchesWithIds(ctx, matches).size
+
+    /** Saves matches like [addMatches] and returns the created food row ids (in input order). */
+    suspend fun addMatchesWithIds(ctx: Context, matches: List<FoodMatch>): List<Long> {
+        if (matches.isEmpty()) return emptyList()
         val dao = AppDb.get(ctx).dao()
         val dishIds = HashMap<String, Long>()
+        val ids = ArrayList<Long>(matches.size)
         for (m in matches) {
             val meal = normalizeMeal(m.meal) ?: m.meal
             var dishId = 0L
@@ -352,7 +367,7 @@ object Repo {
                     )
                 }
             }
-            addFood(
+            val id = addFood(
                 ctx,
                 Food(
                     date = m.date, text = m.displayName, kcal = m.kcal, protein = m.protein, carbs = m.carbs, fat = m.fat,
@@ -360,13 +375,28 @@ object Repo {
                     planned = m.planned, dishId = dishId
                 )
             )
+            ids += id
             FoodLookup.remember(ctx, dao, m.chosen)
         }
         for (id in dishIds.values) {
             val grams = dao.foodsOfDish(id).sumOf { it.grams }
             dao.dishById(id)?.let { dao.updateDish(it.copy(grams = grams)) }
         }
-        return matches.size
+        return ids
+    }
+
+    /** Restores an undo-snapshotted food row, keeps its dish header in sync and exports it again. */
+    suspend fun restoreFoodSnapshot(ctx: Context, f: Food) {
+        val dao = AppDb.get(ctx).dao()
+        val dishId = f.dishId.takeIf { it > 0 && dao.dishById(it) != null } ?: 0L
+        val restored = f.copy(hcId = null, dishId = dishId)
+        val id = if (restored.id > 0) {
+            dao.restoreFood(listOf(restored))
+            restored.id
+        } else dao.addFood(restored)
+        syncDish(dao, dishId)
+        HcExport.pushFood(ctx, dao, id)
+        refreshWidget(ctx)
     }
 
     suspend fun addWater(ctx: Context, ml: Int, date: String = LocalDate.now().toString()): Long {

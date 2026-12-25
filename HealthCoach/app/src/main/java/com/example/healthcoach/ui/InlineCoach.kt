@@ -52,6 +52,7 @@ import com.example.healthcoach.R
 import com.example.healthcoach.deleteMessage
 import com.example.healthcoach.regenerate
 import com.example.healthcoach.retry
+import com.example.healthcoach.runQuickCommand
 import com.example.healthcoach.send
 import com.example.healthcoach.setCoachContext
 import com.example.healthcoach.stopReply
@@ -139,7 +140,7 @@ fun InlineCoach(
         if (text.isBlank() && image == null && file == null) return
         activate()
         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-        vm.send(text, null, image, file?.uri, dateOverride)
+        if (image != null || file != null || !vm.runQuickCommand(text)) vm.send(text, null, image, file?.uri, dateOverride)
         input = ""; image = null; file = null; expanded = true
     }
 
@@ -165,6 +166,7 @@ fun InlineCoach(
             voice.launch(
                 Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
                     .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                    .putExtra(RecognizerIntent.EXTRA_LANGUAGE, java.util.Locale.getDefault().toLanguageTag())
                     .putExtra(RecognizerIntent.EXTRA_PROMPT, ctx.getString(R.string.chat_voice_prompt))
             )
         } catch (e: ActivityNotFoundException) {

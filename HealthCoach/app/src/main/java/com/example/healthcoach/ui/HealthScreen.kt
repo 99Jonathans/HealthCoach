@@ -121,7 +121,7 @@ private fun VitalsCard(vm: MainViewModel, daily: List<Daily>) {
     fun series(pick: (Daily) -> Float?): List<Float> = daily.mapNotNull(pick).take(14).reversed()
     val manual = remember(workouts, pushedTick) {
         val exported = tokens.str("hc_exported_workouts").orEmpty().split(',').mapNotNull { it.trim().toLongOrNull() }.toSet()
-        workouts.count { it.source == "manual" && it.durationMin > 0 && it.id !in exported }
+        workouts.count { it.source == "manual" && it.durationMin > 0 && it.hcId == null && it.id !in exported }
     }
     val push: suspend () -> Unit = {
         val n = HcExport.pushWorkouts(ctx)

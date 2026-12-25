@@ -7,6 +7,95 @@ import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
+/**
+ * v1 -> v2: rebuilds the five base tables of the earliest beta.
+ * The v1 schema was never exported, so each table is recreated in the exact v2 shape and every column that
+ * exists in the old table is copied. Missing tables/columns get safe defaults; existing rows are never dropped.
+ */
+val MIGRATION_1_2 = object : Migration(1, 2) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        rebuildV1Table(
+            db, "daily",
+            "CREATE TABLE `{t}` (date TEXT NOT NULL, steps INTEGER NOT NULL, kcalBurned REAL NOT NULL, " +
+                "avgHr INTEGER NOT NULL, minHr INTEGER NOT NULL, maxHr INTEGER NOT NULL, sleepMin INTEGER NOT NULL, " +
+                "deepMin INTEGER NOT NULL, remMin INTEGER NOT NULL, lightMin INTEGER NOT NULL, awakeMin INTEGER NOT NULL, " +
+                "PRIMARY KEY(date))",
+            listOf(
+                V1Column("date", "''"), V1Column("steps", "0"), V1Column("kcalBurned", "0.0"),
+                V1Column("avgHr", "0"), V1Column("minHr", "0"), V1Column("maxHr", "0"),
+                V1Column("sleepMin", "0"), V1Column("deepMin", "0"), V1Column("remMin", "0"),
+                V1Column("lightMin", "0"), V1Column("awakeMin", "0")
+            )
+        )
+        rebuildV1Table(
+            db, "body",
+            "CREATE TABLE `{t}` (ts INTEGER NOT NULL, weightKg REAL, fatPct REAL, muscleKg REAL, PRIMARY KEY(ts))",
+            listOf(
+                V1Column("ts", "0"), V1Column("weightKg", "NULL", nullable = true),
+                V1Column("fatPct", "NULL", nullable = true), V1Column("muscleKg", "NULL", nullable = true)
+            )
+        )
+        rebuildV1Table(
+            db, "workout",
+            "CREATE TABLE `{t}` (id INTEGER NOT NULL, date TEXT NOT NULL, startTs INTEGER NOT NULL, " +
+                "name TEXT NOT NULL, type TEXT NOT NULL, durationMin INTEGER NOT NULL, distanceKm REAL NOT NULL, " +
+                "kcal REAL NOT NULL, avgHr REAL NOT NULL, description TEXT NOT NULL, source TEXT NOT NULL, PRIMARY KEY(id))",
+            listOf(
+                V1Column("id", "rowid"), V1Column("date", "''"), V1Column("startTs", "0"),
+                V1Column("name", "'Workout'"), V1Column("type", "'Workout'"), V1Column("durationMin", "0"),
+                V1Column("distanceKm", "0.0"), V1Column("kcal", "0.0"), V1Column("avgHr", "0.0"),
+                V1Column("description", "''"), V1Column("source", "'manual'")
+            )
+        )
+        rebuildV1Table(
+            db, "food",
+            "CREATE TABLE `{t}` (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, date TEXT NOT NULL, text TEXT NOT NULL, " +
+                "kcal INTEGER NOT NULL, protein INTEGER NOT NULL, carbs INTEGER NOT NULL, fat INTEGER NOT NULL)",
+            listOf(
+                V1Column("id", "rowid"), V1Column("date", "''"), V1Column("text", "''"),
+                V1Column("kcal", "0"), V1Column("protein", "0"), V1Column("carbs", "0"), V1Column("fat", "0")
+            )
+        )
+        rebuildV1Table(
+            db, "chat",
+            "CREATE TABLE `{t}` (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, role TEXT NOT NULL, content TEXT NOT NULL, ts INTEGER NOT NULL)",
+            listOf(
+                V1Column("id", "rowid"), V1Column("role", "'user'"), V1Column("content", "''"), V1Column("ts", "0")
+            )
+        )
+    }
+}
+
+private data class V1Column(val name: String, val fallback: String, val nullable: Boolean = false)
+
+/** Recreates [table] with [createSql] and copies all matching columns from the old table (if it exists). */
+private fun rebuildV1Table(db: SupportSQLiteDatabase, table: String, createSql: String, columns: List<V1Column>) {
+    val exists = db.query(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ? COLLATE NOCASE", arrayOf(table)
+    ).use { it.moveToFirst() }
+    if (!exists) {
+        db.execSQL(createSql.replace("{t}", table))
+        return
+    }
+    val oldColumns = HashSet<String>()
+    db.query("PRAGMA table_info(`$table`)").use { c ->
+        val nameIndex = c.getColumnIndex("name")
+        while (c.moveToNext()) if (nameIndex >= 0) c.getString(nameIndex)?.lowercase()?.let { oldColumns += it }
+    }
+    val temp = "_hc_v1_$table"
+    db.execSQL("DROP TABLE IF EXISTS `$temp`")
+    db.execSQL(createSql.replace("{t}", temp))
+    val into = columns.joinToString(", ") { "`${it.name}`" }
+    val from = columns.joinToString(", ") { col ->
+        if (col.name.lowercase() in oldColumns) {
+            if (col.nullable) "`${col.name}`" else "COALESCE(`${col.name}`, ${col.fallback})"
+        } else col.fallback
+    }
+    db.execSQL("INSERT INTO `$temp` ($into) SELECT $from FROM `$table`")
+    db.execSQL("DROP TABLE `$table`")
+    db.execSQL("ALTER TABLE `$temp` RENAME TO `$table`")
+}
+
 /** v2 -> v3: meals for food entries, one chat thread per coach persona. */
 val MIGRATION_2_3 = object : Migration(2, 3) {
     override fun migrate(db: SupportSQLiteDatabase) {
@@ -205,17 +294,18 @@ abstract class AppDb : RoomDatabase() {
     companion object {
         /** Current Room schema version (shown in Diagnostics). */
         const val VERSION = 16
+
+        /** Every schema step from the earliest beta (v1) to the current version. No destructive fallback. */
+        internal val MIGRATIONS = arrayOf(
+            MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8,
+            MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14,
+            MIGRATION_14_15, MIGRATION_15_16
+        )
+
         @Volatile private var inst: AppDb? = null
         fun get(c: Context): AppDb = inst ?: synchronized(this) {
             inst ?: Room.databaseBuilder(c.applicationContext, AppDb::class.java, "health.db")
-                .addMigrations(
-                    MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8,
-                    MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14,
-                    MIGRATION_14_15, MIGRATION_15_16
-                )
-                // Version 1 (the earliest beta) has no recoverable schema, so only v1 may be recreated.
-                // Everything from v2 on migrates step by step and never drops user data.
-                .fallbackToDestructiveMigrationFrom(1)
+                .addMigrations(*MIGRATIONS)
                 .build().also { inst = it }
         }
     }

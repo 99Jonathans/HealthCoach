@@ -110,10 +110,10 @@ fun MainViewModel.createWeeklyFocus(today: LocalDate = LocalDate.now()) = viewMo
 private fun MainViewModel.hiddenIssueIds(): Set<String> =
     tokens.str("data_check_hidden").orEmpty().split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet()
 
-fun MainViewModel.refreshDataIssues() = viewModelScope.launch {
+fun MainViewModel.refreshDataIssues() = viewModelScope.launch(Dispatchers.IO) {
     val hidden = hiddenIssueIds()
     val list = runCatching {
-        withContext(Dispatchers.IO) { findDataIssues(dao.allBody(), dao.allWorkoutsList(), dao.allFood(), hidden) }
+        findDataIssues(dao.allBody(), dao.allWorkoutsList(), dao.allFood(), hidden)
     }.getOrDefault(emptyList())
     dataIssues.value = list
 }
@@ -199,6 +199,7 @@ internal fun MainViewModel.logShortcut(s: FoodShortcut) = viewModelScope.launch 
             meal = s.meal, fiber = s.fiber, sugar = s.sugar, sodium = s.sodium, grams = s.grams, planned = false
         )
     )
+    refreshDataIssues()
     messages.tryEmit(ctx.getString(R.string.shortcut_logged, s.name, s.kcal))
 }
 
@@ -238,11 +239,13 @@ fun MainViewModel.batchCook(p: PlanEntry, portions: Int) = viewModelScope.launch
     val count = portions.coerceIn(2, 8)
     val leftovers = leftoverEntries(p, count, ctx.getString(R.string.x_plan_leftover_label))
     if (leftovers.isEmpty()) return@launch
+    // A multi-serving plan entry is split into single-portion rows so every day gets one portion.
+    val one = onePortion(p)
     Repo.addFood(
         ctx,
         Food(
-            date = p.date, text = p.name, kcal = p.kcal, protein = p.protein, carbs = p.carbs, fat = p.fat,
-            fiber = p.fiber, meal = p.meal, grams = p.grams, planned = false
+            date = p.date, text = p.name, kcal = one.kcal, protein = one.protein, carbs = one.carbs, fat = one.fat,
+            fiber = one.fiber, meal = p.meal, grams = one.grams, planned = false
         )
     )
     dao.deletePlan(p.id)

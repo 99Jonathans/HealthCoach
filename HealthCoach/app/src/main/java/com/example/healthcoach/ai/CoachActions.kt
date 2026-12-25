@@ -177,6 +177,12 @@ internal suspend fun Coach.applyActions(
         }
         for (m in shoppingTag.findAll(cleanedRaw)) {
             val j = obj(m.groupValues[1]) ?: continue
+            if ((j["delete"] as? JsonPrimitive)?.booleanOrNull == true) {
+                val id = j["id"].lng()
+                val old = if (id != 0L) runCatching { dao.allShopping() }.getOrNull()?.firstOrNull { it.id == id } else null
+                if (old != null) holdTag(m.value, PendingAiAction(m.value, ctx.getString(R.string.ai_action_delete_shopping, old.name)))
+                continue
+            }
             if ((j["clear_done"] as? JsonPrimitive)?.booleanOrNull != true) continue
             val done = runCatching { dao.allShopping().count { it.done } }.getOrDefault(0)
             if (done > 0) holdTag(m.value, PendingAiAction(m.value, ctx.getString(R.string.ai_action_clear_shopping, done)))
@@ -192,6 +198,13 @@ internal suspend fun Coach.applyActions(
                     val id = j["id"].lng()
                     val old = runCatching { dao.allFasts() }.getOrNull()?.firstOrNull { it.id == id && id != 0L } ?: continue
                     holdTag(m.value, PendingAiAction(m.value, ctx.getString(R.string.ai_action_delete_fast, CoachData.localDateTime(old.startTs))))
+                }
+                "edit" -> {
+                    // Editing a running fast to set an end time ends it: hold back for confirmation too.
+                    val id = j["id"].lng()
+                    val old = runCatching { dao.allFasts() }.getOrNull()?.firstOrNull { it.id == id && id != 0L && it.endTs == null } ?: continue
+                    val endPresent = (j["end"] as? JsonPrimitive)?.contentOrNull != null
+                    if (endPresent) holdTag(m.value, PendingAiAction(m.value, ctx.getString(R.string.ai_action_end_fast, old.goalMin)))
                 }
             }
         }
@@ -275,6 +288,8 @@ internal suspend fun Coach.applyActions(
         return Coach.lookupCall(ctx, dao, q, date.toString(), meal, planned).copy(dishName = dishName, dishKey = dishKey)
     }
     var dishSeq = 0
+    // Unique per reply so queued dishes from different replies never merge into one dish.
+    val dishRun = java.util.UUID.randomUUID().toString().take(8)
     for (m in dishTag.findAll(actionRaw)) {
         obj(m.groupValues[1])?.let { j ->
             val name = (j["name"].str() ?: j["desc"].str() ?: j["title"].str() ?: "").trim().take(70)
@@ -284,7 +299,7 @@ internal suspend fun Coach.applyActions(
             val ingredients = (j["ingredients"]?.jsonArray ?: j["items"]?.jsonArray)
                 ?.mapNotNull { runCatching { it.jsonObject }.getOrNull() }.orEmpty()
             val declaredTotal = j.num("grams", "weight", "totalGrams", "total_grams", "amount_g") ?: 0
-            val key = "dish_${dishSeq++}_${date}_$meal"
+            val key = "dish_${dishRun}_${dishSeq++}_${date}_$meal"
             val dishName = name.ifBlank { ctx.getString(R.string.dish_label) }
             val tasks = ingredients.map { ing ->
                 val merged = buildJsonObject {
@@ -369,13 +384,13 @@ internal suspend fun Coach.applyActions(
             val n = old.copy(
                 date = date.toString(),
                 text = j["desc"].str() ?: j["text"].str() ?: j["name"].str() ?: old.text,
-                kcal = j.num("kcal", "calories", "energy_kcal", "energy") ?: scaled(old.kcal),
-                protein = j.num("protein", "proteins", "protein_g") ?: scaled(old.protein),
-                carbs = j.num("carbs", "carbohydrates", "carbs_g", "carbohydrate") ?: scaled(old.carbs),
-                fat = j.num("fat", "fats", "fat_g") ?: scaled(old.fat),
-                fiber = j.num("fiber", "fibre", "fiber_g") ?: scaled(old.fiber),
-                sugar = j.num("sugar", "sugars", "sugar_g") ?: scaled(old.sugar),
-                sodium = j.num("sodium", "sodium_mg", "salt_mg") ?: scaled(old.sodium),
+                kcal = (j.num("kcal", "calories", "energy_kcal", "energy") ?: scaled(old.kcal)).coerceIn(0, 1_000_000),
+                protein = (j.num("protein", "proteins", "protein_g") ?: scaled(old.protein)).coerceIn(0, 1_000_000),
+                carbs = (j.num("carbs", "carbohydrates", "carbs_g", "carbohydrate") ?: scaled(old.carbs)).coerceIn(0, 1_000_000),
+                fat = (j.num("fat", "fats", "fat_g") ?: scaled(old.fat)).coerceIn(0, 1_000_000),
+                fiber = (j.num("fiber", "fibre", "fiber_g") ?: scaled(old.fiber)).coerceIn(0, 1_000_000),
+                sugar = (j.num("sugar", "sugars", "sugar_g") ?: scaled(old.sugar)).coerceIn(0, 1_000_000),
+                sodium = (j.num("sodium", "sodium_mg", "salt_mg") ?: scaled(old.sodium)).coerceIn(0, 1_000_000),
                 grams = grams,
                 planned = planned,
                 meal = normalizeMeal(j["meal"].str()) ?: old.meal
@@ -391,8 +406,18 @@ internal suspend fun Coach.applyActions(
         val id = obj(m.groupValues[1])?.get("id").lng()
         val old = if (id != 0L) dao.foodById(id) else null
         if (old != null) {
+            val oldDish = if (old.dishId > 0) dao.dishById(old.dishId) else null
             Repo.deleteFood(ctx, old)
-            logAction { ActionLog.add(tokens, "food_deleted", old.text, buildJsonObject { put("food", ActionUndo.foodJson(old)) }) }
+            logAction {
+                ActionLog.add(tokens, "food_deleted", old.text, buildJsonObject {
+                    put("food", ActionUndo.foodJson(old))
+                    if (oldDish != null) put("dish", buildJsonObject {
+                        put("id", oldDish.id); put("date", oldDish.date); put("meal", oldDish.meal)
+                        put("name", oldDish.name); put("grams", oldDish.grams); put("createdTs", oldDish.createdTs)
+                        put("recipe", oldDish.recipe)
+                    })
+                })
+            }
             notes += ctx.getString(R.string.data_coach_removed_food, old.text)
         }
         else notes += ctx.getString(R.string.data_coach_food_not_found_delete)
@@ -511,6 +536,12 @@ internal suspend fun Coach.applyActions(
         else notes += ctx.getString(R.string.data_coach_workout_not_found)
         reply = reply.replace(m.value, "")
     }
+    // New rows get a timestamp that does not overwrite an existing body row (noon past days can collide).
+    suspend fun freeBodyTs(base: Long): Long {
+        var t = base
+        while (dao.bodyAt(t) != null) t += 60_000
+        return t
+    }
     for (m in weightTag.findAll(actionRaw)) {
         obj(m.groupValues[1])?.let { j ->
             val kg = j["kg"]?.dbl()?.takeIf { it in 20.0..400.0 }
@@ -518,8 +549,8 @@ internal suspend fun Coach.applyActions(
                 val zone = ZoneId.systemDefault()
                 // Weight belongs to today unless the tag names an explicit date (the viewed day is NOT used).
                 val date = AiActions.resolveDate(j["date"].str(), today, today, 0)
-                val ts = if (date == today) System.currentTimeMillis()
-                else date.atTime(12, 0).atZone(zone).toInstant().toEpochMilli()
+                val ts = freeBodyTs(if (date == today) System.currentTimeMillis()
+                else date.atTime(12, 0).atZone(zone).toInstant().toEpochMilli())
                 val fat = j["fat"]?.dbl()?.takeIf { it in 1.0..80.0 }
                 val muscle = j["muscle"]?.dbl()?.takeIf { it in 1.0..150.0 }
                 dao.upsertBody(listOf(Body(ts, kg, fat, muscle)))
@@ -1063,8 +1094,9 @@ internal suspend fun Coach.applyActions(
                     val fat = if (j.containsKey("fat")) j["fat"]?.dbl()?.takeIf { it in 1.0..80.0 } else old.fatPct
                     val muscle = if (j.containsKey("muscle")) j["muscle"]?.dbl()?.takeIf { it in 1.0..150.0 } else old.muscleKg
                     val newTs = if (parsed != null && parsed.toString() != CoachData.localDate(old.ts)) {
-                        if (parsed == today) System.currentTimeMillis()
+                        val base = if (parsed == today) System.currentTimeMillis()
                         else parsed.atTime(12, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+                        freeBodyTs(base)
                     } else old.ts
                     if (kg != null) {
                         val n = old.copy(ts = newTs, weightKg = kg, fatPct = fat, muscleKg = muscle)
@@ -1206,7 +1238,7 @@ internal suspend fun Coach.applyActions(
             val id = j["id"].lng()
             val all = recipesGet(tokens.str("recipes_json"))
             val recipe = all.indices.firstOrNull { i ->
-                (id != 0L && i + 1L == id) || (name.isNotBlank() && all[i].name.equals(name, true))
+                (id != 0L && i + 1L == id) || (id == 0L && name.isNotBlank() && all[i].name.equals(name, true))
             }?.let { all[it] }
             if (recipe != null) {
                 val servings = (j["servings"]?.dbl() ?: 1.0).coerceIn(0.1, 20.0)
@@ -1233,9 +1265,9 @@ internal suspend fun Coach.applyActions(
                 val meal = mealOverride ?: normalizeMeal(j["meal"].str()) ?: suggestedMeal()
                 val ingredients = (j["ingredients"]?.jsonArray)?.mapNotNull { runCatching { it.jsonObject }.getOrNull() }.orEmpty()
                 fun portion(ing: JsonObject, grams: Int, keys: List<String>, per100: List<String>): Int {
-                    ing.num(*keys.toTypedArray())?.let { return it }
+                    ing.num(*keys.toTypedArray())?.coerceIn(0, 1_000_000)?.let { return it }
                     val p100 = per100.firstNotNullOfOrNull { ing[it]?.dbl() }
-                    return if (p100 != null && grams > 0) (p100 * grams / 100.0).roundToInt() else 0
+                    return if (p100 != null && grams > 0) (p100 * grams / 100.0).roundToInt().coerceIn(0, 1_000_000) else 0
                 }
                 if (ingredients.isEmpty()) {
                     val grams = (j.num("grams", "weight") ?: 0).coerceIn(0, 5000)
@@ -1339,10 +1371,12 @@ internal suspend fun Coach.applyActions(
                 } else notes += ctx.getString(R.string.data_coach_item_not_found)
             } else {
                 val p = FoodShortcuts.normalizePhrase(phrase)
-                val old = all.firstOrNull { it.phrase == p || (id != 0L && it.id == id) }
+                val old = if (id != 0L) all.firstOrNull { it.id == id }
+                else if (p.isNotBlank()) all.firstOrNull { it.phrase == p } else null
+                val mergedPhrase = phrase.ifBlank { old?.phrase.orEmpty() }
                 val s = FoodShortcut(
                     id = old?.id ?: id,
-                    phrase = phrase,
+                    phrase = mergedPhrase,
                     name = (j["name"].str()?.trim()?.takeIf { it.isNotBlank() } ?: old?.name ?: "").take(80),
                     kcal = (j.num("kcal", "calories") ?: old?.kcal ?: 0).coerceIn(0, 10000),
                     protein = (j.num("protein") ?: old?.protein ?: 0).coerceIn(0, 1000),

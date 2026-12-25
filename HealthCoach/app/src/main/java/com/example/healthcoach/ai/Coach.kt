@@ -301,7 +301,7 @@ class Coach(internal val ctx: Context, private val settingsOverride: AiSettings?
             val attachmentPath = if (last != null && last.role == "user") last.imagePath else null
             val image = if (attachmentPath != null && FileUtil.isImagePath(attachmentPath)) ImageUtil.fileBase64(attachmentPath) else null
             val docName = if (attachmentPath != null && !FileUtil.isImagePath(attachmentPath)) Attachments.name(last!!.content) ?: "file" else null
-            val docText = if (attachmentPath != null && !FileUtil.isImagePath(attachmentPath)) FileUtil.readText(attachmentPath) else null
+            val docText = if (attachmentPath != null && !FileUtil.isImagePath(attachmentPath)) FileUtil.readText(attachmentPath)?.take(12_000) else null
             val overrideDate = dateOverride
             // buildSystemPrompt already appends the budgeted full context when actions or read tools are on.
             val systemPrompt = buildSystemPrompt(
@@ -341,14 +341,13 @@ class Coach(internal val ctx: Context, private val settingsOverride: AiSettings?
                             })
                         } else add(buildJsonObject {
                             put("role", m.role)
-                            put(
-                                "content",
-                                when {
-                                    m.role != "user" || m.imagePath == null -> m.content
-                                    FileUtil.isImagePath(m.imagePath) -> m.content + " [photo attached earlier]"
-                                    else -> m.content + " [file attached earlier]"
-                                }
-                            )
+                            val raw = when {
+                                m.role != "user" || m.imagePath == null -> m.content
+                                FileUtil.isImagePath(m.imagePath) -> m.content + " [photo attached earlier]"
+                                else -> m.content + " [file attached earlier]"
+                            }
+                            // Keep old replies bounded so a long thread cannot blow up the request size.
+                            put("content", if (raw.length <= 2500) raw else raw.take(2500) + "\n[... truncated]")
                         })
                     }
                 }

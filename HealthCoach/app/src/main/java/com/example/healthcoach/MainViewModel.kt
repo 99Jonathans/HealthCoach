@@ -186,6 +186,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val recipeDraft = MutableStateFlow<RecipeDraft?>(null)
     val recipeLoading = MutableStateFlow(false)
     val recipeError = MutableStateFlow<String?>(null)
+    internal var recipeImportJob: Job? = null
+    internal var recipeImportGen = 0
     /** Original text of the recipe currently being imported (kept when saving). */
     val recipeInput = MutableStateFlow<String?>(null)
     /** Saved recipes with servings, per-serving values and full text. */
@@ -395,6 +397,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         } catch (e: Exception) {
             ctx.getString(failedRes, e.message?.take(100).orEmpty())
         }
+        refreshDataIssues()
         messages.tryEmit(msg)
     }
 
@@ -405,6 +408,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         } catch (e: Exception) {
             ctx.getString(R.string.data_share_import_failed, e.message?.take(100).orEmpty())
         }
+        refreshDataIssues()
         messages.tryEmit(msg)
     }
 
@@ -420,12 +424,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         } catch (e: Exception) {
             ctx.getString(R.string.data_share_import_failed, e.message?.take(100).orEmpty())
         }
+        refreshDataIssues()
         messages.tryEmit(msg)
     }
 
     // ---- body ----
     fun addWeight(kg: Double, fatPct: Double?, muscleKg: Double? = null) = viewModelScope.launch {
         dao.upsertBody(listOf(Body(System.currentTimeMillis(), kg, fatPct, muscleKg)))
+        refreshDataIssues()
         messages.tryEmit(ctx.getString(R.string.data_weight_saved))
     }
 

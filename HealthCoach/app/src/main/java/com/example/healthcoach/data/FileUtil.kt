@@ -84,7 +84,9 @@ object FileUtil {
     private fun extractPdf(ctx: Context, uri: Uri): String? = runCatching {
         PDFBoxResourceLoader.init(ctx.applicationContext)
         ctx.contentResolver.openInputStream(uri)?.use { input ->
-            PDDocument.load(input).use { doc ->
+            val bytes = input.readAtMost(MAX_BYTES + 1) ?: return@use null
+            if (bytes.size > MAX_BYTES) return@use null
+            PDDocument.load(bytes).use { doc ->
                 PDFTextStripper().apply { sortByPosition = true }.getText(doc).trim().ifEmpty { null }
             }
         }

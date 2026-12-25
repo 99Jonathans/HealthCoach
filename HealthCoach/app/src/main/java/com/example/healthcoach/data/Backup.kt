@@ -530,7 +530,7 @@ object Backup {
                 kcal = it.i("kcal"), protein = it.i("protein"), carbs = it.i("carbs"), fat = it.i("fat"),
                 fiber = it.i("fiber"), grams = it.i("grams"), recipe = it.s("recipe"), ingredients = it.s("ingredients")
             )
-        }.filter { it.date.isNotBlank() && it.name.isNotBlank() }
+        }.filter { validDate(it.date) && it.name.isNotBlank() }
         val shopping = arr("shopping").map {
             ShoppingItem(
                 id = it.l("id"), name = it.s("name"), amount = it.s("amount"),
@@ -610,6 +610,7 @@ object Backup {
         runCatching { File(ctx.filesDir, "chat_images").deleteRecursively() }
         runCatching { File(ctx.filesDir, "chat_files").deleteRecursively() }
         runCatching { File(ctx.cacheDir, "photos").deleteRecursively() }
+        runCatching { ctx.getSharedPreferences("live_workout", Context.MODE_PRIVATE).edit().clear().commit() }
         if (includeBackups) runCatching { AutoBackup.folder(ctx).listFiles()?.forEach { it.delete() } }
     }
 

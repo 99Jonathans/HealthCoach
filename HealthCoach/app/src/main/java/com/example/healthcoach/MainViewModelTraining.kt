@@ -25,14 +25,22 @@ fun MainViewModel.logWorkout(
         ),
         exercises
     )
+    refreshDataIssues()
     messages.tryEmit(ctx.getString(R.string.data_workout_logged))
 }
 fun MainViewModel.updateWorkout(w: Workout) = viewModelScope.launch {
     Repo.updateWorkout(ctx, w)
+    refreshDataIssues()
     messages.tryEmit(ctx.getString(R.string.data_workout_updated))
 }
-fun MainViewModel.deleteWorkout(w: Workout) = viewModelScope.launch { Repo.deleteWorkout(ctx, w) }
-fun MainViewModel.restoreWorkout(w: Workout) = viewModelScope.launch { Repo.restoreWorkout(ctx, w) }
+fun MainViewModel.deleteWorkout(w: Workout) = viewModelScope.launch {
+    Repo.deleteWorkout(ctx, w)
+    refreshDataIssues()
+}
+fun MainViewModel.restoreWorkout(w: Workout) = viewModelScope.launch {
+    Repo.restoreWorkout(ctx, w)
+    refreshDataIssues()
+}
 
 // ---- workout routines ----
 fun MainViewModel.saveRoutine(name: String, items: String) = viewModelScope.launch {
@@ -89,6 +97,7 @@ fun MainViewModel.applyTemplate(t: MealTemplate) = viewModelScope.launch {
         }
         Repo.addFood(ctx, f.copy(id = 0, date = date, meal = t.meal, dishId = dishId, hcId = null))
     }
+    refreshDataIssues()
     messages.tryEmit(ctx.getString(R.string.data_template_applied, items.size, t.name))
 }
 fun MainViewModel.deleteTemplate(t: MealTemplate) = viewModelScope.launch { dao.deleteTemplate(t.id) }

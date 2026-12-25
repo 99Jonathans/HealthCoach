@@ -97,36 +97,61 @@ class MainActivity : ComponentActivity() {
         handleIntent(intent)
     }
 
+    /** Reads shared URIs defensively: senders use Uri, ArrayList<Uri>, arrays or ClipData. */
+    private fun sharedUris(intent: android.content.Intent): List<android.net.Uri> {
+        val out = LinkedHashSet<android.net.Uri>()
+        fun collect(value: Any?) {
+            when (value) {
+                is android.net.Uri -> out += value
+                is Iterable<*> -> value.forEach { collect(it) }
+                is Array<*> -> value.forEach { collect(it) }
+            }
+        }
+        runCatching { collect(intent.extras?.get(android.content.Intent.EXTRA_STREAM)) }
+        runCatching {
+            val clip = intent.clipData
+            if (clip != null) for (i in 0 until clip.itemCount) clip.getItemAt(i).uri?.let { out += it }
+        }
+        return out.toList()
+    }
+
     /** Handles share targets (LiftOff text/JSON/CSV), app shortcuts and widget actions. */
     private fun handleIntent(intent: android.content.Intent?) {
         intent ?: return
         when (intent.action) {
-            android.content.Intent.ACTION_SEND -> {
-                val text = intent.getStringExtra(android.content.Intent.EXTRA_TEXT)
-                val stream: android.net.Uri? = if (android.os.Build.VERSION.SDK_INT >= 33)
-                    intent.getParcelableExtra(android.content.Intent.EXTRA_STREAM, android.net.Uri::class.java)
-                else @Suppress("DEPRECATION") intent.getParcelableExtra(android.content.Intent.EXTRA_STREAM)
-                when {
-                    !text.isNullOrBlank() -> vm.importSharedText(text)
-                    stream != null -> vm.importSharedUri(stream)
+            android.content.Intent.ACTION_SEND, android.content.Intent.ACTION_SEND_MULTIPLE -> {
+                val text = runCatching { intent.getStringExtra(android.content.Intent.EXTRA_TEXT) }.getOrNull()
+                val streams = sharedUris(intent)
+                if (streams.isNotEmpty()) {
+                    streams.forEach { vm.importSharedUri(it) }
+                } else if (!text.isNullOrBlank()) {
+                    vm.importSharedText(text)
                 }
                 // Consume the intent so a rotation/recreation does not import the same share again.
                 intent.action = null
                 intent.removeExtra(android.content.Intent.EXTRA_TEXT)
                 intent.removeExtra(android.content.Intent.EXTRA_STREAM)
+                intent.removeExtra(android.content.Intent.EXTRA_TITLE)
                 return
             }
             else -> {
-                if (intent.getBooleanExtra("open_photo", false)) {
+                if (runCatching { intent.getBooleanExtra("open_photo", false) }.getOrDefault(false)) {
                     vm.requestPhoto()
                     vm.requestTab(1)
                 }
-                intent.getStringExtra("action")?.let { if (it == "plan") vm.openPlan() else vm.requestAction(it) }
-                if (intent.hasExtra("tab")) vm.requestTab(intent.getIntExtra("tab", 0))
-                intent.getStringExtra("persona")?.let { vm.setCoachContext(it) }
+                runCatching { intent.getStringExtra("action") }.getOrNull()?.takeIf { it.isNotBlank() }?.let {
+                    if (it == "plan") vm.openPlan() else vm.requestAction(it)
+                }
+                if (intent.hasExtra("tab")) {
+                    val tab = runCatching { intent.getIntExtra("tab", 0) }.getOrDefault(0)
+                        .coerceIn(0, TABS.lastIndex)
+                    vm.requestTab(tab)
+                }
+                runCatching { intent.getStringExtra("persona") }.getOrNull()
+                    ?.takeIf { it in TAB_PERSONAS }?.let { vm.setCoachContext(it) }
             }
         }
-        // Only widget/notification extras are consumed here; ACTION_SEND returned above.
+        // Only widget/notification extras are consumed here.
         intent.removeExtra("open_photo")
         intent.removeExtra("action")
         intent.removeExtra("tab")
@@ -174,11 +199,11 @@ fun Root(vm: MainViewModel) {
     val planOpen by vm.planOpen.collectAsStateWithLifecycle()
     val pendingItems by vm.pendingItems.collectAsStateWithLifecycle()
     val pendingActions by vm.pendingActions.collectAsStateWithLifecycle()
-    LaunchedEffect(pendingTab) { pendingTab?.let { tab = it; showSettings = false; vm.consumeTab() } }
+    LaunchedEffect(pendingTab) { pendingTab?.let { tab = it.coerceIn(0, TABS.lastIndex); showSettings = false; vm.consumeTab() } }
     // After a wipe or a replayed intro, finish on the Today tab, not on the old Settings screen.
     LaunchedEffect(onboarded) { if (!onboarded) { showSettings = false; tab = 0 } }
     // Every tab has its own AI persona: Today = general coach, Nutrition = dietitian, Training = trainer, Health = sleep coach.
-    LaunchedEffect(tab, showSettings) { if (!showSettings && tab != TAB_COACH) vm.setCoachContext(TAB_PERSONAS[tab]) }
+    LaunchedEffect(tab, showSettings) { if (!showSettings && tab != TAB_COACH) TAB_PERSONAS.getOrNull(tab)?.let { vm.setCoachContext(it) } }
     val personaIcon = when (persona) {
         "nutrition" -> Icons.Filled.Restaurant
         "training" -> Icons.Filled.FitnessCenter

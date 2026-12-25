@@ -19,7 +19,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /**
- * Room schema validation for every migration from v2 to v16.
+ * Room schema validation for every migration from v2 to v16 (v1 -> v16 is covered by [MigrationV1Test]).
  *
  * Each test builds a real SQLite database with the schema of an older app version (hexagonal history from the
  * v2 base tables plus the earlier migration SQL), inserts rows, and then opens it with Room at v16 and all

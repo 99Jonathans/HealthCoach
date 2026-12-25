@@ -44,6 +44,7 @@
     <string name="ai_action_delete_measurement">Körpermaße löschen vom %1$s</string>
     <string name="ai_action_delete_report">Bericht löschen: %1$s %2$s</string>
     <string name="ai_action_delete_flag">Trainings-Hinweis löschen: %1$s</string>
+    <string name="ai_action_delete_shopping">Einkaufsartikel entfernen: %1$s</string>
     <string name="nut_ai_estimate_button">Werte mit KI schätzen</string>
     <string name="nut_ai_estimate_loading">Wird geschätzt…</string>
     <string name="nut_ai_estimate_done">Werte von KI geschätzt – bitte prüfen.</string>

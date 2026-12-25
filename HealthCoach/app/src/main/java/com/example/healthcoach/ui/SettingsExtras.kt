@@ -43,6 +43,7 @@ import com.example.healthcoach.data.WatchFolder
 import com.example.healthcoach.notify.ReminderControls
 import com.example.healthcoach.notify.Reminders
 import com.example.healthcoach.notify.intOr
+import com.example.healthcoach.sync.HealthConnectSource
 
 @Composable
 private fun SwitchRow(title: String, sub: String, checked: Boolean, onChange: (Boolean) -> Unit) {
@@ -108,22 +109,36 @@ fun LiftOffCard() {
     }
 }
 
-/** Settings switch: write food + water to Health Connect. Asks for the write permissions when enabled. */
+/** Settings switch: write food + water to Health Connect. Only shown when Health Connect is available. */
 @Composable
 fun ExportCard() {
     val ctx = LocalContext.current
+    val available = remember {
+        runCatching { androidx.health.connect.client.HealthConnectClient.getSdkStatus(ctx) == androidx.health.connect.client.HealthConnectClient.SDK_AVAILABLE }.getOrDefault(false)
+    }
+    if (!available) return
     val t = remember { Tokens(ctx) }
     var on by remember { mutableStateOf(t.long("hc_export") == 1L) }
     val perm = rememberLauncherForActivityResult(PermissionController.createRequestPermissionResultContract()) { granted ->
-        if (!granted.containsAll(HcExport.WRITE)) { on = false; t.put("hc_export", 0L) }
+        val ok = granted.containsAll(HcExport.WRITE)
+        on = ok
+        t.put("hc_export", if (ok) 1L else 0L)
     }
     AppCard(stringResource(R.string.set_hc_export_title), Blue) {
         SwitchRow(
             stringResource(R.string.set_hc_export_switch),
             stringResource(R.string.set_hc_export_note), on
         ) { v ->
-            on = v; t.put("hc_export", if (v) 1L else 0L)
-            if (v) perm.launch(HcExport.WRITE)
+            if (!v) {
+                on = false
+                t.put("hc_export", 0L)
+            } else {
+                // Ask first; write hc_export=1 only after all permissions are granted.
+                runCatching { perm.launch(HcExport.WRITE) }.onFailure {
+                    on = false
+                    t.put("hc_export", 0L)
+                }
+            }
         }
     }
 }

@@ -53,6 +53,7 @@ fun ReportsDialog(vm: MainViewModel, reports: List<Report>, onDelete: (Long) -> 
     var summary by remember { mutableStateOf<String?>(null) }
     var summaryLoading by remember { mutableStateOf(false) }
     var summaryError by remember { mutableStateOf<String?>(null) }
+    var summaryRequest by remember { mutableStateOf(0) }
     val scope = rememberCoroutineScope()
     val saveSummary = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
         if (uri != null && summary != null) vm.saveTextDocument(uri, summary.orEmpty())
@@ -87,7 +88,13 @@ fun ReportsDialog(vm: MainViewModel, reports: List<Report>, onDelete: (Long) -> 
                                 FilterChip(
                                     selected = doctorDays == days,
                                     onClick = {
-                                        if (doctorDays != days) { doctorDays = days; summary = null; summaryError = null }
+                                        if (doctorDays != days) {
+                                            doctorDays = days
+                                            summaryRequest++
+                                            summaryLoading = false
+                                            summary = null
+                                            summaryError = null
+                                        }
                                     },
                                     label = { Text(stringResource(label), fontSize = 12.sp) }
                                 )
@@ -96,14 +103,18 @@ fun ReportsDialog(vm: MainViewModel, reports: List<Report>, onDelete: (Long) -> 
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             Button(
                                 onClick = {
-                                    summaryLoading = true; summaryError = null
+                                    val request = ++summaryRequest
+                                    val days = doctorDays
+                                    summaryLoading = true; summaryError = null; summary = null
                                     scope.launch {
                                         val res = runCatching {
-                                            withContext(Dispatchers.Default) { vm.buildClinicianSummary(doctorDays) }
+                                            withContext(Dispatchers.Default) { vm.buildClinicianSummary(days) }
                                         }
-                                        summary = res.getOrNull()
-                                        summaryError = res.exceptionOrNull()?.message?.take(120) ?: res.exceptionOrNull()?.javaClass?.simpleName
-                                        summaryLoading = false
+                                        if (request == summaryRequest) {
+                                            summary = res.getOrNull()
+                                            summaryError = res.exceptionOrNull()?.message?.take(120) ?: res.exceptionOrNull()?.javaClass?.simpleName
+                                            summaryLoading = false
+                                        }
                                     }
                                 },
                                 enabled = !summaryLoading

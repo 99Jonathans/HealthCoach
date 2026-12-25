@@ -79,15 +79,20 @@ fun TargetCalculatorCard(vm: MainViewModel) {
     // Filled from the latest weight once, but never overwritten after the user starts typing.
     var weight by remember { mutableStateOf("") }
     var weightTouched by remember { mutableStateOf(false) }
+    var activityIdx by remember { mutableStateOf(tokens.long("activity_level").toInt().coerceIn(0, ActivityLevel.entries.size - 1)) }
+    var goalIdx by remember { mutableStateOf(tokens.long("energy_goal").toInt().coerceIn(0, EnergyGoal.entries.size - 1)) }
+    var result by remember { mutableStateOf<EnergyResult?>(null) }
+    var error by remember { mutableStateOf(false) }
     LaunchedEffect(body) {
         if (!weightTouched && weight.isBlank()) {
             body.firstOrNull { it.weightKg != null }?.let { weight = fmtKg(it.weightKg!!) }
         }
     }
-    var activityIdx by remember { mutableStateOf(tokens.long("activity_level").toInt().coerceIn(0, ActivityLevel.entries.size - 1)) }
-    var goalIdx by remember { mutableStateOf(tokens.long("energy_goal").toInt().coerceIn(0, EnergyGoal.entries.size - 1)) }
-    var result by remember { mutableStateOf<EnergyResult?>(null) }
-    var error by remember { mutableStateOf(false) }
+    // Any input change makes a previously calculated result stale; require a fresh calculation.
+    LaunchedEffect(sex, age, height, weight, activityIdx, goalIdx) {
+        result = null
+        error = false
+    }
 
     AppCard(stringResource(R.string.en_calc_title), Purple) {
         Text(stringResource(R.string.en_calc_sub), color = Muted, fontSize = 12.sp)

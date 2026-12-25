@@ -1,5 +1,24 @@
 # Changelog
 
+## Unreleased — update safety: older data survives app updates
+
+- **No destructive migration for v1:** removed `fallbackToDestructiveMigrationFrom(1)`. New `MIGRATION_1_2` rebuilds the five base tables (`daily`, `body`, `workout`, `food`, `chat`) from the earliest beta schema, copies every column that exists in the old table and fills missing columns/tables with safe defaults. All versions v1–v16 now migrate step by step; restoring/merging backups and "delete all data" remain explicit user actions.
+- **Tests:** new `MigrationV1Test` (2: full v1 base schema and older partial schema with missing columns/tables, data retention, defaults, AUTOINCREMENT continuation); Room validates the final v16 schema after the upgrade. **571 unit tests per variant (Debug + Release), 84 classes, 0 failures/errors/skipped**; both test tasks green. README, PROJECT_STATE and CHANGELOG updated.
+
+## Unreleased — QA polish round: full app test and bug fixes
+
+### UI, data and safety
+- **UI/input fixes:** stable dish-builder scaling base; pending-items dialog validation with disabled Confirm on invalid grams and resync; inline-coach local quick commands before AI; app-language voice input; stale 30/90-day report summaries ignored; health extras clear stale results; async barcode-scanner unbind with disposed guard and manual-field label; chat search cleared on picker changes; pending manual workout count ignores HC rows; localized meal-plan macro labels.
+- **Data/backup fixes:** failed SAF backup rename keeps the old backup (with `.old` rollback); meal-plan restore validates date/name; wipe clears the live-workout snapshot; bounded PDF text extraction; HC links clear only after successful HC delete; added fixed-id food add, dish snapshot restore and pending workout count in `Repo`; multi-serving leftovers scale to one portion; shopping merge adds compatible units (kg/g, l/ml, counts) and keeps incompatible units separate; cancellable recipe import updates existing My-foods entries; data-check issues refresh after food, weight, CSV/share, workout, plan and shortcut changes.
+
+### AI, undo and platform
+- **AI/undo fixes:** prompt caps (workouts 100, food rows 150, profile 1,500 chars; history 2,500 chars/message and document 12,000 chars); confirmation gates for shopping delete and fasting edits ending a running fast; negative nutrients clamped to zero; unique per-reply dish key; weight timestamp collision fix; dish snapshot in `food_deleted` undo; id precedence for recipes/shortcuts while keeping the shortcut phrase; `readData("all")` budgets all 25 sections fairly with newest rows and extra id/date/search filters; sodium/salt parsing in mg and g; confirmed pending items logged as `food_added` and undoable.
+- **Platform:** defensive multi-stream share handling, `ACTION_SEND_MULTIPLE`, tab/persona validation, `VIBRATE` and `@string/app_name`; Health Connect export availability check; HTTPS-only AI base URL and removal of the unusable Ollama HTTP preset; persistent reminder snoozes and cap counting only posted notifications; widget explicit intent and `dishId = 0` for usual-food copies; widget description and corrected EN/DE backup help texts.
+
+### Tests & docs
+- New `RegressionPolishTest` (11) and extended `MainViewModelPendingTest` (6 total). **569 unit tests per variant (Debug + Release), 83 classes, 0 failures/errors/skipped**; `:app:testDebugUnitTest`, `:app:testReleaseUnitTest`, `:app:assembleDebug`, `:app:assembleRelease` and `:app:assembleDebugAndroidTest` green; `StringParityTest` green. README, PROJECT_STATE and CHANGELOG updated.
+- **Not verifiable in the build VM:** Compose UI changes, widget/notification rendering, snooze alarms, SAF backup round-trip, real AI read-round/gates/provider behaviour, TalkBack and on-device flows (no emulator/device).
+
 ## Unreleased — AI round: full data access, complete context, estimation entry point
 
 ### AI read/write access & context

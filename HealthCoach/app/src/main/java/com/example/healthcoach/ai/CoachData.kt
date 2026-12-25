@@ -343,13 +343,25 @@ internal suspend fun Coach.readData(query: JsonObject, today: LocalDate): String
     val limit = (query.num("limit") ?: 200).coerceIn(1, 500)
     val fromS = from.toString()
     val toS = to.toString()
-    val parts = if (what == "all" || what == "everything") {
-        listOf("food", "workouts", "water", "body", "measurements", "daily", "meal_plan", "shopping", "fasting")
+    val allQuery = what == "all" || what == "everything"
+    val parts = if (allQuery) {
+        listOf(
+            "food", "workouts", "water", "body", "measurements", "daily", "meal_plan", "shopping", "fasting",
+            "reports", "custom", "templates", "routines", "recipes", "portions", "shortcuts", "flags", "focus",
+            "min_day", "dishes", "action_log", "data_check", "settings", "chats", "counts"
+        )
     } else listOf(what)
     val sb = StringBuilder("DATA ACCESS RESULT (read-only; source of truth for this reply):\n")
+    // For "all" every section gets a fair slice instead of letting the first section consume the whole budget.
+    val perSection = if (allQuery) (((READ_RESULT_BUDGET_CHARS - 120) / parts.size) - 32).coerceAtLeast(180) else 0
+    val sectionLimit = if (allQuery) minOf(limit, 20) else limit
     parts.forEach { part ->
         sb.append("\n== ${part.uppercase()} ==\n")
-        sb.append(renderReadSection(part, fromS, toS, search, limit, id))
+        val body = renderReadSection(part, fromS, toS, search, sectionLimit, id)
+        if (allQuery && body.length > perSection) {
+            val note = "\n[... shortened; request this section directly]\n"
+            sb.append(body.take((perSection - note.length).coerceAtLeast(40))).append(note)
+        } else sb.append(body)
     }
     val marker = "\n[RESULT SHORTENED — request a narrower date range or search]"
     val text = sb.toString()
@@ -363,9 +375,9 @@ private suspend fun Coach.renderReadSection(
 ): String {
     fun matchSearch(vararg fields: String): Boolean =
         search.isBlank() || fields.any { it.contains(search, ignoreCase = true) }
-    fun <T> limited(rows: List<T>, line: (T) -> String): String {
+    fun <T> limited(rows: List<T>, takeLatest: Boolean = false, line: (T) -> String): String {
         if (rows.isEmpty()) return "(no rows)\n"
-        val shown = if (rows.size > limit) rows.take(limit) else rows
+        val shown = if (rows.size > limit) (if (takeLatest) rows.takeLast(limit) else rows.take(limit)) else rows
         val body = shown.joinToString("\n") { line(it) }
         return body + if (rows.size > limit) "\n(Showing $limit of ${rows.size} rows — narrow from/to, add search, or increase limit up to 500.)\n" else "\n"
     }
@@ -377,7 +389,7 @@ private suspend fun Coach.renderReadSection(
                     .filter { it.date in fromS..toS && matchSearch(it.text, it.meal) }
                     .sortedWith(compareBy<Food> { it.date }.thenBy { it.id })
             }
-            limited(rows) { CoachData.foodLine(it, dishes) }
+            limited(rows, takeLatest = true) { CoachData.foodLine(it, dishes) }
         }
         "workouts" -> {
             val sets = runCatching { dao.allSets().groupBy { it.workoutId } }.getOrDefault(emptyMap())
@@ -386,7 +398,7 @@ private suspend fun Coach.renderReadSection(
                     .filter { it.date in fromS..toS && matchSearch(it.name, it.type, it.description) }
                     .sortedWith(compareBy<Workout> { it.date }.thenBy { it.startTs })
             }
-            limited(rows) { CoachData.workoutLine(it, sets[it.id].orEmpty(), detail = true) }
+            limited(rows, takeLatest = true) { CoachData.workoutLine(it, sets[it.id].orEmpty(), detail = true) }
         }
         "water" -> {
             val rows = if (id > 0) listOfNotNull(dao.waterById(id)) else {
@@ -395,7 +407,7 @@ private suspend fun Coach.renderReadSection(
                     .sortedWith(compareBy<WaterEntry> { it.date }.thenBy { it.ts })
             }
             val total = rows.sumOf { it.amountMl }
-            "Total ${total} ml over ${rows.size} entries\n" + limited(rows) { CoachData.waterLine(it) }
+            "Total ${total} ml over ${rows.size} entries\n" + limited(rows, takeLatest = true) { CoachData.waterLine(it) }
         }
         "body", "weight" -> {
             val rows = if (id > 0) listOfNotNull(dao.bodyAt(id)) else {
@@ -403,7 +415,7 @@ private suspend fun Coach.renderReadSection(
                     .filter { CoachData.localDate(it.ts) in fromS..toS && matchSearch(it.source) }
                     .sortedBy { it.ts }
             }
-            limited(rows) { CoachData.bodyLine(it) }
+            limited(rows, takeLatest = true) { CoachData.bodyLine(it) }
         }
         "measurements" -> {
             val rows = if (id > 0) runCatching { dao.allMeasurements().filter { it.id == id } }.getOrDefault(emptyList()) else {
@@ -411,12 +423,12 @@ private suspend fun Coach.renderReadSection(
                     .filter { it.date in fromS..toS }
                     .sortedWith(compareBy<Measurement> { it.date }.thenBy { it.id })
             }
-            limited(rows) { CoachData.measurementLine(it) }
+            limited(rows, takeLatest = true) { CoachData.measurementLine(it) }
         }
         "daily" -> {
             val rows = runCatching { dao.dailySince("0000-01-01") }.getOrDefault(emptyList())
                 .filter { it.date in fromS..toS }.sortedBy { it.date }
-            limited(rows) { d ->
+            limited(rows, takeLatest = true) { d ->
                 "${d.date}: sleep ${CoachData.hm(d.sleepMin)} (deep ${d.deepMin}m, REM ${d.remMin}m, light ${d.lightMin}m, awake ${d.awakeMin}m), " +
                     "steps ${d.steps}, kcal burned ${d.kcalBurned.roundToInt()}, HR avg ${d.avgHr} min ${d.minHr} max ${d.maxHr}" +
                     (if (d.hrvMs > 0) ", HRV ${d.hrvMs} ms" else "") +
@@ -427,13 +439,13 @@ private suspend fun Coach.renderReadSection(
         }
         "meal_plan", "plan" -> {
             val rows = runCatching { dao.allPlan() }.getOrDefault(emptyList())
-                .filter { it.date in fromS..toS && matchSearch(it.name, it.meal, it.recipe, it.ingredients) }
+                .filter { (id <= 0 || it.id == id) && it.date in fromS..toS && matchSearch(it.name, it.meal, it.recipe, it.ingredients) }
                 .sortedWith(compareBy<PlanEntry> { it.date }.thenBy { it.id })
-            limited(rows) { CoachData.planLine(it) }
+            limited(rows, takeLatest = true) { CoachData.planLine(it) }
         }
         "shopping" -> {
             val rows = runCatching { dao.allShopping() }.getOrDefault(emptyList())
-                .filter { matchSearch(it.name, it.amount) }
+                .filter { (id <= 0 || it.id == id) && matchSearch(it.name, it.amount) }
             limited(rows) { CoachData.shoppingLine(it) }
         }
         "fasting", "fasts" -> {
@@ -442,7 +454,7 @@ private suspend fun Coach.renderReadSection(
                     .filter { CoachData.localDate(it.startTs) in fromS..toS }
                     .sortedBy { it.startTs }
             }
-            limited(rows) { f ->
+            limited(rows, takeLatest = true) { f ->
                 val end = f.endTs?.let { CoachData.localDateTime(it) } ?: "running"
                 val mins = ((f.endTs ?: System.currentTimeMillis()) - f.startTs).coerceAtLeast(0) / 60_000
                 "#${f.id} ${CoachData.localDateTime(f.startTs)} -> $end ($mins min, goal ${f.goalMin} min)"
@@ -451,21 +463,25 @@ private suspend fun Coach.renderReadSection(
         "reports" -> {
             val rows = if (id > 0) runCatching { dao.allReports().filter { it.id == id } }.getOrDefault(emptyList()) else {
                 runCatching { dao.allReports() }.getOrDefault(emptyList())
-                    .filter { it.kind.contains(search, true) || it.weekStart.contains(search, true) || it.text.contains(search, true) }
+                    .filter { (it.weekStart in fromS..toS || CoachData.localDate(it.createdTs) in fromS..toS) &&
+                        (it.kind.contains(search, true) || it.weekStart.contains(search, true) || it.text.contains(search, true)) }
                     .sortedByDescending { it.createdTs }
             }
             limited(rows) { CoachData.reportLine(it, full = id > 0) }
         }
         "custom", "favorites" -> {
-            val rows = runCatching { dao.allCustom() }.getOrDefault(emptyList()).filter { matchSearch(it.name) }.sortedBy { it.name.lowercase() }
+            val rows = runCatching { dao.allCustom() }.getOrDefault(emptyList())
+                .filter { (id <= 0 || it.id == id) && matchSearch(it.name) }.sortedBy { it.name.lowercase() }
             limited(rows) { CoachData.customLine(it) }
         }
         "templates" -> {
-            val rows = runCatching { dao.allTemplates() }.getOrDefault(emptyList()).filter { matchSearch(it.name, it.meal, it.items) }
+            val rows = runCatching { dao.allTemplates() }.getOrDefault(emptyList())
+                .filter { (id <= 0 || it.id == id) && matchSearch(it.name, it.meal, it.items) }
             limited(rows) { "#${it.id} ${it.name} (${it.meal}): ${CoachData.templateItems(it)}" }
         }
         "routines" -> {
-            val rows = runCatching { dao.allRoutines() }.getOrDefault(emptyList()).filter { matchSearch(it.name, it.items) }
+            val rows = runCatching { dao.allRoutines() }.getOrDefault(emptyList())
+                .filter { (id <= 0 || it.id == id) && matchSearch(it.name, it.items) }
             limited(rows) { "#${it.id} ${it.name}: ${it.items.replace("\n", "; ").take(1000)}" }
         }
         "recipes" -> {
@@ -475,30 +491,39 @@ private suspend fun Coach.renderReadSection(
             limited(rows) { (n, r, _) -> CoachData.recipeLine(r, (n - 1).toInt()) }
         }
         "portions" -> {
-            val rows = runCatching { dao.allPortions() }.getOrDefault(emptyList()).filter { matchSearch(it.foodKey, it.label) }
+            val rows = runCatching { dao.allPortions() }.getOrDefault(emptyList())
+                .filter { (id <= 0 || it.id == id) && matchSearch(it.foodKey, it.label) }
             limited(rows) { "#${it.id} ${it.foodKey}: ${it.label} = ${it.grams} g" }
         }
         "shortcuts" -> {
-            val rows = runCatching { FoodShortcuts.load(tokens) }.getOrDefault(emptyList()).filter { matchSearch(it.phrase, it.name) }
+            val rows = runCatching { FoodShortcuts.load(tokens) }.getOrDefault(emptyList())
+                .filter { (id <= 0 || it.id == id) && matchSearch(it.phrase, it.name) }
             limited(rows) { CoachData.shortcutLine(it) }
         }
         "flags" -> {
-            val rows = runCatching { TrainingFlags.load(tokens) }.getOrDefault(emptyList()).filter { matchSearch(it.exercise, it.kind, it.note) }
+            val rows = runCatching { TrainingFlags.load(tokens) }.getOrDefault(emptyList())
+                .filter { (id <= 0 || it.id == id.toString()) && matchSearch(it.exercise, it.kind, it.note) }
             limited(rows) { CoachData.flagLine(it) }
         }
         "focus" -> "current: ${CoachData.focusText(WeeklyFocusStore.loadCurrent(tokens))}\nprevious: ${CoachData.focusText(WeeklyFocusStore.loadPrevious(tokens))}\n"
         "min_day" -> MinimumDayStore.load(tokens).let { if (it.isEmpty()) "off\n" else it.joinToString(", ") { a -> a.name } + "\n" }
         "dishes" -> {
-            val dishes = runCatching { dao.allDishes() }.getOrDefault(emptyList()).filter { it.date in fromS..toS && matchSearch(it.name) }
-            val rows = dishes.take(limit).map { d ->
+            val dishes = runCatching { dao.allDishes() }.getOrDefault(emptyList())
+                .filter { (id <= 0 || it.id == id) && it.date in fromS..toS && matchSearch(it.name) }
+                .sortedWith(compareBy<Dish> { it.date }.thenBy { it.id })
+            val shown = if (dishes.size > limit) dishes.takeLast(limit) else dishes
+            val rows = shown.map { d ->
                 val items = runCatching { dao.foodsOfDish(d.id) }.getOrDefault(emptyList())
                 "#${d.id} ${d.date} ${d.meal}: ${d.name} (${d.grams} g)${if (d.recipe.isNotBlank()) " recipe=${d.recipe}" else ""}\n  " +
                     items.joinToString("; ") { CoachData.foodLine(it) }
             }
-            if (rows.isEmpty()) "(no rows)\n" else rows.joinToString("\n") + "\n"
+            if (rows.isEmpty()) "(no rows)\n" else rows.joinToString("\n") +
+                (if (dishes.size > limit) "\n(Showing $limit of ${dishes.size} rows — narrow from/to, add search, or increase limit up to 500.)\n" else "\n")
         }
         "action_log" -> {
-            val rows = runCatching { ActionLog.list(tokens) }.getOrDefault(emptyList()).sortedByDescending { it.ts }
+            val rows = runCatching { ActionLog.list(tokens) }.getOrDefault(emptyList())
+                .filter { CoachData.localDate(it.ts) in fromS..toS && matchSearch(it.summary, it.kind) }
+                .sortedByDescending { it.ts }
             limited(rows) { r -> "${CoachData.localDateTime(r.ts)} [${r.kind}] ${r.summary}${if (r.undoable) " [undoable]" else ""}" }
         }
         "data_check" -> {

@@ -13,19 +13,6 @@ fun MainViewModel.closePlan() { planOpen.value = false }
 fun MainViewModel.shiftPlanWeek(delta: Int) { planWeekStart.value = planWeekStart.value.plusWeeks(delta.toLong()) }
 fun MainViewModel.planWeekToday() { planWeekStart.value = weekStart(LocalDate.now()) }
 
-private fun MainViewModel.mergeAmount(a: String, b: String): String? {
-    val re = Regex("""^(\d+(?:[.,]\d+)?)\s*([A-Za-zÄÖÜäöüß.]*)$""")
-    val ma = re.matchEntire(a.trim()) ?: return null
-    val mb = re.matchEntire(b.trim()) ?: return null
-    if (ma.groupValues[2].lowercase() != mb.groupValues[2].lowercase()) return null
-    val va = ma.groupValues[1].replace(',', '.').toDoubleOrNull() ?: return null
-    val vb = mb.groupValues[1].replace(',', '.').toDoubleOrNull() ?: return null
-    val sum = va + vb
-    val num = if (sum % 1.0 == 0.0) sum.toLong().toString()
-    else String.format(java.util.Locale.US, "%.1f", sum).trimEnd('0').trimEnd('.')
-    return listOf(num, ma.groupValues[2]).filter { it.isNotBlank() }.joinToString(" ")
-}
-
 private suspend fun MainViewModel.addShoppingFromRecipe(text: String) {
     val parsed = parseRecipeIngredients(text)
     if (parsed.isEmpty()) return
@@ -35,15 +22,24 @@ private suspend fun MainViewModel.addShoppingFromRecipe(text: String) {
         val key = ing.name.lowercase()
         val existing = open.firstOrNull { it.name.lowercase() == key }
         if (existing == null) {
-            dao.addShopping(ShoppingItem(name = ing.name, amount = ing.amount, createdTs = now, fromPlan = true))
-            open += ShoppingItem(id = -1, name = ing.name, amount = ing.amount, createdTs = now, fromPlan = true)
+            val item = ShoppingItem(name = ing.name, amount = ing.amount, createdTs = now, fromPlan = true)
+            val id = dao.addShopping(item)
+            open += item.copy(id = id)
         } else if (existing.id > 0 && ing.amount.isNotBlank()) {
-            // Same ingredient and same unit twice (e.g. two recipes with tomatoes): add the amounts together.
-            val merged = mergeAmount(existing.amount, ing.amount)
-            if (merged != null && merged != existing.amount) {
-                dao.upsertShopping(existing.copy(amount = merged))
-                val idx = open.indexOf(existing)
-                if (idx >= 0) open[idx] = existing.copy(amount = merged)
+            // Same ingredient with compatible units (e.g. 1 kg + 500 g) is merged into one open line.
+            val merged = mergeShoppingAmount(existing.amount, ing.amount)
+                ?: if (existing.amount.isBlank()) ing.amount else null
+            if (merged != null) {
+                if (merged != existing.amount) {
+                    dao.upsertShopping(existing.copy(amount = merged))
+                    val idx = open.indexOf(existing)
+                    if (idx >= 0) open[idx] = existing.copy(amount = merged)
+                }
+            } else {
+                // Incompatible units: keep both lines so no needed amount is dropped.
+                val item = ShoppingItem(name = ing.name, amount = ing.amount, createdTs = now, fromPlan = true)
+                val id = dao.addShopping(item)
+                open += item.copy(id = id)
             }
         }
     }
@@ -118,6 +114,7 @@ fun MainViewModel.planEntryEaten(p: PlanEntry) = viewModelScope.launch {
         )
     )
     dao.deletePlan(p.id)
+    refreshDataIssues()
     messages.tryEmit(ctx.getString(R.string.plan_marked_eaten, p.name))
 }
 

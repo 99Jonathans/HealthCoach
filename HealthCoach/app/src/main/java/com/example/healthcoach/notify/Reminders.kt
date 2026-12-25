@@ -121,6 +121,8 @@ object Reminders {
 
     private fun regularCode(slot: String) = 1000 + Math.floorMod(slot.hashCode(), 40000)
     private fun snoozeCode(slot: String) = regularCode(slot) + 40000
+    /** Device-local deadline of a pending snooze (not exported in backups). */
+    private fun snoozeKey(slot: String) = "rem_snooze_until_$slot"
 
     private fun alarmIntent(ctx: Context, kind: String, slot: String, snooze: Boolean): Intent =
         Intent(ctx, ReminderAlarmReceiver::class.java).setAction(ACTION_ALARM)
@@ -155,11 +157,22 @@ object Reminders {
             cancelAlarm(ctx, snoozeCode(slot), alarmIntent(ctx, kind, slot, true))
         }
         var any = false
+        val now = System.currentTimeMillis()
         SLOTS.forEach { slot ->
             val kind = SLOT_KINDS[slot] ?: return@forEach
-            if (!isEnabled(t, slot)) return@forEach
+            if (!isEnabled(t, slot)) {
+                if (t.long(snoozeKey(slot)) != 0L) t.remove(snoozeKey(slot))
+                return@forEach
+            }
             any = true
             schedule(ctx, slot, kind, nextDelay(t, slot))
+            // Restore a pending snooze after reboot/app restart instead of silently dropping it.
+            val until = t.long(snoozeKey(slot))
+            if (until > now) {
+                setAlarm(ctx, snoozeCode(slot), until, alarmIntent(ctx, kind, slot, true))
+            } else if (until > 0L) {
+                t.remove(snoozeKey(slot))
+            }
         }
         ReminderHealth.sync(ctx, any)
     }
@@ -173,17 +186,21 @@ object Reminders {
     /** Schedules a one-off snooze notification [delayMs] from now without touching the regular occurrence. */
     fun snooze(ctx: Context, slot: String, kind: String, delayMs: Long) {
         cancelAlarm(ctx, snoozeCode(slot), alarmIntent(ctx, kind, slot, true))
-        setAlarm(ctx, snoozeCode(slot), System.currentTimeMillis() + delayMs, alarmIntent(ctx, kind, slot, true))
+        val at = System.currentTimeMillis() + delayMs
+        Tokens(ctx).put(snoozeKey(slot), at)
+        setAlarm(ctx, snoozeCode(slot), at, alarmIntent(ctx, kind, slot, true))
     }
 
     /** Removes the snoozed alarm of [slot] (e.g. when the user logs the snack). */
     fun cancelSnooze(ctx: Context, slot: String, kind: String) {
         cancelAlarm(ctx, snoozeCode(slot), alarmIntent(ctx, kind, slot, true))
+        Tokens(ctx).remove(snoozeKey(slot))
     }
 
     /** Pushes the regular alarm of [slot] to tomorrow (same time, water: window start) and drops a pending snooze. */
     fun skipToday(ctx: Context, slot: String, kind: String, t: Tokens = Tokens(ctx)) {
         cancelAlarm(ctx, snoozeCode(slot), alarmIntent(ctx, kind, slot, true))
+        t.remove(snoozeKey(slot))
         val minutes = when (kind) {
             "water" -> t.intOr("rem_ws", 540)
             "evening" -> t.intOr("rem_et", 1230)
@@ -279,24 +296,25 @@ object Reminders {
         Build.VERSION.SDK_INT < 33 ||
             ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
 
-    fun show(ctx: Context, id: Int, title: String, text: String, tab: Int = 1, kind: String = "", slot: String = "") {
-        if (!canNotify(ctx)) return
+    /** Posts a reminder notification. Returns true only when it was actually delivered. */
+    fun show(ctx: Context, id: Int, title: String, text: String, tab: Int = 1, kind: String = "", slot: String = ""): Boolean {
+        if (!canNotify(ctx)) return false
         ensureChannel(ctx)
-        val nm = ctx.getSystemService(NotificationManager::class.java)
+        val nm = ctx.getSystemService(NotificationManager::class.java) ?: return false
         val b = NotificationCompat.Builder(ctx, CH).setSmallIcon(R.drawable.ic_tile_water)
             .setContentTitle(title).setContentText(text).setContentIntent(openIntent(ctx, tab)).setAutoCancel(true)
         if (kind.isNotEmpty() && slot.isNotEmpty()) {
             b.addAction(0, ctx.getString(R.string.notify_snooze_10), actionIntent(ctx, ACTION_SNOOZE, actionCode(ACTION_SNOOZE, slot), kind, slot))
             b.addAction(0, ctx.getString(R.string.notify_skip_today), actionIntent(ctx, ACTION_SKIP_TODAY, actionCode(ACTION_SKIP_TODAY, slot), kind, slot))
         }
-        nm?.notify(id, b.build())
+        return runCatching { nm.notify(id, b.build()); true }.getOrDefault(false)
     }
 
     /** Evening check notification with real actions: log the suggested snack in one tap, snooze 30 minutes, or skip today. */
-    fun showEvening(ctx: Context, title: String, text: String, ideaLabel: String?) {
-        if (!canNotify(ctx)) return
+    fun showEvening(ctx: Context, title: String, text: String, ideaLabel: String?): Boolean {
+        if (!canNotify(ctx)) return false
         ensureChannel(ctx)
-        val nm = ctx.getSystemService(NotificationManager::class.java)
+        val nm = ctx.getSystemService(NotificationManager::class.java) ?: return false
         val b = NotificationCompat.Builder(ctx, CH).setSmallIcon(R.drawable.ic_tile_water)
             .setContentTitle(title).setContentText(text).setContentIntent(openIntent(ctx, 1)).setAutoCancel(true)
             .addAction(0, ctx.getString(R.string.notify_evening_snooze), actionIntent(ctx, ACTION_SNOOZE_EVENING, 102))
@@ -308,7 +326,7 @@ object Reminders {
             val label = ctx.getString(R.string.notify_evening_log, ideaLabel)
             b.addAction(0, label, actionIntent(ctx, ACTION_LOG_SNACK, 101))
         }
-        nm?.notify(EVENING_ID, b.build())
+        return runCatching { nm.notify(EVENING_ID, b.build()); true }.getOrDefault(false)
     }
 
     /**
@@ -320,6 +338,7 @@ object Reminders {
         val t = Tokens(c)
         val k = SLOT_KINDS[slot] ?: return
         if (!isEnabled(t, slot)) return
+        if (snooze) t.remove(snoozeKey(slot))
         // Self-healing: arm the next regular occurrence BEFORE the notification work. An error while reading
         // data or showing the notification can then never stop the reminder chain until the app is opened.
         // Pause, quiet hours and the daily cap only suppress the notification, never the alarm chain.
@@ -330,8 +349,7 @@ object Reminders {
             var shown = false
             when (k) {
                 "meal" -> {
-                    show(c, notificationId(k, slot), c.getString(R.string.notify_meal_title), c.getString(R.string.notify_meal_text), 1, k, slot)
-                    shown = true
+                    shown = show(c, notificationId(k, slot), c.getString(R.string.notify_meal_title), c.getString(R.string.notify_meal_text), 1, k, slot)
                 }
                 "water" -> {
                     val clock = LocalTime.now()
@@ -340,8 +358,7 @@ object Reminders {
                     val ml = AppDb.get(c).dao().waterTotalNow(LocalDate.now().toString())
                     val goal = waterGoalMl(c)
                     if (inWindow && ml < goal) {
-                        show(c, 77, c.getString(R.string.notify_water_title), c.getString(R.string.notify_water_text, ml, goal), 1, k, slot)
-                        shown = true
+                        shown = show(c, 77, c.getString(R.string.notify_water_title), c.getString(R.string.notify_water_text, ml, goal), 1, k, slot)
                     }
                 }
                 "evening" -> {
@@ -364,26 +381,23 @@ object Reminders {
                             else c.getString(R.string.notify_evening_no_idea, remKcal, remProtein)
                         } else c.getString(R.string.notify_evening_over, -remKcal)
                     } else c.getString(R.string.notify_evening_no_target, kcal, protein)
-                    showEvening(c, c.getString(R.string.notify_evening_title), text, ideaLabel)
-                    shown = true
+                    shown = showEvening(c, c.getString(R.string.notify_evening_title), text, ideaLabel)
                 }
                 "planned" -> {
                     val today = LocalDate.now().toString()
                     val planned = AppDb.get(c).dao().foodOnList(today).filter { it.planned }
                     if (planned.isNotEmpty()) {
-                        show(
+                        shown = show(
                             c, 79, c.getString(R.string.notify_planned_title),
                             c.getString(R.string.notify_planned_text, "%,d".format(planned.sumOf { it.kcal }), planned.size), 1, k, slot
                         )
-                        shown = true
                     }
                 }
                 "workout" -> {
                     val mask = if (!t.has("rem_wd")) 0x1F else t.long("rem_wd").toInt()
                     val bit = weekdayBit(LocalDate.now().dayOfWeek.value)
                     if (mask and bit != 0) {
-                        show(c, 80, c.getString(R.string.notify_workout_title), c.getString(R.string.notify_workout_text), 2, k, slot)
-                        shown = true
+                        shown = show(c, 80, c.getString(R.string.notify_workout_title), c.getString(R.string.notify_workout_text), 2, k, slot)
                     }
                 }
             }

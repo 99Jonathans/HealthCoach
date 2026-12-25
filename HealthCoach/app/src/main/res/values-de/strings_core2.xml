@@ -25,7 +25,7 @@
     <string name="set_ai_preset_local">Ollama (lokal)</string>
     <string name="set_ai_show_key">Key anzeigen</string>
     <string name="set_ai_hide_key">Key verbergen</string>
-    <string name="set_ai_bad_url">Gib eine gültige URL ein, die mit https:// oder http:// beginnt</string>
+    <string name="set_ai_bad_url">Gib eine gültige URL ein, die mit https:// beginnt</string>
     <string name="set_ai_cleartext_hint">Android blockiert unverschlüsselte http://-Verbindungen in dieser App. Nutze eine https://-Adresse.</string>
     <string name="set_ai_test_draft_hint">Der Test nutzt die Werte aus den Feldern; Speichern legt sie fest.</string>
     <string name="set_ai_reset_confirm_title">KI-Einstellungen zurücksetzen?</string>
@@ -39,7 +39,7 @@
     <string name="set_help_ai_title">KI-Coach</string>
     <string name="set_help_ai_text">Jeder Tab hat einen eigenen Coach. Die KI braucht Internet und einen Key unter KI-Verbindung. Sie kann Essen, Wasser, Gewicht und Training loggen, aber nie aus Berichten.</string>
     <string name="set_help_backup_title">Backup</string>
-    <string name="set_help_backup_text">Erstelle oft ein Backup. .hcb-Archive und das tägliche Auto-Backup enthalten Chat-Fotos; ein Backup-Passwort verschlüsselt alles. Ohne gewählten Ordner liegen Backups in Android/data/com.example.healthcoach/files/backups.</string>
+    <string name="set_help_backup_text">Erstelle oft ein Backup. Ein gewählter Backup-Ordner erhält .hcb-Archive mit Chat-Fotos (manuell und täglich automatisch). Ohne Ordner bleiben automatische Backups als verschlüsseltes JSON ohne Fotos im privaten App-Speicher; die neuesten 1–30 werden behalten (Standard 7). Ein Backup-Passwort verschlüsselt alles.</string>
     <string name="set_help_health_title">Health Connect</string>
     <string name="set_help_health_text">Verbinde Health Connect in den Einstellungen, um Schlaf, Schritte, Puls, Training, Gewicht und Körperfett zu holen. Essen und Wasser können zurückgeschrieben werden.</string>
     <string name="set_help_privacy_title">Datenschutz</string>
@@ -50,7 +50,7 @@
 
     <!-- Backup, Auto-Backup und Löschen -->
     <string name="set_auto_backup">Tägliches Auto-Backup</string>
-    <string name="set_auto_backup_note">Speichert jeden Tag ein JSON-Backup in Android/data/com.example.healthcoach/files/backups und behält die neuesten 7 Dateien.</string>
+    <string name="set_auto_backup_note">Speichert jeden Tag ein verschlüsseltes JSON-Backup im privaten App-Speicher und behält die neuesten Dateien laut Einstellung (1–30, Standard 7). Chat-Fotos sind nur in .hcb-Archiven in einem gewählten Backup-Ordner enthalten.</string>
     <string name="set_auto_backup_now">Jetzt sichern</string>
     <string name="set_auto_backup_last">Letztes Auto-Backup: %1$s</string>
     <string name="set_auto_backup_never">Noch kein Auto-Backup</string>

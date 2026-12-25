@@ -40,23 +40,32 @@ fun MainViewModel.addFood(
             planned = planned
         )
     )
+    refreshDataIssues()
 }
 
 fun MainViewModel.quickAdd(f: Food) = addFood(
     f.text, f.kcal, f.protein, f.carbs, f.fat, suggestedMeal(),
     fiber = f.fiber, sugar = f.sugar, sodium = f.sodium, grams = f.grams
 )
-fun MainViewModel.updateFood(f: Food) = viewModelScope.launch { Repo.updateFood(ctx, f) }
+fun MainViewModel.updateFood(f: Food) = viewModelScope.launch {
+    Repo.updateFood(ctx, f)
+    refreshDataIssues()
+}
 /** Marks a planned entry as eaten (planned=false) or back to planned. */
 fun MainViewModel.setFoodPlanned(f: Food, planned: Boolean) = viewModelScope.launch {
     Repo.updateFood(ctx, f.copy(planned = planned))
+    refreshDataIssues()
     messages.tryEmit(ctx.getString(if (planned) R.string.data_food_marked_planned else R.string.data_food_marked_eaten, f.text))
 }
-fun MainViewModel.deleteFood(f: Food) = viewModelScope.launch { Repo.deleteFood(ctx, f) }
+fun MainViewModel.deleteFood(f: Food) = viewModelScope.launch {
+    Repo.deleteFood(ctx, f)
+    refreshDataIssues()
+}
 fun MainViewModel.restoreFood(f: Food) = viewModelScope.launch {
     // An ingredient whose dish no longer exists becomes a normal standalone entry.
     val dishOk = f.dishId <= 0L || dao.dishById(f.dishId) != null
     Repo.addFood(ctx, f.copy(id = 0, hcId = null, dishId = if (dishOk) f.dishId else 0L))
+    refreshDataIssues()
 }
 
 /** Copies food rows (and their dishes) to [date], optionally into another meal; returns the number of copied rows. */
@@ -84,6 +93,7 @@ private suspend fun MainViewModel.copyEntries(entries: List<Food>, date: LocalDa
             f.copy(id = 0, date = date.toString(), meal = targetMeal, planned = planned ?: f.planned, dishId = dishId, hcId = null)
         )
     }
+    refreshDataIssues()
     return entries.size
 }
 
@@ -310,39 +320,55 @@ fun MainViewModel.savePortion(name: String, label: String, grams: Int) = viewMod
 fun MainViewModel.deletePortion(p: Portion) = viewModelScope.launch { dao.deletePortion(p.id) }
 
 // recipe from link or text -> AI
-fun MainViewModel.importRecipe(input: String) = viewModelScope.launch {
-    if (recipeLoading.value) return@launch
+fun MainViewModel.importRecipe(input: String) {
+    if (recipeLoading.value) return
+    recipeImportJob?.cancel()
+    val gen = ++recipeImportGen
     recipeError.value = null; recipeDraft.value = null; recipeInput.value = null
     val src = input.trim()
     if (RecipeWeb.isUrl(src)) {
-        if (!Net.isOnline(ctx)) { recipeError.value = ctx.getString(R.string.data_recipe_offline); return@launch }
+        if (!Net.isOnline(ctx)) { recipeError.value = ctx.getString(R.string.data_recipe_offline); return }
     } else if (src.length < 20) {
-        recipeError.value = ctx.getString(R.string.data_recipe_too_short); return@launch
+        recipeError.value = ctx.getString(R.string.data_recipe_too_short); return
     }
     recipeLoading.value = true
-    try {
-        val text = if (RecipeWeb.isUrl(src)) {
-            try {
-                withContext(Dispatchers.IO) { RecipeWeb.fetchText(src) }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                // Page fetch problems (blocked, 404, no recipe text) get a clear, localized message.
-                recipeError.value = ctx.getString(R.string.data_recipe_fetch_failed)
-                return@launch
+    recipeImportJob = viewModelScope.launch {
+        try {
+            val text = if (RecipeWeb.isUrl(src)) {
+                try {
+                    withContext(Dispatchers.IO) { RecipeWeb.fetchText(src) }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    // Page fetch problems (blocked, 404, no recipe text) get a clear, localized message.
+                    if (gen == recipeImportGen) recipeError.value = ctx.getString(R.string.data_recipe_fetch_failed)
+                    return@launch
+                }
+            } else src
+            if (gen != recipeImportGen) return@launch
+            val draft = coach.recipeFromText(text)
+            if (gen != recipeImportGen) return@launch
+            recipeDraft.value = draft
+            recipeInput.value = text
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (gen == recipeImportGen) recipeError.value = coach.friendly(e)
+        } finally {
+            if (gen == recipeImportGen) {
+                recipeLoading.value = false
+                recipeImportJob = null
             }
-        } else src
-        recipeDraft.value = coach.recipeFromText(text)
-        recipeInput.value = text
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: Exception) {
-        recipeError.value = coach.friendly(e)
-    } finally {
-        recipeLoading.value = false
+        }
     }
 }
-fun MainViewModel.clearRecipeDraft() { recipeDraft.value = null; recipeError.value = null; recipeInput.value = null }
+fun MainViewModel.clearRecipeDraft() {
+    recipeImportGen++
+    recipeImportJob?.cancel()
+    recipeImportJob = null
+    recipeLoading.value = false
+    recipeDraft.value = null; recipeError.value = null; recipeInput.value = null
+}
 fun MainViewModel.saveRecipeDraft(d: RecipeDraft) = viewModelScope.launch {
     saveRecipeFull(d.name, d.servings, d.kcal, d.protein, d.carbs, d.fat, d.fiber, input = recipeInput.value)
     recipeDraft.value = null; recipeInput.value = null
@@ -354,8 +380,13 @@ fun MainViewModel.saveRecipeFull(
 ) = viewModelScope.launch {
     if (name.isBlank()) return@launch
     // Overwriting a recipe with the same name updates the entry instead of adding a duplicate to My foods.
-    if (dao.customFoodsNow().none { it.name.equals(name, ignoreCase = true) }) {
+    val existingCustom = dao.customFoodsNow().firstOrNull { it.name.equals(name, ignoreCase = true) }
+    if (existingCustom == null) {
         dao.addCustom(CustomFood(name = name, kcal = kcal, protein = protein, carbs = carbs, fat = fat, fiber = fiber))
+    } else {
+        dao.restoreCustom(
+            listOf(existingCustom.copy(name = name, kcal = kcal, protein = protein, carbs = carbs, fat = fat, fiber = fiber))
+        )
     }
     val list = recipes.value.filterNot { it.name.equals(name, ignoreCase = true) } + SavedRecipe(
         name = name, servings = servings.coerceIn(1, 50), kcal = kcal, protein = protein, carbs = carbs,
@@ -411,6 +442,7 @@ fun MainViewModel.saveDish(name: String, meal: String, planned: Boolean, ingredi
     items.forEach { g ->
         Repo.addFood(ctx, g.copy(id = 0, date = date, meal = m, planned = planned, dishId = dishId, hcId = null))
     }
+    refreshDataIssues()
     messages.tryEmit(ctx.resources.getQuantityString(R.plurals.dish_saved, items.size, dishName, items.size))
 }
 
@@ -433,6 +465,7 @@ fun MainViewModel.updateDish(dish: Dish, name: String, meal: String, planned: Bo
     }
     val keep = items.map { it.id }.filter { it > 0 }.toSet()
     old.values.filter { it.id !in keep }.forEach { Repo.deleteFood(ctx, it) }
+    refreshDataIssues()
     messages.tryEmit(ctx.getString(R.string.dish_updated, dishName))
 }
 
@@ -440,11 +473,13 @@ fun MainViewModel.deleteDish(dish: Dish) = viewModelScope.launch {
     val items = dao.foodsOfDish(dish.id)
     items.forEach { Repo.deleteFood(ctx, it) }
     dao.deleteDish(dish.id)
+    refreshDataIssues()
     messages.tryEmit(ctx.getString(R.string.dish_deleted, dish.name))
 }
 
 fun MainViewModel.setDishPlanned(dish: Dish, planned: Boolean) = viewModelScope.launch {
     dao.foodsOfDish(dish.id).forEach { Repo.updateFood(ctx, it.copy(planned = planned)) }
+    refreshDataIssues()
     messages.tryEmit(ctx.getString(if (planned) R.string.dish_marked_planned else R.string.dish_marked_eaten, dish.name))
 }
 

@@ -2,6 +2,24 @@ package com.example.healthcoach.data
 
 import java.time.LocalDate
 import java.util.Locale
+import kotlin.math.roundToInt
+
+/**
+ * Reduces a multi-serving plan entry to one portion (e.g. x2 values -> one serving). Entries with
+ * half or one portion stay as they are, so batch cooking a normal entry keeps its portion size.
+ */
+internal fun onePortion(entry: PlanEntry): PlanEntry {
+    val raw = entry.servingsX100
+    if (raw <= 0) return entry.copy(servingsX100 = 100)
+    if (raw <= 100) return entry
+    val servings = raw
+    val r = 100.0 / servings
+    fun s(v: Int) = (v * r).roundToInt()
+    return entry.copy(
+        servingsX100 = 100, kcal = s(entry.kcal), protein = s(entry.protein), carbs = s(entry.carbs),
+        fat = s(entry.fat), fiber = s(entry.fiber), grams = s(entry.grams)
+    )
+}
 
 /**
  * Splits a batch-cooked planned meal into planned leftovers on the following days.
@@ -19,8 +37,9 @@ fun leftoverEntries(
     val base = runCatching { LocalDate.parse(entry.date) }.getOrNull() ?: return emptyList()
     val offset = startOffset.coerceAtLeast(1)
     val label = leftoverLabel.trim()
+    val one = onePortion(entry)
     return (0 until count - 1).map { i ->
-        entry.copy(
+        one.copy(
             id = 0,
             date = base.plusDays((offset + i).toLong()).toString(),
             name = "$label ${i + 2}/$count: ${entry.name}".trim(),
@@ -68,6 +87,14 @@ private fun formatQty(value: Double, unitText: String): String {
     val number = if (kotlin.math.abs(rounded - rounded.toLong().toDouble()) < 1e-9) rounded.toLong().toString()
     else String.format(Locale.US, "%.2f", rounded).trimEnd('0').trimEnd('.')
     return listOf(number, unitText).filter { it.isNotBlank() }.joinToString(" ")
+}
+
+/** Adds two shopping amounts when their units are compatible (g/kg, ml/l, counts); null otherwise. */
+internal fun mergeShoppingAmount(a: String, b: String): String? {
+    val x = parseQty(a) ?: return null
+    val y = parseQty(b) ?: return null
+    if (x.group != y.group) return null
+    return formatQty((x.base + y.base) / x.factor, x.unitText)
 }
 
 private fun nameTokens(s: String): List<String> =

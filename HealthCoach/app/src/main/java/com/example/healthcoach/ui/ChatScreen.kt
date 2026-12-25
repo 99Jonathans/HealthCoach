@@ -296,11 +296,11 @@ fun ChatScreen(vm: MainViewModel) {
             // thread picker + new chat + rename/delete
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.weight(1f)) {
-                    TextButton(onClick = { threadMenu = true }, contentPadding = PaddingValues(horizontal = 4.dp)) {
+                    TextButton(onClick = { threadQuery = ""; threadMenu = true }, contentPadding = PaddingValues(horizontal = 4.dp)) {
                         Text(activeTitle, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                         Icon(Icons.Filled.ArrowDropDown, null)
                     }
-                    DropdownMenu(threadMenu, { threadMenu = false }) {
+                    DropdownMenu(threadMenu, { threadMenu = false; threadQuery = "" }) {
                         if (threads.size > 4) {
                             OutlinedTextField(
                                 threadQuery, { threadQuery = it.take(40) }, Modifier.padding(horizontal = 12.dp).width(220.dp),
@@ -320,7 +320,7 @@ fun ChatScreen(vm: MainViewModel) {
                                         maxLines = 1, overflow = TextOverflow.Ellipsis
                                     )
                                 },
-                                onClick = { threadMenu = false; vm.selectThread(t.id) },
+                                onClick = { threadMenu = false; threadQuery = ""; vm.selectThread(t.id) },
                                 leadingIcon = if (t.id == active) ({ Icon(Icons.Filled.Check, null) }) else null
                             )
                         }

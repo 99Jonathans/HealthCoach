@@ -456,6 +456,17 @@ object FoodLookup {
             val m = after.find(t) ?: before.find(t) ?: return null
             return num(m.groupValues[1])?.let { it to m.range.first }
         }
+        // Sodium/salt labels often use mg instead of g; return grams for both units.
+        fun nutrientGrams(labels: String): Double? {
+            val label = "(?:$labels)"
+            val anyUnit = """(g|gramm|grams|mg|milligramm|milligrams)"""
+            val after = Regex("""(?i)(?<![\p{L}])$label(?![\p{L}])[ \t]*(?:\([^)]{0,12}\)[ \t]*)?[:=]?[ \t]*$number[ \t]*$anyUnit\b""")
+            val before = Regex("""(?i)(?<![\d.,])$number[ \t]*$anyUnit[ \t]+$label(?![\p{L}])""")
+            val m = after.find(t) ?: before.find(t) ?: return null
+            val v = num(m.groupValues[1]) ?: return null
+            val u = m.groupValues[2].lowercase()
+            return if (u.startsWith("mg") || u.startsWith("milligram")) v / 1000.0 else v
+        }
         val fat = nutrient("Fett(?:gehalt)?|Fat|Mati[èe]res grasses|Lipides") ?: return null
         val carbs = nutrient("Kohlenhydrat(?:e|en)?|Carbohydrates?|Glucides") ?: return null
         val protein = nutrient("Eiwei(?:ss|ß)|Protein|Prot[ée]ines") ?: return null
@@ -489,8 +500,8 @@ object FoodLookup {
         fun near(labels: String): Double? = nutrient(labels)?.first
         val fiber = near("Ballaststoff(?:e|en)?|Fiber|Fibres alimentaires")?.takeIf { it in 0.0..100.0 } ?: 0.0
         val sugar = near("(?:davon|dont)[ \\t]+Zucker|Zucker|Sugars?|Sucres")?.takeIf { it in 0.0..100.0 } ?: 0.0
-        val salt = near("Salz|Salt|Sel")?.takeIf { it in 0.0..30.0 }
-        val sodiumMg = near("Natrium|Sodium")?.takeIf { it in 0.0..30000.0 }?.let { if (it > 100.0) it else it * 1000.0 }
+        val salt = nutrientGrams("Salz|Salt|Sel")?.takeIf { it in 0.0..30.0 }
+        val sodiumMg = nutrientGrams("Natrium|Sodium")?.takeIf { it in 0.0..60.0 }?.let { it * 1000.0 }
             ?: salt?.let { it * 400.0 } ?: 0.0
         return WebNutrition(kcal, protein.first, carbs.first, fat.first, fiber, sugar, sodiumMg)
     }

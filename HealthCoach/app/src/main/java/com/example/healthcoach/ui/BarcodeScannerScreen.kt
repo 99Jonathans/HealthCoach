@@ -62,6 +62,8 @@ fun BarcodeScannerScreen(onCode: (String) -> Unit, onClose: () -> Unit) {
     }
     LaunchedEffect(Unit) { if (!granted) perm.launch(Manifest.permission.CAMERA) }
     val done = remember { AtomicBoolean(false) }
+    val disposed = remember { AtomicBoolean(false) }
+    val providerFuture = remember(ctx) { runCatching { ProcessCameraProvider.getInstance(ctx) }.getOrNull() }
     val scanner = remember {
         BarcodeScanning.getClient(
             BarcodeScannerOptions.Builder()
@@ -71,8 +73,16 @@ fun BarcodeScannerScreen(onCode: (String) -> Unit, onClose: () -> Unit) {
     }
     DisposableEffect(Unit) {
         onDispose {
+            disposed.set(true)
             runCatching { scanner.close() }
-            runCatching { ProcessCameraProvider.getInstance(ctx).get().unbindAll() }
+            providerFuture?.let { future ->
+                runCatching {
+                    future.addListener(
+                        { runCatching { future.get().unbindAll() } },
+                        ContextCompat.getMainExecutor(ctx)
+                    )
+                }
+            }
         }
     }
     val canAskAgain = activity == null || ActivityCompat.shouldShowRequestPermissionRationale(activity, Manifest.permission.CAMERA)
@@ -91,25 +101,31 @@ fun BarcodeScannerScreen(onCode: (String) -> Unit, onClose: () -> Unit) {
         if (granted) {
             AndroidView(modifier = Modifier.fillMaxSize(), factory = { c ->
                 val view = PreviewView(c)
-                val future = ProcessCameraProvider.getInstance(c)
-                future.addListener({
-                    val provider = future.get()
-                    val preview = Preview.Builder().build().also { it.setSurfaceProvider(view.surfaceProvider) }
-                    val analysis = ImageAnalysis.Builder()
-                        .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST).build()
-                    analysis.setAnalyzer(ContextCompat.getMainExecutor(c)) { proxy ->
-                        val img = proxy.image
-                        if (img == null || done.get()) { proxy.close(); return@setAnalyzer }
-                        scanner.process(InputImage.fromMediaImage(img, proxy.imageInfo.rotationDegrees))
-                            .addOnSuccessListener { codes ->
-                                val v = codes.firstNotNullOfOrNull { it.rawValue }
-                                if (v != null && done.compareAndSet(false, true)) onCode(v)
-                            }
-                            .addOnCompleteListener { proxy.close() }
-                    }
-                    provider.unbindAll()
-                    provider.bindToLifecycle(owner, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis)
-                }, ContextCompat.getMainExecutor(c))
+                val future = providerFuture
+                if (future != null) {
+                    future.addListener({
+                        if (disposed.get()) return@addListener
+                        val provider = runCatching { future.get() }.getOrNull() ?: return@addListener
+                        if (disposed.get()) return@addListener
+                        val preview = Preview.Builder().build().also { it.setSurfaceProvider(view.surfaceProvider) }
+                        val analysis = ImageAnalysis.Builder()
+                            .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST).build()
+                        analysis.setAnalyzer(ContextCompat.getMainExecutor(c)) { proxy ->
+                            val img = proxy.image
+                            if (img == null || done.get()) { proxy.close(); return@setAnalyzer }
+                            scanner.process(InputImage.fromMediaImage(img, proxy.imageInfo.rotationDegrees))
+                                .addOnSuccessListener { codes ->
+                                    val v = codes.firstNotNullOfOrNull { it.rawValue }
+                                    if (v != null && done.compareAndSet(false, true)) onCode(v)
+                                }
+                                .addOnCompleteListener { proxy.close() }
+                        }
+                        runCatching {
+                            provider.unbindAll()
+                            provider.bindToLifecycle(owner, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis)
+                        }
+                    }, ContextCompat.getMainExecutor(c))
+                }
                 view
             })
             Box(Modifier.align(Alignment.Center).size(width = 290.dp, height = 170.dp).border(2.dp, Green, RoundedCornerShape(18.dp)))
@@ -152,7 +168,7 @@ fun BarcodeScannerScreen(onCode: (String) -> Unit, onClose: () -> Unit) {
                 OutlinedTextField(
                     value = manual, onValueChange = { v -> manual = v.filter { it.isDigit() }.take(14); manualError = false },
                     modifier = Modifier.weight(1f), singleLine = true,
-                    isError = manualError, placeholder = { Text(stringResource(R.string.scan_manual_entry)) },
+                    isError = manualError, label = { Text(stringResource(R.string.scan_manual_entry)) },
                     keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
                         keyboardType = androidx.compose.ui.text.input.KeyboardType.Number
                     )

@@ -26,6 +26,13 @@ import com.example.healthcoach.MainViewModel
 import com.example.healthcoach.R
 import com.example.healthcoach.data.AiConfig
 
+/** The manifest blocks cleartext traffic, so only https:// URLs can work in this app. */
+private fun invalidAiBase(raw: String): Boolean {
+    val t = raw.trim()
+    if (t.isEmpty()) return false
+    return t.startsWith("http://", ignoreCase = true) || !AiConfig.isValidBaseUrl(t)
+}
+
 /** Settings card: AI key, base URL and model entered in the app (stored encrypted, never in backups). */
 @Composable
 fun AiSettingsCard(vm: MainViewModel) {
@@ -47,8 +54,7 @@ fun AiSettingsCard(vm: MainViewModel) {
         Triple(R.string.set_ai_preset_gemini, "", ""),
         Triple(R.string.set_ai_preset_openai, "https://api.openai.com/v1", "gpt-4o-mini"),
         Triple(R.string.set_ai_preset_openrouter, "https://openrouter.ai/api/v1", "google/gemini-2.5-flash"),
-        Triple(R.string.set_ai_preset_groq, "https://api.groq.com/openai/v1", "llama-3.3-70b-versatile"),
-        Triple(R.string.set_ai_preset_local, "http://10.0.2.2:11434/v1", "llama3.2")
+        Triple(R.string.set_ai_preset_groq, "https://api.groq.com/openai/v1", "llama-3.3-70b-versatile")
     )
 
     AppCard(stringResource(R.string.set_ai_title), Purple) {
@@ -110,7 +116,7 @@ fun AiSettingsCard(vm: MainViewModel) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(
                 onClick = {
-                    if (base.isNotBlank() && !AiConfig.isValidBaseUrl(base)) {
+                    if (invalidAiBase(base)) {
                         badUrl = true
                     } else {
                         vm.saveAiSettings(key, base, model)
@@ -120,7 +126,10 @@ fun AiSettingsCard(vm: MainViewModel) {
                 Modifier.weight(1f)
             ) { Text(stringResource(R.string.set_ai_save), fontSize = 12.sp) }
             OutlinedButton(
-                onClick = { badUrl = false; vm.testAi(key, base, model) },
+                onClick = {
+                    if (invalidAiBase(base)) badUrl = true
+                    else { badUrl = false; vm.testAi(key, base, model) }
+                },
                 modifier = Modifier.weight(1f), enabled = !testing
             ) {
                 Text(stringResource(if (testing) R.string.set_ai_testing else R.string.set_ai_test), fontSize = 12.sp)

@@ -347,7 +347,14 @@ fun MainViewModel.confirmPendingItems() = viewModelScope.launch {
     if (list.isEmpty()) return@launch
     val planned = list.count { it.planned }
     val dishes = list.map { it.dishKey }.filter { it.isNotBlank() }.distinct().size
-    Repo.addMatches(ctx, list)
+    val ids = Repo.addMatchesWithIds(ctx, list)
+    if (ids.isNotEmpty()) {
+        runCatching {
+            ActionLog.add(tokens, "food_added", list.joinToString(", ") { it.displayName }.take(80), ActionUndo.idsJson(ids))
+        }
+    }
+    refreshDataIssues()
+    refreshAiState()
     messages.tryEmit(
         when {
             planned == list.size && dishes == 1 -> ctx.resources.getQuantityString(R.plurals.ai_items_planned_one_dish, list.size, list.size)

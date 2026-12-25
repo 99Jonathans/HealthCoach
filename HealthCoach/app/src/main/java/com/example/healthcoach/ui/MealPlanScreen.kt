@@ -483,7 +483,7 @@ private fun AddPlanDialog(
                             Spacer(Modifier.width(8.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(r.name, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                Text("${r.kcal} kcal · P ${r.protein} · C ${r.carbs} · F ${r.fat}", color = Muted, fontSize = 11.sp)
+                                Text(stringResource(R.string.items_macros, r.kcal, r.protein, r.carbs, r.fat), color = Muted, fontSize = 11.sp)
                             }
                             TextButton(onClick = { vm.addPlanFromRecipe(r, date, meal, 0.5); onDismiss() }, contentPadding = PaddingValues(horizontal = 6.dp)) {
                                 Text(stringResource(R.string.plan_half), fontSize = 10.sp, maxLines = 1)

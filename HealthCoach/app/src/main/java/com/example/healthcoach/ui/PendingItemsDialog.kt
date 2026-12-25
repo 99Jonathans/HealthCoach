@@ -46,6 +46,15 @@ fun PendingItemsDialog(vm: MainViewModel) {
     val items by vm.pendingItems.collectAsStateWithLifecycle()
     val list = items ?: return
     if (list.isEmpty()) return
+    // Keep the displayed grams text in the dialog so invalid/blank input cannot silently save an old value.
+    var texts by remember { mutableStateOf(list.map { it.grams.toString() }) }
+    LaunchedEffect(list.size) {
+        if (texts.size != list.size) texts = list.map { it.grams.toString() }
+    }
+    val parsed = texts.map { it.toIntOrNull() }
+    val allValid = texts.size == list.size &&
+        parsed.all { it != null && it in 1..5000 } &&
+        list.indices.all { parsed.getOrNull(it) == list[it].grams }
     Dialog(onDismissRequest = { vm.dismissPendingItems() }) {
         Surface(shape = RoundedCornerShape(28.dp), color = Surf, border = androidx.compose.foundation.BorderStroke(1.dp, Line)) {
             Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -65,12 +74,28 @@ fun PendingItemsDialog(vm: MainViewModel) {
                                 group.size, group.sumOf { it.kcal }
                             )
                         }
-                        PendingItemRow(vm, i, m)
+                        key(i) {
+                            val text = texts.getOrElse(i) { m.grams.toString() }
+                            PendingItemRow(
+                                m = m,
+                                gramsText = text,
+                                invalid = text.toIntOrNull() !in 1..5000,
+                                onGramsChange = { clean ->
+                                    if (i in texts.indices) texts = texts.toMutableList().also { it[i] = clean }
+                                    clean.toIntOrNull()?.takeIf { it in 1..5000 }?.let { vm.pendingItemGrams(i, it) }
+                                },
+                                onChoose = { vm.pendingItemChoose(i, it) },
+                                onRemove = {
+                                    texts = texts.filterIndexed { idx, _ -> idx != i }
+                                    vm.pendingItemRemove(i)
+                                }
+                            )
+                        }
                     }
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     TextButton(onClick = { vm.dismissPendingItems() }, Modifier.weight(1f)) { Text(stringResource(R.string.common_cancel)) }
-                    Button(onClick = { vm.confirmPendingItems() }, Modifier.weight(1.4f)) {
+                    Button(onClick = { if (allValid) vm.confirmPendingItems() }, enabled = allValid, modifier = Modifier.weight(1.4f)) {
                         Text(stringResource(R.string.items_confirm, list.size))
                     }
                 }
@@ -94,10 +119,16 @@ private fun PendingDishHeader(name: String, count: Int, kcal: Int) {
 }
 
 @Composable
-private fun PendingItemRow(vm: MainViewModel, index: Int, m: FoodMatch) {
+private fun PendingItemRow(
+    m: FoodMatch,
+    gramsText: String,
+    invalid: Boolean,
+    onGramsChange: (String) -> Unit,
+    onChoose: (com.example.healthcoach.data.LookupCandidate) -> Unit,
+    onRemove: () -> Unit
+) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val c = m.chosen
-    var gramsText by remember(m.chosen) { mutableStateOf(m.grams.toString()) }
     val sourceText = when (c.source) {
         LOOKUP_SOURCE_HISTORY -> stringResource(R.string.items_source_history)
         LOOKUP_SOURCE_CACHE -> stringResource(R.string.items_source_cache)
@@ -118,7 +149,7 @@ private fun PendingItemRow(vm: MainViewModel, index: Int, m: FoodMatch) {
     ) {
         Row(verticalAlignment = Alignment.Top) {
             Text(m.displayName, Modifier.weight(1f), fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 2)
-            IconButton(onClick = { vm.pendingItemRemove(index) }, modifier = Modifier.size(28.dp)) {
+            IconButton(onClick = onRemove, modifier = Modifier.size(28.dp)) {
                 Icon(Icons.Filled.Close, stringResource(R.string.pending_remove_item), tint = Muted, modifier = Modifier.size(16.dp))
             }
         }
@@ -149,19 +180,17 @@ private fun PendingItemRow(vm: MainViewModel, index: Int, m: FoodMatch) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(
                 value = gramsText,
-                onValueChange = { v ->
-                    val clean = v.filter(Char::isDigit).take(4)
-                    gramsText = clean
-                    clean.toIntOrNull()?.let { if (it in 1..5000) vm.pendingItemGrams(index, it) }
-                },
+                onValueChange = { v -> onGramsChange(v.filter(Char::isDigit).take(4)) },
                 label = { Text(stringResource(R.string.items_grams), fontSize = 11.sp) },
                 singleLine = true,
+                isError = invalid,
+                supportingText = if (invalid) { { Text("1–5000 g", fontSize = 10.sp) } } else null,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 modifier = Modifier.width(118.dp)
             )
             if (m.all.size > 1) {
                 OutlinedButton(
-                    onClick = { vm.pendingItemChoose(index, m.all[(m.chosenIndex + 1) % m.all.size]) },
+                    onClick = { onChoose(m.all[(m.chosenIndex + 1) % m.all.size]) },
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
                 ) { Text(stringResource(R.string.items_other), fontSize = 12.sp, maxLines = 1) }
             }

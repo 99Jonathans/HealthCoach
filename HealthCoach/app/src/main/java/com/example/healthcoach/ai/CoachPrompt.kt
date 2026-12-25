@@ -213,7 +213,7 @@ Not a doctor: for pain, injury or medical symptoms, recommend a professional. If
 DATE CONTEXT (use these ISO dates for relative days):
 ${dateContext(today)}
 
-USER PROFILE / GOALS: $profile
+USER PROFILE / GOALS: ${profile.take(1500)}
 DAILY TARGETS: ${if (tk > 0) "$tk kcal, P ${tp}g, C ${tc}g, F ${tf}g" else "not set"}
 $todayLine
 
@@ -242,8 +242,11 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
             .append("fat ${it.fatPct?.let { v -> "%.1f".format(java.util.Locale.US, v) } ?: "-"} %")
             .append(if (it.muscleKg != null) ", muscle ${"%.1f".format(java.util.Locale.US, it.muscleKg)} kg" else "").append('\n')
     }
+    // Chat gets bounded row lists; reports keep their full windows. Older rows stay reachable via <read>.
+    val workoutsShown = if (readTools && workouts.size > 100) workouts.takeLast(100) else workouts
     sb.append("\nWORKOUTS (editable; #id is what you reference in edit/delete; last $days days; details only for last 3 days):\n")
-    workouts.forEach {
+    if (workoutsShown.size < workouts.size) sb.append("(showing latest ${workoutsShown.size} of ${workouts.size} rows; use <read> what=workouts for older rows)\n")
+    workoutsShown.forEach {
         sb.append("#${it.id} ${it.date}: ${it.type} \"${it.name}\" ${it.durationMin} min, ${it.kcal.roundToInt()} kcal")
         if (it.avgHr > 0) sb.append(", avgHR ${it.avgHr.roundToInt()}")
         if (it.date >= detailFrom && it.description.isNotBlank())
@@ -256,10 +259,16 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
     val foodDetailFrom = today.minusDays((foodDetailDays - 1).toLong()).toString()
     sb.append("\nFOOD LOG (editable; #id is what you reference in edit/delete; last $days days; " +
         (if (foodDetailDays < days) "individual items only for the last $foodDetailDays days, older days only daily totals" else "individual items") + "):\n")
+    val detailFood = food.filter { it.date >= foodDetailFrom }
+    val foodIdRows = if (readTools && detailFood.size > 150) {
+        detailFood.sortedWith(compareBy<Food> { it.date }.thenBy { it.id }).takeLast(150).map { it.id }.toSet()
+    } else null
+    if (foodIdRows != null) sb.append("(showing latest ${foodIdRows.size} of ${detailFood.size} individual food rows; use <read> what=food for older rows)\n")
     food.groupBy { it.date }.forEach { (d, l) ->
         val eaten = l.filter { !it.planned }
         sb.append("$d total: ${eaten.sumOf { it.kcal }} kcal, P ${eaten.sumOf { it.protein }} C ${eaten.sumOf { it.carbs }} F ${eaten.sumOf { it.fat }}\n")
         if (d >= foodDetailFrom) l.forEach {
+            if (foodIdRows != null && it.id !in foodIdRows) return@forEach
             val dishInfo = if (it.dishId > 0) " {dish: ${dishNames[it.dishId] ?: "dish"}}" else ""
             sb.append("  #${it.id} [${it.meal}${if (it.planned) ", planned" else ""}]$dishInfo ${it.text.take(90)}${if (it.grams > 0) " (${it.grams} g)" else ""}: ${it.kcal} kcal, P${it.protein} C${it.carbs} F${it.fat} fiber${it.fiber} sugar${it.sugar} sodium${it.sodium}\n")
         }

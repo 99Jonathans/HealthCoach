@@ -3,6 +3,8 @@ package com.example.healthcoach
 import android.app.Application
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import com.example.healthcoach.data.ActionLog
+import com.example.healthcoach.data.ActionUndo
 import com.example.healthcoach.data.AppDb
 import com.example.healthcoach.data.FoodMatch
 import com.example.healthcoach.data.FoodLookup
@@ -125,6 +127,21 @@ class MainViewModelPendingTest {
         vm.dismissPendingItems()
         assertNull(vm.pendingItems.value)
         assertTrue(PendingFoodStore.load(Tokens(ctx)).isEmpty())
+    }
+
+    @Test
+    fun confirmedItemsAreLoggedAndCanBeUndone() {
+        PendingFoodStore.save(Tokens(ctx), listOf(match("Oats")))
+        val vm = MainViewModel(app)
+        waitFor { vm.pendingItems.value?.size == 1 }
+        vm.confirmPendingItems()
+        waitFor { runBlocking { dao.allFood().size } == 1 && ActionLog.list(Tokens(ctx)).isNotEmpty() }
+        val log = ActionLog.list(Tokens(ctx))
+        assertEquals("food_added", log.last().kind)
+        val undo = runBlocking { ActionUndo.undoLast(ctx, Tokens(ctx)) }
+        assertNotNull(undo)
+        assertTrue(runBlocking { dao.allFood().isEmpty() })
+        assertTrue(ActionLog.list(Tokens(ctx)).none { it.kind == "food_added" })
     }
 
     @Test

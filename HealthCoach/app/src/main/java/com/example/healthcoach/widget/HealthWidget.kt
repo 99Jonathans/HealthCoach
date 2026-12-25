@@ -94,7 +94,7 @@ class HealthWidget : GlanceAppWidget() {
         provideContent {
             WidgetContent(
                 s, ring, kcalLine, targetLine, plannedLine, proteinLine, logFoodLabel, addWaterLabel,
-                quickLine, quickBtn, waterLine, shortcutMode = shortcut != null
+                quickLine, quickBtn, waterLine, photoIntent = openPhotoIntent(context), shortcutMode = shortcut != null
             )
         }
     }
@@ -127,7 +127,7 @@ private fun ringBitmap(progress: Float, color: Int, size: Int = 240): Bitmap {
 @Composable
 private fun WidgetContent(
     s: Snap, ring: Bitmap, kcalLine: String, targetLine: String, plannedLine: String?, proteinLine: String, logFoodLabel: String,
-    addWaterLabel: String, usualLine: String?, usualBtn: String, waterLine: String, shortcutMode: Boolean = false
+    addWaterLabel: String, usualLine: String?, usualBtn: String, waterLine: String, photoIntent: Intent, shortcutMode: Boolean = false
 ) {
     // Colors come from resources so the widget follows the system light/dark theme (values vs. values-night).
     val text = ColorProvider(R.color.widget_text)
@@ -179,7 +179,7 @@ private fun WidgetContent(
             )
             Box(
                 GlanceModifier.background(ColorProvider(Color(0xFF82B8F0))).cornerRadius(14.dp)
-                    .padding(horizontal = 10.dp, vertical = 7.dp).clickable(actionStartActivity(openPhotoIntent()))
+                    .padding(horizontal = 10.dp, vertical = 7.dp).clickable(actionStartActivity(photoIntent))
             ) {
                 Text(logFoodLabel, style = TextStyle(color = ColorProvider(Color.White), fontSize = 12.sp, fontWeight = FontWeight.Bold))
             }
@@ -214,7 +214,7 @@ class LogUsualAction : ActionCallback {
         val meal = suggestedMeal()
         val from = today.minusDays(29).toString()
         val usual = habitFoods(dao.foodSince(from), meal, from, 1).firstOrNull() ?: return
-        Repo.addFood(context, usual.copy(id = 0, date = today.toString(), meal = meal, hcId = null, planned = false))
+        Repo.addFood(context, usual.copy(id = 0, date = today.toString(), meal = meal, hcId = null, planned = false, dishId = 0))
     }
 }
 
@@ -233,8 +233,8 @@ class LogShortcutAction : ActionCallback {
 }
 
 /** Intent for the widget "Log food" button: opens the Nutrition tab and the meal photo chooser. */
-private fun openPhotoIntent(): Intent = Intent(Intent.ACTION_VIEW)
-    .setClassName("com.example.healthcoach", MainActivity::class.java.name)
+private fun openPhotoIntent(context: Context): Intent = Intent(context, MainActivity::class.java)
+    .setAction(Intent.ACTION_VIEW)
     .putExtra("tab", 1)
     .putExtra("open_photo", true)
     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)

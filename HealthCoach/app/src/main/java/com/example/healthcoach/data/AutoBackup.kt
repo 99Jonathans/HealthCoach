@@ -236,8 +236,14 @@ object AutoBackup {
         val old = dir.findFile(name)
         var oldBackup: DocumentFile? = null
         if (old != null) {
-            if (old.renameTo("$name.old")) oldBackup = dir.findFile("$name.old")
-            else runCatching { old.delete() }
+            // A stale rollback file is never the active backup; clear it so the active one can move aside.
+            dir.findFile("$name.old")?.let { runCatching { it.delete() } }
+            if (!old.renameTo("$name.old")) {
+                // Never delete the previous backup before the new one is safely written to `name`.
+                runCatching { tmp.delete() }
+                error(ctx.getString(R.string.data_backup_write_failed))
+            }
+            oldBackup = dir.findFile("$name.old") ?: old
         }
         if (!tmp.renameTo(name)) {
             oldBackup?.renameTo(name)

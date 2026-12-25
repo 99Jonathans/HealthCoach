@@ -145,7 +145,14 @@ object ActionUndo {
                 "food_deleted" -> {
                     val o = objAt(p, "food")
                     if (!validFood(o)) return failed
-                    dao.addFood(foodFrom(o!!))
+                    val food = foodFrom(o!!)
+                    // The last ingredient deletion removes the dish header; recreate it from the snapshot.
+                    if (food.dishId > 0 && dao.dishById(food.dishId) == null) {
+                        objAt(p, "dish")?.let { dishFrom(it) }?.let { d ->
+                            if (d.id > 0 && validIsoDate(d.date) && d.name.isNotBlank()) dao.restoreDishes(listOf(d))
+                        }
+                    }
+                    Repo.restoreFoodSnapshot(ctx, food)
                 }
                 "food_edited" -> {
                     val o = objAt(p, "old")
@@ -298,6 +305,10 @@ object ActionUndo {
                     val id = longAt(p, "id") ?: return failed
                     if (id <= 0 || dao.allFasts().none { it.id == id }) return failed
                     dao.deleteFast(id)
+                    runCatching {
+                        com.example.healthcoach.notify.FastReminder.cancel(ctx)
+                        dao.activeFastNow()?.let { com.example.healthcoach.notify.FastReminder.schedule(ctx, it) }
+                    }
                 }
                 "fast_ended" -> {
                     val o = objAt(p, "old") ?: return failed
@@ -306,6 +317,10 @@ object ActionUndo {
                     val goalMin = int(o, "goalMin")
                     if (id <= 0 || startTs <= 0 || goalMin !in 600..1440) return failed
                     dao.restoreFasts(listOf(Fast(id = id, startTs = startTs, endTs = null, goalMin = goalMin)))
+                    runCatching {
+                        com.example.healthcoach.notify.FastReminder.cancel(ctx)
+                        dao.activeFastNow()?.let { com.example.healthcoach.notify.FastReminder.schedule(ctx, it) }
+                    }
                 }
                 "water_edited" -> {
                     val o = objAt(p, "old")
@@ -422,8 +437,17 @@ object ActionUndo {
         id = long(o, "id"), date = str(o, "date"), text = str(o, "text"), kcal = int(o, "kcal"), protein = int(o, "protein"),
         carbs = int(o, "carbs"), fat = int(o, "fat"), meal = str(o, "meal").ifBlank { "snack" }, fiber = int(o, "fiber"),
         sugar = int(o, "sugar"), sodium = int(o, "sodium"), grams = int(o, "grams"),
-        planned = o["planned"]?.jsonPrimitive?.booleanOrNull ?: false, hcId = str(o, "hcId").ifBlank { null }
+        planned = o["planned"]?.jsonPrimitive?.booleanOrNull ?: false, hcId = str(o, "hcId").ifBlank { null },
+        dishId = long(o, "dishId").coerceAtLeast(0)
     )
+    private fun dishFrom(o: JsonObject): Dish? {
+        val id = long(o, "id")
+        if (id <= 0) return null
+        return Dish(
+            id = id, date = str(o, "date"), meal = str(o, "meal").ifBlank { "snack" },
+            name = str(o, "name"), grams = int(o, "grams"), createdTs = long(o, "createdTs"), recipe = str(o, "recipe")
+        )
+    }
     fun workoutJson(w: Workout): JsonObject = buildJsonObject {
         put("id", w.id); put("date", w.date); put("startTs", w.startTs); put("name", w.name); put("type", w.type)
         put("durationMin", w.durationMin); put("distanceKm", w.distanceKm); put("kcal", w.kcal); put("avgHr", w.avgHr)

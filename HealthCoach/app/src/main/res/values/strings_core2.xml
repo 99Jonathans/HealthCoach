@@ -25,7 +25,7 @@
     <string name="set_ai_preset_local">Ollama (local)</string>
     <string name="set_ai_show_key">Show key</string>
     <string name="set_ai_hide_key">Hide key</string>
-    <string name="set_ai_bad_url">Enter a valid URL starting with https:// or http://</string>
+    <string name="set_ai_bad_url">Enter a valid URL starting with https://</string>
     <string name="set_ai_cleartext_hint">Android blocks unencrypted http:// connections in this app. Use an https:// endpoint.</string>
     <string name="set_ai_test_draft_hint">Test uses the values currently in the fields; Save stores them.</string>
     <string name="set_ai_reset_confirm_title">Reset AI settings?</string>
@@ -39,7 +39,7 @@
     <string name="set_help_ai_title">AI coach</string>
     <string name="set_help_ai_text">Each tab has its own coach. The AI needs an internet connection and a key in AI connection. It can log food, water, weight and workouts, but never from reports.</string>
     <string name="set_help_backup_title">Backup</string>
-    <string name="set_help_backup_text">Create a backup often. .hcb archives and the daily automatic backup include chat photos; a backup password encrypts everything. Without a chosen folder, backups are stored in Android/data/com.example.healthcoach/files/backups.</string>
+    <string name="set_help_backup_text">Create a backup often. A chosen backup folder receives .hcb archives with chat photos (manual and daily automatic). Without a folder, automatic backups stay in the private app storage as encrypted JSON without photos; the newest 1–30 are kept (default 7). A backup password encrypts everything.</string>
     <string name="set_help_health_title">Health Connect</string>
     <string name="set_help_health_text">Connect Health Connect in Settings to sync sleep, steps, heart rate, workouts, weight and body fat. Food and water can be written back if you switch it on.</string>
     <string name="set_help_privacy_title">Privacy</string>
@@ -50,7 +50,7 @@
 
     <!-- Backup, auto backup and wipe -->
     <string name="set_auto_backup">Daily automatic backup</string>
-    <string name="set_auto_backup_note">Saves a JSON backup every day into Android/data/com.example.healthcoach/files/backups and keeps the newest 7 files.</string>
+    <string name="set_auto_backup_note">Saves an encrypted JSON backup every day in the private app storage and keeps the newest files per setting (1–30, default 7). Chat photos are only included in .hcb archives in a chosen backup folder.</string>
     <string name="set_auto_backup_now">Backup now</string>
     <string name="set_auto_backup_last">Last automatic backup: %1$s</string>
     <string name="set_auto_backup_never">No automatic backup yet</string>
