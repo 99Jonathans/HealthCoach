@@ -1,6 +1,6 @@
 # PROJECT_STATE — HealthCoach (Android)
 
-Stand: 25.12.2026. Dieses Dokument beschreibt den aktuellen Code-Zustand (Branch `feature/daily-companion-v2`; Runde 1o „KI-Vollzugriff“ ist als Commit auf diesem Branch enthalten und gepusht; Runde 1p „QA- und Feinschliff“ und Runde 1q „Update-Schutz“ liegen uncommittet im Working Tree) so vollständig, dass ein Reviewer ohne Codezugriff Bugs und Patches ableiten kann. Pfade sind relativ zum Android-Projektroot `HealthCoach/` (dort liegen `settings.gradle.kts`, `README.md`, `app/`); `app/src/main/...` ist jeweils gemeint, wo nichts anderes steht.
+Stand: 25.12.2026. Dieses Dokument beschreibt den aktuellen Code-Zustand (Branch `feature/daily-companion-v2`; Runde 1o „KI-Vollzugriff“ ist als Commit auf diesem Branch enthalten und gepusht; Runde 1p „QA- und Feinschliff“ und Runde 1q „Update-Schutz“ sind als Commit `a07927a` enthalten und gepusht; Working Tree sauber) so vollständig, dass ein Reviewer ohne Codezugriff Bugs und Patches ableiten kann. Pfade sind relativ zum Android-Projektroot `HealthCoach/` (dort liegen `settings.gradle.kts`, `README.md`, `app/`); `app/src/main/...` ist jeweils gemeint, wo nichts anderes steht.
 
 Pflege-Regel: Bei jeder Änderung am Code wird diese Datei im selben Arbeitsschritt aktualisiert (META mit Commit/Build-Status, betroffene Fachabschnitte sowie Test- und Risikoangaben).
 
@@ -11,8 +11,8 @@ Pflege-Regel: Bei jeder Änderung am Code wird diese Datei im selben Arbeitsschr
 | Feld | Wert |
 |---|---|
 | Branch | `feature/daily-companion-v2` |
-| Letzter Code-Commit | Runde 1o „KI-Vollzugriff, budgetierter Vollkontext, Schätzungs-Button“ (inkl. Review-Fixes, Details §1o; auf `feature/daily-companion-v2`); davor `90c2cff` (Runde 1n); Runde 1p (QA/Feinschliff) und 1q (Update-Schutz) nur im Working Tree |
-| Working Tree | nicht sauber: Runde 1p (QA/Feinschliff) und 1q (Update-Schutz) in 43 Code-/Testdateien geändert/ergänzt sowie 3 Doku-Dateien (README, CHANGELOG, PROJECT_STATE), nicht committet und nicht gepusht |
+| Letzter Code-Commit | `a07927a` „QA-Feinschliff und Update-Schutz“ (Details §1p/§1q; auf `feature/daily-companion-v2`, gepusht), davor `7d62ec3` (Runde 1o) und `90c2cff` (Runde 1n) |
+| Working Tree | sauber: Commit `a07927a` enthält Runde 1p (QA/Feinschliff) und 1q (Update-Schutz) mit 43 Code-/Testdateien und 3 Doku-Dateien; gepusht auf `feature/daily-companion-v2` |
 | Package / Namespace | `com.example.healthcoach` |
 | Application-ID | Default `com.example.healthcoach`; optional per `HC_APP_ID` (Environment oder `local.properties`) überschreibbar, Namespace bleibt `com.example.healthcoach`. Signiertes Release hier mit temporärem Keystore und `HC_APP_ID=com.example.healthcoach.check` verifiziert. |
 | App-Version | `versionName "1.5"`, `versionCode 6` |
@@ -20,7 +20,7 @@ Pflege-Regel: Bei jeder Änderung am Code wird diese Datei im selben Arbeitsschr
 | minSdk / targetSdk / compileSdk | 28 / 35 / 35 |
 | Kotlin / Compose / AGP / KSP / Gradle | Kotlin 2.0.21, Compose-Plugin 2.0.21, Compose BOM 2024.10.01, AGP 8.7.3, KSP 2.0.21-1.0.28, Gradle Wrapper 8.9 |
 | Java | 17 (CompileOptions/JavaVersion.VERSION_17) |
-| Build-Status (letzter verifizierter Lauf) | Runde 1q (25.12.2026): `:app:testDebugUnitTest` und `:app:testReleaseUnitTest` grün, **571 Tests je Variante (Debug + Release), 84 Klassen, 0 Fehler/übersprungen**; die Builds `:app:assembleDebug`, `:app:assembleRelease` und `:app:assembleDebugAndroidTest` waren zuletzt in Runde 1p grün und wurden in 1q nicht erneut ausgeführt (weiter 5 Instrumentationstests in 4 Klassen, **nicht ausgeführt**: kein Emulator/Gerät in der VM). Release-Signatur/Signing wurde in Runde 1n verifiziert, kein Geräte-Install. CI-Job `instrumented` in `.github/workflows/android.yml` (Ubuntu, KVM, Emulator API 34 `google_apis` x86_64, `connectedDebugAndroidTest`) vorhanden, hier nicht ausführbar |
+| Build-Status (letzter verifizierter Lauf) | Runde 1q (25.12.2026): `:app:testDebugUnitTest` und `:app:testReleaseUnitTest` grün, **571 Tests je Variante (Debug + Release), 84 Klassen, 0 Fehler/übersprungen**; `:app:assembleDebug` in 1q grün gebaut; `:app:assembleRelease` und `:app:assembleDebugAndroidTest` waren zuletzt in Runde 1p grün und wurden in 1q nicht erneut ausgeführt (weiter 5 Instrumentationstests in 4 Klassen, **nicht ausgeführt**: kein Emulator/Gerät in der VM). Release-Signatur/Signing wurde in Runde 1n verifiziert, kein Geräte-Install. CI-Job `instrumented` in `.github/workflows/android.yml` (Ubuntu, KVM, Emulator API 34 `google_apis` x86_64, `connectedDebugAndroidTest`) vorhanden, hier nicht ausführbar |
 | Test-Framework | JUnit 4.13.2, Robolectric 4.14.1, androidx.test:core 1.6.1, room-testing 2.6.1, coroutines-test 1.9.0; androidTest: androidx.test.ext:junit 1.2.1, runner 1.6.2, rules 1.6.1, espresso-core 3.6.1, Compose ui-test-junit4 (BOM 2024.10.01) + debug ui-test-manifest |
 | Sprache | App-UI Englisch (`values/`) + Deutsch (`values-de/`), folgt Systemsprache; KI-Prompts fest englisch, Antwortsprache = App-Sprache (Sprachcode `de` → Deutsch, sonst Englisch), unabhängig von Nutzernachricht/Historie, Mischsprachen verboten |
 
@@ -207,7 +207,7 @@ Pflege-Regel: Bei jeder Änderung am Code wird diese Datei im selben Arbeitsschr
 
 ---
 
-## 1p) QA- UND FEINSCHLIFF-RUNDE — GANZE APP TESTEN, FEHLERFIXES (umgesetzt, nicht committet)
+## 1p) QA- UND FEINSCHLIFF-RUNDE — GANZE APP TESTEN, FEHLERFIXES (umgesetzt, committet in `a07927a`)
 
 1. **Eingaben, Dialoge und UI-Zustand:** `DishBuilder` skaliert über eine stabile `IngBase` (Leeren der Gramm verliert die Basis nicht, manuelle Makro-Änderung setzt sie neu); `PendingItemsDialog` validiert Gramm zentral (`allValid`, Fehlertext, Bestätigen deaktiviert, stabile Zeilen-Keys, Resync per `LaunchedEffect(list.size)`); `InlineCoach` führt reine Textbefehle vor der KI über `runQuickCommand` aus; Spracheingabe in `InlineCoach`/`NutritionScreen` übergibt `EXTRA_LANGUAGE`; `ReportsDialog` verwirft verspätete 30/90-Tage-Zusammenfassungen per Generationszähler; `HealthExtras` leert Ergebnis/Fehler bei Eingabeänderung; `BarcodeScannerScreen` löst CameraX asynchron mit `disposed`-Guard und beschriftet das manuelle Feld; `ChatScreen` leert die Thread-Suche beim Öffnen/Schließen/Auswählen; `HealthScreen` zählt nur manuelle Workouts ohne `hcId`; `MealPlanScreen` nutzt den lokalisierten `items_macros`-Text (deutsches `K`).
 2. **Daten, Backup, Import und Repo:** `AutoBackup` löscht bei fehlgeschlagenem SAF-Umbenennen die alte Sicherung nicht mehr, rollt `.old` zurück und räumt verwaiste `.old` sicher auf; `Backup.mealPlan`-Restore prüft Datum und Namen, `wipeAll` leert `live_workout`; `FileUtil` begrenzt PDF-Text auf `MAX_BYTES + 1`; `Repo` löscht `hcId` erst nach erfolgreichem HC-Löschen (geplante Speisen/nicht exportierbare Workouts), neu `addMatchesWithIds`, `restoreFoodSnapshot`, `pendingWorkoutCount`; `Leftovers.onePortion` skaliert Mehr-Portions-Einträge (>100), `batchCook` loggt eine Portion und plant Reste als eine Portion; `mergeShoppingAmount` addiert kompatible Einheiten (kg/g, l/ml, Zahlen) und lässt unvereinbare Einheiten getrennt; `MainViewModelFood` bricht Rezept-Importe per Job/Generation ab und aktualisiert vorhandene My-Foods-Einträge beim Überschreiben; `refreshDataIssues()` läuft nach Speisen-, Gewichts-, CSV-/Share-/Workout-/Plan-/Kürzel-Mutationen (und im IO-Dispatcher statt Main-Resume).
@@ -219,11 +219,11 @@ Pflege-Regel: Bei jeder Änderung am Code wird diese Datei im selben Arbeitsschr
 
 ---
 
-## 1q) UPDATE-SCHUTZ — ALTE DATEN BEIM UPDATE ERHALTEN (umgesetzt, nicht committet)
+## 1q) UPDATE-SCHUTZ — ALTE DATEN BEIM UPDATE ERHALTEN (umgesetzt, committet in `a07927a`)
 
 1. **Befund:** Ein normales App-Update löscht keine Daten; die Room-DB wird schrittweise von der alten Version auf v16 migriert. Die einzige Ausnahme war `fallbackToDestructiveMigrationFrom(1)` in `AppDb.get()`: Eine DB der Startversion v1 (früheste Beta) wurde beim Öffnen verworfen und neu erstellt, weil `MIGRATION_1_2` fehlte.
 2. **Fix:** `MIGRATION_1_2` in `AppDb.kt` rebuildet `daily`, `body`, `workout`, `food`, `chat` in exakter v2-Form und kopiert jede vorhandene Spalte; fehlende Tabellen/Spalten bekommen sichere Defaults (z. B. `workout.source='manual'`, `chat.role='user'`; `meal='snack'` ergänzt 2→3). `AppDb.MIGRATIONS` enthält jetzt alle 15 Schritte `MIGRATION_1_2` … `MIGRATION_15_16`; `AppDb.get()` nutzt `addMigrations(*MIGRATIONS)` **ohne** destruktiven Fallback. Unbekannte zusätzliche Alt-Tabellen werden nicht gelöscht; bekannte Tabellen werden erst nach erfolgreicher Spaltenkopie ersetzt.
-3. **Tests 1q:** neu `data/MigrationV1Test.kt` (2: v1-Basis-Schema mit daily/body/workout/food/chat und v1-Teil-Schema mit fehlenden Spalten/Tabellen; Daten bleiben erhalten, Defaults gesetzt, AUTOINCREMENT läuft weiter, Room validiert das Endschema v16). Gesamt **571 Tests je Variante (Debug + Release), 84 Klassen, 0 Fehler/übersprungen**; `:app:testDebugUnitTest` und `:app:testReleaseUnitTest` grün; `git diff --check` sauber (Builds in 1q nicht erneut, zuletzt in 1p grün).
+3. **Tests 1q:** neu `data/MigrationV1Test.kt` (2: v1-Basis-Schema mit daily/body/workout/food/chat und v1-Teil-Schema mit fehlenden Spalten/Tabellen; Daten bleiben erhalten, Defaults gesetzt, AUTOINCREMENT läuft weiter, Room validiert das Endschema v16). Gesamt **571 Tests je Variante (Debug + Release), 84 Klassen, 0 Fehler/übersprungen**; `:app:testDebugUnitTest` und `:app:testReleaseUnitTest` grün; `git diff --check` sauber; `:app:assembleDebug` grün gebaut (`:app:assembleRelease`/`:app:assembleDebugAndroidTest` zuletzt in 1p grün).
 
 **Nicht auf Gerät geprüft:** echte v1-Datenbank auf einem Gerät (kein Emulator/Gerät, keine reale v1-Installation vorhanden); Migration ist per Robolectric/Room-Schema-Validierung getestet.
 
