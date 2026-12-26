@@ -1,6 +1,6 @@
 # PROJECT_STATE — HealthCoach (Android)
 
-Stand: 26.12.2026. Dieses Dokument beschreibt den aktuellen Code-Zustand (Branch `feature/daily-companion-v2`; Runde 1o „KI-Vollzugriff“ ist als Commit auf diesem Branch enthalten und gepusht; Runde 1p „QA- und Feinschliff“ und Runde 1q „Update-Schutz“ sind als Commit `a07927a` enthalten und gepusht; Runde 1r „Chat-Tastatur, KI-Beschreiben, Essenssuche“ und Runde 1s „Verlaufs-Import“ sind umgesetzt, getestet und auf diesem Branch committet/gepusht, Commit-Hash siehe META) so vollständig, dass ein Reviewer ohne Codezugriff Bugs und Patches ableiten kann. Pfade sind relativ zum Android-Projektroot `HealthCoach/` (dort liegen `settings.gradle.kts`, `README.md`, `app/`); `app/src/main/...` ist jeweils gemeint, wo nichts anderes steht.
+Stand: 26.12.2026. Dieses Dokument beschreibt den aktuellen Code-Zustand (Branch `feature/daily-companion-v2`; Runde 1o „KI-Vollzugriff“ ist als Commit auf diesem Branch enthalten und gepusht; Runde 1p „QA- und Feinschliff“ und Runde 1q „Update-Schutz“ sind als Commit `a07927a` enthalten und gepusht; Runde 1r „Chat-Tastatur, KI-Beschreiben, Essenssuche“ und Runde 1s „Verlaufs-Import“ sind als Commit `b3d78b4` umgesetzt, getestet und auf diesem Branch committet/gepusht) so vollständig, dass ein Reviewer ohne Codezugriff Bugs und Patches ableiten kann. Pfade sind relativ zum Android-Projektroot `HealthCoach/` (dort liegen `settings.gradle.kts`, `README.md`, `app/`); `app/src/main/...` ist jeweils gemeint, wo nichts anderes steht.
 
 Pflege-Regel: Bei jeder Änderung am Code wird diese Datei im selben Arbeitsschritt aktualisiert (META mit Commit/Build-Status, betroffene Fachabschnitte sowie Test- und Risikoangaben).
 
@@ -11,8 +11,8 @@ Pflege-Regel: Bei jeder Änderung am Code wird diese Datei im selben Arbeitsschr
 | Feld | Wert |
 |---|---|
 | Branch | `feature/daily-companion-v2` |
-| Letzter Code-Commit | Runde 1s „Verlaufs-Import mit KI-Fallback und Überlappungs-Abfrage“ (Details §1r/§1s; auf `feature/daily-companion-v2`, gepusht), davor `a4f9c97`/`a07927a` (Runde 1p/1q) und `7d62ec3` (Runde 1o) |
-| Working Tree | sauber: Commit enthält Runde 1r (Chat-Tastatur, KI-Beschreiben, Essenssuche) und 1s (Verlaufs-Import, Review, Tests, Doku) auf `feature/daily-companion-v2`; gepusht |
+| Letzter Code-Commit | `b3d78b4` „Import history files with AI fallback and overlap choices“ (Runde 1r + 1s; Details §1r/§1s; auf `feature/daily-companion-v2`, gepusht), davor `a4f9c97`/`a07927a` (Runde 1p/1q) und `7d62ec3` (Runde 1o) |
+| Working Tree | sauber: Commit `b3d78b4` enthält Runde 1r (Chat-Tastatur, KI-Beschreiben, Essenssuche) und 1s (Verlaufs-Import, Review, Tests, Doku) mit 38 Dateien auf `feature/daily-companion-v2`; gepusht (danach nur Doku-Nachtrag mit Commit-Hash) |
 | Package / Namespace | `com.example.healthcoach` |
 | Application-ID | Default `com.example.healthcoach`; optional per `HC_APP_ID` (Environment oder `local.properties`) überschreibbar, Namespace bleibt `com.example.healthcoach`. Signiertes Release hier mit temporärem Keystore und `HC_APP_ID=com.example.healthcoach.check` verifiziert. |
 | App-Version | `versionName "1.5"`, `versionCode 6` |
