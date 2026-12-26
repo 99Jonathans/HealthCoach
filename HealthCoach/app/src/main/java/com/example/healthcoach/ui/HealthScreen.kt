@@ -360,7 +360,7 @@ fun HealthScreen(vm: MainViewModel, onAskCoach: () -> Unit, onOpenSettings: () -
     val trend = remember(body, weightGoal) { weightTrend(body, weightGoal, System.currentTimeMillis()) }
 
     LazyColumn(
-        Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
+        Modifier.fillMaxSize().imePadding(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {

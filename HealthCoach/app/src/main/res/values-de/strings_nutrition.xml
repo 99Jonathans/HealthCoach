@@ -253,4 +253,16 @@
     <string name="scan_manual_confirm">Code verwenden</string>
     <string name="scan_invalid_code">Gib 8 bis 14 Ziffern ein.</string>
     <string name="weight_muscle_optional">Muskelmasse in kg (optional)</string>
+    <!-- Essen per KI-Beschreibung eintragen -->
+    <string name="nut_ai_log_row_title">Per KI beschreiben &amp; eintragen</string>
+    <string name="nut_ai_log_hint">z. B. 2 Eier, Vollkornbrot mit Butter, Kaffee</string>
+    <string name="nut_ai_log_short">Mit KI beschreiben</string>
+    <string name="nut_ai_log_title">Essen per KI eintragen</string>
+    <string name="nut_ai_log_label">Was hast du gegessen?</string>
+    <string name="nut_ai_log_placeholder">Beschreibe deine Mahlzeit in eigenen Worten…</string>
+    <string name="nut_ai_log_button">Von KI eintragen</string>
+    <string name="nut_ai_log_meal">Mahlzeit</string>
+    <string name="nut_ai_log_note">Die KI schätzt die Werte. Du prüfst und bestätigst sie, bevor sie gespeichert werden.</string>
+    <string name="nut_ai_log_date">Wird für %1$s eingetragen</string>
+    <string name="nut_ai_log_search">Nicht dabei? Beschreibe es mit KI</string>
 </resources>

@@ -124,6 +124,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val pendingItems = MutableStateFlow<List<FoodMatch>?>(null)
     /** Destructive AI actions (deletes, end fast) waiting for the user's confirmation. */
     val pendingActions = MutableStateFlow<List<PendingAiAction>?>(null)
+    /** History file import: busy text while reading/AI runs, and the review waiting for overlap choices. */
+    val importBusy = MutableStateFlow<String?>(null)
+    val importReview = MutableStateFlow<HistoryImport.Review?>(null)
     val backupFolder = MutableStateFlow(tokens.str("backup_tree"))
     val backupPasswordSet = MutableStateFlow(!tokens.str("backup_pw").isNullOrBlank())
     val lastBackupMs = MutableStateFlow(AutoBackup.lastMs(ctx))
@@ -382,23 +385,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             syncStep.value = ""
         }
         refreshConnections()
-    }
-
-    /** Imports a workout or food CSV. The header row decides food vs. workout, and stable ids make re-imports safe. */
-    fun importWorkoutsCsv(uri: Uri) = importCsvFile(uri, R.string.data_csv_import_failed)
-
-    /** Imports food entries from a CSV (Cronometer "Daily Nutrition", own export, other apps) with stable ids. */
-    fun importFoodCsv(uri: Uri) = importCsvFile(uri, R.string.data_food_csv_import_failed)
-
-    /** Both CSV buttons accept both formats; [CsvImport] picks the right table by the header row. */
-    private fun importCsvFile(uri: Uri, failedRes: Int) = viewModelScope.launch {
-        val msg = try {
-            withContext(Dispatchers.IO) { CsvImport.importUri(ctx, uri).message }
-        } catch (e: Exception) {
-            ctx.getString(failedRes, e.message?.take(100).orEmpty())
-        }
-        refreshDataIssues()
-        messages.tryEmit(msg)
     }
 
     /** Imports workouts shared from LiftOff (or any app) as text / JSON / CSV. */

@@ -105,4 +105,5 @@
     <string name="actions_dialog_title">Confirm coach actions</string>
     <string name="actions_dialog_note">These actions delete or stop something. Check them before the app applies them.</string>
     <string name="actions_confirm">Apply</string>
+    <string name="chat_date_note">New entries go to %1$s</string>
 </resources>

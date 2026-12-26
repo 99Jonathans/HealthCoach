@@ -1,5 +1,11 @@
 package com.example.healthcoach.ui
 
+import android.app.Activity
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.speech.RecognizerIntent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -8,6 +14,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -20,6 +27,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.healthcoach.MainViewModel
 import com.example.healthcoach.R
 import com.example.healthcoach.data.MEALS
 import com.example.healthcoach.data.Portion
@@ -27,6 +35,9 @@ import com.example.healthcoach.data.Product
 import com.example.healthcoach.data.mealLabel
 import com.example.healthcoach.data.normalizeMeal
 import com.example.healthcoach.data.suggestedMeal
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import kotlin.math.roundToInt
 
 @Composable
@@ -212,5 +223,73 @@ fun PortionDialog(
             stringResource(R.string.nut_totals_extra, v(fib100), v(sug100), v(sod100)),
             color = Muted, fontSize = 11.sp
         )
+    }
+}
+
+/**
+ * Describe a meal in own words (typed or spoken). The dietitian AI parses the meal, looks up products and
+ * shows the pending confirmation card; nothing is saved before the user taps Confirm there.
+ */
+@Composable
+fun AiLogSheet(
+    vm: MainViewModel, initialText: String = "", date: LocalDate = LocalDate.now(),
+    onDismiss: () -> Unit, onLog: (String, String?) -> Unit
+) {
+    val ctx = LocalContext.current
+    var text by remember(initialText) { mutableStateOf(initialText) }
+    var meal by remember { mutableStateOf<String?>(null) }
+    val voice = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        val heard = r.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+        if (r.resultCode == Activity.RESULT_OK && !heard.isNullOrBlank()) {
+            text = if (text.isBlank()) heard else text.trimEnd() + " " + heard
+        }
+    }
+    fun startVoice() {
+        try {
+            voice.launch(
+                Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                    .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                    .putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault().toLanguageTag())
+                    .putExtra(RecognizerIntent.EXTRA_PROMPT, ctx.getString(R.string.nut_voice_prompt))
+            )
+        } catch (e: ActivityNotFoundException) {
+            vm.say(ctx.getString(R.string.nut_voice_unavailable))
+        }
+    }
+    AppSheet(
+        title = stringResource(R.string.nut_ai_log_title), onDismiss = onDismiss,
+        confirmLabel = stringResource(R.string.nut_ai_log_button),
+        confirmEnabled = text.isNotBlank(),
+        onConfirm = { onLog(text.trim(), meal) }
+    ) {
+        Text(stringResource(R.string.nut_ai_log_hint), color = Muted, fontSize = 12.sp)
+        OutlinedTextField(
+            text, { text = it.take(500) }, Modifier.fillMaxWidth(), minLines = 3, maxLines = 6,
+            label = { Text(stringResource(R.string.nut_ai_log_label)) },
+            placeholder = { Text(stringResource(R.string.nut_ai_log_placeholder)) },
+            trailingIcon = {
+                IconButton(onClick = { startVoice() }) {
+                    Icon(Icons.Filled.Mic, stringResource(R.string.chat_voice_input), tint = Pink)
+                }
+            }
+        )
+        Text(stringResource(R.string.nut_ai_log_meal), color = Muted, fontSize = 11.sp)
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            FilterChip(
+                selected = meal == null, onClick = { meal = null },
+                label = { Text(stringResource(R.string.chat_auto), fontSize = 12.sp) }
+            )
+            MEALS.forEach { m ->
+                FilterChip(
+                    selected = meal == m, onClick = { meal = m },
+                    label = { Text(mealLabel(ctx, m), fontSize = 12.sp) }
+                )
+            }
+        }
+        if (date != LocalDate.now()) Text(
+            stringResource(R.string.nut_ai_log_date, date.format(DateTimeFormatter.ofPattern("dd.MM.yyyy", Locale.getDefault()))),
+            color = Blue, fontSize = 12.sp
+        )
+        Text(stringResource(R.string.nut_ai_log_note), color = Muted, fontSize = 11.sp)
     }
 }

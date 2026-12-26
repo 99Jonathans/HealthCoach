@@ -4,7 +4,6 @@
     <string name="data_not_synced_yet">Not synced yet</string>
     <string name="data_sync_complete">Sync complete: %1$s</string>
     <string name="data_sync_finished_errors">Sync finished with errors: %1$s</string>
-    <string name="data_csv_import_failed">CSV import failed: %1$s</string>
     <string name="data_csv_import_result">CSV import: %1$d added, %2$d updated, %3$d skipped</string>
     <string name="data_share_import_failed">Share import failed: %1$s</string>
     <string name="data_could_not_open_shared_file">couldn\'t open the shared file</string>
@@ -27,7 +26,6 @@
     <string name="data_template_saved">Template “%1$s” saved</string>
     <string name="data_template_applied">Added %1$d items from “%2$s”</string>
     <string name="data_voice_logging">Logging “%1$s”…</string>
-    <string name="data_voice_heard">Heard “%1$s” — see the Dietitian chat</string>
     <string name="data_voice_ai_unreachable">Couldn\'t reach the AI — open the Dietitian chat and tap Retry</string>
     <string name="data_copied_items_to">Copied %1$d items to %2$s</string>
     <string name="data_nothing_previous_day">Nothing logged the day before</string>
@@ -70,7 +68,6 @@
     <string name="data_food_csv_result_columns"> · date=%1$s food=%2$s kcal=%3$s</string>
     <string name="data_food_csv_group_name">Cronometer · %1$s</string>
     <string name="data_food_csv_cronometer_total">Cronometer daily total</string>
-    <string name="data_food_csv_import_failed">Food CSV import failed: %1$s</string>
     <string name="data_food_csv_import_result">Food CSV import: %1$d added, %2$d updated, %3$d skipped</string>
     <string name="data_food_import_summary">Food import: %1$d added, %2$d updated</string>
 
@@ -226,4 +223,5 @@
     <string name="ai_action_end_fast">End the running fast (goal %1$d min)</string>
     <string name="data_ai_actions_done">Coach actions applied.</string>
     <string name="data_backup_write_failed">Could not write the backup file.</string>
+    <string name="data_ai_log_see_chat">Done — see the result in the Dietitian chat</string>
 </resources>

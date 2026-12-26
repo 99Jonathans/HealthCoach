@@ -4,7 +4,6 @@
     <string name="data_not_synced_yet">Noch nicht synchronisiert</string>
     <string name="data_sync_complete">Synchronisierung abgeschlossen: %1$s</string>
     <string name="data_sync_finished_errors">Synchronisierung mit Fehlern beendet: %1$s</string>
-    <string name="data_csv_import_failed">CSV-Import fehlgeschlagen: %1$s</string>
     <string name="data_csv_import_result">CSV-Import: %1$d neu, %2$d aktualisiert, %3$d übersprungen</string>
     <string name="data_share_import_failed">Import über Teilen fehlgeschlagen: %1$s</string>
     <string name="data_could_not_open_shared_file">Geteilte Datei konnte nicht geöffnet werden</string>
@@ -27,7 +26,6 @@
     <string name="data_template_saved">Vorlage „%1$s“ gespeichert</string>
     <string name="data_template_applied">%1$d Einträge aus „%2$s“ hinzugefügt</string>
     <string name="data_voice_logging">„%1$s“ wird eingetragen…</string>
-    <string name="data_voice_heard">„%1$s“ gehört — siehe Chat mit der Ernährungsberatung</string>
     <string name="data_voice_ai_unreachable">KI nicht erreichbar — öffne den Chat mit der Ernährungsberatung und tippe auf Erneut versuchen</string>
     <string name="data_copied_items_to">%1$d Einträge kopiert nach %2$s</string>
     <string name="data_nothing_previous_day">Am Vortag nichts eingetragen</string>
@@ -70,7 +68,6 @@
     <string name="data_food_csv_result_columns"> · Datum=%1$s Speise=%2$s kcal=%3$s</string>
     <string name="data_food_csv_group_name">Cronometer · %1$s</string>
     <string name="data_food_csv_cronometer_total">Cronometer Tagessumme</string>
-    <string name="data_food_csv_import_failed">Food-CSV-Import fehlgeschlagen: %1$s</string>
     <string name="data_food_csv_import_result">Food-CSV-Import: %1$d neu, %2$d aktualisiert, %3$d übersprungen</string>
     <string name="data_food_import_summary">Import Lebensmittel: %1$d neu, %2$d aktualisiert</string>
 
@@ -226,4 +223,5 @@
     <string name="ai_action_end_fast">Laufendes Fasten beenden (Ziel %1$d Min.)</string>
     <string name="data_ai_actions_done">Coach-Aktionen ausgeführt.</string>
     <string name="data_backup_write_failed">Die Sicherungsdatei konnte nicht geschrieben werden.</string>
+    <string name="data_ai_log_see_chat">Fertig — sieh dir das Ergebnis im Chat mit der Ernährungsberatung an</string>
 </resources>

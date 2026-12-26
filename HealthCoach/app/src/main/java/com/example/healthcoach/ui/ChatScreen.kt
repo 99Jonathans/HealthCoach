@@ -38,6 +38,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Description
@@ -74,6 +75,7 @@ import com.example.healthcoach.R
 import com.example.healthcoach.deleteMessage
 import com.example.healthcoach.deleteThread
 import com.example.healthcoach.editMessage
+import com.example.healthcoach.goToToday
 import com.example.healthcoach.newChat
 import com.example.healthcoach.regenerate
 import com.example.healthcoach.renameThread
@@ -150,6 +152,7 @@ private const val NEW_CHAT_SENTINEL = "New chat"
 /** A file picked from the device but not sent yet. */
 internal data class PickedFile(val uri: Uri, val name: String)
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ChatScreen(vm: MainViewModel) {
     val msgs by vm.chat.collectAsStateWithLifecycle()
@@ -186,6 +189,7 @@ fun ChatScreen(vm: MainViewModel) {
     var moreMenu by remember { mutableStateOf(false) }
     var threadQuery by remember { mutableStateOf("") }
     val state = rememberLazyListState()
+    val imeVisible = WindowInsets.isImeVisible
     val lastId = msgs.lastOrNull()?.id
     val lastAssistantId = msgs.lastOrNull { it.role == "assistant" }?.id
     val rawTitle = threads.firstOrNull { it.id == active }?.title ?: NEW_CHAT_SENTINEL
@@ -193,6 +197,9 @@ fun ChatScreen(vm: MainViewModel) {
         NEW_CHAT_SENTINEL -> stringResource(R.string.chat_new_title)
         "Earlier chat" -> stringResource(R.string.chat_earlier_title)
         else -> rawTitle
+    }
+    val dateNote = dateOverride?.let { iso ->
+        runCatching { java.time.LocalDate.parse(iso).format(java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy")) }.getOrDefault(iso)
     }
 
     // ---- voice input: Android speech recognition fills the text field ----
@@ -280,9 +287,31 @@ fun ChatScreen(vm: MainViewModel) {
         val n = state.layoutInfo.totalItemsCount
         if (streaming != null && n > 0 && atBottom()) state.scrollToItem(n - 1)
     }
+    // Opening the keyboard jumps to the newest message so the user sees what they are answering.
+    LaunchedEffect(imeVisible) {
+        if (imeVisible) {
+            val n = state.layoutInfo.totalItemsCount
+            if (n > 0) state.scrollToItem(n - 1)
+        }
+    }
 
     Column(Modifier.fillMaxSize().imePadding()) {
-        Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+        if (imeVisible) {
+            // Slim bar while typing: the chat history and input keep almost the whole screen.
+            Row(
+                Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 2.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                PersonaAvatar()
+                Text(
+                    activeTitle, style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f)
+                )
+                IconButton(onClick = { vm.newChat() }, enabled = !thinking) {
+                    Icon(Icons.Filled.Add, stringResource(R.string.chat_new_chat))
+                }
+            }
+        } else Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
             ScreenHeader(persona.title, stringResource(R.string.chat_subtitle))
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 allPersonas.forEach { p ->
@@ -356,7 +385,7 @@ fun ChatScreen(vm: MainViewModel) {
         }
 
         // The dietitian shows a visual nutrient balance (calories left, macros, fiber, water) instead of only text.
-        if (ctxId == "nutrition") {
+        if (ctxId == "nutrition" && !imeVisible) {
             val eatenFood = todayFood.filter { !it.planned }
             NutritionGapCard(
                 kcal = eatenFood.sumOf { it.kcal }, protein = eatenFood.sumOf { it.protein },
@@ -419,7 +448,7 @@ fun ChatScreen(vm: MainViewModel) {
             }
         }
 
-        if (ctxId == "nutrition") {
+        if (ctxId == "nutrition" && !imeVisible) {
             Row(
                 Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically
@@ -461,6 +490,29 @@ fun ChatScreen(vm: MainViewModel) {
                 stringResource(R.string.chat_file_hint), color = Muted, fontSize = 11.sp,
                 modifier = Modifier.padding(horizontal = 16.dp)
             )
+        }
+        // When the Nutrition tab shows a past day, make clear where new chat entries will be saved.
+        // While typing, the space goes to the chat history instead.
+        if (dateNote != null && !imeVisible) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Surface(shape = RoundedCornerShape(10.dp), color = Blue.copy(alpha = 0.12f)) {
+                    Row(
+                        Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(Icons.Filled.CalendarMonth, null, tint = Blue, modifier = Modifier.size(14.dp))
+                        Text(stringResource(R.string.chat_date_note, dateNote), color = Blue, fontSize = 11.5.sp)
+                    }
+                }
+                TextButton(
+                    onClick = { vm.goToToday() },
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                    modifier = Modifier.height(28.dp)
+                ) { Text(stringResource(R.string.nut_today), fontSize = 11.5.sp) }
+            }
         }
         Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 6.dp, bottom = 8.dp), verticalAlignment = Alignment.Bottom) {
             Box {

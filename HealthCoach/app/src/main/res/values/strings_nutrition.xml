@@ -253,4 +253,16 @@
     <string name="scan_manual_confirm">Use code</string>
     <string name="scan_invalid_code">Enter 8 to 14 digits.</string>
     <string name="weight_muscle_optional">Muscle mass in kg (optional)</string>
+    <!-- AI food logging from a description -->
+    <string name="nut_ai_log_row_title">Describe &amp; log with AI</string>
+    <string name="nut_ai_log_hint">e.g. 2 eggs, whole-grain bread with butter, coffee</string>
+    <string name="nut_ai_log_short">Describe with AI</string>
+    <string name="nut_ai_log_title">Log food with AI</string>
+    <string name="nut_ai_log_label">What did you eat?</string>
+    <string name="nut_ai_log_placeholder">Describe your meal in your own words…</string>
+    <string name="nut_ai_log_button">Log with AI</string>
+    <string name="nut_ai_log_meal">Meal</string>
+    <string name="nut_ai_log_note">The AI estimates the values. You check and confirm them before they are saved.</string>
+    <string name="nut_ai_log_date">Logs to %1$s</string>
+    <string name="nut_ai_log_search">Not in the list? Describe it with AI</string>
 </resources>

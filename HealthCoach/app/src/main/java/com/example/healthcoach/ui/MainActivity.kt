@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.healthcoach.MainViewModel
 import com.example.healthcoach.R
+import com.example.healthcoach.cancelHistoryImport
 import com.example.healthcoach.askCoach
 import com.example.healthcoach.closePlan
 import com.example.healthcoach.openPlan
@@ -186,6 +187,7 @@ private val TABS = listOf(
 private const val TAB_COACH = 4
 private val TAB_PERSONAS = listOf("general", "nutrition", "training", "health")
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun Root(vm: MainViewModel) {
     var tab by rememberSaveable { mutableStateOf(0) }
@@ -193,12 +195,16 @@ fun Root(vm: MainViewModel) {
     val snackbar = remember { SnackbarHostState() }
     val haptic = LocalHapticFeedback.current
     val ctx = LocalContext.current
+    // While the keyboard is open the bottom bar hides and its space goes to the chat history and input.
+    val imeVisible = WindowInsets.isImeVisible
     val persona by vm.coachContext.collectAsStateWithLifecycle()
     val onboarded by vm.onboarded.collectAsStateWithLifecycle()
     val pendingTab by vm.pendingTab.collectAsStateWithLifecycle()
     val planOpen by vm.planOpen.collectAsStateWithLifecycle()
     val pendingItems by vm.pendingItems.collectAsStateWithLifecycle()
     val pendingActions by vm.pendingActions.collectAsStateWithLifecycle()
+    val importBusy by vm.importBusy.collectAsStateWithLifecycle()
+    val importReview by vm.importReview.collectAsStateWithLifecycle()
     LaunchedEffect(pendingTab) { pendingTab?.let { tab = it.coerceIn(0, TABS.lastIndex); showSettings = false; vm.consumeTab() } }
     // After a wipe or a replayed intro, finish on the Today tab, not on the old Settings screen.
     LaunchedEffect(onboarded) { if (!onboarded) { showSettings = false; tab = 0 } }
@@ -233,6 +239,8 @@ fun Root(vm: MainViewModel) {
             MealPlanScreen(vm, onBack = { vm.closePlan() })
             pendingItems?.let { PendingItemsDialog(vm) }
             pendingActions?.let { PendingAiActionsDialog(vm) }
+            importBusy?.let { ImportBusyDialog(it) }
+            importReview?.let { HistoryImportSheet(vm, it) { vm.cancelHistoryImport() } }
         }
         return
     }
@@ -246,30 +254,32 @@ fun Root(vm: MainViewModel) {
         contentColor = MaterialTheme.colorScheme.onBackground,
         snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
-            Column {
-                HorizontalDivider(color = Line)
-                NavigationBar(containerColor = Surf, tonalElevation = 0.dp) {
-                    TABS.forEachIndexed { i, t ->
-                        NavigationBarItem(
-                            modifier = Modifier.testTag("tab_$i"),
-                            selected = !showSettings && tab == i,
-                            onClick = {
-                                if (showSettings || tab != i) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                tab = i; showSettings = false
-                            },
-                            icon = { Icon(if (i == TAB_COACH && tab == TAB_COACH && !showSettings) personaIcon else t.icon, stringResource(t.labelRes)) },
-                            label = { Text(stringResource(t.labelRes), fontSize = 11.sp, maxLines = 1, fontWeight = if (!showSettings && tab == i) FontWeight.SemiBold else FontWeight.Normal) },
-                            colors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = Green, selectedTextColor = Green, indicatorColor = Green.copy(alpha = 0.14f),
-                                unselectedIconColor = Muted, unselectedTextColor = Muted
+            if (!imeVisible) {
+                Column {
+                    HorizontalDivider(color = Line)
+                    NavigationBar(containerColor = Surf, tonalElevation = 0.dp) {
+                        TABS.forEachIndexed { i, t ->
+                            NavigationBarItem(
+                                modifier = Modifier.testTag("tab_$i"),
+                                selected = !showSettings && tab == i,
+                                onClick = {
+                                    if (showSettings || tab != i) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    tab = i; showSettings = false
+                                },
+                                icon = { Icon(if (i == TAB_COACH && tab == TAB_COACH && !showSettings) personaIcon else t.icon, stringResource(t.labelRes)) },
+                                label = { Text(stringResource(t.labelRes), fontSize = 11.sp, maxLines = 1, fontWeight = if (!showSettings && tab == i) FontWeight.SemiBold else FontWeight.Normal) },
+                                colors = NavigationBarItemDefaults.colors(
+                                    selectedIconColor = Green, selectedTextColor = Green, indicatorColor = Green.copy(alpha = 0.14f),
+                                    unselectedIconColor = Muted, unselectedTextColor = Muted
+                                )
                             )
-                        )
+                        }
                     }
                 }
             }
         }
     ) { pad ->
-        Box(Modifier.fillMaxSize().padding(pad)) {
+        Box(Modifier.fillMaxSize().padding(pad).consumeWindowInsets(pad)) {
             AnimatedContent(
                 targetState = if (showSettings) -1 else tab,
                 transitionSpec = {
@@ -298,5 +308,7 @@ fun Root(vm: MainViewModel) {
     }
     pendingItems?.let { PendingItemsDialog(vm) }
     pendingActions?.let { PendingAiActionsDialog(vm) }
+    importBusy?.let { ImportBusyDialog(it) }
+    importReview?.let { HistoryImportSheet(vm, it) { vm.cancelHistoryImport() } }
     }
 }

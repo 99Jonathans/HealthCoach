@@ -220,7 +220,7 @@ fun DashboardScreen(vm: MainViewModel, onNavigate: (Int) -> Unit, onOpenSettings
 
     PullToRefreshBox(isRefreshing = syncing, onRefresh = { vm.sync() }, modifier = Modifier.fillMaxSize()) {
         LazyColumn(
-            Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp),
+            Modifier.fillMaxSize().imePadding(), contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             item {

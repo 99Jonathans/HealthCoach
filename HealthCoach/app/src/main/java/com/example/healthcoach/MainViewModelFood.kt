@@ -518,20 +518,28 @@ fun MainViewModel.lookupIngredient(text: String, grams: Int, onResult: (FoodMatc
     }
 }
 
-fun MainViewModel.voiceLog(text: String) = viewModelScope.launch {
+/**
+ * Describes food in own words (typed in the AI sheet or spoken by voice): the AI parses the meal, looks up
+ * products and shows the confirmation card. [meal] overrides the meal, [date] is the day shown in Nutrition.
+ */
+fun MainViewModel.aiLogText(text: String, meal: String? = null, date: LocalDate = selectedDate.value) = viewModelScope.launch {
+    val clean = text.trim()
+    if (clean.isBlank()) return@launch
     // Shortcuts and offline data questions never need an AI call.
-    val quick = QuickCommand.parse(text, shortcuts = foodShortcuts.value)
+    val quick = QuickCommand.parse(clean, shortcuts = foodShortcuts.value)
     if (quick.route == "shortcut" || quick.route == "local_query") {
-        runQuickCommand(text)
+        runQuickCommand(clean)
         return@launch
     }
-    busy.value = ctx.getString(R.string.data_voice_logging, text.take(40))
+    if (busy.value != null) return@launch
+    busy.value = ctx.getString(R.string.data_voice_logging, clean.take(40))
     clearPending(); clearPendingActions()
     try {
         val thread = ensureThread("nutrition")
-        autoTitle(thread, text)
+        autoTitle(thread, clean)
         val reply = coach.ask(
-            text, "nutrition", thread, null, style = styleOf("nutrition"), dateOverride = viewedDateOverride(),
+            clean, "nutrition", thread, meal, style = styleOf("nutrition"),
+            dateOverride = date.takeIf { it != LocalDate.now() }?.toString(),
             onItems = { items -> setPending(items) },
             onSensitive = { actions -> setPendingActions(actions) }
         )
@@ -541,7 +549,7 @@ fun MainViewModel.voiceLog(text: String) = viewModelScope.launch {
             when {
                 pending != null && pending.isNotEmpty() -> pendingReadyText(pending)
                 logged.isNotEmpty() -> logged.joinToString(" \u00B7 ")
-                reply != null -> ctx.getString(R.string.data_voice_heard, text.take(40))
+                reply != null -> ctx.getString(R.string.data_ai_log_see_chat)
                 else -> ctx.getString(R.string.data_voice_ai_unreachable)
             }
         )

@@ -411,4 +411,16 @@ class FoodLookupTest {
         assertFalse(LOOKUP_SOURCE_CACHE == LOOKUP_SOURCE_OFF)
         assertEquals("Migros", FoodLookup.canonicalStore("Bio Joghurt Migros"))
     }
+
+    @Test
+    fun webLookupIsOnlyUsedForBrandedOrStoreProducts() {
+        // Generic foods (fruit, vegetables, homemade dishes) are estimated by the AI, not scraped from web pages.
+        assertFalse(FoodLookup.wantsWebLookup(LookupQuery("Apfel", grams = 150)))
+        assertFalse(FoodLookup.wantsWebLookup(LookupQuery("Spaghetti Bolognese", grams = 400)))
+        assertFalse(FoodLookup.wantsWebLookup(LookupQuery("Haferflocken", grams = 60)))
+        // Packaged products with a brand or a named shop still get the web page lookup.
+        assertTrue(FoodLookup.wantsWebLookup(LookupQuery("Bio Joghurt Natur", brand = "Migros", grams = 150)))
+        assertTrue(FoodLookup.wantsWebLookup(LookupQuery("Magerquark", store = "Coop", grams = 150)))
+        assertTrue(FoodLookup.wantsWebLookup(LookupQuery("Coop Magerquark", grams = 150)))
+    }
 }

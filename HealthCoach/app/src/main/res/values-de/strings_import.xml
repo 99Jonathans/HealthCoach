@@ -1,0 +1,39 @@
+<resources>
+    <!-- Einstellungen -->
+    <string name="set_import_title">VERLAUF IMPORTIEREN (CSV &amp; MEHR)</string>
+    <string name="set_import_note">Importiere vergangene Trainings und Essensdaten aus einer oder mehreren Dateien: CSV (LiftOff, Cronometer, andere Apps), JSON, Text, PDF oder Word. Bekannte Tabellen werden direkt gelesen, andere Dateien liest die KI. Du siehst zuerst eine Prüfliste. Überlappen Einträge mit deinem Verlauf, entscheidest du pro Eintrag, was du behältst.</string>
+    <string name="set_import_button">Dateien auswählen…</string>
+
+    <!-- Import-Ablauf -->
+    <string name="import_busy_title">Dateien importieren</string>
+    <string name="import_busy_reading">Dateien werden gelesen…</string>
+    <string name="import_busy_ai">KI liest %1$s…</string>
+    <string name="import_busy_saving">Einträge werden gespeichert…</string>
+    <string name="import_failed">Import fehlgeschlagen: %1$s</string>
+    <string name="import_nothing_found">Keine Essens- oder Trainingsdaten zum Importieren gefunden.</string>
+
+    <!-- Hinweise pro Datei -->
+    <string name="import_note_food">%1$s: %2$d Essenseinträge</string>
+    <string name="import_note_workout">%1$s: %2$d Trainings</string>
+    <string name="import_note_skipped">, %1$d Zeilen übersprungen</string>
+    <string name="import_note_ai">%1$s: %2$d Einträge von KI gelesen</string>
+    <string name="import_note_ai_failed">%1$s: KI konnte die Datei nicht lesen (%2$s)</string>
+    <string name="import_note_unreadable">%1$s: Datei konnte nicht geöffnet werden</string>
+    <string name="import_note_failed">%1$s: %2$s</string>
+    <string name="import_note_nothing">%1$s: keine vergangenen Essens- oder Trainingsdaten erkannt</string>
+    <string name="import_note_duplicates">%1$d doppelte Einträge übersprungen</string>
+
+    <!-- Prüf-Fenster -->
+    <string name="import_review_title">Import prüfen</string>
+    <string name="import_review_summary">%1$d neu · %2$d Überlappungen</string>
+    <string name="import_conflicts_title">Überlappungen: Was möchtest du behalten?</string>
+    <string name="import_keep_all">Alle vorhandenen behalten</string>
+    <string name="import_take_all">Alle importierten nehmen</string>
+    <string name="import_new_title">Neue Einträge</string>
+    <string name="import_existing">Vorhanden: %1$s</string>
+    <string name="import_keep_existing">Vorhandenes behalten</string>
+    <string name="import_take_new">Importiertes nehmen</string>
+    <string name="import_more">… und %1$d weitere</string>
+    <string name="import_apply">%1$d Einträge hinzufügen</string>
+    <string name="import_done">Import fertig: %1$d hinzugefügt, %2$d ersetzt, %3$d vorhandene behalten</string>
+</resources>

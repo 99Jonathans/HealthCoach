@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material.icons.filled.Search
@@ -39,7 +40,7 @@ fun FoodSearchDialog(
     recent: List<Food>, custom: List<CustomFood>, online: Boolean,
     search: suspend (String) -> List<Product>,
     onLogRecent: (Food) -> Unit, onLogCustom: (CustomFood) -> Unit, onFavoriteRecent: (Food) -> Unit,
-    onPickProduct: (Product) -> Unit, onDismiss: () -> Unit
+    onPickProduct: (Product) -> Unit, onAiDescribe: (String) -> Unit = {}, onDismiss: () -> Unit
 ) {
     var q by remember { mutableStateOf("") }
     var results by remember { mutableStateOf<List<Product>>(emptyList()) }
@@ -106,6 +107,16 @@ fun FoodSearchDialog(
                             onClick = { onPickProduct(p) }
                         )
                     }
+                }
+                HorizontalDivider(color = Line.copy(alpha = 0.5f), modifier = Modifier.padding(vertical = 6.dp))
+                // Generic or homemade foods are often not in Open Food Facts; the AI can estimate them from a description.
+                TextButton(
+                    onClick = { onAiDescribe(q.trim()) }, modifier = Modifier.fillMaxWidth(),
+                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp)
+                ) {
+                    Icon(Icons.Filled.AutoAwesome, null, tint = Pink, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(stringResource(R.string.nut_ai_log_search), fontSize = 13.sp)
                 }
             }
         }

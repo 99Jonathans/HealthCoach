@@ -25,6 +25,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
@@ -73,6 +74,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.healthcoach.MainViewModel
 import com.example.healthcoach.Targets
 import com.example.healthcoach.addFood
+import com.example.healthcoach.aiLogText
 import com.example.healthcoach.addWater
 import com.example.healthcoach.addWaterToday
 import com.example.healthcoach.applyTemplate
@@ -120,7 +122,6 @@ import com.example.healthcoach.startFast
 import com.example.healthcoach.undoWater
 import com.example.healthcoach.updateFood
 import com.example.healthcoach.saveFoodShortcut
-import com.example.healthcoach.voiceLog
 import com.example.healthcoach.data.*
 import kotlinx.coroutines.launch
 import java.io.File
@@ -181,6 +182,8 @@ fun NutritionScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: 
     var showSearch by remember { mutableStateOf(false) }
     var showRecipe by remember { mutableStateOf(false) }
     var showRecipeAi by remember { mutableStateOf(false) }
+    var aiLogOpen by remember { mutableStateOf(false) }
+    var aiLogPrefill by remember { mutableStateOf("") }
     val storedMeal by vm.lastMeal.collectAsStateWithLifecycle()
     var lastMeal by remember { mutableStateOf(storedMeal) } // keeps the meal preset while logging several foods
     LaunchedEffect(storedMeal) { if (storedMeal != lastMeal) lastMeal = storedMeal }
@@ -250,7 +253,7 @@ fun NutritionScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: 
     // ---- voice logging (system speech recognizer) -> Dietitian ----
     val voice = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
         val text = r.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
-        if (r.resultCode == Activity.RESULT_OK && !text.isNullOrBlank()) vm.voiceLog(text)
+        if (r.resultCode == Activity.RESULT_OK && !text.isNullOrBlank()) vm.aiLogText(text)
     }
     fun startVoice() {
         try {
@@ -307,7 +310,7 @@ fun NutritionScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: 
 
     Box(Modifier.fillMaxSize()) {
         LazyColumn(
-            Modifier.fillMaxSize(),
+            Modifier.fillMaxSize().imePadding(),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 120.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -335,6 +338,30 @@ fun NutritionScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: 
                         IconButton(onClick = { scanning = true }, modifier = Modifier.size(38.dp)) {
                             Icon(Icons.Filled.QrCodeScanner, stringResource(R.string.nut_action_scan), tint = Muted, modifier = Modifier.size(19.dp))
                         }
+                    }
+                }
+            }
+            item {
+                // Describe a meal in own words: the AI estimates it, the confirmation card shows every item.
+                Surface(
+                    onClick = { aiLogPrefill = ""; aiLogOpen = true },
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)),
+                    shape = RoundedCornerShape(14.dp), color = Pink.copy(alpha = 0.10f),
+                    border = BorderStroke(1.dp, Pink.copy(alpha = 0.35f))
+                ) {
+                    Row(
+                        Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(Icons.Filled.AutoAwesome, null, tint = Pink, modifier = Modifier.size(20.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(stringResource(R.string.nut_ai_log_row_title), fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                stringResource(R.string.nut_ai_log_hint), color = Muted, fontSize = 11.5.sp,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Icon(Icons.AutoMirrored.Filled.ArrowForward, null, tint = Pink, modifier = Modifier.size(18.dp))
                     }
                 }
             }
@@ -546,6 +573,7 @@ fun NutritionScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: 
                 Text(stringResource(R.string.nut_sheet_title), style = MaterialTheme.typography.titleLarge)
                 Text(stringResource(R.string.nut_sheet_sub), color = Muted, fontSize = 12.sp)
                 val actions = listOf(
+                    SheetAction(Icons.Filled.AutoAwesome, stringResource(R.string.nut_ai_log_short), Pink) { aiLogPrefill = ""; aiLogOpen = true },
                     SheetAction(Icons.Filled.Search, stringResource(R.string.nut_action_search), Green) { showSearch = true },
                     SheetAction(Icons.Filled.QrCodeScanner, stringResource(R.string.nut_action_scan), Blue) { scanning = true },
                     SheetAction(Icons.Filled.PhotoCamera, stringResource(R.string.nut_action_photo), Orange) { photoMenu = true },
@@ -616,6 +644,7 @@ fun NutritionScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: 
             }
         },
         onPickProduct = { p -> showSearch = false; vm.scanned.value = p },
+        onAiDescribe = { q -> showSearch = false; aiLogPrefill = q; aiLogOpen = true },
         onDismiss = { showSearch = false }
     )
     if (showRecipe) RecipeDialog(onDismiss = { showRecipe = false }) { n, srv, k, p, c, f, fib, text ->
@@ -732,6 +761,13 @@ fun NutritionScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: 
             initialItems = if (d != null) food.filter { it.dishId == d.id } else emptyList(),
             defaultMeal = meal, onDismiss = { dishEditor = null },
             onSaved = { lastMeal = meal }
+        )
+    }
+    if (aiLogOpen) {
+        AiLogSheet(
+            vm = vm, initialText = aiLogPrefill, date = date,
+            onDismiss = { aiLogOpen = false; aiLogPrefill = "" },
+            onLog = { text, meal -> vm.aiLogText(text, meal, date); meal?.let { lastMeal = it } }
         )
     }
 }

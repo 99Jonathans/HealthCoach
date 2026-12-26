@@ -18,8 +18,10 @@ import kotlin.math.roundToInt
 /**
  * Resolves food items named by the AI (e.g. "Migros Bio Joghurt Natur") to real product data instead of
  * logging guessed calories. Sources in order: remembered products (confirmed earlier), the user's own food
- * history, Open Food Facts, Swiss retailer / web pages (Coop, Migros, Denner, ...) and only as last resort
- * the AI estimate. The user confirms the match in the app before anything is written to the diary.
+ * history, Open Food Facts, Swiss retailer / web pages (Coop, Migros, Denner, ...) and the AI estimate.
+ * Web pages are only searched for branded products (brand or store named); generic foods such as fruit,
+ * vegetables or homemade dishes use history and the checked AI estimate, so they are fast and never get a
+ * random web hit. The user confirms the match in the app before anything is written to the diary.
  */
 const val LOOKUP_SOURCE_CACHE = "cache"
 const val LOOKUP_SOURCE_HISTORY = "history"
@@ -563,6 +565,13 @@ object FoodLookup {
     }
 
     /**
+     * True when the query names a brand or a shop. Only packaged products profit from a web page lookup;
+     * generic foods (apple, oats, homemade dishes) use history and the AI estimate instead.
+     */
+    fun wantsWebLookup(q: LookupQuery): Boolean =
+        q.brand.isNotBlank() || q.store.isNotBlank() || canonicalStore(q.desc).isNotBlank()
+
+    /**
      * Main entry: resolves [q] to a [FoodMatch] with ranked candidates (chosen first). Never throws on
      * network errors; falls back to history/cache or the AI estimate.
      */
@@ -576,7 +585,9 @@ object FoodLookup {
                 .forEach { list -> list.maxByOrNull { it.id }?.let { f -> fromHistory(f, ctx.getString(R.string.lookup_source_history))?.let { pool += it } } }
         }
         val online = runCatching { Net.isOnline(ctx) }.getOrDefault(false)
-        if (online && normalize(q.desc).isNotBlank()) {
+        // A confirmed or already logged product is the best match; skip the extra network search then.
+        val localStrong = pool.any { isStrongMatch(q, it) }
+        if (online && !localStrong && normalize(q.desc).isNotBlank()) {
             val search = listOfNotNull(
                 q.desc,
                 q.brand.takeIf { it.isNotBlank() && !q.desc.contains(it, ignoreCase = true) },
@@ -584,10 +595,10 @@ object FoodLookup {
             ).joinToString(" ")
             runCatching { OpenFoodFacts.search(search) }.getOrDefault(emptyList()).forEach { pool += fromProduct(it) }
         }
-        // Search the web unless a local product (cache, history, Open Food Facts) already matches well
-        // or the user turned web lookup off in Settings.
+        // Web pages only help branded/packaged products and only when no local product (cache, history,
+        // Open Food Facts) matches well and the user did not turn web lookup off in Settings.
         val webEnabled = runCatching { val t = Tokens(ctx); !t.has("web_lookup") || t.long("web_lookup") != 0L }.getOrDefault(true)
-        val needWeb = online && webEnabled && pool.none { isStrongMatch(q, it) }
+        val needWeb = online && webEnabled && wantsWebLookup(q) && pool.none { isStrongMatch(q, it) }
         val web = if (needWeb) runCatching { webCandidates(q) }.getOrDefault(emptyList()) else emptyList()
         estimateCandidate(q, ctx.getString(R.string.lookup_source_estimate))?.let { pool += it }
         pool += web

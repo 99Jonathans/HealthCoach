@@ -15,7 +15,8 @@ object CsvImport {
     sealed class Parsed {
         data class Foods(val result: FoodCsvResult) : Parsed()
         data class Workouts(val result: CsvResult) : Parsed()
-        data class None(val note: String) : Parsed()
+        /** [isFoodTable] is true for a recognised food table without usable rows (e.g. no nutrients). */
+        data class None(val note: String, val isFoodTable: Boolean = false) : Parsed()
     }
 
     /** Saved import summary. [kind] is "food", "workout" or "" when nothing was written. */
@@ -24,7 +25,7 @@ object CsvImport {
     fun parse(ctx: Context, raw: String): Parsed {
         val food = FoodCsvImporter.parseText(raw, ctx)
         if (food.foods.isNotEmpty()) return Parsed.Foods(food)
-        if (food.recognized) return Parsed.None(food.note)
+        if (food.recognized) return Parsed.None(food.note, isFoodTable = true)
         val csv = CsvImporter.parseText(raw, ctx)
         if (csv.workouts.isNotEmpty()) return Parsed.Workouts(csv)
         return Parsed.None(csv.note.ifBlank { food.note })

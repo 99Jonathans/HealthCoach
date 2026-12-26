@@ -105,4 +105,5 @@
     <string name="actions_dialog_title">Coach-Aktionen bestätigen</string>
     <string name="actions_dialog_note">Diese Aktionen löschen oder beenden etwas. Prüfe sie, bevor die App sie ausführt.</string>
     <string name="actions_confirm">Ausführen</string>
+    <string name="chat_date_note">Neue Einträge gehen auf %1$s</string>
 </resources>

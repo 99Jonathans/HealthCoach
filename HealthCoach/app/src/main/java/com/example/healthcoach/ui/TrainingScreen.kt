@@ -49,6 +49,7 @@ import com.example.healthcoach.addTrainingFlag
 import com.example.healthcoach.deleteRoutine
 import com.example.healthcoach.deleteWorkout
 import com.example.healthcoach.duplicateRoutine
+import com.example.healthcoach.importHistoryUris
 import com.example.healthcoach.makeLighterRoutine
 import com.example.healthcoach.removeTrainingFlag
 import com.example.healthcoach.logWorkout
@@ -94,10 +95,11 @@ private fun sourceLabel(s: String): String = when (s) {
     "manual" -> stringResource(R.string.train_source_manual)
     "strava" -> stringResource(R.string.train_source_strava)
     "liftoff" -> stringResource(R.string.train_source_liftoff)
+    "import_ai" -> stringResource(R.string.train_source_ai)
     else -> s
 }
 
-private fun editableSource(s: String) = s == "manual" || s == "csv" || s == "liftoff"
+private fun editableSource(s: String) = s == "manual" || s == "csv" || s == "liftoff" || s == "import_ai"
 
 @Composable
 fun TrainingScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: () -> Unit) {
@@ -136,12 +138,10 @@ fun TrainingScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: (
         RestTimer.start(ctx, sec)
     }
 
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) vm.importWorkoutsCsv(uri)
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) vm.importHistoryUris(uris)
     }
-    fun importCsv() = picker.launch(
-        arrayOf("text/csv", "text/comma-separated-values", "application/csv", "application/vnd.ms-excel", "text/plain", "application/octet-stream")
-    )
+    fun importCsv() = picker.launch(HISTORY_IMPORT_MIMES)
 
     val parsed = remember(workouts, setsByWorkout) {
         workouts.associate { w -> w.id to parsedWorkout(w, setsByWorkout[w.id].orEmpty()) }
@@ -188,7 +188,7 @@ fun TrainingScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: (
 
     Box(Modifier.fillMaxSize()) {
         LazyColumn(
-            Modifier.fillMaxSize(),
+            Modifier.fillMaxSize().imePadding(),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 100.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {

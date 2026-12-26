@@ -35,11 +35,6 @@
     <string name="set_hours">%1$d h</string>
     <string name="set_from">From</string>
     <string name="set_until">Until</string>
-    <string name="set_csv_title">CSV IMPORT</string>
-    <string name="set_csv_note">Import a CSV file: workouts from LiftOff or any app, and food from Cronometer (export “Daily Nutrition”) or any food diary app. Columns are detected automatically; per-set workout exports are summed up. Both buttons detect the file type, so either button works for workouts and food. Re-importing is safe and shows added / updated / skipped counts.</string>
-    <string name="set_csv_button">Import Workouts (CSV)</string>
-    <string name="set_food_csv_note">Import food entries from Cronometer (export “Daily Nutrition” as CSV) or any app with a CSV food diary. Date, meal, food name, calories and macros are detected automatically. Re-importing updates the same entries instead of adding duplicates.</string>
-    <string name="set_food_csv_button">Import Food (CSV)</string>
     <string name="set_liftoff_title">LIFTOFF INTEGRATION</string>
     <string name="set_liftoff_note">LiftOff has no public API and no Health Connect support. Three ways to get workouts in: share a text/JSON/CSV export to Health Coach, auto-import from a watched folder, or import a CSV file above. Strava sync is not enabled in this build.</string>
     <string name="set_choose_folder">Choose watched folder (e.g. Downloads/LiftOff)</string>
@@ -144,7 +139,7 @@
     <string name="set_auto_backup_restore">Restore</string>
     <string name="set_web_lookup_title">Web product lookup</string>
     <string name="set_web_lookup_switch">Search retailer and nutrition pages</string>
-    <string name="set_web_lookup_note">When Open Food Facts has no match, product names are searched on the web. Turn off to use only Open Food Facts, your history and estimates.</string>
+    <string name="set_web_lookup_note">For branded products (brand or shop named) that Open Food Facts does not know, retailer and nutrition pages are searched. Generic foods use your history and the AI estimate. Turn off to skip web pages.</string>
     <string name="set_cache_title">Remembered products</string>
     <string name="set_cache_note">Products confirmed in lookups are remembered for instant offline matching (%1$d saved).</string>
     <string name="set_cache_empty">No remembered products yet.</string>

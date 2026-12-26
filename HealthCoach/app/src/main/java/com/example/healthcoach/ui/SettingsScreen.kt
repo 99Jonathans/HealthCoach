@@ -35,6 +35,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.healthcoach.BuildConfig
 import com.example.healthcoach.MainViewModel
 import com.example.healthcoach.R
+import com.example.healthcoach.importHistoryUris
 import android.app.AlarmManager
 import com.example.healthcoach.data.AiConfig
 import com.example.healthcoach.data.AppDb
@@ -70,18 +71,15 @@ fun SettingsScreen(vm: MainViewModel) {
     val permLauncher = rememberLauncherForActivityResult(PermissionController.createRequestPermissionResultContract()) {
         vm.refreshConnections(); vm.sync()
     }
-    val csvPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) vm.importWorkoutsCsv(uri)
-    }
-    val foodCsvPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) vm.importFoodCsv(uri)
+    val historyPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) vm.importHistoryUris(uris)
     }
 
     val ctx = LocalContext.current
     var batteryOk by remember { mutableStateOf(batteryOptimizationIgnored(ctx)) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { batteryOk = batteryOptimizationIgnored(ctx) }
 
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    LazyColumn(Modifier.fillMaxSize().imePadding(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item { AppearanceCard(vm) }
         item {
             if (!batteryOk) {
@@ -149,37 +147,11 @@ fun SettingsScreen(vm: MainViewModel) {
         item {
             Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = Surf)) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(stringResource(R.string.set_csv_title), fontWeight = FontWeight.SemiBold)
-                    Text(
-                        stringResource(R.string.set_csv_note),
-                        color = Muted, fontSize = 12.sp
-                    )
-                    Button(
-                        onClick = {
-                            csvPicker.launch(
-                                arrayOf(
-                                    "text/csv", "text/comma-separated-values", "application/csv",
-                                    "application/vnd.ms-excel", "text/plain", "application/octet-stream"
-                                )
-                            )
-                        },
-                        Modifier.fillMaxWidth()
-                    ) { Text(stringResource(R.string.set_csv_button)) }
-                    Text(
-                        stringResource(R.string.set_food_csv_note),
-                        color = Muted, fontSize = 12.sp
-                    )
-                    OutlinedButton(
-                        onClick = {
-                            foodCsvPicker.launch(
-                                arrayOf(
-                                    "text/csv", "text/comma-separated-values", "application/csv",
-                                    "application/vnd.ms-excel", "text/plain", "application/octet-stream"
-                                )
-                            )
-                        },
-                        Modifier.fillMaxWidth()
-                    ) { Text(stringResource(R.string.set_food_csv_button)) }
+                    Text(stringResource(R.string.set_import_title), fontWeight = FontWeight.SemiBold)
+                    Text(stringResource(R.string.set_import_note), color = Muted, fontSize = 12.sp)
+                    Button(onClick = { historyPicker.launch(HISTORY_IMPORT_MIMES) }, Modifier.fillMaxWidth()) {
+                        Text(stringResource(R.string.set_import_button))
+                    }
                 }
             }
         }

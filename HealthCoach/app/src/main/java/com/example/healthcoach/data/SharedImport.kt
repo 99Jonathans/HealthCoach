@@ -184,6 +184,12 @@ object SharedImport {
     /** Result of one shared-file import, with counts so callers do not depend on the message text. */
     data class ImportSummary(val added: Int, val updated: Int, val message: String)
 
+    /** Workout objects from a JSON export (also used by the history file import). */
+    internal fun parseJsonWorkouts(text: String): List<Workout> = fromJson(text)
+
+    /** Strict plain-text fallback: one workout when the text contains recognised exercise sets. */
+    internal fun parsePlainWorkout(text: String, defaultName: String): Workout? = workoutFromText(text, defaultName)
+
     /** Imports shared text/JSON/CSV into the workout table. Returns a user-facing summary. */
     suspend fun importInto(ctx: Context, text: String): String = importSummary(ctx, text).message
 
