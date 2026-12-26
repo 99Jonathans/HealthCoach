@@ -12,7 +12,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.healthcoach.MainViewModel
@@ -67,8 +69,11 @@ private fun entrySummary(ctx: Context, e: HistoryImport.Entry): String {
 fun HistoryImportSheet(vm: MainViewModel, review: HistoryImport.Review, onDismiss: () -> Unit) {
     val ctx = LocalContext.current
     var replace by remember(review) { mutableStateOf(emptySet<String>()) }
-    val conflicts = review.conflicts
-    val fresh = review.fresh
+    // Files the user deselected: their entries are hidden from the counts and never written.
+    var excluded by remember(review) { mutableStateOf(emptySet<String>()) }
+    val shown = remember(review, excluded) { review.excluding(excluded) }
+    val conflicts = shown.conflicts
+    val fresh = shown.fresh
     val chosen = fresh.size + conflicts.count { it.key in replace }
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Surf) {
         Column(
@@ -78,6 +83,45 @@ fun HistoryImportSheet(vm: MainViewModel, review: HistoryImport.Review, onDismis
         ) {
             Text(stringResource(R.string.import_review_title), style = MaterialTheme.typography.titleLarge)
             review.notes.forEach { Text(it, color = Muted, fontSize = 12.sp) }
+            if (review.files.isNotEmpty()) {
+                Text(stringResource(R.string.import_files_title), fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                review.files.forEach { f ->
+                    val on = f.name !in excluded
+                    Surface(
+                        shape = RoundedCornerShape(12.dp), color = Surf2.copy(alpha = 0.55f),
+                        border = BorderStroke(1.dp, Line)
+                    ) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(start = 2.dp, end = 10.dp, top = 2.dp, bottom = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Checkbox(
+                                checked = on,
+                                onCheckedChange = { checked ->
+                                    excluded = if (checked) excluded - f.name else excluded + f.name
+                                }
+                            )
+                            Column(Modifier.weight(1f).padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                Text(
+                                    f.name, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis, color = if (on) Color.Unspecified else Muted
+                                )
+                                val kcalPart = if (f.kcalSum > 0) " \u00B7 " + stringResource(R.string.import_file_kcal, f.kcalSum) else ""
+                                Text(
+                                    stringResource(R.string.import_file_stats, f.foodCount, f.workoutCount, kcalPart),
+                                    color = Muted, fontSize = 11.5.sp
+                                )
+                                if (f.firstDate.isNotBlank() && f.lastDate.isNotBlank()) {
+                                    val from = runCatching { LocalDate.parse(f.firstDate).format(IMPORT_DATE) }.getOrDefault(f.firstDate)
+                                    val to = runCatching { LocalDate.parse(f.lastDate).format(IMPORT_DATE) }.getOrDefault(f.lastDate)
+                                    Text(stringResource(R.string.import_file_range, from, to), color = Muted, fontSize = 11.5.sp)
+                                }
+                                if (!on) Text(stringResource(R.string.import_file_excluded), color = Warn, fontSize = 11.5.sp)
+                            }
+                        }
+                    }
+                }
+            }
             Text(
                 stringResource(R.string.import_review_summary, fresh.size, conflicts.size),
                 fontSize = 13.sp, fontWeight = FontWeight.SemiBold
@@ -129,7 +173,7 @@ fun HistoryImportSheet(vm: MainViewModel, review: HistoryImport.Review, onDismis
             }
             Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = onDismiss, Modifier.weight(1f)) { Text(stringResource(R.string.common_cancel)) }
-                Button(onClick = { vm.applyHistoryImport(replace) }, Modifier.weight(1f), enabled = chosen > 0) {
+                Button(onClick = { vm.applyHistoryImport(replace, excluded) }, Modifier.weight(1f), enabled = chosen > 0) {
                     Text(stringResource(R.string.import_apply, chosen))
                 }
             }

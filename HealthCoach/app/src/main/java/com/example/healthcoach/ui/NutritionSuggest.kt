@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.sp
 import com.example.healthcoach.R
 import com.example.healthcoach.Targets
 import com.example.healthcoach.data.CustomFood
+import com.example.healthcoach.data.DietProfile
 import com.example.healthcoach.data.Food
 import com.example.healthcoach.data.Suggestion
 import com.example.healthcoach.data.buildFoodOptions
@@ -77,14 +78,15 @@ fun NutritionFitCard(
     recent: List<Food>, favorites: List<CustomFood>, history: List<Food>,
     eatenKcal: Int, eatenProtein: Int, eatenFiber: Int,
     plannedKcal: Int, plannedProtein: Int, plannedFiber: Int,
-    targets: Targets, accent: Color = Green, onLog: (Suggestion) -> Unit, onAsk: () -> Unit
+    targets: Targets, accent: Color = Green, onLog: (Suggestion) -> Unit, onAsk: () -> Unit,
+    diet: DietProfile = DietProfile()
 ) {
     if (targets.kcal <= 0) return
     val remKcal = targets.kcal - eatenKcal - plannedKcal
     val remProtein = (targets.protein - eatenProtein - plannedProtein).coerceAtLeast(0)
     val remFiber = (targets.fiber - eatenFiber - plannedFiber).coerceAtLeast(0)
-    val suggestions = remember(recent, favorites, history, remKcal, remProtein, remFiber) {
-        suggestFoods(buildFoodOptions(favorites, recent, history), remKcal, remProtein, remFiber, snackMode = false, max = 5)
+    val suggestions = remember(recent, favorites, history, remKcal, remProtein, remFiber, diet) {
+        suggestFoods(buildFoodOptions(favorites, recent, history, diet), remKcal, remProtein, remFiber, snackMode = false, max = 5)
     }
     var index by remember(suggestions) { mutableStateOf(0) }
     if (suggestions.isEmpty()) return
@@ -110,10 +112,11 @@ fun NutritionFitCard(
 fun EveningSnackCard(
     recent: List<Food>, favorites: List<CustomFood>, history: List<Food>,
     remKcal: Int, remProtein: Int, remFiber: Int,
-    accent: Color = Purple, onLog: (Suggestion) -> Unit, onAsk: () -> Unit
+    accent: Color = Purple, onLog: (Suggestion) -> Unit, onAsk: () -> Unit,
+    diet: DietProfile = DietProfile()
 ) {
-    val suggestions = remember(recent, favorites, history, remKcal, remProtein, remFiber) {
-        suggestFoods(buildFoodOptions(favorites, recent, history), remKcal, remProtein, remFiber, snackMode = true, max = 5)
+    val suggestions = remember(recent, favorites, history, remKcal, remProtein, remFiber, diet) {
+        suggestFoods(buildFoodOptions(favorites, recent, history, diet), remKcal, remProtein, remFiber, snackMode = true, max = 5)
     }
     var index by remember(suggestions) { mutableStateOf(0) }
     if (suggestions.isEmpty()) return

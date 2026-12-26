@@ -119,6 +119,9 @@ fun DashboardScreen(vm: MainViewModel, onNavigate: (Int) -> Unit, onOpenSettings
     val previousFocus by vm.previousFocus.collectAsStateWithLifecycle()
     val dataIssues by vm.dataIssues.collectAsStateWithLifecycle()
     val lastBackup by vm.lastBackupMs.collectAsStateWithLifecycle()
+    val diet by vm.dietProfile.collectAsStateWithLifecycle()
+    // Secondary Today cards stay one tap away so the daily overview stays short.
+    var showMore by remember { mutableStateOf(false) }
     var showReports by remember { mutableStateOf(false) }
     var showDataCheck by remember { mutableStateOf(false) }
     LaunchedEffect(dataIssues.isEmpty()) { if (dataIssues.isEmpty()) showDataCheck = false }
@@ -294,7 +297,7 @@ fun DashboardScreen(vm: MainViewModel, onNavigate: (Int) -> Unit, onOpenSettings
             // End of the day: snack suggestion from history and what is still open
             if (hour >= 17 && targetsToday.kcal > 0 && eaten > 0) item {
                 EveningSnackCard(
-                    recent = recent, favorites = favorites, history = statsFood,
+                    recent = recent, favorites = favorites, history = statsFood, diet = diet,
                     remKcal = targetsToday.kcal - eaten - plannedKcal,
                     remProtein = (targetsToday.protein - prot - plannedProt).coerceAtLeast(0),
                     remFiber = (targetsToday.fiber - fiber - plannedFiber).coerceAtLeast(0),
@@ -305,7 +308,7 @@ fun DashboardScreen(vm: MainViewModel, onNavigate: (Int) -> Unit, onOpenSettings
                         )
                         vm.say(ctx.getString(R.string.data_snack_added, s.name))
                     },
-                    onAsk = { vm.askCoachIdea(today); onNavigate(4) }
+                    onAsk = { vm.askCoachIdea(today) }
                 )
             }
 
@@ -335,8 +338,17 @@ fun DashboardScreen(vm: MainViewModel, onNavigate: (Int) -> Unit, onOpenSettings
                 }
             }
 
-            // Weekly focus: measurable commitments for this week with progress and last week's review.
+            // Declutter: focus, minimum day, briefing, reports, plan, review and recap stay one tap away.
             item {
+                SectionToggle(
+                    title = stringResource(R.string.dash_more_show),
+                    subtitle = stringResource(R.string.dash_more_note),
+                    expanded = showMore, accent = Green
+                ) { showMore = !showMore }
+            }
+
+            // Weekly focus: measurable commitments for this week with progress and last week's review.
+            if (showMore) item {
                 AppCard(stringResource(R.string.x_focus_title), Purple, enterIndex = 1) {
                     if (focus != null && focusResults.isNotEmpty()) {
                         focusResults.forEach { r ->
@@ -389,7 +401,7 @@ fun DashboardScreen(vm: MainViewModel, onNavigate: (Int) -> Unit, onOpenSettings
             }
 
             // Minimum day: small actions that make a day good enough.
-            if (minimumDay.isNotEmpty()) item {
+            if (showMore && minimumDay.isNotEmpty()) item {
                 AppCard(stringResource(R.string.x_min_title), Green, enterIndex = 1) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
@@ -409,7 +421,7 @@ fun DashboardScreen(vm: MainViewModel, onNavigate: (Int) -> Unit, onOpenSettings
             }
 
             // AI briefing
-            item {
+            if (showMore) item {
                 AppCard(
                     stringResource(R.string.dash_briefing_title), Green, enterIndex = 0,
                     trailing = {
@@ -438,7 +450,7 @@ fun DashboardScreen(vm: MainViewModel, onNavigate: (Int) -> Unit, onOpenSettings
             }
 
             // Weekly AI report
-            item {
+            if (showMore) item {
                 AppCard(stringResource(R.string.dash_reports_title), Purple, enterIndex = 1) {
                     val latest = reports.firstOrNull { it.kind != "daily" }
                     if (latest != null) {
@@ -472,7 +484,7 @@ fun DashboardScreen(vm: MainViewModel, onNavigate: (Int) -> Unit, onOpenSettings
             }
 
             // Weekly plan & shopping list entry
-            item {
+            if (showMore) item {
                 AppCard(stringResource(R.string.dash_plan_title), Gold, onClick = { vm.openPlan() }, enterIndex = 2) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Icon(Icons.Filled.CalendarMonth, null, tint = Gold, modifier = Modifier.size(22.dp))
@@ -483,7 +495,7 @@ fun DashboardScreen(vm: MainViewModel, onNavigate: (Int) -> Unit, onOpenSettings
             }
 
             // Offline weekly review with concrete one-tap actions
-            item {
+            if (showMore) item {
                 WeeklyReviewCard(review, onAction = { type ->
                     when (type) {
                         ReviewActionType.ADJUST_TARGETS -> onNavigate(1)
@@ -495,7 +507,7 @@ fun DashboardScreen(vm: MainViewModel, onNavigate: (Int) -> Unit, onOpenSettings
             }
 
             // Week at a glance (offline, no AI)
-            item {
+            if (showMore) item {
                 AppCard(stringResource(R.string.dash_recap_title), Blue, enterIndex = 2) {
                     if (!recap.hasAnyData) {
                         Text(stringResource(R.string.dash_recap_empty), color = Muted, fontSize = 13.sp)

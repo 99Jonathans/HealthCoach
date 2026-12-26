@@ -48,4 +48,5 @@
     <string name="nut_ai_estimate_button">Estimate values with AI</string>
     <string name="nut_ai_estimate_loading">Estimating…</string>
     <string name="nut_ai_estimate_done">Values estimated by AI — please check them.</string>
+    <string name="data_ai_settings_saved">App settings updated.</string>
 </resources>

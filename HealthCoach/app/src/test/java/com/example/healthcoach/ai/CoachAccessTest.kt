@@ -531,4 +531,105 @@ class CoachAccessTest {
         val recipes = coach.readData(Json.parseToJsonElement("""{"what":"recipes","id":1}""").jsonObject, today)
         assertTrue(recipes.contains("no rows"))
     }
+
+    @Test
+    fun appSettingsAreEditableAndUndoable() = runBlocking {
+        tokens.put("theme_mode", "system")
+        tokens.put("coach_mode", "copilot")
+        val result = coach.applyActions(
+            """<app_settings>{"theme":"dark","coach_mode":"chat","style":"short","context":"nutrition","autopilot":2,"web_lookup":false}</app_settings>""",
+            "x", null
+        )
+        assertFalse(result.contains("<app_settings>"))
+        assertTrue(result.contains(ctx.getString(R.string.data_ai_settings_saved)))
+        assertEquals("dark", tokens.str("theme_mode"))
+        assertEquals("chat", tokens.str("coach_mode"))
+        assertEquals("short", tokens.str("style_nutrition"))
+        assertNull(tokens.str("style_general"))
+        assertEquals(2L, tokens.long("autopilot"))
+        assertEquals(0L, tokens.long("web_lookup"))
+        // A partial tag changes only its own field.
+        coach.applyActions("""<app_settings>{"style":"detailed"}</app_settings>""", "x", null)
+        assertEquals("detailed", tokens.str("style_general"))
+        assertEquals("short", tokens.str("style_nutrition"))
+        assertNotNull(ActionUndo.undoLast(ctx, tokens))
+        assertNull(tokens.str("style_general"))
+        assertEquals("dark", tokens.str("theme_mode"))
+        // Undo of the first tag restores everything, including numeric tokens as numbers.
+        assertNotNull(ActionUndo.undoLast(ctx, tokens))
+        assertEquals("system", tokens.str("theme_mode"))
+        assertEquals("copilot", tokens.str("coach_mode"))
+        assertNull(tokens.str("style_nutrition"))
+        assertFalse(tokens.has("autopilot"))
+        assertFalse(tokens.has("web_lookup"))
+        // Invalid values are ignored without breaking the reply.
+        coach.applyActions("""<app_settings>{"theme":"neon","autopilot":9}</app_settings>""", "x", null)
+        assertEquals("system", tokens.str("theme_mode"))
+        assertFalse(tokens.has("autopilot"))
+    }
+
+    @Test
+    fun structuredProfileAndDietFieldsAreEditableAndUndoable() = runBlocking {
+        tokens.put("profile", "Alt")
+        tokens.put("height_cm", 180L)
+        coach.applyActions(
+            """<profile>{"diet":"vegan","allergies":["Erdnuss","Milch"],"dislikes":"Pilze, Koriander","sex":"f","birth_year":1990,"height_cm":168,"activity_level":3,"energy_goal":0}</profile>""",
+            "x", null
+        )
+        // A tag with only diet fields must not touch the profile free text.
+        assertEquals("Alt", tokens.str("profile"))
+        assertEquals("vegan", tokens.str("diet_type"))
+        assertEquals("Erdnuss, Milch", tokens.str("diet_allergies"))
+        assertEquals("Pilze, Koriander", tokens.str("diet_dislikes"))
+        assertEquals("f", tokens.str("sex"))
+        assertEquals(1990L, tokens.long("birth_year"))
+        assertEquals(168L, tokens.long("height_cm"))
+        assertEquals(3L, tokens.long("activity_level"))
+        assertEquals(0L, tokens.long("energy_goal"))
+        val settings = coach.readData(Json.parseToJsonElement("""{"what":"settings"}""").jsonObject, today)
+        assertTrue(settings.contains("diet profile"))
+        assertTrue(settings.contains("vegan"))
+        assertTrue(settings.contains("Erdnuss"))
+        assertTrue(settings.contains("theme"))
+        assertNotNull(ActionUndo.undoLast(ctx, tokens))
+        assertEquals("Alt", tokens.str("profile"))
+        assertNull(tokens.str("diet_type"))
+        assertNull(tokens.str("diet_allergies"))
+        assertNull(tokens.str("diet_dislikes"))
+        assertNull(tokens.str("sex"))
+        assertEquals(0L, tokens.long("birth_year"))
+        assertEquals(180L, tokens.long("height_cm"))
+        assertFalse(tokens.has("activity_level"))
+        // Free text still works and clears with empty text; diet stays until changed.
+        coach.applyActions("""<profile>{"text":"Neu, vegan"}</profile>""", "x", null)
+        assertEquals("Neu, vegan", tokens.str("profile"))
+        coach.applyActions("""<profile>{"text":""}</profile>""", "x", null)
+        assertNull(tokens.str("profile"))
+        assertNotNull(ActionUndo.undoLast(ctx, tokens))
+        assertEquals("Neu, vegan", tokens.str("profile"))
+    }
+
+    @Test
+    fun dietProfileAppearsInPromptsAndEstimationContext() = runBlocking {
+        tokens.put("diet_type", "vegan")
+        tokens.put("diet_allergies", "Erdnuss, Milch")
+        tokens.put("diet_dislikes", "Pilze")
+        val prompt = coach.buildSystemPrompt("nutrition", null, actions = true, dataDays = 30, bodyDays = 365)
+        assertTrue(prompt.contains("DIET PROFILE"))
+        assertTrue(prompt.contains("vegan"))
+        assertTrue(prompt.contains("Erdnuss"))
+        assertTrue(prompt.contains("Pilze"))
+        assertTrue(prompt.contains("<app_settings>"))
+        assertTrue(prompt.contains("activity_level"))
+        val est = coach.estimationContext(today)
+        assertTrue(est.contains("Diet profile"))
+        assertTrue(est.contains("Erdnuss"))
+        val context = coach.completeChatContext(today)
+        assertTrue(context.contains("diet profile"))
+        assertTrue(context.contains("vegan"))
+        tokens.remove("diet_type"); tokens.remove("diet_allergies"); tokens.remove("diet_dislikes")
+        val plain = coach.buildSystemPrompt("general", null, actions = true)
+        assertFalse(plain.contains("DIET PROFILE (respect strictly"))
+        assertFalse(coach.estimationContext(today).contains("Diet profile"))
+    }
 }

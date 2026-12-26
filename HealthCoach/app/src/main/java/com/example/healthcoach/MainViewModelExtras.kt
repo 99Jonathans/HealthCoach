@@ -19,6 +19,12 @@ internal fun MainViewModel.refreshAiState() {
     heightCm.value = heightCentimeters(ctx)
     weightGoal.value = readWeightGoal(); fastGoalMin.value = readFastGoal()
     profile.value = tokens.str("profile") ?: ""
+    dietProfile.value = DietProfileStore.load(tokens)
+    themeMode.value = tokens.str("theme_mode")?.takeIf { it in setOf("system", "light", "dark") } ?: "system"
+    appLock.value = tokens.long("app_lock") == 1L
+    coachMode.value = tokens.str("coach_mode")?.takeIf { it in setOf("copilot", "chat") } ?: "copilot"
+    autopilot.value = tokens.autopilotMode()
+    chatStyles.value = listOf("general", "nutrition", "training", "health").associateWith { tokens.str("style_$it") ?: "normal" }
     recipes.value = recipesGet(tokens.str("recipes_json"))
     foodShortcuts.value = FoodShortcuts.load(tokens)
     minimumDay.value = MinimumDayStore.load(tokens)

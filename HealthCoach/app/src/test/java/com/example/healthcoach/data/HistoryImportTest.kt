@@ -308,4 +308,155 @@ class HistoryImportTest {
         assertEquals(60, dao.workoutById(702)!!.durationMin)
         assertEquals(1, dao.allWorkoutsList().size)
     }
+
+    @Test
+    fun reviewBuildsFileSummariesAndExcludingFilesFiltersTheBatch() {
+        val a = HistoryImport.ParsedFile(
+            "a.csv",
+            listOf(
+                HistoryImport.Entry.FoodEntry(food("2026-12-15", "breakfast", "Haferflocken", 300, id = 801)),
+                HistoryImport.Entry.FoodEntry(food("2026-12-16", "lunch", "Reis", 200, id = 802)),
+                HistoryImport.Entry.WorkoutEntry(workout("2026-12-14", "Legs", id = 803))
+            ),
+            "note a"
+        )
+        val b = HistoryImport.ParsedFile(
+            "b.txt",
+            listOf(HistoryImport.Entry.FoodEntry(food("2026-12-17", "dinner", "Suppe", 400, id = 804))),
+            "note b", viaAi = true
+        )
+        val review = HistoryImport.review(listOf(a, b), emptyList(), emptyList())
+        assertEquals(2, review.files.size)
+        val fa = review.files.first { it.name == "a.csv" }
+        assertEquals(2, fa.foodCount)
+        assertEquals(1, fa.workoutCount)
+        assertEquals(500, fa.kcalSum)
+        assertEquals("2026-12-14", fa.firstDate)
+        assertEquals("2026-12-16", fa.lastDate)
+        assertFalse(fa.viaAi)
+        val fb = review.files.first { it.name == "b.txt" }
+        assertEquals(1, fb.foodCount)
+        assertEquals(0, fb.workoutCount)
+        assertEquals(400, fb.kcalSum)
+        assertEquals("2026-12-17", fb.firstDate)
+        assertEquals("2026-12-17", fb.lastDate)
+        assertTrue(fb.viaAi)
+
+        // Deselecting a file removes its entries and its summary from the filtered review.
+        val onlyB = review.excluding(setOf("a.csv"))
+        assertEquals(1, onlyB.items.size)
+        assertEquals("b.txt", onlyB.items.single().source)
+        assertEquals(listOf("b.txt"), onlyB.files.map { it.name })
+        assertTrue(onlyB.conflicts.isEmpty())
+        assertEquals(review, review.excluding(emptySet()))
+        assertTrue(review.excluding(setOf("a.csv", "b.txt")).items.isEmpty())
+
+        // Deselecting a file with an overlap removes that conflict as well.
+        val seeded = listOf(food("2026-12-15", "breakfast", "Haferflocken", 250, id = 810))
+        val withOverlap = HistoryImport.review(listOf(a, b), seeded, emptyList())
+        assertEquals(1, withOverlap.conflicts.size)
+        assertEquals(listOf("a.csv"), withOverlap.excluding(setOf("b.txt")).conflicts.map { it.source }.distinct())
+        assertTrue(withOverlap.excluding(setOf("a.csv")).conflicts.isEmpty())
+        assertEquals(1, withOverlap.excluding(setOf("a.csv")).items.size)
+    }
+
+    @Test
+    fun applyReturnsUndoDataAndUndoReversesTheWholeBatch() = runBlocking {
+        val day = "2026-12-15"
+        Repo.saveFoods(ctx, listOf(food(day, "breakfast", "Haferflocken", 250, id = 901)))
+        Repo.saveWorkouts(ctx, listOf(workout(day, "Push day", id = 902, duration = 45)))
+        val parsed = HistoryImport.ParsedFile(
+            "import.csv",
+            listOf(
+                HistoryImport.Entry.FoodEntry(food(day, "breakfast", "Haferflocken", 350, id = 903)),
+                HistoryImport.Entry.FoodEntry(food("2026-12-16", "lunch", "Reis", 400, id = 904)),
+                HistoryImport.Entry.WorkoutEntry(workout(day, "Push day", id = 905, duration = 60)),
+                HistoryImport.Entry.WorkoutEntry(workout("2026-12-14", "Legs", id = 906))
+            )
+        )
+        val review = HistoryImport.review(listOf(parsed), dao.allFood(), dao.allWorkoutsList())
+        assertEquals(2, review.conflicts.size)
+        val res = HistoryImport.apply(ctx, review, review.conflicts.map { it.key }.toSet())
+        assertEquals(2, res.addedFoods)
+        assertEquals(2, res.addedWorkouts)
+        assertEquals(2, res.replaced)
+        assertEquals(0, res.kept)
+        assertTrue(res.undoable)
+        assertEquals(setOf(903L, 904L), res.addedFoodIds.toSet())
+        assertEquals(setOf(905L, 906L), res.addedWorkoutIds.toSet())
+        assertEquals(listOf(901L), res.removedFoods.map { it.id })
+        assertEquals(listOf(902L), res.removedWorkouts.map { it.id })
+        assertEquals(350, dao.foodById(903)!!.kcal)
+        assertEquals(60, dao.workoutById(905)!!.durationMin)
+
+        // Undo removes the imported rows and brings back the replaced ones unchanged.
+        HistoryImport.undo(ctx, res)
+        assertNull(dao.foodById(903))
+        assertNull(dao.foodById(904))
+        assertNull(dao.workoutById(905))
+        assertNull(dao.workoutById(906))
+        assertEquals(250, dao.foodById(901)!!.kcal)
+        assertEquals(45, dao.workoutById(902)!!.durationMin)
+        assertEquals(1, dao.allFood().size)
+        assertEquals(1, dao.allWorkoutsList().size)
+
+        // A batch where everything was kept has nothing to undo (only the overlapping entries remain).
+        val keptReview = HistoryImport.review(listOf(parsed), dao.allFood(), dao.allWorkoutsList())
+        val keptOnly = HistoryImport.apply(ctx, keptReview.copy(items = keptReview.items.filter { it.conflict != null }), emptySet())
+        assertFalse(keptOnly.undoable)
+
+        // Fresh-only batch: undo simply deletes the added rows.
+        val freshReview = HistoryImport.review(
+            listOf(HistoryImport.ParsedFile("new.csv", listOf(HistoryImport.Entry.FoodEntry(food("2026-12-18", "snack", "Apfel", 80, id = 907))))),
+            dao.allFood(), dao.allWorkoutsList()
+        )
+        val freshRes = HistoryImport.apply(ctx, freshReview, emptySet())
+        assertTrue(freshRes.undoable)
+        assertEquals(80, dao.foodById(907)!!.kcal)
+        HistoryImport.undo(ctx, freshRes)
+        assertNull(dao.foodById(907))
+        assertEquals(1, dao.allFood().size)
+    }
+
+    @Test
+    fun undoRestoresStructuredSetsOfReplacedWorkout() = runBlocking {
+        val day = "2026-12-15"
+        val old = workout(day, "Push day", id = 902, duration = 45)
+        Repo.addWorkout(ctx, old, listOf(WorkoutExercise("Bench Press", listOf(SetEntry(80.0, 8), SetEntry(85.0, 5)))))
+        val before = dao.setsFor(902)
+        assertEquals(2, before.size)
+        val parsed = HistoryImport.ParsedFile(
+            "push.csv",
+            listOf(HistoryImport.Entry.WorkoutEntry(workout(day, "Push day", id = 905, duration = 60)))
+        )
+        val review = HistoryImport.review(listOf(parsed), emptyList(), dao.allWorkoutsList())
+        val res = HistoryImport.apply(ctx, review, review.conflicts.map { it.key }.toSet())
+        assertEquals(1, res.replaced)
+        assertTrue(res.removedSets.isNotEmpty())
+        assertNull(dao.workoutById(902))
+        HistoryImport.undo(ctx, res)
+        val after = dao.setsFor(902)
+        assertEquals(
+            before.map { Triple(it.exercise, it.reps, it.weightKg) },
+            after.map { Triple(it.exercise, it.reps, it.weightKg) }
+        )
+    }
+
+    @Test
+    fun undoRestoresReplacedRowThatSharesTheSameStableId() = runBlocking {
+        val day = "2026-12-15"
+        val stableId = (1L shl 42) + 12345L
+        Repo.saveFoods(ctx, listOf(food(day, "breakfast", "Haferflocken", 250, id = stableId)))
+        val parsed = HistoryImport.ParsedFile(
+            "same.csv",
+            listOf(HistoryImport.Entry.FoodEntry(food(day, "breakfast", "Haferflocken", 380, id = stableId)))
+        )
+        val review = HistoryImport.review(listOf(parsed), dao.allFood(), dao.allWorkoutsList())
+        assertTrue(review.items.single().conflict!!.sameId)
+        val res = HistoryImport.apply(ctx, review, setOf(review.items.single().key))
+        assertEquals(380, dao.foodById(stableId)!!.kcal)
+        HistoryImport.undo(ctx, res)
+        assertEquals(1, dao.allFood().size)
+        assertEquals(250, dao.foodById(stableId)!!.kcal)
+    }
 }

@@ -519,8 +519,9 @@ internal suspend fun Coach.applyActions(
                 avgHr = (j["avgHr"]?.dbl() ?: old.avgHr).coerceIn(0.0, 250.0),
                 description = (j["description"].str() ?: j["notes"].str() ?: old.description).take(2000)
             )
+            val oldSets = runCatching { dao.setsFor(old.id) }.getOrDefault(emptyList())
             Repo.updateWorkout(ctx, n)
-            logAction { ActionLog.add(tokens, "workout_edited", n.name, buildJsonObject { put("old", ActionUndo.workoutJson(old)) }) }
+            logAction { ActionLog.add(tokens, "workout_edited", n.name, buildJsonObject { put("old", ActionUndo.workoutJson(old, oldSets)) }) }
             notes += ctx.getString(R.string.data_coach_workout_updated, n.name, n.date)
         } else notes += ctx.getString(R.string.data_coach_workout_not_found)
         reply = reply.replace(m.value, "")
@@ -529,8 +530,9 @@ internal suspend fun Coach.applyActions(
         val id = obj(m.groupValues[1])?.get("id").lng()
         val old = if (id != 0L) dao.workoutById(id) else null
         if (old != null) {
+            val oldSets = runCatching { dao.setsFor(old.id) }.getOrDefault(emptyList())
             Repo.deleteWorkout(ctx, old)
-            logAction { ActionLog.add(tokens, "workout_deleted", old.name, buildJsonObject { put("old", ActionUndo.workoutJson(old)) }) }
+            logAction { ActionLog.add(tokens, "workout_deleted", old.name, buildJsonObject { put("old", ActionUndo.workoutJson(old, oldSets)) }) }
             notes += ctx.getString(R.string.data_coach_workout_deleted, old.name, old.date)
         }
         else notes += ctx.getString(R.string.data_coach_workout_not_found)
@@ -1479,19 +1481,127 @@ internal suspend fun Coach.applyActions(
         }
         reply = reply.replace(m.value, "")
     }
+    val profileUndoKeys = listOf(
+        "profile", DietProfileStore.DIET_KEY, DietProfileStore.ALLERGIES_KEY, DietProfileStore.DISLIKES_KEY,
+        "sex", "birth_year", "height_cm", "activity_level", "energy_goal"
+    )
+    fun profileValue(el: JsonElement?): List<String>? {
+        if (el == null || el is JsonNull) return emptyList()
+        return when (el) {
+            is JsonArray -> el.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.trim() }.filter { it.isNotEmpty() }
+            is JsonPrimitive -> DietProfileStore.parseList(el.contentOrNull.orEmpty())
+            else -> null
+        }
+    }
     for (m in profileTag.findAll(actionRaw)) {
         obj(m.groupValues[1])?.let { j ->
-            val undo = tokenUndo("profile")
+            val undo = ActionUndo.tokensJson(tokens, profileUndoKeys)
+            var changed = false
+            var note: String? = null
             val clear = (j["clear"] as? JsonPrimitive)?.booleanOrNull == true || (j["delete"] as? JsonPrimitive)?.booleanOrNull == true
-            val text = (j["text"].str() ?: j["profile"].str() ?: "").trim().take(1500)
-            if (clear || text.isBlank()) {
-                tokens.remove("profile")
-                logAction { undo() }
-                notes += ctx.getString(R.string.data_coach_profile_cleared)
-            } else {
-                tokens.put("profile", text)
-                logAction { undo() }
-                notes += ctx.getString(R.string.data_coach_profile_updated)
+            val hasText = j["text"] != null || j["profile"] != null
+            if (clear) {
+                if (tokens.has("profile")) { tokens.remove("profile"); changed = true }
+                note = ctx.getString(R.string.data_coach_profile_cleared)
+            } else if (hasText) {
+                val text = (j["text"].str() ?: j["profile"].str() ?: "").trim().take(1500)
+                if (text.isBlank()) {
+                    if (tokens.has("profile")) { tokens.remove("profile"); changed = true }
+                    note = ctx.getString(R.string.data_coach_profile_cleared)
+                } else {
+                    tokens.put("profile", text)
+                    changed = true
+                    note = ctx.getString(R.string.data_coach_profile_updated)
+                }
+            }
+            // Structured diet fields: only fields present in the tag are changed (a diet-only tag keeps the free text).
+            val curDiet = DietProfileStore.load(tokens)
+            var diet = curDiet
+            j["diet"]?.let { el ->
+                val raw = (el as? JsonPrimitive)?.contentOrNull?.trim()?.lowercase().orEmpty()
+                if (raw.isBlank()) diet = diet.copy(dietType = "")
+                else if (raw in DIET_TYPES) diet = diet.copy(dietType = raw)
+            }
+            j["allergies"]?.let { el -> profileValue(el)?.let { diet = diet.copy(allergies = DietProfileStore.normalizeList(it)) } }
+            j["dislikes"]?.let { el -> profileValue(el)?.let { diet = diet.copy(dislikes = DietProfileStore.normalizeList(it)) } }
+            if (diet != curDiet) {
+                DietProfileStore.save(tokens, diet)
+                changed = true
+                note = note ?: ctx.getString(R.string.data_coach_profile_updated)
+            }
+            fun intField(vararg keys: String): Int? {
+                for (k in keys) {
+                    val el = j[k] as? JsonPrimitive ?: continue
+                    val v = el.intOrNull ?: el.contentOrNull?.trim()?.toIntOrNull()
+                    if (v != null) return v
+                }
+                return null
+            }
+            j["sex"]?.let { el ->
+                val raw = (el as? JsonPrimitive)?.contentOrNull?.trim()?.lowercase().orEmpty()
+                when (raw) {
+                    "m", "male", "mann", "man" -> { tokens.put("sex", "m"); changed = true }
+                    "f", "female", "frau", "woman" -> { tokens.put("sex", "f"); changed = true }
+                    "" -> if (tokens.has("sex")) { tokens.remove("sex"); changed = true }
+                }
+            }
+            intField("birth_year", "birthyear")?.let { y ->
+                if (y == 0) { if (tokens.has("birth_year")) { tokens.remove("birth_year"); changed = true } }
+                else if (y in 1900..LocalDate.now().year) { tokens.put("birth_year", y.toLong()); changed = true }
+            }
+            intField("height_cm", "height")?.let { h ->
+                if (h == 0) { if (tokens.has("height_cm")) { tokens.remove("height_cm"); changed = true } }
+                else if (h in 100..250) { tokens.put("height_cm", h.toLong()); changed = true }
+            }
+            intField("activity_level", "activity")?.let { a ->
+                if (a in 0 until ActivityLevel.entries.size) { tokens.put("activity_level", a.toLong()); changed = true }
+            }
+            intField("energy_goal", "goal")?.let { g ->
+                if (g in 0 until EnergyGoal.entries.size) { tokens.put("energy_goal", g.toLong()); changed = true }
+            }
+            if (changed) {
+                logAction { ActionLog.add(tokens, "tokens_restore", "profile", undo) }
+                notes += note ?: ctx.getString(R.string.data_coach_profile_updated)
+            }
+        }
+        reply = reply.replace(m.value, "")
+    }
+    for (m in appSettingsTag.findAll(actionRaw)) {
+        obj(m.groupValues[1])?.let { j ->
+            val keys = listOf("theme_mode", "coach_mode", "autopilot", "web_lookup", "style_general", "style_nutrition", "style_training", "style_health")
+            val undo = ActionUndo.tokensJson(tokens, keys)
+            var changed = false
+            var scheduleProactive = false
+            j["theme"]?.str()?.trim()?.lowercase()?.let { v ->
+                if (v in setOf("system", "light", "dark")) { tokens.put("theme_mode", v); changed = true }
+            }
+            j["coach_mode"]?.str()?.trim()?.lowercase()?.let { v ->
+                if (v in setOf("copilot", "chat")) { tokens.put("coach_mode", v); changed = true }
+            }
+            j["autopilot"]?.let { el ->
+                val p = el as? JsonPrimitive
+                val v = p?.intOrNull ?: p?.contentOrNull?.trim()?.toIntOrNull()
+                if (v != null && v in 0..2) { tokens.put("autopilot", v.toLong()); changed = true; scheduleProactive = true }
+            }
+            j["web_lookup"]?.let { el ->
+                val p = el as? JsonPrimitive
+                val b = p?.booleanOrNull ?: p?.contentOrNull?.trim()?.lowercase()?.let {
+                    when (it) { "1", "true", "on", "yes" -> true; "0", "false", "off", "no" -> false; else -> null }
+                }
+                if (b != null) { tokens.put("web_lookup", if (b) 1L else 0L); changed = true }
+            }
+            j["style"]?.str()?.trim()?.lowercase()?.let { v ->
+                if (v in setOf("short", "normal", "detailed")) {
+                    val target = j["context"].str()?.trim()?.lowercase()
+                        ?.takeIf { it in setOf("general", "nutrition", "training", "health") } ?: "general"
+                    tokens.put("style_$target", v)
+                    changed = true
+                }
+            }
+            if (changed) {
+                if (scheduleProactive) runCatching { com.example.healthcoach.notify.ProactiveNotify.schedule(ctx) }
+                logAction { ActionLog.add(tokens, "tokens_restore", "app settings", undo) }
+                notes += ctx.getString(R.string.data_ai_settings_saved)
             }
         }
         reply = reply.replace(m.value, "")
@@ -1557,7 +1667,10 @@ private const val ALL_TAGS =
     "dish|item|food|edit_food|delete_food|set_targets|water|edit_water|delete_water|workout|edit_workout|delete_workout|" +
         "weight|edit_weight|delete_weight|set_goals|favorite|template|routine|meal_plan|shopping|reminder|fasting|measurement|" +
         "edit_measurement|delete_measurement|delete_report|log_template|log_shortcut|log_recipe|log_dish|recipe|shortcut|" +
-        "training_flag|weekly_focus|minimum_day|profile|memory|data_check"
+        "training_flag|weekly_focus|minimum_day|profile|memory|data_check|app_settings"
+
+/** App settings tag (theme, coach mode, answer style, autopilot, web lookup); handled in [applyActions]. */
+private val appSettingsTag = Regex("<app_settings>(.*?)</app_settings>", RegexOption.DOT_MATCHES_ALL)
 
 private val actionTagBlock = Regex(
     "<($ALL_TAGS)>(.*?)</\\1>",

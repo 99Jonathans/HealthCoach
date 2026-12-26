@@ -1,0 +1,141 @@
+package com.example.healthcoach.data
+
+import java.time.DayOfWeek
+import java.time.LocalDate
+import java.time.temporal.TemporalAdjusters
+import java.util.Locale
+
+/**
+ * Weekly muscle-group balance: counts the hard sets per muscle group from the logged workouts.
+ * Structured sets (workout_set) win; workout descriptions are the fallback for older rows.
+ * Everything is local and pure - no AI, no network, no database.
+ */
+enum class MuscleGroup(val id: String) {
+    CHEST("chest"), BACK("back"), LEGS("legs"), SHOULDERS("shoulders"), ARMS("arms"), CORE("core")
+}
+
+/** Sets of one muscle group in the current week plus the exercises that contributed them. */
+data class MuscleGroupSets(val group: MuscleGroup, val sets: Int, val exercises: List<String>)
+
+/** Result of [weeklyMuscleBalance] for one calendar week (Monday to Sunday). */
+data class MuscleBalance(
+    val weekStart: LocalDate,
+    val weekEnd: LocalDate,
+    val groups: List<MuscleGroupSets>,
+    val totalSets: Int,
+    val averageSets: Double,
+    /** Groups without any set this week (empty when nothing was trained). */
+    val untrained: List<MuscleGroup>,
+    /** Groups with clearly more volume than the weekly average. */
+    val highVolume: List<MuscleGroup>,
+    /** Suggested focus for the rest of the week, or null when the week looks balanced. */
+    val focus: MuscleGroup?
+) {
+    val hasData: Boolean get() = totalSets > 0
+}
+
+/** Monday of the calendar week that contains [date]. */
+fun muscleWeekStart(date: LocalDate): LocalDate = date.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+
+/** Lower-case, umlauts transliterated (ü -> ue ...), punctuation collapsed to single spaces. */
+private fun normalizeExercise(name: String): String =
+    name.lowercase(Locale.ROOT)
+        .replace("ä", "ae").replace("ö", "oe").replace("ü", "ue").replace("ß", "ss")
+        .replace(Regex("[^a-z0-9]+"), " ")
+        .trim()
+
+/**
+ * Rules are checked from top to bottom; the first matching rule wins (so "upright row" counts for
+ * shoulders, not for the back, and "leg curl" counts for legs, not for the arms). Compound lifts can
+ * count for two groups on purpose: dips -> chest + arms, deadlifts -> back + legs.
+ */
+private val MUSCLE_RULES: List<Pair<List<String>, List<MuscleGroup>>> = listOf(
+    listOf(
+        "plank", "crunch", "sit up", "situp", "bauch", "russian twist", "leg raise", "beinheben",
+        "dead bug", "hollow", "mountain climber", "toe touch", "ab wheel"
+    ) to listOf(MuscleGroup.CORE),
+    listOf(
+        "shoulder press", "schulterdruecken", "schulter", "overhead press", "ohp", "military press",
+        "lateral raise", "seitheben", "front raise", "frontheben", "arnold press", "upright row",
+        "aufrechtes rudern", "rear delt", "reverse fly", "reverse butterfly", "face pull", "nackenheben", "shrug"
+    ) to listOf(MuscleGroup.SHOULDERS),
+    listOf("dip") to listOf(MuscleGroup.CHEST, MuscleGroup.ARMS),
+    listOf(
+        "bench", "bankdruecken", "brustpresse", "chest press", "fly", "fliegende", "butterfly", "push up", "pushup",
+        "liegestuetz", "crossover", "pec deck", "schraegbank", "brust"
+    ) to listOf(MuscleGroup.CHEST),
+    listOf(
+        "squat", "kniebeuge", "leg press", "beinpresse", "lunge", "ausfallschritt", "leg curl",
+        "beincurl", "leg extension", "beinstrecker", "calf", "wade", "hip thrust", "glute",
+        "rumaenisch", "romanian", "step up"
+    ) to listOf(MuscleGroup.LEGS),
+    listOf("deadlift", "kreuzheben") to listOf(MuscleGroup.BACK, MuscleGroup.LEGS),
+    listOf(
+        "pull up", "pullup", "klimmzug", "klimmzuege", "lat pulldown", "lat pull", "pulldown", "latzug",
+        "row", "rudern", "back extension", "rueckenstrecken", "hyperextension", "t bar", "ruecken"
+    ) to listOf(MuscleGroup.BACK),
+    listOf(
+        "curl", "bizeps", "biceps", "trizeps", "triceps", "pushdown", "push down", "skull", "tate",
+        "kickback", "hammer"
+    ) to listOf(MuscleGroup.ARMS)
+)
+
+/**
+ * Muscle groups worked by an exercise name (English or German, case-insensitive). Unknown names
+ * (e.g. "Running", "Stretching") return an empty list and do not count toward the strength balance.
+ */
+/** Short keywords that must start a word, so "ruecken" does not match "druecken" (Trizepsdrücken). */
+private val WORD_START_KEYWORDS = setOf("row", "dip", "fly", "ohp", "ruecken")
+
+private fun matchesMuscleKeyword(n: String, keyword: String): Boolean =
+    if (keyword in WORD_START_KEYWORDS) Regex("(^| )" + Regex.escape(keyword)).containsMatchIn(n)
+    else n.contains(keyword)
+
+fun muscleGroupsFor(exercise: String): List<MuscleGroup> {
+    val n = normalizeExercise(exercise)
+    if (n.isEmpty()) return emptyList()
+    return MUSCLE_RULES.firstOrNull { (keywords, _) -> keywords.any { matchesMuscleKeyword(n, it) } }?.second.orEmpty()
+}
+
+/**
+ * Balance of the week starting at [weekStart] (default: the Monday of [today]'s week). Only workouts
+ * dated inside that week count. Every set with reps > 0 is one hard set for each group mapped to its
+ * exercise. A group is "high volume" with at least 4 sets and twice the average of all six groups; the
+ * suggested focus is the first untrained group, else the smallest group when clearly below average.
+ */
+fun weeklyMuscleBalance(
+    workouts: List<Workout>,
+    setsByWorkout: Map<Long, List<WorkoutSet>> = emptyMap(),
+    today: LocalDate = LocalDate.now(),
+    weekStart: LocalDate = muscleWeekStart(today)
+): MuscleBalance {
+    val weekEnd = weekStart.plusDays(6)
+    val inWeek = workouts.filter { w ->
+        val d = runCatching { LocalDate.parse(w.date) }.getOrNull() ?: return@filter false
+        !d.isBefore(weekStart) && !d.isAfter(weekEnd)
+    }
+    val setCounts = MuscleGroup.entries.associateWith { 0 }.toMutableMap()
+    val names = MuscleGroup.entries.associateWith { LinkedHashSet<String>() }.toMutableMap()
+    val ordered = inWeek.sortedWith(compareBy<Workout> { it.startTs }.thenBy { it.date }.thenBy { it.id })
+    for (w in ordered) {
+        for (ex in exercisesFor(w, setsByWorkout[w.id].orEmpty())) {
+            val sets = ex.sets.count { it.reps > 0 }
+            if (sets <= 0) continue
+            for (g in muscleGroupsFor(ex.name)) {
+                setCounts[g] = (setCounts[g] ?: 0) + sets
+                names[g]?.add(ex.name.trim())
+            }
+        }
+    }
+    val groups = MuscleGroup.entries.map { g -> MuscleGroupSets(g, setCounts[g] ?: 0, names[g].orEmpty().toList()) }
+    val total = groups.sumOf { it.sets }
+    if (total == 0) {
+        return MuscleBalance(weekStart, weekEnd, groups, 0, 0.0, emptyList(), emptyList(), null)
+    }
+    val avg = total.toDouble() / MuscleGroup.entries.size
+    val untrained = groups.filter { it.sets == 0 }.map { it.group }
+    val high = groups.filter { it.sets >= 4 && it.sets >= avg * 2.0 }.sortedByDescending { it.sets }.map { it.group }
+    val smallest = groups.minByOrNull { it.sets }
+    val focus = untrained.firstOrNull() ?: smallest?.takeIf { it.sets < avg * 0.6 }?.group
+    return MuscleBalance(weekStart, weekEnd, groups, total, avg, untrained, high, focus)
+}

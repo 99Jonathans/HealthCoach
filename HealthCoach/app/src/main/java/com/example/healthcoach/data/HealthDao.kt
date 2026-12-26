@@ -105,6 +105,9 @@ interface HealthDao {
     @Query("DELETE FROM chat_thread") suspend fun clearThreads()
     @Query("DELETE FROM chat WHERE id = :id") suspend fun deleteChat(id: Long)
     @Query("DELETE FROM chat") suspend fun clearChat()
+    /** Full-text search inside the messages of one persona (newest hits first); [query] is escaped by the caller. */
+    @Query("SELECT * FROM chat WHERE context = :ctx AND content LIKE '%' || :query || '%' ESCAPE '\\' ORDER BY ts DESC, id DESC LIMIT 300")
+    suspend fun searchChats(ctx: String, query: String): List<Chat>
 
     // ---- favorites / templates ----
     @Insert suspend fun addCustom(c: CustomFood): Long
@@ -173,6 +176,14 @@ interface HealthDao {
     @Query("SELECT * FROM body WHERE ts = :ts") suspend fun bodyAt(ts: Long): Body?
     @Query("DELETE FROM body WHERE ts = :ts") suspend fun deleteBody(ts: Long)
     @Query("SELECT * FROM product_cache ORDER BY lastUsedTs DESC") fun cachedProducts(): Flow<List<CachedProduct>>
+
+    // ---- optional progress photos (local files) ----
+    @Insert suspend fun addProgressPhoto(p: ProgressPhoto): Long
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun restoreProgressPhotos(l: List<ProgressPhoto>)
+    @Query("SELECT * FROM progress_photo ORDER BY date DESC, ts DESC, id DESC") fun progressPhotos(): Flow<List<ProgressPhoto>>
+    @Query("SELECT * FROM progress_photo ORDER BY date DESC, ts DESC, id DESC") suspend fun allProgressPhotos(): List<ProgressPhoto>
+    @Query("DELETE FROM progress_photo WHERE id = :id") suspend fun deleteProgressPhoto(id: Long)
+    @Query("DELETE FROM progress_photo") suspend fun clearProgressPhotos()
 
     // ---- backup / restore ----
     @Query("SELECT * FROM daily") suspend fun allDaily(): List<Daily>

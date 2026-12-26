@@ -67,17 +67,51 @@ object HistoryImport {
         val conflict: Conflict?
     )
 
+    /** Short preview of one picked file for the review sheet (counts, kcal sum and date range). */
+    data class FileSummary(
+        val name: String,
+        val foodCount: Int,
+        val workoutCount: Int,
+        val kcalSum: Int,
+        val firstDate: String,
+        val lastDate: String,
+        val viaAi: Boolean
+    )
+
     /** Preview of all imported entries; nothing is written until [apply] is called. */
     data class Review(
         val items: List<Item>,
         val notes: List<String> = emptyList(),
-        val duplicates: Int = 0
+        val duplicates: Int = 0,
+        val files: List<FileSummary> = emptyList()
     ) {
         val conflicts: List<Item> get() = items.filter { it.conflict != null }
         val fresh: List<Item> get() = items.filter { it.conflict == null }
+
+        /** Copy without the entries of the files named in [names] (files the user deselected in the review). */
+        fun excluding(names: Set<String>): Review =
+            if (names.isEmpty()) this
+            else copy(items = items.filter { it.source !in names }, files = files.filter { it.name !in names })
     }
 
-    data class ApplyResult(val addedFoods: Int, val addedWorkouts: Int, val replaced: Int, val kept: Int)
+    data class ApplyResult(
+        val addedFoods: Int,
+        val addedWorkouts: Int,
+        val replaced: Int,
+        val kept: Int,
+        /** Ids of the rows written by this batch (for undo). */
+        val addedFoodIds: List<Long> = emptyList(),
+        val addedWorkoutIds: List<Long> = emptyList(),
+        /** Snapshots of the overlapping rows that were deleted and replaced (for undo). */
+        val removedFoods: List<Food> = emptyList(),
+        val removedWorkouts: List<Workout> = emptyList(),
+        /** Structured sets of the removed workouts, restored together with the workout row. */
+        val removedSets: List<WorkoutSet> = emptyList()
+    ) {
+        val undoable: Boolean
+            get() = addedFoodIds.isNotEmpty() || addedWorkoutIds.isNotEmpty() ||
+                removedFoods.isNotEmpty() || removedWorkouts.isNotEmpty()
+    }
 
     fun normalizeName(s: String): String = s.lowercase().replace(Regex("\\s+"), " ").trim()
 
@@ -251,7 +285,22 @@ object HistoryImport {
                 items += Item("i${items.size}", e, pf.name, pf.viaAi, conflict)
             }
         }
-        return Review(items, parsed.map { it.note }.filter { it.isNotBlank() }, duplicates)
+        // One summary per picked file (a file picked twice counts once).
+        val files = parsed.filter { it.entries.isNotEmpty() }.distinctBy { it.name }.map { pf ->
+            val foods = pf.entries.filterIsInstance<Entry.FoodEntry>()
+            val workouts = pf.entries.filterIsInstance<Entry.WorkoutEntry>()
+            val dates = pf.entries.map { it.date }.filter { it.isNotBlank() }.sorted()
+            FileSummary(
+                name = pf.name,
+                foodCount = foods.size,
+                workoutCount = workouts.size,
+                kcalSum = foods.sumOf { maxOf(0, it.food.kcal) },
+                firstDate = dates.firstOrNull().orEmpty(),
+                lastDate = dates.lastOrNull().orEmpty(),
+                viaAi = pf.viaAi
+            )
+        }
+        return Review(items, parsed.map { it.note }.filter { it.isNotBlank() }, duplicates, files)
     }
 
     /**
@@ -259,8 +308,12 @@ object HistoryImport {
      * overlapping existing rows, all other overlaps stay unchanged (kept). Returns added/replaced/kept counts.
      */
     suspend fun apply(ctx: Context, review: Review, replaceKeys: Set<String>): ApplyResult {
+        val dao = AppDb.get(ctx).dao()
         val foods = ArrayList<Food>()
         val workouts = ArrayList<Workout>()
+        val removedFoods = ArrayList<Food>()
+        val removedWorkouts = ArrayList<Workout>()
+        val removedSets = ArrayList<WorkoutSet>()
         var replaced = 0
         var kept = 0
         for (item in review.items) {
@@ -271,8 +324,15 @@ object HistoryImport {
             }
             if (c != null) {
                 for (ex in c.existing) when (ex) {
-                    is Entry.FoodEntry -> Repo.deleteFood(ctx, ex.food)
-                    is Entry.WorkoutEntry -> Repo.deleteWorkout(ctx, ex.workout)
+                    is Entry.FoodEntry -> {
+                        removedFoods += ex.food
+                        Repo.deleteFood(ctx, ex.food)
+                    }
+                    is Entry.WorkoutEntry -> {
+                        removedWorkouts += ex.workout
+                        removedSets += dao.setsFor(ex.workout.id)
+                        Repo.deleteWorkout(ctx, ex.workout)
+                    }
                 }
                 replaced++
             }
@@ -281,9 +341,40 @@ object HistoryImport {
                 is Entry.WorkoutEntry -> workouts += e.workout
             }
         }
+        // Rows without a fixed id get an auto id from SQLite; record the real ids so undo can find them.
+        val foodIdsBefore = if (foods.any { it.id <= 0L }) dao.allFood().map { it.id }.toSet() else emptySet()
+        val workoutIdsBefore = if (workouts.any { it.id <= 0L }) dao.allWorkoutsList().map { it.id }.toSet() else emptySet()
         Repo.saveFoods(ctx, foods)
         Repo.saveWorkouts(ctx, workouts)
-        return ApplyResult(foods.size, workouts.size, replaced, kept)
+        val addedFoodIds = foods.map { it.id }.filter { it > 0L }.toMutableList()
+        if (foods.any { it.id <= 0L }) addedFoodIds += dao.allFood().map { it.id }.filter { it !in foodIdsBefore }
+        val addedWorkoutIds = workouts.map { it.id }.filter { it > 0L }.toMutableList()
+        if (workouts.any { it.id <= 0L }) addedWorkoutIds += dao.allWorkoutsList().map { it.id }.filter { it !in workoutIdsBefore }
+        return ApplyResult(
+            foods.size, workouts.size, replaced, kept,
+            addedFoodIds = addedFoodIds.distinct(), addedWorkoutIds = addedWorkoutIds.distinct(),
+            removedFoods = removedFoods, removedWorkouts = removedWorkouts, removedSets = removedSets
+        )
+    }
+
+    /**
+     * Reverses one [apply] batch: removes the freshly added rows and restores the replaced existing rows.
+     * Added rows that were deleted in the meantime are skipped; a snapshot restore failure throws.
+     */
+    suspend fun undo(ctx: Context, res: ApplyResult) {
+        val dao = AppDb.get(ctx).dao()
+        for (id in res.addedFoodIds) {
+            val row = dao.foodById(id) ?: continue
+            Repo.deleteFood(ctx, row)
+        }
+        for (id in res.addedWorkoutIds) {
+            val row = dao.workoutById(id) ?: continue
+            Repo.deleteWorkout(ctx, row)
+        }
+        // Restore after deleting, because a replaced row can share its stable id with the imported row.
+        for (f in res.removedFoods) Repo.restoreFoodSnapshot(ctx, f)
+        for (w in res.removedWorkouts) Repo.restoreWorkout(ctx, w, res.removedSets.filter { it.workoutId == w.id })
+        Repo.refreshWidget(ctx)
     }
 
     // ---- AI answer helpers ----

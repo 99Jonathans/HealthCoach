@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_search_clear">Suche leeren</string>
+    <string name="settings_group_items">%1$d</string>
+    <string name="settings_expand">Ausklappen</string>
+    <string name="settings_collapse">Einklappen</string>
+</resources>

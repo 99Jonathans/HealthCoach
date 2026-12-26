@@ -1,6 +1,8 @@
 package com.example.healthcoach.ai
 
+import com.example.healthcoach.Targets
 import com.example.healthcoach.data.*
+import com.example.healthcoach.readTargets
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
@@ -14,6 +16,9 @@ suspend fun Coach.buildSystemPrompt(
 ): String {
     val today = LocalDate.now()
     val now = LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm"))
+    // Day the user is viewing in the app (Nutrition tab on a past day). Today or future values are no override.
+    val viewDay = dateOverride?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+        ?.takeIf { !it.isAfter(today) && it != today }
     // [dataDays] controls daily / food / water / workout rows (weekly 14, monthly 60 = 30 current + 30 previous).
     val days = dataDays.coerceIn(7, 120)
     val rangeFrom = today.minusDays((days - 1).toLong())
@@ -28,19 +33,61 @@ suspend fun Coach.buildSystemPrompt(
     val waterRaw = dao.waterSince(from)
     val water = waterRaw.groupBy { it.date }.mapValues { (_, l) -> l.sumOf { it.amountMl } }
     val todayFood = food.filter { it.date == today.toString() && !it.planned }
+    // A viewed day older than the loaded range is still read completely, so its numbers are never shown as 0.
+    val viewFood = if (viewDay == null) emptyList() else if (viewDay.toString() >= from) {
+        food.filter { it.date == viewDay.toString() && !it.planned }
+    } else runCatching {
+        dao.foodSince(viewDay.toString()).filter { it.date == viewDay.toString() && !it.planned }
+    }.getOrDefault(emptyList())
     val profile = tokens.str("profile")?.ifBlank { null } ?: "not provided (ask once if relevant)"
-    val tk = tokens.long("t_kcal"); val tp = tokens.long("t_protein")
-    val tc = tokens.long("t_carbs"); val tf = tokens.long("t_fat")
-
-    val eaten = todayFood.sumOf { it.kcal }
-    val eatenP = todayFood.sumOf { it.protein }
-    val eatenC = todayFood.sumOf { it.carbs }
-    val eatenF = todayFood.sumOf { it.fat }
-    val eatenFib = todayFood.sumOf { it.fiber }
+    // Structured diet preferences: diet type, allergies (strict) and dislikes.
+    val dietText = DietProfileStore.load(tokens).promptText()
+    val dietLine = if (dietText.isNotBlank())
+        "\nDIET PROFILE (respect strictly in every suggestion, recipe and log request; never suggest or log an allergy ingredient; respect the diet type and dislikes; ask when unsure whether a food fits): $dietText"
+    else ""
+    val baseTargets = tokens.readTargets()
     val waterGoal = waterGoalMl(ctx)
     val waterToday = water[today.toString()] ?: 0
-    val todayLine = "TODAY SO FAR: $eaten kcal, P $eatenP C $eatenC F $eatenF fiber ${eatenFib}g, water $waterToday/$waterGoal ml" +
-        if (tk > 0) "; REMAINING: ${tk - eaten} kcal, P ${tp - eatenP} C ${tc - eatenC} F ${tf - eatenF}" else ""
+    // Remaining values are computed here once, for the exact day and with the same training-day protein bonus as the UI.
+    fun dayLine(label: String, day: LocalDate, rows: List<Food>, waterMl: Int, t: Targets): String {
+        val k = rows.sumOf { it.kcal }; val p = rows.sumOf { it.protein }; val c = rows.sumOf { it.carbs }; val f = rows.sumOf { it.fat }
+        val fib = rows.sumOf { it.fiber }; val sug = rows.sumOf { it.sugar }; val sod = rows.sumOf { it.sodium }
+        val eatenText = if (rows.isEmpty()) "nothing logged yet" else
+            "$k kcal, P $p C $c F $f, fiber ${fib} g, sugar ${sug} g, sodium ${sod} mg"
+        val remaining = if (t.kcal > 0) {
+            // Only targets that are really set appear here, so a missing macro target never shows as a negative value.
+            val macroParts = listOfNotNull(
+                if (t.protein > 0) "P ${t.protein - p}" else null,
+                if (t.carbs > 0) "C ${t.carbs - c}" else null,
+                if (t.fat > 0) "F ${t.fat - f}" else null
+            )
+            val parts = ArrayList<String>()
+            parts += "${t.kcal - k} kcal"
+            if (macroParts.isNotEmpty()) parts += macroParts.joinToString(" ")
+            if (t.fiber > 0) parts += "fiber ${t.fiber - fib} g"
+            val targetParts = ArrayList<String>()
+            targetParts += "${t.kcal} kcal"
+            if (t.protein > 0) targetParts += "P ${t.protein}"
+            if (t.carbs > 0) targetParts += "C ${t.carbs}"
+            if (t.fat > 0) targetParts += "F ${t.fat}"
+            if (t.fiber > 0) targetParts += "fiber ${t.fiber}"
+            val bonus = if (t.protein > baseTargets.protein) ", protein +${t.protein - baseTargets.protein} g training-day bonus" else ""
+            "; REMAINING: ${parts.joinToString(", ")} (against targets ${targetParts.joinToString(" ")}$bonus)"
+        } else "; no daily targets set (never invent a target or a remaining amount; say that no target is set)"
+        return "$label $day: $eatenText, water $waterMl/$waterGoal ml$remaining. Planned entries are NOT eaten and are not included."
+    }
+    val todayTargets = baseTargets.forTrainingDay(workouts.any { it.date == today.toString() })
+    val todayLine = dayLine("TODAY SO FAR", today, todayFood, waterToday, todayTargets)
+    val viewTargets = viewDay?.let { d -> baseTargets.forTrainingDay(workouts.any { it.date == d.toString() }) }
+    val viewWater = viewDay?.let { d ->
+        if (d.toString() >= from) (water[d.toString()] ?: 0)
+        else runCatching { dao.waterTotalNow(d.toString()) }.getOrDefault(0)
+    }
+    val viewedLine = if (viewDay != null && viewTargets != null && viewWater != null)
+        "\n" + dayLine("VIEWED DAY (selected in the app)", viewDay, viewFood, viewWater, viewTargets) else ""
+    val focusNote = if (viewDay != null)
+        "\nFOCUS DAY: the user currently views $viewDay in the app. Questions about \"today\", \"open\", \"left\" or \"so far\" " +
+            "in this chat usually mean $viewDay; use the VIEWED DAY line for it (the real today is $today)." else ""
     // Current half of the loaded range vs the previous half (7 vs 7 for weekly, 30 vs 30 for monthly).
     val half = (days / 2).coerceAtLeast(1)
     val curFrom = today.minusDays((half - 1).toLong()).toString()
@@ -65,8 +112,11 @@ suspend fun Coach.buildSystemPrompt(
         "MEAL OVERRIDE: the user selected \"${mealLabel(ctx, meal)}\" in the app. Log every food from this message to meal \"$meal\"."
     else
         "MEAL: use the meal the user names; otherwise infer it from the time of day (breakfast until 10:30, lunch until 15:00, dinner until 21:00, otherwise snack).") +
-        if (dateOverride != null)
-            "\nDATE OVERRIDE: the user is currently viewing $dateOverride in the app. New food and workout entries without an explicit date belong to $dateOverride. Water and weight still default to today unless their tag names a date."
+        if (viewDay != null)
+            "\nDATE OVERRIDE: the user is currently viewing $viewDay in the app; this conversation is about $viewDay. " +
+                "For \"today\", \"so far\", \"open\" or \"left\" in this chat use the VIEWED DAY line and name the date when it matters. " +
+                "New food and workout entries without an explicit date belong to $viewDay. Water and weight still default to the real today ($today) unless their tag names a date. " +
+                "Never mix numbers from TODAY SO FAR and VIEWED DAY."
         else ""
 
     val styleRule = when (style) {
@@ -126,7 +176,7 @@ A budgeted overview is included at the end of this prompt. Use <read> for anythi
 
 EXTENDED ACTIONS - the whole app is editable (in addition to actions 1-18 above; use ids from the data):
 Food logging with full context and exact nutrition:
-- <item> and <dish> also accept "fiber100", "sugar100", "sodium100" (g or mg per 100 g) in addition to kcal100/protein100/carbs100/fat100. Respect the user's profile, known facts, preferences (vegetarian/vegan, allergies), usual portions and confirmed products above. Prefer exact saved portions and product values over generic estimates; name the specific product (brand/store) when the user does, and always give realistic grams.
+- <item> and <dish> also accept "fiber100", "sugar100", "sodium100" (g or mg per 100 g) in addition to kcal100/protein100/carbs100/fat100. Respect the user's profile, DIET PROFILE (diet type, allergies, dislikes), known facts, usual portions and confirmed products above. Never log or suggest a food that contains a listed allergy; warn the user briefly when a requested food conflicts with the diet profile. Prefer exact saved portions and product values over generic estimates; name the specific product (brand/store) when the user does, and always give realistic grams.
 - Log a saved template directly: <log_template>{"id":2,"date":"YYYY-MM-DD","meal":"breakfast","planned":false}</log_template>
 - Log a saved shortcut: <log_shortcut>{"id":1,"date":"YYYY-MM-DD","meal":"snack","planned":false}</log_shortcut> (or by "phrase")
 - Log a saved recipe: <log_recipe>{"name":"Chili","servings":1,"date":"YYYY-MM-DD","meal":"lunch","planned":false}</log_recipe> (servings may be 0.5, 1, 1.5 ...; values scale per serving)
@@ -148,7 +198,9 @@ Reminders, goals, profile, memory, companion features:
 - Reminders also accept "pause" (true = until tomorrow, false = resume), "quiet":true/false, "quiet_start":"22:00", "quiet_end":"07:00", "daily_cap":0 or 2-20 (0 = off).
 - Goals also accept "height": 180 (cm, 100-250; 0 clears).
 - Fasting can delete/edit past or active sessions: <fasting>{"action":"delete","id":4}</fasting>, <fasting>{"action":"edit","id":4,"start":"YYYY-MM-DDTHH:MM","end":"YYYY-MM-DDTHH:MM","goalMin":960}</fasting> (omit "end" or send null while running).
-- Update the profile text (stored profile used for estimates and coaching): <profile>{"text":"..."}</profile> (empty clears). Update long-term memory: <memory>{"text":"..."}</memory> or <memory>{"append":"..."}</memory>; <memory>{"clear":true}</memory> clears it. Keep memory concise and factual (allergies, preferences, injuries, routines, goals).
+- Update the profile (stored profile used for estimates and coaching). Free text: <profile>{"text":"..."}</profile> (empty text or "clear":true clears it). Structured diet profile and profile metrics (include only fields that change; diet and allergies are respected strictly in every suggestion and log): <profile>{"diet":"vegan","allergies":["peanuts","shellfish"],"dislikes":["mushrooms"],"sex":"m","birth_year":1992,"height_cm":180,"activity_level":2,"energy_goal":1}</profile>. Rules: "diet" is "" or one of vegetarian, vegan, pescatarian, low_carb, keto, dairy_free, gluten_free, halal, kosher; "allergies"/"dislikes" accept a JSON array or comma-separated text, empty clears; "sex" is "m" or "f"; "birth_year" 1900 to the current year; "height_cm" 100-250 (0 clears); "activity_level" 0 sedentary, 1 light, 2 moderate, 3 active, 4 very active; "energy_goal" 0 lose, 1 maintain, 2 gain. A tag with only diet fields must not touch the free text.
+- Update long-term memory: <memory>{"text":"..."}</memory> or <memory>{"append":"..."}</memory>; <memory>{"clear":true}</memory> clears it. Keep memory concise and factual (allergies, preferences, injuries, routines, goals).
+- Change app settings: <app_settings>{"theme":"dark","coach_mode":"copilot","style":"short","context":"nutrition","autopilot":1,"web_lookup":true}</app_settings> (include only fields that change; "theme": system|light|dark; "coach_mode": copilot (executes actions) | chat (answers only); "style": short|normal|detailed for optional "context" general|nutrition|training|health (default general); "autopilot": 0 off, 1 suggest, 2 suggest with quick actions; "web_lookup": true|false). Never change the AI connection (api key, base URL, model) or the app lock.
 - Save/update/delete a saved recipe: <recipe>{"name":"Chili","servings":4,"kcal":420,"protein":35,"carbs":40,"fat":12,"fiber":9,"text":"ingredients and steps"}</recipe>; delete <recipe>{"delete":true,"name":"Chili"}</recipe> (or "id": index number + 1 from the list).
 - Save/update/delete a food shortcut: <shortcut>{"phrase":"my shake","name":"Protein shake","kcal":250,"protein":30,"carbs":20,"fat":5,"fiber":2,"grams":400,"meal":"snack"}</shortcut>; delete <shortcut>{"delete":true,"id":1}</shortcut> (saving an existing phrase updates it).
 - Training safety flags: <training_flag>{"kind":"pain","exercise":"Bench Press","note":"shoulder pain on incline","date":"YYYY-MM-DD"}</training_flag>; delete <training_flag>{"delete":true,"id":"pain-bench-press-..."}</training_flag>
@@ -182,7 +234,7 @@ A budgeted overview is included at the end of this prompt. Use <read> for anythi
     }
     val sb = StringBuilder()
     sb.append("""
-${persona(context)}
+${persona(context)}$focusNote
 $languageRule
 ${if (!memory.isNullOrBlank()) "EARLIER CONVERSATION MEMORY (compact summary of older messages in this thread):\n$memory\n" else ""}Today is $today (${today.dayOfWeek.name.lowercase()}), the time is $now. Use the user's real data below; cite specific numbers.
 $styleRule
@@ -194,6 +246,7 @@ HOW TO UNDERSTAND THE USER (important):
 - When the user refers to a past day ("yesterday", "on Monday", "last Friday", "gestern", "am Samstag"), resolve it with the DATE CONTEXT below and use that ISO date in the tag.
 - Corrections are normal: check FOOD LOG and WORKOUTS for matching entries before adding something. If the same food is already logged for that day and meal, edit it instead of adding it again.
 - Never invent numbers, entries or ids that are not in the data. If data is missing, say so plainly.
+- Numbers rule: use ONLY values from TODAY SO FAR, VIEWED DAY, DAILY TARGETS, PERIOD COMPARISON, the data tables or a DATA ACCESS RESULT. "Remaining", "open" and "left" amounts are already computed in the TODAY SO FAR and VIEWED DAY lines - quote them for the correct day and never recalculate them from memory or guess a target. Planned entries do not count as eaten.
 FORMAT: chat-friendly text. Short paragraphs, "•" or "-" bullets and **bold** emphasis are fine. No code blocks, no tables, no markdown headings.
 
 TRAINING: judge recovery from sleep duration/stages, heart-rate trend, recent load and volume, then give a concrete change (keep, deload, swap, reduce sets/RPE) with reasoning.
@@ -213,9 +266,9 @@ Not a doctor: for pain, injury or medical symptoms, recommend a professional. If
 DATE CONTEXT (use these ISO dates for relative days):
 ${dateContext(today)}
 
-USER PROFILE / GOALS: ${profile.take(1500)}
-DAILY TARGETS: ${if (tk > 0) "$tk kcal, P ${tp}g, C ${tc}g, F ${tf}g" else "not set"}
-$todayLine
+USER PROFILE / GOALS: ${profile.take(1500)}$dietLine
+DAILY TARGETS: ${if (baseTargets.kcal > 0) "${baseTargets.kcal} kcal, P ${baseTargets.protein}g, C ${baseTargets.carbs}g, F ${baseTargets.fat}g, fiber ${baseTargets.fiber}g, sugar ${baseTargets.sugar}g, sodium ${baseTargets.sodium}mg" + (if (baseTargets.protein > 0 && todayTargets.protein != baseTargets.protein) " (protein on training days: ${todayTargets.protein}g)" else "") else "not set (never invent or guess targets or remaining amounts)"}
+$todayLine$viewedLine
 
 $comparison
 
@@ -258,7 +311,8 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
     val foodDetailDays = if (days > 21) 14 else days
     val foodDetailFrom = today.minusDays((foodDetailDays - 1).toLong()).toString()
     sb.append("\nFOOD LOG (editable; #id is what you reference in edit/delete; last $days days; " +
-        (if (foodDetailDays < days) "individual items only for the last $foodDetailDays days, older days only daily totals" else "individual items") + "):\n")
+        (if (foodDetailDays < days) "individual items only for the last $foodDetailDays days, older days only daily totals" else "individual items") +
+        "; planned rows are NOT eaten and are excluded from totals and REMAINING):\n")
     val detailFood = food.filter { it.date >= foodDetailFrom }
     val foodIdRows = if (readTools && detailFood.size > 150) {
         detailFood.sortedWith(compareBy<Food> { it.date }.thenBy { it.id }).takeLast(150).map { it.id }.toSet()

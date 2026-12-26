@@ -11,8 +11,8 @@ import java.io.ByteArrayOutputStream
 import kotlin.math.max
 
 object ImageUtil {
-    /** Loads [uri], fixes EXIF rotation, scales to [maxPx] and returns a base64 JPEG (no line wraps), or null. */
-    fun jpegBase64(ctx: Context, uri: Uri, maxPx: Int = 1024): String? {
+    /** Decodes [uri], fixes EXIF rotation, scales to [maxPx] and returns JPEG bytes, or null. */
+    private fun jpegBytes(ctx: Context, uri: Uri, maxPx: Int, quality: Int): ByteArray? {
         val cr = ctx.contentResolver
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         cr.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
@@ -36,19 +36,32 @@ object ImageUtil {
         }
         val out = Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, m, true)
         val bos = ByteArrayOutputStream()
-        out.compress(Bitmap.CompressFormat.JPEG, 80, bos)
-        return Base64.encodeToString(bos.toByteArray(), Base64.NO_WRAP)
+        out.compress(Bitmap.CompressFormat.JPEG, quality, bos)
+        return bos.toByteArray()
+    }
+
+    /** Loads [uri], fixes EXIF rotation, scales to [maxPx] and returns a base64 JPEG (no line wraps), or null. */
+    fun jpegBase64(ctx: Context, uri: Uri, maxPx: Int = 1024): String? {
+        val bytes = jpegBytes(ctx, uri, maxPx, 80) ?: return null
+        return Base64.encodeToString(bytes, Base64.NO_WRAP)
+    }
+
+    /** Saves a downscaled JPEG copy of [uri] under filesDir/[dirName] with a unique file name, or null. */
+    fun saveJpegTo(
+        ctx: Context, uri: Uri, dirName: String, prefix: String = "img",
+        maxPx: Int = 1024, quality: Int = 80
+    ): String? {
+        val bytes = jpegBytes(ctx, uri, maxPx, quality) ?: return null
+        val dir = java.io.File(ctx.filesDir, dirName).apply { mkdirs() }
+        // Unique name: two photos saved in the same millisecond must not overwrite each other.
+        val f = java.io.File(dir, "${prefix}_${System.currentTimeMillis()}_${java.util.UUID.randomUUID().toString().take(8)}.jpg")
+        f.writeBytes(bytes)
+        return f.absolutePath
     }
 
     /** Saves a downscaled JPEG copy of [uri] under filesDir/chat_images and returns its absolute path (or null). */
-    fun saveJpeg(ctx: Context, uri: Uri, maxPx: Int = 1024): String? {
-        val b64 = jpegBase64(ctx, uri, maxPx) ?: return null
-        val dir = java.io.File(ctx.filesDir, "chat_images").apply { mkdirs() }
-        // Unique name: two photos saved in the same millisecond must not overwrite each other.
-        val f = java.io.File(dir, "img_${System.currentTimeMillis()}_${java.util.UUID.randomUUID().toString().take(8)}.jpg")
-        f.writeBytes(Base64.decode(b64, Base64.NO_WRAP))
-        return f.absolutePath
-    }
+    fun saveJpeg(ctx: Context, uri: Uri, maxPx: Int = 1024): String? =
+        saveJpegTo(ctx, uri, "chat_images", "img", maxPx, 80)
 
     fun fileBase64(path: String): String? =
         runCatching { Base64.encodeToString(java.io.File(path).readBytes(), Base64.NO_WRAP) }.getOrNull()

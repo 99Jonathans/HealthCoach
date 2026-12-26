@@ -134,8 +134,18 @@ private fun Coach.settingsSummary(): String {
     val paused = if (pauseUntil > System.currentTimeMillis()) "yes (until ${CoachData.localDateTime(pauseUntil)})" else "no"
     fun on(k: String) = if (t.long(k) == 1L) "on" else "off"
     fun time(k: String) = t.long(k).takeIf { it > 0 }?.let { CoachData.hhmm(it.toInt()) } ?: "default"
+    val diet = DietProfileStore.load(t)
+    val activityIdx = t.long("activity_level").toInt().coerceIn(0, ActivityLevel.entries.size - 1)
+    val energyIdx = t.long("energy_goal").toInt().coerceIn(0, EnergyGoal.entries.size - 1)
+    val webOn = !t.has("web_lookup") || t.long("web_lookup") != 0L
     return listOf(
         "profile: ${t.str("profile")?.takeIf { it.isNotBlank() } ?: "(empty)"}",
+        "diet profile: ${diet.promptText().ifBlank { "(not set)" }}",
+        "structured profile: sex ${t.str("sex")?.takeIf { it == "m" || it == "f" } ?: "not set"}, " +
+            "birth year ${t.long("birth_year").takeIf { it in 1900..2100 } ?: "not set"}, " +
+            "height ${heightCentimeters(ctx)?.let { "$it cm" } ?: "not set"}, " +
+            "activity level $activityIdx (${ActivityLevel.fromIndex(activityIdx).name.lowercase()}), " +
+            "energy goal $energyIdx (${EnergyGoal.entries[energyIdx].name.lowercase()})",
         "coach memory: ${t.str("coach_facts")?.takeIf { it.isNotBlank() } ?: "(empty)"}",
         "height: ${heightCentimeters(ctx)?.let { "$it cm" } ?: "not set"}",
         "targets: ${targets.kcal} kcal, P${targets.protein} C${targets.carbs} F${targets.fat} fiber${targets.fiber} sugar${targets.sugar} sodium${targets.sodium}",
@@ -143,7 +153,10 @@ private fun Coach.settingsSummary(): String {
         "reminders: meals ${on("rem_meals")}, water ${on("rem_water")}, planned ${on("rem_planned")}, workout ${on("rem_workout")}, evening ${on("rem_evening")}",
         "reminder times: water ${time("rem_ws")}–${time("rem_we")}, plan ${time("rem_pt")}, workout ${time("rem_wt")}, evening ${time("rem_et")}",
         "reminder pause: $paused, quiet hours: ${if (ReminderControls.quietEnabled(t)) "on ${CoachData.hhmm(ReminderControls.quietStart(t))}–${CoachData.hhmm(ReminderControls.quietEnd(t))}" else "off"}, daily cap: ${ReminderControls.dailyCap(t).let { if (it == 0) "off" else it.toString() }}, sent today: ${ReminderControls.sentToday(t)}",
-        "app: coach mode ${t.str("coach_mode") ?: "copilot"}, web lookup ${if (!t.has("web_lookup") || t.long("web_lookup") != 0L) "on" else "off"}"
+        "app: theme ${t.str("theme_mode")?.takeIf { it in setOf("system", "light", "dark") } ?: "system"}, " +
+            "coach mode ${t.str("coach_mode") ?: "copilot"}, web lookup ${if (webOn) "on" else "off"}, autopilot ${t.autopilotMode()}, " +
+            "answer styles: general ${t.str("style_general") ?: "normal"}, nutrition ${t.str("style_nutrition") ?: "normal"}, " +
+            "training ${t.str("style_training") ?: "normal"}, health ${t.str("style_health") ?: "normal"}"
     ).joinToString("\n")
 }
 
@@ -289,6 +302,8 @@ internal suspend fun Coach.estimationContext(today: LocalDate): String {
     if (profile.isNotBlank()) sb.append("Profile: ${profile.take(500)}\n")
     val facts = tokens.str("coach_facts").orEmpty().trim()
     if (facts.isNotBlank()) sb.append("Remembered facts: ${facts.take(800)}\n")
+    val diet = DietProfileStore.load(tokens).promptText()
+    if (diet.isNotBlank()) sb.append("Diet profile (respect strictly): $diet\n")
     val targets = tokens.readTargets()
     val goalW = tokens.long("weight_goal").takeIf { it in 300..4000 }?.let { CoachData.fmt1(it / 10.0) + " kg" } ?: "none"
     sb.append("Targets: ${targets.kcal} kcal, P${targets.protein} C${targets.carbs} F${targets.fat}\n")
@@ -389,7 +404,8 @@ private suspend fun Coach.renderReadSection(
                     .filter { it.date in fromS..toS && matchSearch(it.text, it.meal) }
                     .sortedWith(compareBy<Food> { it.date }.thenBy { it.id })
             }
-            limited(rows, takeLatest = true) { CoachData.foodLine(it, dishes) }
+            "Planned rows are NOT eaten and do not count toward intake or remaining.\n" +
+                limited(rows, takeLatest = true) { CoachData.foodLine(it, dishes) }
         }
         "workouts" -> {
             val sets = runCatching { dao.allSets().groupBy { it.workoutId } }.getOrDefault(emptyMap())

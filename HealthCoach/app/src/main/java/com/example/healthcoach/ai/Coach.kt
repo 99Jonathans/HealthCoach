@@ -298,10 +298,13 @@ class Coach(internal val ctx: Context, private val settingsOverride: AiSettings?
                 all
             }
             val last = history.lastOrNull()
-            val attachmentPath = if (last != null && last.role == "user") last.imagePath else null
-            val image = if (attachmentPath != null && FileUtil.isImagePath(attachmentPath)) ImageUtil.fileBase64(attachmentPath) else null
-            val docName = if (attachmentPath != null && !FileUtil.isImagePath(attachmentPath)) Attachments.name(last!!.content) ?: "file" else null
-            val docText = if (attachmentPath != null && !FileUtil.isImagePath(attachmentPath)) FileUtil.readText(attachmentPath)?.take(12_000) else null
+            // One message can carry several attachments: photos first, then extracted document texts.
+            val attachmentPaths = if (last != null && last.role == "user") splitImagePaths(last.imagePath) else emptyList()
+            val images = attachmentPaths.filter { FileUtil.isImagePath(it) }.mapNotNull { ImageUtil.fileBase64(it) }
+            val attachedNames = if (last != null) Attachments.names(last.content) else emptyList()
+            val docs = attachmentPaths.filter { !FileUtil.isImagePath(it) }.mapIndexed { i, p ->
+                (attachedNames.getOrNull(i) ?: "file") to FileUtil.readText(p)?.take(12_000)
+            }.filter { it.second != null }
             val overrideDate = dateOverride
             // buildSystemPrompt already appends the budgeted full context when actions or read tools are on.
             val systemPrompt = buildSystemPrompt(
@@ -315,35 +318,41 @@ class Coach(internal val ctx: Context, private val settingsOverride: AiSettings?
                     })
                     history.forEach { m ->
                         val isLast = m === last
-                        if (isLast && image != null) {
+                        if (isLast && (images.isNotEmpty() || docs.isNotEmpty())) {
                             val fileName = Attachments.name(m.content)
                             val caption = if (fileName != null) Attachments.caption(m.content)
-                            else if (m.content.startsWith("\uD83D\uDCF7")) "" else m.content
-                            val ask = caption.ifBlank {
-                                if (context == "nutrition") NutritionPrompts.VISION_ASK
-                                else "Look at this attached image and tell me what is relevant for my health goals."
+                            else if (m.content.trimStart().startsWith("\uD83D\uDCF7")) "" else m.content
+                            val docBlock = docs.joinToString("\n\n") { (name, text) ->
+                                "[ATTACHED FILE: $name]\n$text"
                             }
-                            add(buildJsonObject {
-                                put("role", "user")
-                                put("content", buildJsonArray {
-                                    add(buildJsonObject { put("type", "text"); put("text", ask) })
-                                    add(buildJsonObject {
-                                        put("type", "image_url")
-                                        put("image_url", buildJsonObject { put("url", "data:image/jpeg;base64,$image") })
+                            val ask = listOf(caption.trim(), docBlock).filter { it.isNotBlank() }.joinToString("\n\n")
+                                .ifBlank {
+                                    if (images.isNotEmpty()) {
+                                        if (context == "nutrition") NutritionPrompts.VISION_ASK
+                                        else if (images.size > 1) "Look at the attached images and tell me what is relevant for my health goals."
+                                        else "Look at this attached image and tell me what is relevant for my health goals."
+                                    } else "Read the attached files and tell me what is relevant for my health goals."
+                                }
+                            if (images.isNotEmpty()) {
+                                add(buildJsonObject {
+                                    put("role", "user")
+                                    put("content", buildJsonArray {
+                                        add(buildJsonObject { put("type", "text"); put("text", ask) })
+                                        images.forEach { img ->
+                                            add(buildJsonObject {
+                                                put("type", "image_url")
+                                                put("image_url", buildJsonObject { put("url", "data:image/jpeg;base64,$img") })
+                                            })
+                                        }
                                     })
                                 })
-                            })
-                        } else if (isLast && docText != null) {
-                            val cap = Attachments.caption(m.content).ifBlank { m.content }
-                            add(buildJsonObject {
-                                put("role", "user")
-                                put("content", cap + "\n\n[ATTACHED FILE: ${docName ?: "file"}]\n" + docText)
-                            })
+                            } else add(buildJsonObject { put("role", "user"); put("content", ask) })
                         } else add(buildJsonObject {
                             put("role", m.role)
+                            val paths = if (m.role == "user") splitImagePaths(m.imagePath) else emptyList()
                             val raw = when {
-                                m.role != "user" || m.imagePath == null -> m.content
-                                FileUtil.isImagePath(m.imagePath) -> m.content + " [photo attached earlier]"
+                                paths.isEmpty() || isLast -> m.content
+                                paths.all { FileUtil.isImagePath(it) } -> m.content + " [photo attached earlier]"
                                 else -> m.content + " [file attached earlier]"
                             }
                             // Keep old replies bounded so a long thread cannot blow up the request size.

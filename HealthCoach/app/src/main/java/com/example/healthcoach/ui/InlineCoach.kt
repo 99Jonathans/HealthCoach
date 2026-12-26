@@ -59,6 +59,7 @@ import com.example.healthcoach.stopReply
 import com.example.healthcoach.ai.Attachments
 import com.example.healthcoach.data.Chat
 import com.example.healthcoach.data.FileUtil
+import com.example.healthcoach.data.forTrainingDay
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 
@@ -118,8 +119,8 @@ fun InlineCoach(
     val streaming by vm.streaming.collectAsStateWithLifecycle()
     val msgs = if (ctxId == context) allMsgs else emptyList()
     val busy = thinking && ctxId == context
-    val targets by vm.targets.collectAsStateWithLifecycle()
-    val targetsToday by vm.targetsToday.collectAsStateWithLifecycle()
+    val baseTargets by vm.targets.collectAsStateWithLifecycle()
+    val allWorkouts by vm.allWorkouts.collectAsStateWithLifecycle()
     val nutritionFood by vm.dayFood.collectAsStateWithLifecycle()
     val nutritionWater by vm.water.collectAsStateWithLifecycle()
     val waterGoal by vm.waterGoal.collectAsStateWithLifecycle()
@@ -223,11 +224,14 @@ fun InlineCoach(
                 }.getOrNull()
             }
             val eatenFood = nutritionFood.filter { !it.planned }
+            // Same targets as the Nutrition tab and the AI prompt: training days add a protein bonus for the viewed day.
+            val gapDay = dateOverride?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: LocalDate.now()
+            val gapTargets = baseTargets.forTrainingDay(allWorkouts.any { it.date == gapDay.toString() })
             NutritionGapCard(
                 kcal = eatenFood.sumOf { it.kcal }, protein = eatenFood.sumOf { it.protein },
                 carbs = eatenFood.sumOf { it.carbs }, fat = eatenFood.sumOf { it.fat },
                 fiber = eatenFood.sumOf { it.fiber }, sodium = eatenFood.sumOf { it.sodium },
-                targets = if (dateOverride == null) targetsToday else targets,
+                targets = gapTargets,
                 water = nutritionWater, waterGoal = waterGoal, dateLabel = dateLabel
             )
         }

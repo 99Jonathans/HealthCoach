@@ -15,9 +15,9 @@ import java.io.File
 object ChatImageCleanup {
     private const val DAY_MS = 24L * 60 * 60 * 1000
 
-    /** Canonical paths of all photos still referenced by a chat row. */
+    /** Canonical paths of all photos/documents still referenced by a chat row (a message may carry several). */
     suspend fun referencedPaths(dao: HealthDao): Set<String> =
-        dao.allChats().mapNotNull { it.imagePath }.filter { it.isNotBlank() }
+        dao.allChats().flatMap { splitImagePaths(it.imagePath) }
             .map { runCatching { File(it).canonicalPath }.getOrDefault(it) }
             .toSet()
 

@@ -12,6 +12,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
 
+/** Result of the last applied import batch, kept for the immediate "Undo" action (in memory only). */
+internal object LastImportUndo {
+    var result: HistoryImport.ApplyResult? = null
+}
+
 /**
  * Reads picked history files (CSV, JSON, text, PDF, DOCX), parses known formats locally, asks the AI
  * for unknown files and shows a review with overlap choices. Nothing is written before
@@ -19,6 +24,7 @@ import java.time.LocalDate
  */
 fun MainViewModel.importHistoryUris(uris: List<Uri>) = viewModelScope.launch {
     if (uris.isEmpty() || importBusy.value != null) return@launch
+    LastImportUndo.result = null
     importBusy.value = ctx.getString(R.string.import_busy_reading)
     val notes = ArrayList<String>()
     val parsed = ArrayList<HistoryImport.ParsedFile>()
@@ -88,22 +94,46 @@ private fun MainViewModel.readImportText(name: String, uri: Uri): String? {
     return if (document) FileUtil.extractText(ctx, uri, name, mime) else CsvText.read(ctx.contentResolver, uri)
 }
 
-/** Saves the reviewed import: [replaceKeys] are the overlapping entries where the imported row wins. */
-fun MainViewModel.applyHistoryImport(replaceKeys: Set<String>) = viewModelScope.launch {
-    val review = importReview.value ?: return@launch
+/**
+ * Saves the reviewed import: [replaceKeys] are the overlapping entries where the imported row wins,
+ * [excludedFiles] are files the user deselected in the review. The snackbar offers an immediate undo
+ * of the whole batch.
+ */
+fun MainViewModel.applyHistoryImport(replaceKeys: Set<String>, excludedFiles: Set<String> = emptySet()) = viewModelScope.launch {
+    val full = importReview.value ?: return@launch
     if (importBusy.value != null) return@launch
+    val review = full.excluding(excludedFiles)
+    if (review.items.isEmpty()) return@launch
     importBusy.value = ctx.getString(R.string.import_busy_saving)
     try {
         val res = withContext(Dispatchers.IO) { HistoryImport.apply(ctx, review, replaceKeys) }
+        LastImportUndo.result = res.takeIf { it.undoable }
         importReview.value = null
         refreshDataIssues()
-        messages.tryEmit(ctx.getString(R.string.import_done, res.addedFoods + res.addedWorkouts, res.replaced, res.kept))
+        val msg = ctx.getString(R.string.import_done, res.addedFoods + res.addedWorkouts, res.replaced, res.kept)
+        if (res.undoable) promptUndo(msg) { undoLastHistoryImport() } else messages.tryEmit(msg)
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
         messages.tryEmit(ctx.getString(R.string.import_failed, e.message?.take(100).orEmpty()))
     } finally {
         importBusy.value = null
+    }
+}
+
+/** Reverses the last applied import batch (removes added rows, restores replaced rows). */
+fun MainViewModel.undoLastHistoryImport() = viewModelScope.launch {
+    val res = LastImportUndo.result ?: return@launch
+    LastImportUndo.result = null
+    try {
+        withContext(Dispatchers.IO) { HistoryImport.undo(ctx, res) }
+        refreshDataIssues()
+        messages.tryEmit(ctx.getString(R.string.import_undo_action))
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        LastImportUndo.result = res
+        messages.tryEmit(ctx.getString(R.string.import_failed, e.message?.take(100).orEmpty()))
     }
 }
 

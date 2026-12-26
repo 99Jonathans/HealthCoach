@@ -216,7 +216,7 @@ fun MainViewModel.wipeAllData() = viewModelScope.launch {
     messages.tryEmit(ctx.getString(R.string.data_wipe_done))
 }
 
-private fun MainViewModel.reloadFromTokens() {
+internal fun MainViewModel.reloadFromTokens() {
     onboarded.value = tokens.long("onboarded") == 1L
     themeMode.value = tokens.str("theme_mode")?.takeIf { it in setOf("system", "light", "dark") } ?: "system"
     lastMeal.value = tokens.str("last_meal")?.takeIf { normalizeMeal(it) != null } ?: suggestedMeal()
@@ -240,6 +240,8 @@ private fun MainViewModel.reloadFromTokens() {
     lastBackupMs.value = AutoBackup.lastMs(ctx)
     foodShortcuts.value = FoodShortcuts.load(tokens)
     minimumDay.value = MinimumDayStore.load(tokens)
+    dietProfile.value = DietProfileStore.load(tokens)
+    appLock.value = tokens.long("app_lock") == 1L
     syncWeeklyFocus()
     trainingFlags.value = TrainingFlags.load(tokens)
     // Restore and wipe change the token store: refresh the AI action log and coach settings too.

@@ -9,6 +9,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.speech.RecognizerIntent
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -32,6 +33,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
@@ -42,10 +44,13 @@ import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -53,7 +58,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
@@ -81,20 +85,26 @@ import com.example.healthcoach.regenerate
 import com.example.healthcoach.renameThread
 import com.example.healthcoach.retry
 import com.example.healthcoach.runQuickCommand
+import com.example.healthcoach.searchChatThreads
 import com.example.healthcoach.selectThread
 import com.example.healthcoach.send
+import com.example.healthcoach.sendAttachments
 import com.example.healthcoach.setCoachContext
 import com.example.healthcoach.setStyle
 import com.example.healthcoach.stopReply
 import com.example.healthcoach.ai.Attachments
 import com.example.healthcoach.data.Chat
+import com.example.healthcoach.data.ChatThread
 import com.example.healthcoach.data.FileUtil
 import com.example.healthcoach.data.ImageUtil
 import com.example.healthcoach.data.MEALS
+import com.example.healthcoach.data.forTrainingDay
 import com.example.healthcoach.data.mealLabel
+import com.example.healthcoach.data.splitImagePaths
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.time.LocalDate
 
 private class Persona(val id: String, val chip: String, val title: String, val intro: String, val suggestions: List<String>)
 
@@ -148,13 +158,24 @@ private fun personas(): List<Persona> = listOf(
 
 private const val WARN_PREFIX = "\u26A0\uFE0F"
 private const val NEW_CHAT_SENTINEL = "New chat"
+private const val MAX_ATTACHMENTS = 10
+private val IMAGE_EXTS = setOf("jpg", "jpeg", "png", "webp", "gif", "bmp", "heic")
 
 /** A file picked from the device but not sent yet. */
-internal data class PickedFile(val uri: Uri, val name: String)
+internal data class PickedFile(val uri: Uri, val name: String, val isImage: Boolean = false)
 
+/**
+ * AI chat of the active persona. [fixedContext] binds the chat to its tab (the Coach tab shows only
+ * the general chat, Nutrition/Training/Health open their own persona chat). [onClose] adds a back
+ * button when the chat is shown as an overlay inside a tab.
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun ChatScreen(vm: MainViewModel) {
+fun ChatScreen(vm: MainViewModel, fixedContext: String? = null, onClose: (() -> Unit)? = null) {
+    // In-tab chats are bound to their tab persona.
+    LaunchedEffect(fixedContext) { if (fixedContext != null) vm.setCoachContext(fixedContext) }
+    BackHandler(enabled = onClose != null) { onClose?.invoke() }
+
     val msgs by vm.chat.collectAsStateWithLifecycle()
     val thinking by vm.thinking.collectAsStateWithLifecycle()
     val streaming by vm.streaming.collectAsStateWithLifecycle()
@@ -164,22 +185,25 @@ fun ChatScreen(vm: MainViewModel) {
     val styles by vm.chatStyles.collectAsStateWithLifecycle()
     val coachMode by vm.coachMode.collectAsStateWithLifecycle()
     val todayFood by vm.food.collectAsStateWithLifecycle()
-    val targets by vm.targetsToday.collectAsStateWithLifecycle()
+    val dayFood by vm.dayFood.collectAsStateWithLifecycle()
+    val baseTargets by vm.targets.collectAsStateWithLifecycle()
+    val allWorkouts by vm.allWorkouts.collectAsStateWithLifecycle()
     val todayWater by vm.todayWater.collectAsStateWithLifecycle()
+    val dayWater by vm.water.collectAsStateWithLifecycle()
     val waterGoal by vm.waterGoal.collectAsStateWithLifecycle()
     val allPersonas = personas()
-    val persona = allPersonas.firstOrNull { it.id == ctxId } ?: allPersonas.first()
-    val style = styles[ctxId] ?: "normal"
+    val shownCtx = fixedContext ?: ctxId
+    val persona = allPersonas.firstOrNull { it.id == shownCtx } ?: allPersonas.first()
+    val style = styles[shownCtx] ?: "normal"
     val selectedDay by vm.selectedDate.collectAsStateWithLifecycle()
-    // When the Nutrition tab shows a past day, messages sent from here belong to that day.
-    val dateOverride = selectedDay.takeIf { it != java.time.LocalDate.now() }?.toString()
+    // Only the nutrition chat logs into the day selected in the Nutrition tab; other chats use today.
+    val dateOverride = if (shownCtx == "nutrition") selectedDay.takeIf { it != LocalDate.now() }?.toString() else null
     val ctx = LocalContext.current
     val haptic = LocalHapticFeedback.current
     val clipboard = LocalClipboardManager.current
 
     var input by remember { mutableStateOf("") }
-    var image by remember { mutableStateOf<Uri?>(null) }
-    var file by remember { mutableStateOf<PickedFile?>(null) }
+    var attachments by remember { mutableStateOf<List<PickedFile>>(emptyList()) }
     var meal by remember(ctxId) { mutableStateOf<String?>(null) }
     var editing by remember { mutableStateOf<Chat?>(null) }
     var renaming by remember { mutableStateOf(false) }
@@ -187,19 +211,29 @@ fun ChatScreen(vm: MainViewModel) {
     var attachMenu by remember { mutableStateOf(false) }
     var threadMenu by remember { mutableStateOf(false) }
     var moreMenu by remember { mutableStateOf(false) }
+    var optionsOpen by rememberSaveable { mutableStateOf(false) }
+    var gapOpen by rememberSaveable { mutableStateOf(false) }
     var threadQuery by remember { mutableStateOf("") }
+    var searchHits by remember { mutableStateOf<Map<Long, String>>(emptyMap()) }
     val state = rememberLazyListState()
     val imeVisible = WindowInsets.isImeVisible
     val lastId = msgs.lastOrNull()?.id
     val lastAssistantId = msgs.lastOrNull { it.role == "assistant" }?.id
     val rawTitle = threads.firstOrNull { it.id == active }?.title ?: NEW_CHAT_SENTINEL
-    val activeTitle = when (rawTitle) {
+    @Composable
+    fun displayTitle(title: String): String = when (title) {
         NEW_CHAT_SENTINEL -> stringResource(R.string.chat_new_title)
         "Earlier chat" -> stringResource(R.string.chat_earlier_title)
-        else -> rawTitle
+        else -> title
     }
+    val activeTitle = displayTitle(rawTitle)
     val dateNote = dateOverride?.let { iso ->
-        runCatching { java.time.LocalDate.parse(iso).format(java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy")) }.getOrDefault(iso)
+        runCatching { LocalDate.parse(iso).format(java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy")) }.getOrDefault(iso)
+    }
+
+    // ---- search across chat titles AND message content (old chats stay reachable) ----
+    LaunchedEffect(threadMenu, threadQuery, ctxId) {
+        searchHits = if (threadMenu && threadQuery.trim().length >= 2) vm.searchChatThreads(threadQuery) else emptyMap()
     }
 
     // ---- voice input: Android speech recognition fills the text field ----
@@ -242,10 +276,18 @@ fun ChatScreen(vm: MainViewModel) {
         }
     }
 
-    // ---- photo: gallery or camera; file: PDF, DOCX, text or image ----
-    val gallery = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { if (it != null) { image = it; file = null } }
+    // ---- several photos/files at once: gallery (multiple), camera, files (multiple) ----
+    val gallery = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(MAX_ATTACHMENTS)) { uris ->
+        if (uris.isNotEmpty()) {
+            attachments = (attachments + uris.map { PickedFile(it, "image", isImage = true) }).take(MAX_ATTACHMENTS)
+        }
+    }
     var camUri by rememberSaveable { mutableStateOf<Uri?>(null) }
-    val takePicture = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok -> if (ok) { image = camUri; file = null } }
+    val takePicture = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
+        if (ok) camUri?.let { uri ->
+            attachments = (attachments + PickedFile(uri, "photo", isImage = true)).take(MAX_ATTACHMENTS)
+        }
+    }
     fun startCamera() {
         val dir = File(ctx.cacheDir, "photos").apply { mkdirs() }
         val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", File.createTempFile("chat_", ".jpg", dir))
@@ -259,15 +301,18 @@ fun ChatScreen(vm: MainViewModel) {
         if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) startCamera()
         else camPerm.launch(Manifest.permission.CAMERA)
     }
-    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) {
-            val name = FileUtil.displayName(ctx, uri)
-            val mime = ctx.contentResolver.getType(uri)
-            val isImage = FileUtil.isImageMime(mime) || name.substringAfterLast('.', "").lowercase() in setOf("jpg", "jpeg", "png", "webp", "gif", "bmp", "heic")
-            if (isImage) { image = uri; file = null } else { file = PickedFile(uri, name); image = null }
+    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) {
+            val picked = uris.map { uri ->
+                val name = FileUtil.displayName(ctx, uri)
+                val mime = ctx.contentResolver.getType(uri)
+                val isImage = FileUtil.isImageMime(mime) || name.substringAfterLast('.', "").lowercase() in IMAGE_EXTS
+                PickedFile(uri, name, isImage)
+            }
+            attachments = (attachments + picked).take(MAX_ATTACHMENTS)
         }
     }
-    fun pickFile() = filePicker.launch(arrayOf("*/*"))
+    fun pickFiles() = filePicker.launch(arrayOf("*/*"))
 
     fun atBottom(): Boolean {
         val info = state.layoutInfo
@@ -299,9 +344,12 @@ fun ChatScreen(vm: MainViewModel) {
         if (imeVisible) {
             // Slim bar while typing: the chat history and input keep almost the whole screen.
             Row(
-                Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 2.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)
+                Modifier.fillMaxWidth().padding(start = if (onClose != null) 0.dp else 12.dp, end = 4.dp, top = 4.dp, bottom = 2.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
+                if (onClose != null) IconButton(onClick = onClose) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.ui_back))
+                }
                 PersonaAvatar()
                 Text(
                     activeTitle, style = MaterialTheme.typography.titleMedium,
@@ -311,43 +359,47 @@ fun ChatScreen(vm: MainViewModel) {
                     Icon(Icons.Filled.Add, stringResource(R.string.chat_new_chat))
                 }
             }
-        } else Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-            ScreenHeader(persona.title, stringResource(R.string.chat_subtitle))
-            Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                allPersonas.forEach { p ->
-                    FilterChip(
-                        selected = ctxId == p.id,
-                        onClick = { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); vm.setCoachContext(p.id) },
-                        label = { Text(p.chip) }
-                    )
-                }
-            }
-            // thread picker + new chat + rename/delete
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        } else Column(Modifier.padding(start = if (onClose != null) 0.dp else 12.dp, end = 4.dp, top = 4.dp, bottom = 2.dp)) {
+            // Slim bar: back (in-tab chats), chat picker (old chats + search), new chat, options, menu.
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                if (onClose != null) IconButton(onClick = onClose) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.ui_back)) }
+                PersonaAvatar()
                 Box(Modifier.weight(1f)) {
-                    TextButton(onClick = { threadQuery = ""; threadMenu = true }, contentPadding = PaddingValues(horizontal = 4.dp)) {
-                        Text(activeTitle, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                        Icon(Icons.Filled.ArrowDropDown, null)
+                    TextButton(onClick = { threadQuery = ""; threadMenu = true }, contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp)) {
+                        Column {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(activeTitle, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                                Icon(Icons.Filled.ArrowDropDown, null, tint = Muted, modifier = Modifier.size(18.dp))
+                            }
+                            Text(persona.title, color = Muted, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
                     }
                     DropdownMenu(threadMenu, { threadMenu = false; threadQuery = "" }) {
-                        if (threads.size > 4) {
-                            OutlinedTextField(
-                                threadQuery, { threadQuery = it.take(40) }, Modifier.padding(horizontal = 12.dp).width(220.dp),
-                                singleLine = true, label = { Text(stringResource(R.string.chat_search_chats)) }
+                        OutlinedTextField(
+                            threadQuery, { threadQuery = it.take(40) }, Modifier.padding(horizontal = 12.dp).width(240.dp),
+                            singleLine = true, label = { Text(stringResource(R.string.chat_search_chats)) }
+                        )
+                        val q = threadQuery.trim().lowercase()
+                        val shown = threads.filter { t ->
+                            q.isEmpty() || t.title.lowercase().contains(q) || t.id in searchHits
+                        }
+                        if (q.isNotEmpty() && q.length >= 2 && shown.isEmpty()) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.chat_search_no_results), fontSize = 13.sp, color = Muted) },
+                                onClick = {}, enabled = false
                             )
                         }
-                        val q = threadQuery.trim().lowercase()
-                        threads.filter { q.isEmpty() || it.title.lowercase().contains(q) }.forEach { t ->
+                        shown.forEach { t ->
+                            val hit = searchHits[t.id]
                             DropdownMenuItem(
                                 text = {
-                                    Text(
-                                        when (t.title) {
-                                            NEW_CHAT_SENTINEL -> stringResource(R.string.chat_new_title)
-                                            "Earlier chat" -> stringResource(R.string.chat_earlier_title)
-                                            else -> t.title
-                                        },
-                                        maxLines = 1, overflow = TextOverflow.Ellipsis
-                                    )
+                                    Column {
+                                        Text(displayTitle(t.title), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        if (hit != null && q.isNotEmpty()) Text(
+                                            stringResource(R.string.chat_message_hit) + ": " + hit,
+                                            fontSize = 11.sp, color = Muted, maxLines = 2, overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
                                 },
                                 onClick = { threadMenu = false; threadQuery = ""; vm.selectThread(t.id) },
                                 leadingIcon = if (t.id == active) ({ Icon(Icons.Filled.Check, null) }) else null
@@ -356,6 +408,12 @@ fun ChatScreen(vm: MainViewModel) {
                     }
                 }
                 IconButton(onClick = { vm.newChat() }, enabled = !thinking) { Icon(Icons.Filled.Add, stringResource(R.string.chat_new_chat)) }
+                IconButton(onClick = { optionsOpen = !optionsOpen }) {
+                    Icon(
+                        if (optionsOpen) Icons.Filled.ExpandLess else Icons.Filled.Tune,
+                        stringResource(R.string.chat_options), tint = if (optionsOpen) Green else Muted
+                    )
+                }
                 Box {
                     IconButton(onClick = { moreMenu = true }) { Icon(Icons.Filled.MoreVert, stringResource(R.string.chat_options)) }
                     DropdownMenu(moreMenu, { moreMenu = false }) {
@@ -369,32 +427,63 @@ fun ChatScreen(vm: MainViewModel) {
                     }
                 }
             }
-            // answer style per persona
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(stringResource(R.string.chat_answers), color = Muted, fontSize = 12.sp)
-                listOf("short" to R.string.chat_short, "normal" to R.string.chat_normal, "detailed" to R.string.chat_detailed).forEach { (id, label) ->
-                    FilterChip(selected = style == id, onClick = { vm.setStyle(ctxId, id) }, label = { Text(stringResource(label)) })
+            // Answer style and mode stay behind the options button; a tap opens both rows.
+            if (optionsOpen) Column(
+                Modifier.padding(start = 4.dp, end = 8.dp, top = 2.dp, bottom = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(stringResource(R.string.chat_answers), color = Muted, fontSize = 12.sp)
+                    listOf("short" to R.string.chat_short, "normal" to R.string.chat_normal, "detailed" to R.string.chat_detailed).forEach { (id, label) ->
+                        FilterChip(selected = style == id, onClick = { vm.setStyle(shownCtx, id) }, label = { Text(stringResource(label)) })
+                    }
                 }
-            }
-            // Chat (answers only) vs Co-pilot (proposes and executes actions)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(stringResource(R.string.chat_mode_label), color = Muted, fontSize = 12.sp)
-                FilterChip(selected = coachMode == "chat", onClick = { vm.setCoachMode("chat") }, label = { Text(stringResource(R.string.chat_mode_chat)) })
-                FilterChip(selected = coachMode == "copilot", onClick = { vm.setCoachMode("copilot") }, label = { Text(stringResource(R.string.chat_mode_copilot)) })
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(stringResource(R.string.chat_mode_label), color = Muted, fontSize = 12.sp)
+                    FilterChip(selected = coachMode == "chat", onClick = { vm.setCoachMode("chat") }, label = { Text(stringResource(R.string.chat_mode_chat)) })
+                    FilterChip(selected = coachMode == "copilot", onClick = { vm.setCoachMode("copilot") }, label = { Text(stringResource(R.string.chat_mode_copilot)) })
+                }
             }
         }
 
-        // The dietitian shows a visual nutrient balance (calories left, macros, fiber, water) instead of only text.
-        if (ctxId == "nutrition" && !imeVisible) {
-            val eatenFood = todayFood.filter { !it.planned }
-            NutritionGapCard(
-                kcal = eatenFood.sumOf { it.kcal }, protein = eatenFood.sumOf { it.protein },
-                carbs = eatenFood.sumOf { it.carbs }, fat = eatenFood.sumOf { it.fat },
-                fiber = eatenFood.sumOf { it.fiber }, sodium = eatenFood.sumOf { it.sodium },
-                targets = targets, water = todayWater, waterGoal = waterGoal,
-                dateLabel = stringResource(R.string.nut_today),
-                modifier = Modifier.padding(horizontal = 12.dp).padding(bottom = 6.dp)
-            )
+        // Nutrient balance of the viewed day (today or the selected past day), collapsed to one slim line.
+        if (shownCtx == "nutrition" && !imeVisible) {
+            val isToday = selectedDay == LocalDate.now()
+            val gapFood = (if (isToday) todayFood else dayFood).filter { !it.planned }
+            val gapWater = if (isToday) todayWater else dayWater
+            val gapTargets = remember(baseTargets, allWorkouts, selectedDay) {
+                baseTargets.forTrainingDay(allWorkouts.any { it.date == selectedDay.toString() })
+            }
+            val eatenKcal = gapFood.sumOf { it.kcal }
+            val diff = gapTargets.kcal - eatenKcal
+            val gapDayLabel = dateNote ?: stringResource(R.string.nut_today)
+            val gapSummary = listOfNotNull(
+                gapDayLabel,
+                if (gapTargets.kcal > 0) stringResource(R.string.chat_gap_total, "%,d".format(eatenKcal), "%,d".format(gapTargets.kcal)) + " \u00B7 " +
+                    if (diff >= 0) "${"%,d".format(diff)} ${stringResource(R.string.chat_gap_left)}" else "+${"%,d".format(-diff)} ${stringResource(R.string.chat_gap_over)}"
+                else "${"%,d".format(eatenKcal)} ${stringResource(R.string.chat_gap_kcal)}"
+            ).joinToString(" \u00B7 ")
+            Column(Modifier.padding(horizontal = 12.dp).padding(bottom = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Surface(
+                    onClick = { gapOpen = !gapOpen }, shape = RoundedCornerShape(14.dp),
+                    color = Surf2.copy(alpha = 0.55f), border = BorderStroke(1.dp, Line), modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(stringResource(R.string.chat_gap_title), color = Pink, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                        Text(gapSummary, color = Muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                        Icon(if (gapOpen) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, null, tint = Muted, modifier = Modifier.size(16.dp))
+                    }
+                }
+                if (gapOpen) NutritionGapCard(
+                    kcal = eatenKcal, protein = gapFood.sumOf { it.protein },
+                    carbs = gapFood.sumOf { it.carbs }, fat = gapFood.sumOf { it.fat },
+                    fiber = gapFood.sumOf { it.fiber }, sodium = gapFood.sumOf { it.sodium },
+                    targets = gapTargets, water = gapWater, waterGoal = waterGoal, dateLabel = gapDayLabel
+                )
+            }
         }
 
         LazyColumn(
@@ -429,7 +518,7 @@ fun ChatScreen(vm: MainViewModel) {
             }
             items(msgs, key = { it.id }) { m ->
                 val canRetry = m.id == lastId && m.role == "assistant" && m.content.startsWith(WARN_PREFIX) && !thinking
-                val canEdit = m.role == "user" && !(m.imagePath != null && m.content.startsWith("\uD83D\uDCF7"))
+                val canEdit = m.role == "user" && !(splitImagePaths(m.imagePath).isNotEmpty() && m.content.startsWith("\uD83D\uDCF7"))
                 Bubble(
                     m, busy = thinking,
                     onRetry = if (canRetry) ({ vm.retry(meal, dateOverride) }) else null,
@@ -448,7 +537,7 @@ fun ChatScreen(vm: MainViewModel) {
             }
         }
 
-        if (ctxId == "nutrition" && !imeVisible) {
+        if (shownCtx == "nutrition" && !imeVisible) {
             Row(
                 Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically
@@ -458,35 +547,38 @@ fun ChatScreen(vm: MainViewModel) {
                 MEALS.forEach { m -> FilterChip(selected = meal == m, onClick = { meal = m }, label = { Text(mealLabel(ctx, m)) }) }
             }
         }
-        if (image != null || file != null) {
+        if (attachments.isNotEmpty()) {
             Row(
                 Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                if (image != null) {
-                    UriThumb(image!!)
-                    TextButton(onClick = { image = null }) {
-                        Icon(Icons.Filled.Close, null, Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text(stringResource(R.string.chat_remove_photo))
-                    }
-                } else file?.let { f ->
-                    Surface(
-                        shape = RoundedCornerShape(12.dp), color = Surf2, border = BorderStroke(1.dp, Line)
-                    ) {
-                        Row(Modifier.padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Icon(Icons.Filled.Description, null, tint = Blue, modifier = Modifier.size(20.dp))
-                            Text(f.name, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 170.dp))
+                attachments.forEachIndexed { idx, a ->
+                    if (a.isImage) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            UriThumb(a.uri)
+                            IconButton(
+                                onClick = { attachments = attachments.filterIndexed { i, _ -> i != idx } },
+                                modifier = Modifier.size(30.dp)
+                            ) { Icon(Icons.Filled.Close, stringResource(R.string.chat_remove_attachment), Modifier.size(15.dp)) }
                         }
-                    }
-                    TextButton(onClick = { file = null }) {
-                        Icon(Icons.Filled.Close, null, Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text(stringResource(R.string.chat_remove_file))
+                    } else {
+                        Surface(shape = RoundedCornerShape(12.dp), color = Surf2, border = BorderStroke(1.dp, Line)) {
+                            Row(
+                                Modifier.padding(start = 10.dp, end = 2.dp, top = 2.dp, bottom = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(Icons.Filled.Description, null, tint = Blue, modifier = Modifier.size(18.dp))
+                                Text(a.name, fontSize = 12.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 130.dp))
+                                IconButton(
+                                    onClick = { attachments = attachments.filterIndexed { i, _ -> i != idx } },
+                                    modifier = Modifier.size(30.dp)
+                                ) { Icon(Icons.Filled.Close, stringResource(R.string.chat_remove_attachment), Modifier.size(15.dp)) }
+                            }
+                        }
                     }
                 }
             }
-            if (file != null) Text(
+            if (attachments.any { !it.isImage }) Text(
                 stringResource(R.string.chat_file_hint), color = Muted, fontSize = 11.sp,
                 modifier = Modifier.padding(horizontal = 16.dp)
             )
@@ -524,16 +616,16 @@ fun ChatScreen(vm: MainViewModel) {
                         onClick = { attachMenu = false; camera() }
                     )
                     DropdownMenuItem(
-                        text = { Text(stringResource(R.string.chat_choose_gallery)) },
+                        text = { Text(stringResource(R.string.chat_multi_gallery)) },
                         onClick = {
                             attachMenu = false
                             gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                         }
                     )
                     DropdownMenuItem(
-                        text = { Text(stringResource(R.string.chat_choose_file)) },
+                        text = { Text(stringResource(R.string.chat_multi_file)) },
                         leadingIcon = { Icon(Icons.Filled.Description, null) },
-                        onClick = { attachMenu = false; pickFile() }
+                        onClick = { attachMenu = false; pickFiles() }
                     )
                 }
             }
@@ -542,7 +634,7 @@ fun ChatScreen(vm: MainViewModel) {
                 value = input, onValueChange = { input = it }, modifier = Modifier.weight(1f),
                 placeholder = {
                     Text(
-                        when (ctxId) {
+                        when (shownCtx) {
                             "nutrition" -> stringResource(R.string.chat_placeholder_food)
                             "training" -> stringResource(R.string.chat_placeholder_training)
                             "health" -> stringResource(R.string.chat_placeholder_health)
@@ -572,11 +664,16 @@ fun ChatScreen(vm: MainViewModel) {
                     onClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         // Simple one-line commands (water/weight) are handled locally without an AI call.
-                        if (image == null && file == null && vm.runQuickCommand(input)) Unit
-                        else vm.send(input, meal, image, file?.uri, dateOverride)
-                        input = ""; image = null; file = null
+                        if (attachments.isEmpty() && vm.runQuickCommand(input)) Unit
+                        else vm.sendAttachments(
+                            input, meal,
+                            images = attachments.filter { it.isImage }.map { it.uri },
+                            files = attachments.filter { !it.isImage }.map { it.uri },
+                            dateOverride = dateOverride
+                        )
+                        input = ""; attachments = emptyList()
                     },
-                    enabled = input.isNotBlank() || image != null || file != null,
+                    enabled = input.isNotBlank() || attachments.isNotEmpty(),
                     colors = IconButtonDefaults.filledIconButtonColors(
                         containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary
                     )
@@ -593,7 +690,7 @@ fun ChatScreen(vm: MainViewModel) {
             text = { OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), maxLines = 6) },
             confirmButton = {
                 TextButton(enabled = text.isNotBlank(), onClick = {
-                    val prefix = Attachments.name(m.content)?.let { Attachments.prefix(it) + "\n" }.orEmpty()
+                    val prefix = Attachments.names(m.content).joinToString("") { Attachments.prefix(it) + "\n" }
                     vm.editMessage(m, prefix + text.trim()); editing = null
                 }) { Text(stringResource(R.string.chat_save_regenerate)) }
             },
@@ -717,8 +814,11 @@ fun Bubble(
         topStart = if (mine) 20.dp else 6.dp, topEnd = 20.dp,
         bottomStart = 20.dp, bottomEnd = if (mine) 6.dp else 20.dp
     )
+    // A message can carry several attachments (newline-separated paths): photos and documents.
+    val paths = remember(m.imagePath) { splitImagePaths(m.imagePath) }
     val attName = Attachments.name(m.content)
-    val display = if (mine && m.imagePath != null && m.content.startsWith("\uD83D\uDCF7")) "" else Attachments.caption(m.content)
+    val docNames = Attachments.names(m.content)
+    val display = if (mine && paths.isNotEmpty() && m.content.startsWith("\uD83D\uDCF7")) "" else Attachments.caption(m.content)
     Row(Modifier.fillMaxWidth(), horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start, verticalAlignment = Alignment.Top) {
         if (!mine) { PersonaAvatar(error); Spacer(Modifier.width(8.dp)) }
         Box {
@@ -729,7 +829,8 @@ fun Bubble(
                 modifier = Modifier.widthIn(max = 312.dp).combinedClickable(onClick = { menu = true }, onLongClick = { menu = true })
             ) {
                 Column(Modifier.padding(horizontal = 13.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    m.imagePath?.let { p ->
+                    var docIndex = 0
+                    paths.forEach { p ->
                         if (FileUtil.isImagePath(p)) {
                             val bmp by produceState<Bitmap?>(null, p) {
                                 value = withContext(Dispatchers.IO) { ImageUtil.thumbnail(p) }
@@ -742,7 +843,8 @@ fun Bubble(
                                 )
                             }
                         } else {
-                            FileChip(attName ?: stringResource(R.string.chat_document))
+                            FileChip(docNames.getOrNull(docIndex) ?: attName ?: stringResource(R.string.chat_document))
+                            docIndex++
                         }
                     }
                     if (display.isNotBlank()) {

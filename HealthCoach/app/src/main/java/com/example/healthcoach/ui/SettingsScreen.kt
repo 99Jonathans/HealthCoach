@@ -12,13 +12,22 @@ import android.os.PowerManager
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -62,6 +71,39 @@ internal fun openAppSettings(ctx: Context) {
     }
 }
 
+/** One searchable card inside a settings group. [keywords] are plain search terms in English and German. */
+private class SettingsEntry(
+    val id: String, val title: String, val keywords: String, val content: @Composable () -> Unit
+)
+
+/** A collapsible group of settings cards. */
+private class SettingsGroup(val key: String, val title: String, val entries: List<SettingsEntry>)
+
+/** Group header: clickable to expand/collapse when [onClick] is set (always expanded while searching). */
+@Composable
+private fun SettingsGroupHeader(title: String, count: Int, expanded: Boolean, onClick: (() -> Unit)?) {
+    Surface(
+        modifier = Modifier.fillMaxWidth()
+            .then(if (onClick != null) Modifier.clickable { onClick() } else Modifier),
+        shape = RoundedCornerShape(14.dp), color = Surf, border = BorderStroke(1.dp, Line)
+    ) {
+        Row(
+            Modifier.padding(horizontal = 16.dp, vertical = 13.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(title, Modifier.weight(1f), fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+            Text(stringResource(R.string.settings_group_items, count), color = Muted, fontSize = 12.sp)
+            if (onClick != null) {
+                Icon(
+                    if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                    contentDescription = stringResource(if (expanded) R.string.settings_collapse else R.string.settings_expand),
+                    tint = Muted
+                )
+            }
+        }
+    }
+}
+
 @Composable
 fun SettingsScreen(vm: MainViewModel) {
     val c by vm.connections.collectAsStateWithLifecycle()
@@ -79,101 +121,252 @@ fun SettingsScreen(vm: MainViewModel) {
     var batteryOk by remember { mutableStateOf(batteryOptimizationIgnored(ctx)) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { batteryOk = batteryOptimizationIgnored(ctx) }
 
-    LazyColumn(Modifier.fillMaxSize().imePadding(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item { AppearanceCard(vm) }
-        item {
-            if (!batteryOk) {
-                Card(
-                    Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = Warn.copy(alpha = 0.14f))
+    var query by rememberSaveable { mutableStateOf("") }
+    // Accordion: only one group is open at a time so the list stays short. The first group starts open.
+    var openGroup by rememberSaveable { mutableStateOf("daily") }
+
+    val groups = listOf(
+        SettingsGroup(
+            "daily", stringResource(R.string.settings_group_daily), listOf(
+                SettingsEntry(
+                    "goals", stringResource(R.string.set_goals_title),
+                    "goals ziele water steps sleep workouts weight fast wasser schritte schlaf training gewicht fasten"
+                ) { GoalsCard(vm) },
+                SettingsEntry(
+                    "diet", stringResource(R.string.set_diet_title),
+                    "diet nutrition allergies dislikes vegetarian vegan ernahrung allergien abneigungen vegetarisch"
+                ) { DietProfileCard(vm) },
+                SettingsEntry(
+                    "minimum_day", stringResource(R.string.x_min_title),
+                    "minimum day minimaltag small actions min tag"
+                ) { MinimumDaySettingsCard(vm) },
+                SettingsEntry(
+                    "reminders", stringResource(R.string.set_reminders_title),
+                    "reminders erinnerungen notifications pause quiet ruhezeiten benachrichtigungen"
+                ) { ReminderCard(vm) },
+                SettingsEntry(
+                    "shortcuts", stringResource(R.string.x_shortcut_title),
+                    "food shortcuts kurzel phrases abkurzungen"
+                ) { FoodShortcutsCard(vm) },
+                SettingsEntry(
+                    "profile", stringResource(R.string.set_profile_title),
+                    "profile about you profil uber dich personal"
                 ) {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(stringResource(R.string.set_bg_title), color = Warn, fontWeight = FontWeight.SemiBold)
-                        Text(
-                            stringResource(R.string.set_bg_text),
-                            fontSize = 13.sp
+                    Column {
+                        Text(stringResource(R.string.set_profile_title), fontWeight = FontWeight.SemiBold)
+                        OutlinedTextField(
+                            draft, { draft = it }, Modifier.fillMaxWidth(), minLines = 3,
+                            placeholder = { Text(stringResource(R.string.set_profile_placeholder)) }
                         )
-                        Button(
-                            onClick = { requestIgnoreBatteryOptimization(ctx) }, Modifier.fillMaxWidth(),
-                            colors = ButtonDefaults.buttonColors(containerColor = Warn, contentColor = Color.Black)
-                        ) { Text(stringResource(R.string.set_bg_button)) }
-                        TextButton(onClick = { openAppSettings(ctx) }, contentPadding = PaddingValues(0.dp)) {
-                            Text(stringResource(R.string.set_autostart_link), fontSize = 12.sp)
+                        Spacer(Modifier.height(6.dp))
+                        Button(onClick = { vm.saveProfile(draft) }) { Text(stringResource(R.string.set_save_profile)) }
+                    }
+                }
+            )
+        ),
+        SettingsGroup(
+            "ai", stringResource(R.string.settings_group_ai), listOf(
+                SettingsEntry(
+                    "ai_settings", stringResource(R.string.set_ai_title),
+                    "ai connection key model base url api schlussel modell verbindung"
+                ) { AiSettingsCard(vm) },
+                SettingsEntry(
+                    "web_lookup", stringResource(R.string.set_web_lookup_title),
+                    "web product lookup web-suche produkte suche internet"
+                ) { WebLookupCard() },
+                SettingsEntry(
+                    "cached_products", stringResource(R.string.set_cache_title),
+                    "cached products cache produkte gespeichert"
+                ) { CachedProductsCard() },
+                SettingsEntry(
+                    "autopilot", stringResource(R.string.set_autopilot_title),
+                    "proactive copilot suggestions vorschlage benachrichtigungen autopilot"
+                ) { AutopilotCard(vm) },
+                SettingsEntry(
+                    "memory", stringResource(R.string.set_memory_title),
+                    "coach memory memory gedachtnis fakten known about me"
+                ) { CoachMemoryCard(vm) },
+                SettingsEntry(
+                    "ai_actions", stringResource(R.string.set_actions_title),
+                    "ai action history undo verlauf ruckgangig aktionen"
+                ) { AiActionsCard(vm) }
+            )
+        ),
+        SettingsGroup(
+            "data", stringResource(R.string.settings_group_data), listOf(
+                SettingsEntry(
+                    "import", stringResource(R.string.set_import_title),
+                    "import csv json pdf word history verlauf dateien food workouts"
+                ) {
+                    Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = Surf)) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(stringResource(R.string.set_import_title), fontWeight = FontWeight.SemiBold)
+                            Text(stringResource(R.string.set_import_note), color = Muted, fontSize = 12.sp)
+                            Button(onClick = { historyPicker.launch(HISTORY_IMPORT_MIMES) }, Modifier.fillMaxWidth()) {
+                                Text(stringResource(R.string.set_import_button))
+                            }
                         }
+                    }
+                },
+                SettingsEntry(
+                    "backup", stringResource(R.string.set_backup_title),
+                    "backup restore csv export sicherung wiederherstellen auto backup"
+                ) { BackupCard(vm) },
+                SettingsEntry(
+                    "export_hc", stringResource(R.string.set_hc_export_title),
+                    "health connect export health connect"
+                ) { ExportCard() },
+                SettingsEntry(
+                    "liftoff", stringResource(R.string.set_liftoff_title),
+                    "liftoff integration workouts"
+                ) { LiftOffCard() },
+                SettingsEntry(
+                    "sync", stringResource(R.string.set_sync_now),
+                    "sync now jetzt synchronisieren status health connect"
+                ) {
+                    Column {
+                        Button(onClick = { vm.sync() }, Modifier.fillMaxWidth()) { Text(stringResource(R.string.set_sync_now)) }
+                        Spacer(Modifier.height(4.dp))
+                        Text(status, color = if (status.contains("\u2717")) Warn else Muted, fontSize = 12.sp)
+                    }
+                },
+                SettingsEntry(
+                    "clear_chat", stringResource(R.string.set_clear_chat),
+                    "clear chat history chats loschen veroffentlichen"
+                ) { ClearChatCard(vm) },
+                SettingsEntry(
+                    "wipe", stringResource(R.string.set_wipe_title),
+                    "delete all data wipe daten loschen reset"
+                ) { WipeCard(vm) }
+            )
+        ),
+        SettingsGroup(
+            "app", stringResource(R.string.settings_group_app), listOf(
+                SettingsEntry(
+                    "appearance", stringResource(R.string.set_appearance_title),
+                    "appearance theme dark light design dunkel hell system"
+                ) { AppearanceCard(vm) },
+                SettingsEntry(
+                    "battery", stringResource(R.string.set_bg_title),
+                    "battery background autostart akku hintergrund benachrichtigungen"
+                ) {
+                    if (!batteryOk) {
+                        Card(
+                            Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp),
+                            colors = CardDefaults.cardColors(containerColor = Warn.copy(alpha = 0.14f))
+                        ) {
+                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(stringResource(R.string.set_bg_title), color = Warn, fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    stringResource(R.string.set_bg_text),
+                                    fontSize = 13.sp
+                                )
+                                Button(
+                                    onClick = { requestIgnoreBatteryOptimization(ctx) }, Modifier.fillMaxWidth(),
+                                    colors = ButtonDefaults.buttonColors(containerColor = Warn, contentColor = Color.Black)
+                                ) { Text(stringResource(R.string.set_bg_button)) }
+                                TextButton(onClick = { openAppSettings(ctx) }, contentPadding = PaddingValues(0.dp)) {
+                                    Text(stringResource(R.string.set_autostart_link), fontSize = 12.sp)
+                                }
+                            }
+                        }
+                    } else {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text(stringResource(R.string.set_bg_ok), color = Green, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                            TextButton(onClick = { openAppSettings(ctx) }) { Text(stringResource(R.string.set_autostart_settings), fontSize = 12.sp) }
+                        }
+                    }
+                },
+                SettingsEntry(
+                    "health_connect", stringResource(R.string.set_hc_label),
+                    "health connect permissions berechtigungen verbinden"
+                ) {
+                    val hcNote = if (!c.hcAvailable) stringResource(R.string.set_hc_unavailable)
+                    else stringResource(R.string.set_hc_note) +
+                        (if (c.hc && (!c.hcExercise || !c.hcBody)) stringResource(R.string.set_hc_missing_perm) else "") +
+                        (if (c.hc && !c.hcBg) stringResource(R.string.set_hc_no_bg) else "")
+                    SourceRow(
+                        label = stringResource(R.string.set_hc_label),
+                        ok = c.hc,
+                        note = hcNote,
+                        error = c.error,
+                        action = stringResource(if (c.hc) R.string.set_recheck else R.string.set_grant),
+                        enabled = c.hcAvailable
+                    ) { permLauncher.launch(HealthConnectSource.CORE) }
+                    if (c.hc && !c.hcBg) {
+                        Spacer(Modifier.height(8.dp))
+                        SourceRow(
+                            stringResource(R.string.set_hc_bg_label), false, stringResource(R.string.set_hc_bg_note),
+                            null, stringResource(R.string.set_allow)
+                        ) {
+                            permLauncher.launch(HealthConnectSource.BACKGROUND)
+                        }
+                    }
+                },
+                SettingsEntry(
+                    "app_lock", stringResource(R.string.app_lock_title),
+                    "app lock pin biometric passwort sperre sicherheit fingerprint"
+                ) { AppLockCard(vm) },
+                SettingsEntry(
+                    "diagnostics", stringResource(R.string.set_diag_title),
+                    "diagnostics diagnose status sync widget prefs"
+                ) { DiagnosticsCard(vm) }
+            )
+        ),
+        SettingsGroup(
+            "about", stringResource(R.string.settings_group_about), listOf(
+                SettingsEntry(
+                    "help", stringResource(R.string.set_about_title),
+                    "help about hilfe uber version language sprache onboarding"
+                ) { HelpAboutCard(vm) },
+                SettingsEntry(
+                    "privacy", stringResource(R.string.set_privacy_title),
+                    "privacy datenschutz data"
+                ) { PrivacyCard() }
+            )
+        )
+    )
+
+    val q = query.trim().lowercase()
+    fun SettingsEntry.matches(): Boolean = q.isEmpty() || title.lowercase().contains(q) || keywords.contains(q)
+
+    Column(Modifier.fillMaxSize().imePadding()) {
+        OutlinedTextField(
+            query, { query = it.take(60) },
+            Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp),
+            singleLine = true,
+            placeholder = { Text(stringResource(R.string.settings_search)) },
+            leadingIcon = { Icon(Icons.Filled.Search, null) },
+            trailingIcon = if (query.isNotEmpty()) {
+                { IconButton(onClick = { query = "" }) { Icon(Icons.Filled.Close, stringResource(R.string.settings_search_clear)) } }
+            } else null
+        )
+        LazyColumn(
+            Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            if (q.isNotEmpty()) {
+                val any = groups.any { g -> g.entries.any { it.matches() } }
+                if (!any) item { Text(stringResource(R.string.settings_search_empty), color = Muted, fontSize = 13.sp) }
+                groups.forEach { g ->
+                    val matching = g.entries.filter { it.matches() }
+                    if (matching.isNotEmpty()) {
+                        item(key = "search_head_${g.key}") { SettingsGroupHeader(g.title, matching.size, true, null) }
+                        items(matching, key = { "search_${g.key}_${it.id}" }) { e -> e.content() }
                     }
                 }
             } else {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(stringResource(R.string.set_bg_ok), color = Green, fontSize = 12.sp, modifier = Modifier.weight(1f))
-                    TextButton(onClick = { openAppSettings(ctx) }) { Text(stringResource(R.string.set_autostart_settings), fontSize = 12.sp) }
-                }
-            }
-        }
-        item {
-            val hcNote = if (!c.hcAvailable) stringResource(R.string.set_hc_unavailable)
-            else stringResource(R.string.set_hc_note) +
-                (if (c.hc && (!c.hcExercise || !c.hcBody)) stringResource(R.string.set_hc_missing_perm) else "") +
-                (if (c.hc && !c.hcBg) stringResource(R.string.set_hc_no_bg) else "")
-            SourceRow(
-                label = stringResource(R.string.set_hc_label),
-                ok = c.hc,
-                note = hcNote,
-                error = c.error,
-                action = stringResource(if (c.hc) R.string.set_recheck else R.string.set_grant),
-                enabled = c.hcAvailable
-            ) { permLauncher.launch(HealthConnectSource.CORE) }
-        }
-        if (c.hc && !c.hcBg) item {
-            SourceRow(
-                stringResource(R.string.set_hc_bg_label), false, stringResource(R.string.set_hc_bg_note),
-                null, stringResource(R.string.set_allow)
-            ) {
-                permLauncher.launch(HealthConnectSource.BACKGROUND)
-            }
-        }
-        item { ExportCard() }
-        item { WebLookupCard() }
-        item { CachedProductsCard() }
-        item { GoalsCard(vm) }
-        item { MinimumDaySettingsCard(vm) }
-        item { AutopilotCard(vm) }
-        item { CoachMemoryCard(vm) }
-        item { FoodShortcutsCard(vm) }
-        item { AiActionsCard(vm) }
-        item { ReminderCard(vm) }
-        item { BackupCard(vm) }
-        item { WipeCard(vm) }
-        item { AiSettingsCard(vm) }
-        item {
-            Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = Surf)) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(stringResource(R.string.set_import_title), fontWeight = FontWeight.SemiBold)
-                    Text(stringResource(R.string.set_import_note), color = Muted, fontSize = 12.sp)
-                    Button(onClick = { historyPicker.launch(HISTORY_IMPORT_MIMES) }, Modifier.fillMaxWidth()) {
-                        Text(stringResource(R.string.set_import_button))
+                groups.forEach { g ->
+                    val expanded = openGroup == g.key
+                    item(key = "head_${g.key}") {
+                        SettingsGroupHeader(g.title, g.entries.size, expanded) {
+                            openGroup = if (expanded) "" else g.key
+                        }
                     }
+                    if (expanded) items(g.entries, key = { "${g.key}_${it.id}" }) { e -> e.content() }
                 }
             }
         }
-        item { LiftOffCard() }
-        item {
-            Button(onClick = { vm.sync() }, Modifier.fillMaxWidth()) { Text(stringResource(R.string.set_sync_now)) }
-            Spacer(Modifier.height(4.dp))
-            Text(status, color = if (status.contains("\u2717")) Warn else Muted, fontSize = 12.sp)
-        }
-        item { DiagnosticsCard(vm) }
-        item {
-            Text(stringResource(R.string.set_profile_title), fontWeight = FontWeight.SemiBold)
-            OutlinedTextField(
-                draft, { draft = it }, Modifier.fillMaxWidth(), minLines = 3,
-                placeholder = { Text(stringResource(R.string.set_profile_placeholder)) }
-            )
-            Spacer(Modifier.height(6.dp))
-            Button(onClick = { vm.saveProfile(draft) }) { Text(stringResource(R.string.set_save_profile)) }
-        }
-        item { ClearChatCard(vm) }
-        item { HelpAboutCard(vm) }
-        item { PrivacyCard() }
     }
 }
 

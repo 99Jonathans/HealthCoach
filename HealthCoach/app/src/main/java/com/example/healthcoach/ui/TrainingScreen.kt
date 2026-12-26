@@ -124,6 +124,9 @@ fun TrainingScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: (
     var query by remember { mutableStateOf("") }
     var sort by remember { mutableStateOf(WorkoutSort.NEWEST) }
     var sourceFilter by remember { mutableStateOf<String?>(null) }
+    // Secondary training cards stay one tap away so the overview shows the sessions first.
+    var showTools by remember { mutableStateOf(false) }
+    var showStats by remember { mutableStateOf(false) }
 
     // ---- rest timer (state lives in a singleton; shows a countdown notification with Skip) ----
     val rest by RestTimer.state.collectAsStateWithLifecycle()
@@ -200,8 +203,15 @@ fun TrainingScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: (
                 }
             }
             item { InlineCoach(vm, "training", Orange, onOpenFull = onAskCoach) }
-            // Training safety: pain flags, stalled lifts and lighter-week guidance (not medical advice).
+            // Routines, rest timer and training safety are grouped behind one tap for a shorter overview.
             item {
+                SectionToggle(
+                    title = stringResource(R.string.train_section_tools),
+                    expanded = showTools, accent = Orange
+                ) { showTools = !showTools }
+            }
+            // Training safety: pain flags, stalled lifts and lighter-week guidance (not medical advice).
+            if (showTools) item {
                 AppCard(stringResource(R.string.x_safety_title), Orange) {
                     Text(stringResource(R.string.x_safety_note), color = Muted, fontSize = 11.sp)
                     if (stalls.isNotEmpty()) {
@@ -296,7 +306,7 @@ fun TrainingScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: (
                 ) { importCsv() }
             } else {
                 // routines
-                item {
+                if (showTools) item {
                     AppCard(stringResource(R.string.train_routines_title), Green, trailing = {
                         TextButton(onClick = { showNewRoutine = true }, contentPadding = PaddingValues(0.dp)) { Text(stringResource(R.string.train_new), fontSize = 12.sp) }
                     }) {
@@ -334,7 +344,7 @@ fun TrainingScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: (
                     }
                 }
                 // rest timer
-                item {
+                if (showTools) item {
                     AppCard(stringResource(R.string.train_rest_title), Orange, trailing = {
                         if (rest != null) TextButton(onClick = { RestTimer.reset(ctx) }, contentPadding = PaddingValues(0.dp)) {
                             Text(stringResource(R.string.train_reset), fontSize = 12.sp)
@@ -368,6 +378,12 @@ fun TrainingScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: (
                     }
                 }
                 item {
+                    SectionToggle(
+                        title = stringResource(R.string.train_section_stats),
+                        expanded = showStats, accent = Orange
+                    ) { showStats = !showStats }
+                }
+                if (showStats) item {
                     val cur = byWeek[thisWeek]
                     AppCard(stringResource(R.string.train_this_week), Orange) {
                         Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
@@ -391,7 +407,7 @@ fun TrainingScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: (
                         )
                     }
                 }
-                item {
+                if (showStats) item {
                     AppCard(stringResource(R.string.train_alltime_title), Purple) {
                         Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
                             Stat(stringResource(R.string.train_stat_sessions), "${summary.totalSessions}")
@@ -413,8 +429,10 @@ fun TrainingScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: (
                         summary.topName?.let { Text(stringResource(R.string.train_top_workout, it), color = Muted, fontSize = 12.sp) }
                     }
                 }
-                item { ExerciseCard(progress, unit) { openEx = it } }
-                item { RecordsCard(progress, unit) { openEx = it } }
+                if (showStats) item { ExerciseCard(progress, unit) { openEx = it } }
+                if (showStats) item { RecordsCard(progress, unit) { openEx = it } }
+                // Weekly muscle-group balance: sets per group, gaps and over-weighted groups at a glance.
+                if (showStats) item { MuscleBalanceCard(workouts, setsByWorkout) }
                 if (shownByWeek.isEmpty()) item {
                     Text(stringResource(R.string.train_no_match), color = Muted, fontSize = 13.sp)
                 }

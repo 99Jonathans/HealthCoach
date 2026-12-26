@@ -48,4 +48,5 @@
     <string name="nut_ai_estimate_button">Werte mit KI schätzen</string>
     <string name="nut_ai_estimate_loading">Wird geschätzt…</string>
     <string name="nut_ai_estimate_done">Werte von KI geschätzt – bitte prüfen.</string>
+    <string name="data_ai_settings_saved">App-Einstellungen aktualisiert.</string>
 </resources>

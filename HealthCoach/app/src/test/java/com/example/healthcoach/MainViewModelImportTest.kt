@@ -259,4 +259,95 @@ class MainViewModelImportTest {
         assertNull(vm.importReview.value)
         assertTrue(runBlocking { dao.allFood().isEmpty() && dao.allWorkoutsList().isEmpty() })
     }
+
+    private fun foodCsvLunch(kcal: Int): String =
+        "Date,Meal,Food,Kcal,Protein,Carbs,Fat\n$day,Lunch,Reis,$kcal,8,60,3\n"
+
+    @Test
+    fun excludedFilesAreNotWritten() {
+        val vm = MainViewModel(app)
+        waitFor { vm.activeThread.value > 0L }
+        val uriA = Uri.fromFile(writeFile("food.csv", foodCsv(300)))
+        val uriB = Uri.fromFile(writeFile("more.csv", foodCsvLunch(450)))
+        vm.importHistoryUris(listOf(uriA, uriB))
+        waitFor { vm.importReview.value != null }
+        val review = vm.importReview.value!!
+        assertEquals(2, review.files.size)
+        assertEquals(2, review.items.size)
+        assertEquals(setOf("food.csv", "more.csv"), review.files.map { it.name }.toSet())
+        val more = review.files.first { it.name == "more.csv" }
+        assertEquals(1, more.foodCount)
+        assertEquals(450, more.kcalSum)
+
+        // Deselect the second file: only the first file is written.
+        vm.applyHistoryImport(emptySet(), setOf("more.csv"))
+        waitFor { runBlocking { dao.allFood().size } == 1 }
+        waitFor { vm.importReview.value == null && vm.importBusy.value == null }
+        val foods = runBlocking { dao.allFood() }
+        assertEquals("Haferflocken", foods.single().text)
+        assertEquals(300, foods.single().kcal)
+    }
+
+    @Test
+    fun applyShowsUndoBarAndUndoReversesTheBatch() {
+        val vm = MainViewModel(app)
+        waitFor { vm.activeThread.value > 0L }
+        runBlocking {
+            Repo.saveFoods(
+                ctx,
+                listOf(Food(date = day, text = "Haferflocken", kcal = 250, protein = 10, carbs = 50, fat = 5, meal = "breakfast", grams = 100))
+            )
+        }
+        val (msgs, msgJob) = collectMessages(vm)
+        val bars = mutableListOf<UndoBar>()
+        val barJob = CoroutineScope(SupervisorJob() + dispatcher).launch { vm.undoBars.collect { bars += it } }
+        dispatcher.scheduler.advanceUntilIdle()
+        try {
+            val uri = Uri.fromFile(writeFile("food.csv", foodCsv(300)))
+            vm.importHistoryUris(listOf(uri))
+            waitFor { vm.importReview.value != null }
+            val review = vm.importReview.value!!
+            val key = review.conflicts.single().key
+            vm.applyHistoryImport(setOf(key))
+            waitFor { vm.importReview.value == null && runBlocking { dao.allFood().singleOrNull()?.kcal } == 300 }
+            waitFor { bars.isNotEmpty() }
+            val bar = bars.last()
+            assertEquals(app.getString(R.string.import_done, 1, 1, 0), bar.message)
+            assertEquals(app.getString(R.string.common_undo), bar.actionLabel)
+            assertNull(vm.importBusy.value)
+
+            // One tap on the snackbar action reverses the whole batch: replaced row is back, imported row gone.
+            bar.onAction()
+            waitFor { runBlocking { dao.allFood().singleOrNull()?.kcal } == 250 }
+            val restored = runBlocking { dao.allFood() }
+            assertEquals(1, restored.size)
+            assertEquals("Haferflocken", restored.single().text)
+            assertEquals(250, restored.single().kcal)
+            waitFor { msgs.any { it == app.getString(R.string.import_undo_action) } }
+        } finally {
+            barJob.cancel(); msgJob.cancel()
+        }
+    }
+
+    @Test
+    fun undoBarAlsoReversesFreshEntries() {
+        val vm = MainViewModel(app)
+        waitFor { vm.activeThread.value > 0L }
+        val bars = mutableListOf<UndoBar>()
+        val barJob = CoroutineScope(SupervisorJob() + dispatcher).launch { vm.undoBars.collect { bars += it } }
+        dispatcher.scheduler.advanceUntilIdle()
+        try {
+            val uri = Uri.fromFile(writeFile("food.csv", foodCsv(300)))
+            vm.importHistoryUris(listOf(uri))
+            waitFor { vm.importReview.value != null }
+            vm.applyHistoryImport(emptySet())
+            waitFor { runBlocking { dao.allFood().size } == 1 }
+            waitFor { bars.isNotEmpty() }
+            assertEquals(app.getString(R.string.import_done, 1, 0, 0), bars.single().message)
+            bars.single().onAction()
+            waitFor { runBlocking { dao.allFood().isEmpty() } }
+        } finally {
+            barJob.cancel()
+        }
+    }
 }

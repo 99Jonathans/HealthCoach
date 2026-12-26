@@ -185,6 +185,16 @@ data class Measurement(
     val neckCm: Double = 0.0, val armCm: Double = 0.0
 )
 
+/** Optional progress photo (e.g. body check-in). The file lives in app-private filesDir/progress_photos and is backed up only in encrypted .hcb archives. */
+@Entity(tableName = "progress_photo", indices = [Index("date")])
+data class ProgressPhoto(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val date: String,
+    val ts: Long,
+    val path: String,
+    val note: String = ""
+)
+
 /** One intermittent fasting session. [endTs] is null while the fast is running. */
 @Entity(tableName = "fast")
 data class Fast(

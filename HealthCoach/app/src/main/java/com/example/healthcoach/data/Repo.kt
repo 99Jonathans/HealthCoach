@@ -319,11 +319,17 @@ object Repo {
         dao.deleteSetsFor(w.id)
     }
 
-    /** Restores an undone deleted workout as a local row (sets from its description); HC export happens later. */
-    suspend fun restoreWorkout(ctx: Context, w: Workout) {
+    /**
+     * Restores an undone deleted workout as a local row; HC export happens later. [sets] restores the
+     * exact structured sets of the snapshot, an empty list derives them from the description.
+     */
+    suspend fun restoreWorkout(ctx: Context, w: Workout, sets: List<WorkoutSet> = emptyList()) {
         val dao = AppDb.get(ctx).dao()
         dao.upsertWorkouts(listOf(w.copy(hcId = null)))
-        setWorkoutSets(dao, w, null)
+        if (sets.isNotEmpty()) {
+            dao.deleteSetsFor(w.id)
+            dao.upsertSets(sets.map { it.copy(id = 0, workoutId = w.id) })
+        } else setWorkoutSets(dao, w, null)
     }
 
     /** Writes imported workouts (CSV, shared files) and refreshes their structured sets from the descriptions. */

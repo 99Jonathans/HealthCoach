@@ -537,7 +537,9 @@ internal suspend fun eveningSuggestion(c: Context): Suggestion? {
     val targetP = tg.protein.takeIf { it > 0 } ?: 30
     val remKcal = targetKcal - todayFood.sumOf { it.kcal }
     if (remKcal <= 0) return null
-    val options = buildFoodOptions(dao.customFoodsNow(), todayFood.sortedByDescending { it.id }, history)
+    val options = buildFoodOptions(
+        dao.customFoodsNow(), todayFood.sortedByDescending { it.id }, history, com.example.healthcoach.data.DietProfileStore.load(t)
+    )
     return suggestFoods(
         options, remKcal, (targetP - todayFood.sumOf { it.protein }).coerceAtLeast(0),
         (tg.fiber - todayFood.sumOf { it.fiber }).coerceAtLeast(0), snackMode = true, max = 1

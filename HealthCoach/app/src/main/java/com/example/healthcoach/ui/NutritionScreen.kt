@@ -160,6 +160,7 @@ fun NutritionScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: 
     val openPhotoReq by vm.openPhoto.collectAsStateWithLifecycle()
     val pendingAction by vm.pendingAction.collectAsStateWithLifecycle()
     val recipes by vm.recipes.collectAsStateWithLifecycle()
+    val diet by vm.dietProfile.collectAsStateWithLifecycle()
     val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     val ctx = LocalContext.current
@@ -192,6 +193,8 @@ fun NutritionScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: 
     var labelMenu by remember { mutableStateOf(false) }
     var copying by remember { mutableStateOf<String?>(null) } // source meal being copied
     var fastingOpen by rememberSaveable { mutableStateOf(false) }
+    // Plan and suggestion cards stay one tap away so the diary stays the focus.
+    var showWeek by remember { mutableStateOf(false) }
 
     // widget action / shortcut: open the photo chooser
     LaunchedEffect(openPhotoReq) { if (openPhotoReq) { photoMenu = true; vm.consumePhoto() } }
@@ -285,7 +288,7 @@ fun NutritionScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: 
     val isTrainingDay = allWorkouts.any { it.date == date.toString() }
     val effTargets = remember(targets, isTrainingDay) { targets.forTrainingDay(isTrainingDay) }
     val trainingBonus = effTargets.protein - targets.protein
-    val usual = remember(statsFood, lastMeal, date) { habitFoods(statsFood, lastMeal, date.minusDays(29).toString(), 4) }
+    val usual = remember(statsFood, lastMeal, date, diet) { habitFoods(statsFood, lastMeal, date.minusDays(29).toString(), 4, diet = diet) }
     // Planned entries do not count as logged food (day dots, copy-previous-day chip).
     val kcalByDay = remember(statsFood) {
         statsFood.filter { !it.planned }.groupBy { it.date }.mapValues { e -> e.value.sumOf { it.kcal } }
@@ -316,7 +319,7 @@ fun NutritionScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: 
         ) {
             item { DateBar(date, today, { vm.shiftDay(-1) }, { vm.shiftDay(1) }, { vm.goToToday() }) }
             item { WeekStrip(date, today, kcalByDay) { vm.selectDate(it) } }
-            item {
+            if (showWeek) item {
                 OutlinedButton(
                     onClick = { vm.openPlan() }, Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp),
                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)
@@ -366,15 +369,21 @@ fun NutritionScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: 
                 }
             }
             item {
+                SectionToggle(
+                    title = stringResource(R.string.nut_section_week),
+                    expanded = showWeek, accent = Pink
+                ) { showWeek = !showWeek }
+            }
+            item {
                 DailySummaryCard(
                     kcal, prot, carbs, fat, fiber, sugar, sodium, effTargets,
                     plannedKcal = plannedKcal, trainingBonus = trainingBonus,
                     onSetTargets = { showTargets = true }, onShowStats = { showStats = true }
                 )
             }
-            item {
+            if (showWeek) item {
                 NutritionFitCard(
-                    recent = recent, favorites = custom, history = statsFood,
+                    recent = recent, favorites = custom, history = statsFood, diet = diet,
                     eatenKcal = kcal, eatenProtein = prot, eatenFiber = fiber,
                     plannedKcal = plannedKcal, plannedProtein = plannedProt, plannedFiber = plannedFiber,
                     targets = effTargets,

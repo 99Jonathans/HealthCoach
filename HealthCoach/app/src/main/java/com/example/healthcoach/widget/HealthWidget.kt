@@ -80,7 +80,7 @@ class HealthWidget : GlanceAppWidget() {
         val addWaterLabel = context.getString(R.string.widget_add_water)
         val todayDate = LocalDate.now()
         val from = todayDate.minusDays(29).toString()
-        val usual = habitFoods(dao.foodSince(from), suggestedMeal(), from, 1).firstOrNull()
+        val usual = habitFoods(dao.foodSince(from), suggestedMeal(), from, 1, com.example.healthcoach.data.DietProfileStore.load(t)).firstOrNull()
         val usualLine = usual?.let {
             context.getString(R.string.widget_usual_label, it.text + if (it.grams > 0) " (${it.grams} g)" else "")
         }
@@ -213,7 +213,7 @@ class LogUsualAction : ActionCallback {
         val today = LocalDate.now()
         val meal = suggestedMeal()
         val from = today.minusDays(29).toString()
-        val usual = habitFoods(dao.foodSince(from), meal, from, 1).firstOrNull() ?: return
+        val usual = habitFoods(dao.foodSince(from), meal, from, 1, com.example.healthcoach.data.DietProfileStore.load(Tokens(context))).firstOrNull() ?: return
         Repo.addFood(context, usual.copy(id = 0, date = today.toString(), meal = meal, hcId = null, planned = false, dishId = 0))
     }
 }

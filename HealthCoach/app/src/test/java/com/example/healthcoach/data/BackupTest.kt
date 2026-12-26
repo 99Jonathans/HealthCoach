@@ -537,6 +537,69 @@ class BackupTest {
     }
 
     @Test
+    fun progressPhotoRoundTripsOnlyInHcbArchive() = runBlocking {
+        val bytes = byteArrayOf(9, 8, 7, 6, 5, 44)
+        val dir = File(ctx.filesDir, ProgressPhotos.DIR).apply { mkdirs() }
+        val photo = File(dir, "pp_test.jpg").apply { writeBytes(bytes) }
+        dao.addProgressPhoto(ProgressPhoto(date = "2026-12-20", ts = 1700000009000L, path = photo.absolutePath, note = "check-in"))
+        val file = File(ctx.cacheDir, "backup-progress.hcb")
+        file.delete()
+        Backup.exportAny(ctx, Uri.fromFile(file))
+        assertTrue(BackupArchive.isZip(file.readBytes()))
+        // Plain export carries the photo row only as metadata; it never contains image files.
+        val plain = File(ctx.cacheDir, "backup-progress.json")
+        plain.delete()
+        Backup.exportJson(ctx, Uri.fromFile(plain))
+        assertTrue(plain.readText().contains("\"progressPhotos\""))
+        // Delete the photo and wipe everything: the .hcb archive must bring row and image back.
+        photo.delete()
+        runBlocking(Dispatchers.IO) { AppDb.get(ctx).clearAllTables() }
+        clearPrefs()
+        Backup.restoreAny(ctx, Uri.fromFile(file), replace = true, password = null)
+        val restored = dao.allProgressPhotos().single()
+        assertEquals("2026-12-20", restored.date)
+        assertEquals("check-in", restored.note)
+        val restoredFile = File(restored.path)
+        assertTrue(restoredFile.exists())
+        assertTrue(restoredFile.canonicalPath.startsWith(File(ctx.filesDir, ProgressPhotos.DIR).canonicalPath))
+        assertArrayEquals(bytes, restoredFile.readBytes())
+        // A plain JSON backup cannot restore progress photos (no image files inside).
+        runBlocking(Dispatchers.IO) { AppDb.get(ctx).clearAllTables() }
+        clearPrefs()
+        restoredFile.delete()
+        Backup.restoreJson(ctx, Uri.fromFile(plain))
+        assertTrue(dao.allProgressPhotos().isEmpty())
+    }
+
+    @Test
+    fun replaceRestoreKeepsAppLockAndPreviewCountsPhotosOnlyInArchives() = runBlocking {
+        Tokens(ctx).put("app_lock", 1L)
+        val dir = File(ctx.filesDir, ProgressPhotos.DIR).apply { mkdirs() }
+        val photo = File(dir, "pp_lock.jpg").apply { writeBytes(byteArrayOf(1, 2, 3)) }
+        dao.addProgressPhoto(ProgressPhoto(date = "2026-12-20", ts = 1700000009000L, path = photo.absolutePath, note = "x"))
+        val archive = File(ctx.cacheDir, "lock-backup.hcb").also { it.delete() }
+        Backup.exportAny(ctx, Uri.fromFile(archive))
+        val plain = File(ctx.cacheDir, "lock-backup.json").also { it.delete() }
+        Backup.exportJson(ctx, Uri.fromFile(plain))
+        // Plain JSON has no image files, so its preview must not promise progress photos.
+        assertEquals(0, Backup.preview(ctx, Uri.fromFile(plain)).progressPhotos)
+        assertEquals(1, Backup.preview(ctx, Uri.fromFile(archive)).progressPhotos)
+        // A replace-restore belongs to the backup, but the phone's app lock stays enabled.
+        Backup.restoreAny(ctx, Uri.fromFile(archive), replace = true, password = null)
+        assertEquals(1L, Tokens(ctx).long("app_lock"))
+    }
+
+    @Test
+    fun wipeAllRemovesProgressPhotosFolder() = runBlocking {
+        val dir = File(ctx.filesDir, ProgressPhotos.DIR).apply { mkdirs() }
+        val f = File(dir, "pp_wipe.jpg").apply { writeBytes(byteArrayOf(1, 2, 3)) }
+        assertTrue(f.exists())
+        Backup.wipeAll(ctx)
+        assertTrue(!f.exists())
+        assertTrue(!dir.exists())
+    }
+
+    @Test
     fun exportFoodCsvIncludesSecondaryFields() = runBlocking {
         dao.addFood(Food(date = "2026-12-15", text = "Oats", kcal = 300, protein = 10, carbs = 54, fat = 6, meal = "breakfast", fiber = 8, sugar = 12, sodium = 450))
         val file = File(ctx.cacheDir, "food.csv")

@@ -28,14 +28,17 @@ data class Suggestion(
  * Names are deduplicated (case-insensitive); recent entries win over favorites, favorites over history.
  * Planned entries are ignored.
  */
-fun buildFoodOptions(favorites: List<CustomFood>, recent: List<Food>, history: List<Food>): List<FoodOption> {
+fun buildFoodOptions(
+    favorites: List<CustomFood>, recent: List<Food>, history: List<Food>, diet: DietProfile = DietProfile()
+): List<FoodOption> {
     val eaten = history.filter { !it.planned && it.kcal > 0 }
     val counts = eaten.groupingBy { foodKey(it.text) }.eachCount()
     val snackKeys = eaten.filter { (normalizeMeal(it.meal) ?: "snack") == "snack" }.map { foodKey(it.text) }.toSet()
     val favKeys = favorites.filter { it.kcal > 0 }.map { foodKey(it.name) }.toSet()
     val out = LinkedHashMap<String, FoodOption>()
     fun add(o: FoodOption) {
-        if (o.kcal > 0 && o.name.isNotBlank()) out.putIfAbsent(foodKey(o.name), o)
+        // Allergies, dislikes and the diet type filter local suggestions (same rules as the AI prompt).
+        if (o.kcal > 0 && o.name.isNotBlank() && !DietProfileStore.conflicts(o.name, diet)) out.putIfAbsent(foodKey(o.name), o)
     }
     recent.filter { !it.planned && it.kcal > 0 }.forEach { f ->
         val k = foodKey(f.text)
@@ -132,10 +135,13 @@ private fun fitOption(o: FoodOption, remKcal: Int, remProtein: Int, remFiber: In
  * Foods the user usually logs for [meal]: eaten entries since [fromDate] (inclusive), most frequent first,
  * newest values per name. Used for time-of-day quick add suggestions and the widget "usual" button.
  */
-fun habitFoods(food: List<Food>, meal: String, fromDate: String, max: Int = 5): List<Food> {
+fun habitFoods(
+    food: List<Food>, meal: String, fromDate: String, max: Int = 5, diet: DietProfile = DietProfile()
+): List<Food> {
     val target = normalizeMeal(meal) ?: "snack"
     val inRange = food.filter {
-        it.date >= fromDate && !it.planned && it.kcal > 0 && (normalizeMeal(it.meal) ?: "snack") == target
+        it.date >= fromDate && !it.planned && it.kcal > 0 && (normalizeMeal(it.meal) ?: "snack") == target &&
+            !DietProfileStore.conflicts(it.text, diet)
     }
     return inRange.groupBy { foodKey(it.text) }
         .map { (_, list) -> list.last() to list.size }

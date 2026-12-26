@@ -89,6 +89,7 @@ class MigrationTest {
                 MIGRATION_13_14.migrate(db)
                 MIGRATION_14_15.migrate(db)
                 MIGRATION_15_16.migrate(db)
+                MIGRATION_16_17.migrate(db)
                 db.setTransactionSuccessful()
             } finally {
                 db.endTransaction()
@@ -237,6 +238,20 @@ class MigrationTest {
             }
             assertTrue(indices16.contains("index_workout_set_workoutId"))
             db.query("SELECT COUNT(*) FROM workout WHERE id = 5").use { c -> assertEquals(true, c.moveToFirst()); assertEquals(1, c.getInt(0)) }
+
+            // v17: optional progress photos table + index; existing rows stay.
+            db.execSQL("INSERT INTO progress_photo (date, ts, path, note) VALUES ('2026-12-22', 1700000000000, '/x.jpg', 'check-in')")
+            db.query("SELECT date, note FROM progress_photo").use { c ->
+                assertEquals(true, c.moveToFirst())
+                assertEquals("2026-12-22", c.getString(0))
+                assertEquals("check-in", c.getString(1))
+            }
+            val indices17 = HashSet<String>()
+            db.query("SELECT name FROM sqlite_master WHERE type = 'index'").use { c ->
+                while (c.moveToNext()) c.getString(0)?.let { indices17 += it }
+            }
+            assertTrue(indices17.contains("index_progress_photo_date"))
+            db.query("SELECT COUNT(*) FROM food").use { c -> assertEquals(true, c.moveToFirst()); assertEquals(1, c.getInt(0)) }
         } finally {
             helper.close()
             ctx.deleteDatabase(name)

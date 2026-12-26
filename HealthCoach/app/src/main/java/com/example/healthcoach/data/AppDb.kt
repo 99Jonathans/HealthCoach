@@ -279,13 +279,24 @@ val MIGRATION_15_16 = object : Migration(15, 16) {
     }
 }
 
+/** v16 -> v17: optional progress photos (local files, backed up only inside encrypted .hcb archives). Keeps all data. */
+val MIGRATION_16_17 = object : Migration(16, 17) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS progress_photo (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                "date TEXT NOT NULL, ts INTEGER NOT NULL, path TEXT NOT NULL, note TEXT NOT NULL)"
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_progress_photo_date ON progress_photo(date)")
+    }
+}
+
 @Database(
     entities = [
         Daily::class, Body::class, Workout::class, WorkoutSet::class, Food::class, Dish::class, Chat::class, WaterEntry::class, Report::class,
         CustomFood::class, MealTemplate::class, ChatThread::class, Routine::class, Fast::class, Portion::class,
-        PlanEntry::class, ShoppingItem::class, CachedProduct::class, Measurement::class
+        PlanEntry::class, ShoppingItem::class, CachedProduct::class, Measurement::class, ProgressPhoto::class
     ],
-    version = 16,
+    version = 17,
     exportSchema = true
 )
 abstract class AppDb : RoomDatabase() {
@@ -293,13 +304,13 @@ abstract class AppDb : RoomDatabase() {
 
     companion object {
         /** Current Room schema version (shown in Diagnostics). */
-        const val VERSION = 16
+        const val VERSION = 17
 
         /** Every schema step from the earliest beta (v1) to the current version. No destructive fallback. */
         internal val MIGRATIONS = arrayOf(
             MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8,
             MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14,
-            MIGRATION_14_15, MIGRATION_15_16
+            MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17
         )
 
         @Volatile private var inst: AppDb? = null

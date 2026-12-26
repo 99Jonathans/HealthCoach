@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Weekly muscle-group balance (Training tab) -->
+    <string name="muscle_title">Muscle balance · this week</string>
+    <string name="muscle_total">%1$d hard sets this week</string>
+    <string name="muscle_empty">No strength sets recorded this week yet.</string>
+    <string name="muscle_group_chest">Chest</string>
+    <string name="muscle_group_back">Back</string>
+    <string name="muscle_group_legs">Legs</string>
+    <string name="muscle_group_shoulders">Shoulders</string>
+    <string name="muscle_group_arms">Arms</string>
+    <string name="muscle_group_core">Core</string>
+    <plurals name="muscle_sets">
+        <item quantity="one">%1$d set</item>
+        <item quantity="other">%1$d sets</item>
+    </plurals>
+    <string name="muscle_hint_balanced">Balanced across all muscle groups.</string>
+    <string name="muscle_hint_untrained">No sets yet: %1$s</string>
+    <string name="muscle_hint_high">High volume: %1$s</string>
+    <string name="muscle_hint_focus">Suggested focus: %1$s</string>
+    <string name="muscle_hint_note">Cardio and units without exercise sets are not counted.</string>
+</resources>

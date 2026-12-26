@@ -19,7 +19,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /**
- * Upgrade from the first beta database (v1) to the current schema (v16).
+ * Upgrade from the first beta database (v1) to the current schema (v17).
  * The v1 schema was never exported, so MIGRATION_1_2 rebuilds the five v2 base tables and copies every
  * matching column. These tests open real v1 SQLite files with Room and let Room validate the final schema.
  */

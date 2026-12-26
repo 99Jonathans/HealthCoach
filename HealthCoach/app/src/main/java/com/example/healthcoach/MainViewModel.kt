@@ -31,6 +31,9 @@ data class Targets(
     val fiber: Int = 30, val sugar: Int = 50, val sodium: Int = 2300
 )
 
+/** Snackbar message with a one-tap action (e.g. immediate Undo right after a change). */
+data class UndoBar(val message: String, val actionLabel: String, val onAction: () -> Unit)
+
 /** Reads the daily nutrition targets from the token store (single place for the default ranges). */
 fun Tokens.readTargets(): Targets = Targets(
     kcal = long("t_kcal").toInt(), protein = long("t_protein").toInt(),
@@ -111,6 +114,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val lastMeal = MutableStateFlow(tokens.str("last_meal")?.takeIf { normalizeMeal(it) != null } ?: suggestedMeal())
     /** one-off navigation requests from shortcuts / widget */
     val pendingTab = MutableStateFlow<Int?>(null)
+    /** one-off request to open the in-tab AI chat of a persona ("nutrition" | "training" | "health" | "general") */
+    val pendingChat = MutableStateFlow<String?>(null)
     val openPhoto = MutableStateFlow(false)
     /** One-off action requests from shortcuts/notifications: "label" opens the label sheet, "water" logs 250 ml. */
     val pendingAction = MutableStateFlow<String?>(null)
@@ -142,6 +147,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val previousFocus = MutableStateFlow(WeeklyFocusStore.loadPrevious(tokens))
     val trainingFlags = MutableStateFlow(TrainingFlags.load(tokens))
     val dataIssues = MutableStateFlow<List<DataIssue>>(emptyList())
+    /** Optional local progress photos (filesDir/progress_photos; only inside encrypted .hcb backups). */
+    val progressPhotos = dao.progressPhotos().state(emptyList())
+    /** Optional structured diet preferences (diet type, allergies, dislikes) for suggestions and the AI prompt. */
+    val dietProfile = MutableStateFlow(DietProfileStore.load(tokens))
+    /** Optional app lock (device PIN/pattern/password/fingerprint); off by default, never part of backups. */
+    val appLock = MutableStateFlow(tokens.long("app_lock") == 1L)
 
     // ---- coach ----
     /** "copilot" = may propose and execute actions; "chat" = answers only, never writes data. */
@@ -212,6 +223,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val autoBackupKeep = MutableStateFlow(AutoBackup.keep(ctx))
     /** One-off messages for the app-wide Snackbar. */
     val messages = MutableSharedFlow<String>(extraBufferCapacity = 8)
+    /** One-off Snackbars with an immediate action button (Undo right after a change). */
+    val undoBars = MutableSharedFlow<UndoBar>(extraBufferCapacity = 8)
 
     internal fun readTargets() = tokens.readTargets()
     val targets = MutableStateFlow(readTargets())
@@ -245,6 +258,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         tokens.put("theme_mode", v)
         themeMode.value = v
     }
+    fun saveDietProfile(p: DietProfile) {
+        val clean = DietProfileStore.clean(p)
+        DietProfileStore.save(tokens, clean)
+        dietProfile.value = clean
+    }
+    fun saveAppLock(on: Boolean) {
+        tokens.put("app_lock", if (on) 1L else 0L)
+        appLock.value = on
+    }
     fun rememberMeal(meal: String) {
         val m = normalizeMeal(meal) ?: return
         if (lastMeal.value != m) { tokens.put("last_meal", m); lastMeal.value = m }
@@ -255,6 +277,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun resetOnboarding() { tokens.put("onboarded", 0L); onboarded.value = false }
     fun requestTab(t: Int) { pendingTab.value = t }
     fun consumeTab() { pendingTab.value = null }
+    fun requestChat(context: String) { pendingChat.value = context }
+    fun consumeChat() { pendingChat.value = null }
     fun requestPhoto() { openPhoto.value = true }
     fun consumePhoto() { openPhoto.value = false }
     fun requestAction(a: String) { pendingAction.value = a }
@@ -349,6 +373,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             // Roll the plan week only when the user was looking at the week that just ended.
             val oldWeek = runCatching { weekStart(LocalDate.parse(oldKey)) }.getOrNull()
             if (oldWeek != null && planWeekStart.value == oldWeek) planWeekStart.value = weekStart(now)
+            // The nutrition chat starts fresh every day; a chat left open follows the new day.
+            if (coachContext.value == "nutrition") openContext("nutrition")
             refreshDataIssues()
         }
         if (selectedDate.value.isAfter(now)) selectedDate.value = now

@@ -418,9 +418,13 @@ fun MainViewModel.deleteRecipe(r: SavedRecipe) = viewModelScope.launch {
 /** Asks the dietitian for one quick idea that fits what is still open today. */
 fun MainViewModel.askCoachIdea(date: LocalDate = selectedDate.value) {
     setCoachContext("nutrition")
+    // The dietitian chat lives in the Nutrition tab: open that tab and its chat overlay.
+    requestTab(1); requestChat("nutrition")
+    val past = date.takeIf { it != LocalDate.now() }
     send(
-        "Give me one quick, easy snack or meal idea that fits what is still open today (my remaining calories and protein). Give the portion in grams and keep it short.",
-        dateOverride = date.takeIf { it != LocalDate.now() }?.toString()
+        if (past == null) "Give me one quick, easy snack or meal idea that fits what is still open today (my remaining calories and protein). Give the portion in grams and keep it short."
+        else "Give me one quick, easy snack or meal idea that fits what is still open on $past (my remaining calories and protein for that day). Give the portion in grams and keep it short.",
+        dateOverride = past?.toString()
     )
 }
 

@@ -33,7 +33,11 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.unit.sp
 import com.example.healthcoach.R
 import com.example.healthcoach.data.Daily
@@ -138,6 +142,24 @@ fun AppCard(
                 }
                 content()
             }
+        }
+    }
+}
+
+/** Tappable card that shows or hides a group of secondary cards (declutter without deleting anything). */
+@Composable
+fun SectionToggle(title: String, expanded: Boolean, subtitle: String? = null, accent: Color = Muted, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    AppCard(title = title, accent = accent, onClick = onClick, modifier = modifier, trailing = {
+        Icon(
+            Icons.Filled.KeyboardArrowDown, null, tint = accent,
+            modifier = Modifier.size(20.dp).rotate(if (expanded) 180f else 0f)
+        )
+    }) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                subtitle ?: stringResource(if (expanded) R.string.dash_more_hide else R.string.dash_more_show),
+                color = Muted, fontSize = 12.sp, modifier = Modifier.weight(1f)
+            )
         }
     }
 }

@@ -19,7 +19,33 @@ import kotlinx.coroutines.withContext
 import java.time.LocalDate
 
 // ---- coach: personas, threads, messages ----
-internal suspend fun MainViewModel.ensureThread(ctxId: String): Long {
+private const val NUTRITION_DAY_KEY = "thread_nutrition_day"
+
+/** Localized title of the fresh daily nutrition chat, e.g. "Nutrition · 26.12.2026". */
+internal fun MainViewModel.dailyNutritionTitle(day: LocalDate): String =
+    ctx.getString(R.string.chat_daily_title, day.format(java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy")))
+
+/**
+ * Active thread of a persona. The nutrition chat starts fresh every day: a new thread is created for
+ * today (once) and remembered in [NUTRITION_DAY_KEY]; older chats stay in the thread list.
+ */
+internal suspend fun MainViewModel.ensureThread(ctxId: String, now: LocalDate = LocalDate.now()): Long {
+    if (ctxId == "nutrition") {
+        val today = now.toString()
+        val saved = tokens.str(NUTRITION_DAY_KEY).orEmpty()
+        val savedId = saved.substringAfter(':', "").toLongOrNull() ?: 0L
+        if (saved.startsWith("$today:") && savedId > 0L) {
+            dao.threadById(savedId)?.takeIf { it.context == ctxId }?.let { return it.id }
+        }
+        // Reuse today's daily thread if it already exists (e.g. after a restore before this key existed).
+        val title = dailyNutritionTitle(now)
+        val existingToday = runCatching { dao.threadsNow(ctxId).firstOrNull { it.title == title } }.getOrNull()
+        val id = existingToday?.id ?: dao.addThread(
+            ChatThread(title = title, createdTs = System.currentTimeMillis(), context = ctxId)
+        )
+        tokens.put(NUTRITION_DAY_KEY, "$today:$id")
+        return id
+    }
     val saved = tokens.long("thread_$ctxId")
     dao.threadById(saved)?.takeIf { it.context == ctxId }?.let { return it.id }
     dao.threadsNow(ctxId).firstOrNull()?.let { return it.id }
@@ -55,8 +81,17 @@ fun MainViewModel.selectThread(id: Long) {
 
 fun MainViewModel.newChat() = viewModelScope.launch {
     cancelReply()
-    val id = dao.addThread(ChatThread(title = "New chat", createdTs = System.currentTimeMillis(), context = coachContext.value))
-    activeThread.value = id; tokens.put("thread_${coachContext.value}", id)
+    val ctxId = coachContext.value
+    val now = LocalDate.now()
+    val id = dao.addThread(
+        ChatThread(
+            title = if (ctxId == "nutrition") dailyNutritionTitle(now) else "New chat",
+            createdTs = System.currentTimeMillis(), context = ctxId
+        )
+    )
+    activeThread.value = id; tokens.put("thread_$ctxId", id)
+    // A manual new chat of the day becomes today's nutrition chat; older threads stay in the history.
+    if (ctxId == "nutrition") tokens.put(NUTRITION_DAY_KEY, "$now:$id")
 }
 fun MainViewModel.renameThread(id: Long, title: String) = viewModelScope.launch { dao.renameThread(id, title.trim().take(40)) }
 fun MainViewModel.deleteThread(id: Long) = viewModelScope.launch {
@@ -66,6 +101,30 @@ fun MainViewModel.deleteThread(id: Long) = viewModelScope.launch {
     dao.deleteThread(id)
     ChatImageCleanup.cleanup(ctx)
     if (activeThread.value == id) selectThread(ensureThread(coachContext.value))
+}
+
+/** One message snippet around the first match of [query] (case-insensitive), or the start of the text. */
+internal fun chatSearchSnippet(content: String, query: String, radius: Int = 42): String {
+    val text = com.example.healthcoach.ai.Attachments.caption(content).replace(Regex("\\s+"), " ").trim()
+        .ifBlank { content.replace(Regex("\\s+"), " ").trim() }
+    val idx = text.indexOf(query, ignoreCase = true)
+    if (idx < 0) return if (text.length <= radius * 2) text else text.take(radius * 2) + "…"
+    val start = (idx - radius).coerceAtLeast(0)
+    val end = (idx + query.length + radius).coerceAtMost(text.length)
+    return (if (start > 0) "…" else "") + text.substring(start, end) + (if (end < text.length) "…" else "")
+}
+
+/** Searches the messages of the current persona for [query]; returns thread id to snippet (newest hit first). */
+suspend fun MainViewModel.searchChatThreads(query: String): Map<Long, String> {
+    val q = query.trim()
+    if (q.length < 2) return emptyMap()
+    val escaped = q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    val hits = runCatching { dao.searchChats(coachContext.value, escaped) }.getOrDefault(emptyList())
+    val out = LinkedHashMap<Long, String>()
+    for (c in hits) {
+        if (c.threadId != 0L && c.threadId !in out) out[c.threadId] = chatSearchSnippet(c.content, q)
+    }
+    return out
 }
 
 fun MainViewModel.setStyle(ctxId: String, style: String) {
@@ -98,6 +157,7 @@ private fun MainViewModel.launchReply(
             if (!prepare(threadId)) return@launch
             prepared = true
             if (clearPending) { clearPending(); clearPendingActions() }
+            val logBefore = ActionLog.list(tokens).lastOrNull { it.undoable }
             coach.reply(
                 threadId, ctxId, meal, styleOf(ctxId),
                 { partial ->
@@ -110,7 +170,14 @@ private fun MainViewModel.launchReply(
                 actionsAllowed = coachMode.value != "chat",
                 onSensitive = { actions -> if (gen == replyGen) setPendingActions(actions) }
             )
-            if (gen == replyGen) refreshAiState()
+            if (gen == replyGen) {
+                refreshAiState()
+                // Immediate undo right where the change happened: one tap on the snackbar reverses it.
+                val logAfter = ActionLog.list(tokens).lastOrNull { it.undoable }
+                if (logAfter != null && logAfter != logBefore) {
+                    promptUndo(ctx.getString(R.string.data_ai_undo_ready)) { undoLastAiAction() }
+                }
+            }
         } catch (e: CancellationException) {
             // Keep the partial text in the thread it belongs to and make it retryable.
             if (threadId != 0L && prepared) withContext(NonCancellable) {
@@ -138,9 +205,27 @@ private fun MainViewModel.launchReply(
 
 fun MainViewModel.stopReply() { cancelReply() }
 
-/** Sends a chat message with an optional photo ([image]) or any attached [file] (image, PDF, DOCX, text). */
-fun MainViewModel.send(text: String, meal: String? = null, image: Uri? = null, file: Uri? = null, dateOverride: String? = null) {
-    if (text.isBlank() && image == null && file == null) return
+/** Shows a snackbar with an immediate Undo action for the newest AI change. */
+internal fun MainViewModel.promptUndo(message: String, action: () -> Unit) {
+    undoBars.tryEmit(UndoBar(message, ctx.getString(R.string.common_undo), action))
+}
+
+private const val MAX_CHAT_ATTACHMENTS = 10
+
+/** Sends a chat message with one optional photo ([image]) or file ([file]); kept for existing callers. */
+fun MainViewModel.send(text: String, meal: String? = null, image: Uri? = null, file: Uri? = null, dateOverride: String? = null) =
+    sendAttachments(text, meal, listOfNotNull(image), listOfNotNull(file), dateOverride)
+
+/**
+ * Sends a chat message with any number of photos and files (images, PDF, DOCX, text) in one turn.
+ * Photos are downscaled into the chat folder, documents are extracted to text; if one attachment
+ * cannot be read, nothing is stored and the user sees why.
+ */
+fun MainViewModel.sendAttachments(
+    text: String, meal: String? = null, images: List<Uri> = emptyList(), files: List<Uri> = emptyList(),
+    dateOverride: String? = null
+) {
+    if (text.isBlank() && images.isEmpty() && files.isEmpty()) return
     val ctxId = coachContext.value
     launchReply(ctxId, meal, dateOverride = dateOverride, clearPending = true, resolveThread = {
         val current = activeThread.value
@@ -148,43 +233,57 @@ fun MainViewModel.send(text: String, meal: String? = null, image: Uri? = null, f
         if (activeThread.value != id) { activeThread.value = id; tokens.put("thread_$ctxId", id) }
         id
     }) { thread ->
-        var path: String? = null
-        var body: String
-        var title = text.trim()
-        if (file != null) {
-            val name = withContext(Dispatchers.IO) { FileUtil.displayName(ctx, file) }
-            val mime = ctx.contentResolver.getType(file)
-            val isImage = FileUtil.isImageMime(mime) || name.substringAfterLast('.', "").lowercase() in setOf("jpg", "jpeg", "png", "webp", "gif", "bmp", "heic")
+        val photoPaths = ArrayList<String>()
+        val docPaths = ArrayList<String>()
+        val names = ArrayList<String>()
+        for (uri in images.take(MAX_CHAT_ATTACHMENTS)) {
+            val saved = withContext(Dispatchers.IO) { ImageUtil.saveJpeg(ctx, uri) }
+            if (saved == null) {
+                messages.tryEmit(ctx.getString(R.string.data_could_not_read_photo)); return@launchReply false
+            }
+            photoPaths += saved
+        }
+        for (uri in files.take(MAX_CHAT_ATTACHMENTS)) {
+            val name = withContext(Dispatchers.IO) { FileUtil.displayName(ctx, uri) }
+            val mime = ctx.contentResolver.getType(uri)
+            val ext = name.substringAfterLast('.', "").lowercase()
+            val isImage = FileUtil.isImageMime(mime) || ext in setOf("jpg", "jpeg", "png", "webp", "gif", "bmp", "heic")
             if (isImage) {
-                val saved = withContext(Dispatchers.IO) { ImageUtil.saveJpeg(ctx, file) }
+                val saved = withContext(Dispatchers.IO) { ImageUtil.saveJpeg(ctx, uri) }
                 if (saved == null) {
                     messages.tryEmit(ctx.getString(R.string.data_could_not_read_photo)); return@launchReply false
                 }
-                path = saved
-                body = Attachments.build(name, text)
-                if (title.isBlank()) title = name
+                photoPaths += saved
             } else {
-                val extracted = withContext(Dispatchers.IO) { FileUtil.extractText(ctx, file, name, mime) }
+                val extracted = withContext(Dispatchers.IO) { FileUtil.extractText(ctx, uri, name, mime) }
                 if (extracted.isNullOrBlank()) {
                     messages.tryEmit(ctx.getString(R.string.data_file_unreadable))
                     return@launchReply false
                 }
-                path = withContext(Dispatchers.IO) { FileUtil.saveText(ctx, extracted) }
-                body = Attachments.build(name, text)
-                if (title.isBlank()) title = name
+                val saved = withContext(Dispatchers.IO) { FileUtil.saveText(ctx, extracted) }
+                if (saved.isNotBlank()) docPaths += saved
+                names += name
             }
-        } else if (image != null) {
-            val saved = withContext(Dispatchers.IO) { ImageUtil.saveJpeg(ctx, image) }
-            if (saved == null) {
-                messages.tryEmit(ctx.getString(R.string.data_could_not_read_photo)); return@launchReply false
-            }
-            path = saved
-            body = text.trim().ifBlank { "\uD83D\uDCF7 " + ctx.getString(R.string.data_photo_body) }
-        } else {
-            body = text.trim()
         }
-        autoTitle(thread, title.ifBlank { Attachments.caption(body).ifBlank { ctx.getString(R.string.data_photo_title) } })
-        dao.addChat(Chat(role = "user", content = body, ts = System.currentTimeMillis(), context = ctxId, threadId = thread, imagePath = path))
+        val total = photoPaths.size + docPaths.size
+        val body = when {
+            names.isNotEmpty() -> Attachments.buildAll(names, text)
+            photoPaths.isNotEmpty() -> text.trim().ifBlank {
+                if (photoPaths.size == 1) "\uD83D\uDCF7 " + ctx.getString(R.string.data_photo_body)
+                else "\uD83D\uDCF7 " + ctx.getString(R.string.data_photos_body, photoPaths.size)
+            }
+            else -> text.trim()
+        }
+        val title = text.trim().ifBlank { names.firstOrNull().orEmpty() }
+            .ifBlank { if (body.startsWith("\uD83D\uDCF7")) "" else Attachments.caption(body) }
+            .ifBlank { ctx.getString(R.string.data_photo_title) }
+        autoTitle(thread, title)
+        dao.addChat(
+            Chat(
+                role = "user", content = body, ts = System.currentTimeMillis(), context = ctxId, threadId = thread,
+                imagePath = if (total > 0) joinImagePaths(photoPaths + docPaths) else null
+            )
+        )
         true
     }
 }
@@ -355,16 +454,16 @@ fun MainViewModel.confirmPendingItems() = viewModelScope.launch {
     }
     refreshDataIssues()
     refreshAiState()
-    messages.tryEmit(
-        when {
-            planned == list.size && dishes == 1 -> ctx.resources.getQuantityString(R.plurals.ai_items_planned_one_dish, list.size, list.size)
-            planned == list.size && dishes > 0 -> ctx.getString(R.string.ai_items_planned_dishes, list.size, dishes)
-            planned == list.size -> ctx.resources.getQuantityString(R.plurals.ai_items_planned, list.size, list.size)
-            dishes == 1 -> ctx.resources.getQuantityString(R.plurals.ai_items_logged_one_dish, list.size, list.size)
-            dishes > 0 -> ctx.getString(R.string.ai_items_logged_dishes, list.size, dishes)
-            else -> ctx.resources.getQuantityString(R.plurals.ai_items_logged, list.size, list.size)
-        }
-    )
+    val msg = when {
+        planned == list.size && dishes == 1 -> ctx.resources.getQuantityString(R.plurals.ai_items_planned_one_dish, list.size, list.size)
+        planned == list.size && dishes > 0 -> ctx.getString(R.string.ai_items_planned_dishes, list.size, dishes)
+        planned == list.size -> ctx.resources.getQuantityString(R.plurals.ai_items_planned, list.size, list.size)
+        dishes == 1 -> ctx.resources.getQuantityString(R.plurals.ai_items_logged_one_dish, list.size, list.size)
+        dishes > 0 -> ctx.getString(R.string.ai_items_logged_dishes, list.size, dishes)
+        else -> ctx.resources.getQuantityString(R.plurals.ai_items_logged, list.size, list.size)
+    }
+    // Immediate undo right at the confirmation: the snackbar offers it for the newly logged rows.
+    if (ids.isNotEmpty()) promptUndo(msg) { undoLastAiAction() } else messages.tryEmit(msg)
 }
 fun MainViewModel.dismissPendingItems() { clearPending() }
 
@@ -381,6 +480,7 @@ fun MainViewModel.confirmPendingActions() = viewModelScope.launch {
     val list = pendingActions.value ?: return@launch
     clearPendingActions()
     if (list.isEmpty()) return@launch
+    val before = ActionLog.list(tokens).lastOrNull { it.undoable }
     val result = try {
         coach.applyActions(list.joinToString("\n") { it.tag }, "", null, confirmSensitive = true)
     } catch (e: CancellationException) {
@@ -389,8 +489,8 @@ fun MainViewModel.confirmPendingActions() = viewModelScope.launch {
         coach.friendly(e)
     }
     refreshAiState()
-    messages.tryEmit(
-        result.lines().map { it.trim() }.filter { it.isNotEmpty() }.lastOrNull()
-            ?: ctx.getString(R.string.data_ai_actions_done)
-    )
+    val msg = result.lines().map { it.trim() }.filter { it.isNotEmpty() }.lastOrNull()
+        ?: ctx.getString(R.string.data_ai_actions_done)
+    val after = ActionLog.list(tokens).lastOrNull { it.undoable }
+    if (after != null && after != before) promptUndo(msg) { undoLastAiAction() } else messages.tryEmit(msg)
 }

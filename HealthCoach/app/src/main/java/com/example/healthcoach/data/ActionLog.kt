@@ -93,7 +93,13 @@ object ActionUndo {
     )
     private val TOKEN_UNDO_KEYS = setOf(
         "profile", "coach_facts", "recipes_json", "food_shortcuts", "training_flags",
-        "weekly_focus_current", "weekly_focus_prev", "min_day_actions", "data_check_hidden"
+        "weekly_focus_current", "weekly_focus_prev", "min_day_actions", "data_check_hidden",
+        "theme_mode", "coach_mode", "autopilot", "web_lookup", "style_general", "style_nutrition", "style_training", "style_health",
+        "diet_type", "diet_allergies", "diet_dislikes", "sex", "birth_year", "height_cm", "activity_level", "energy_goal"
+    )
+    /** Token keys stored as Long (all other undoable tokens are strings). */
+    private val LONG_UNDO_KEYS: Set<String> = TARGET_KEYS + GOAL_KEYS + REMINDER_KEYS + setOf(
+        "autopilot", "web_lookup", "app_lock", "birth_year", "height_cm", "activity_level", "energy_goal"
     )
 
     suspend fun undoLast(ctx: Context, tokens: Tokens): String? {
@@ -173,12 +179,13 @@ object ActionUndo {
                 "workout_deleted" -> {
                     val o = objAt(p, "old")
                     if (!validWorkout(o)) return failed
-                    Repo.restoreWorkout(ctx, workoutFrom(o!!))
+                    Repo.restoreWorkout(ctx, workoutFrom(o!!), setsFrom(o))
                 }
                 "workout_edited" -> {
                     val o = objAt(p, "old")
                     if (!validWorkout(o)) return failed
-                    Repo.updateWorkout(ctx, workoutFrom(o!!))
+                    val sets = setsFrom(o!!)
+                    Repo.updateWorkout(ctx, workoutFrom(o), if (sets.isEmpty()) null else exercisesFromRows(sets))
                 }
                 "weight_added" -> {
                     val ts = longAt(p, "ts") ?: return failed
@@ -407,10 +414,17 @@ object ActionUndo {
                     val entries = vals.map { (k, v) ->
                         val o = v as? JsonObject ?: return failed
                         val had = boolAt(o, "had") ?: return failed
-                        val value = if (had) (strAt(o, "value") ?: return failed) else ""
+                        val value = if (!had) "" else if (k in LONG_UNDO_KEYS) {
+                            (longAt(o, "value") ?: return failed).toString()
+                        } else (strAt(o, "value") ?: return failed)
                         Triple(k, had, value)
                     }
-                    entries.forEach { (k, had, value) -> if (had) tokens.put(k, value) else tokens.remove(k) }
+                    entries.forEach { (k, had, value) ->
+                        if (!had) tokens.remove(k)
+                        else if (k in LONG_UNDO_KEYS) tokens.put(k, value.toLongOrNull() ?: return failed)
+                        else tokens.put(k, value)
+                    }
+                    if (entries.any { it.first == "autopilot" }) runCatching { com.example.healthcoach.notify.ProactiveNotify.schedule(ctx) }
                 }
                 else -> return failed
             }
@@ -448,11 +462,30 @@ object ActionUndo {
             name = str(o, "name"), grams = int(o, "grams"), createdTs = long(o, "createdTs"), recipe = str(o, "recipe")
         )
     }
-    fun workoutJson(w: Workout): JsonObject = buildJsonObject {
+    fun workoutJson(w: Workout, sets: List<WorkoutSet> = emptyList()): JsonObject = buildJsonObject {
         put("id", w.id); put("date", w.date); put("startTs", w.startTs); put("name", w.name); put("type", w.type)
         put("durationMin", w.durationMin); put("distanceKm", w.distanceKm); put("kcal", w.kcal); put("avgHr", w.avgHr)
         put("description", w.description); put("source", w.source); put("hcId", w.hcId ?: "")
+        if (sets.isNotEmpty()) put("sets", buildJsonArray {
+            sets.forEach { s ->
+                add(buildJsonObject {
+                    put("workoutId", s.workoutId); put("exercise", s.exercise); put("exerciseIndex", s.exerciseIndex)
+                    put("setIndex", s.setIndex); put("weightKg", s.weightKg); put("reps", s.reps)
+                })
+            }
+        })
     }
+    private fun setsFrom(o: JsonObject): List<WorkoutSet> =
+        o["sets"]?.jsonArray?.mapNotNull { e ->
+            val s = runCatching { e.jsonObject }.getOrNull() ?: return@mapNotNull null
+            val exercise = str(s, "exercise")
+            if (exercise.isBlank()) null else WorkoutSet(
+                id = long(s, "id"), workoutId = long(s, "workoutId"), exercise = exercise,
+                exerciseIndex = int(s, "exerciseIndex"), setIndex = int(s, "setIndex"),
+                weightKg = s["weightKg"]?.jsonPrimitive?.content?.toDoubleOrNull() ?: 0.0,
+                reps = int(s, "reps")
+            )
+        } ?: emptyList()
     private fun workoutFrom(o: JsonObject): Workout = Workout(
         id = long(o, "id"), date = str(o, "date"), startTs = long(o, "startTs"), name = str(o, "name"),
         type = str(o, "type").ifBlank { "Workout" }, durationMin = int(o, "durationMin"),
@@ -539,7 +572,9 @@ object ActionUndo {
             keys.forEach { k ->
                 put(k, buildJsonObject {
                     put("had", tokens.has(k))
-                    tokens.str(k)?.let { v -> put("value", v) }
+                    if (k in LONG_UNDO_KEYS) {
+                        if (tokens.has(k)) put("value", tokens.long(k))
+                    } else tokens.str(k)?.let { v -> put("value", v) }
                 })
             }
         })

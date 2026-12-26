@@ -22,13 +22,15 @@ data class BackupPreview(
     val chats: Int,
     val photos: Int,
     val isEncrypted: Boolean,
-    val isArchive: Boolean
+    val isArchive: Boolean,
+    /** Optional progress photos (restorable only from .hcb archives, which contain the image files). */
+    val progressPhotos: Int = 0
 )
 
 /** JSON backup / restore of every table (+ profile, targets and settings) and CSV export of food / workouts. */
 object Backup {
-    /** Current backup JSON schema. Older backups (12-15) stay readable; newer ones are rejected. */
-    const val SCHEMA = 16
+    /** Current backup JSON schema. Older backups (12-16) stay readable; newer ones are rejected. */
+    const val SCHEMA = 17
 
     private val LONG_SETTINGS = listOf(
         "t_kcal", "t_protein", "t_carbs", "t_fat", "t_fiber", "t_sugar", "t_sodium", "water_goal", "weight_goal", "fast_goal",
@@ -42,7 +44,7 @@ object Backup {
     private val STRING_SETTINGS = listOf(
         "profile", "style_general", "style_nutrition", "style_training", "style_health", "sex", "activity", "recipes_json",
         "coach_facts", "coach_mode", "food_shortcuts", "weekly_focus_current", "weekly_focus_prev", "min_day_actions",
-        "training_flags", "data_check_hidden"
+        "training_flags", "data_check_hidden", "diet_type", "diet_allergies", "diet_dislikes"
     )
 
     private fun JsonObject.s(k: String) = this[k].str().orEmpty()
@@ -123,13 +125,22 @@ object Backup {
         )
     }
 
-    /** Chat photos that exist on this phone (chat image paths + everything in files/chat_images). */
+    /** Chat photos, chat documents and progress photos that exist on this phone (only packaged into .hcb archives). */
     private suspend fun collectPhotos(ctx: Context): List<PhotoRef> {
         val files = LinkedHashMap<String, File>()
-        AppDb.get(ctx).dao().allChats().forEach { c ->
-            c.imagePath?.let { p -> File(p).takeIf { it.isFile }?.let { files.putIfAbsent(it.absolutePath, it) } }
+        val dao = AppDb.get(ctx).dao()
+        dao.allChats().forEach { c ->
+            // A message can reference several local files (newline-separated paths).
+            splitImagePaths(c.imagePath).forEach { p ->
+                File(p).takeIf { it.isFile }?.let { files.putIfAbsent(it.absolutePath, it) }
+            }
         }
         File(ctx.filesDir, "chat_images").walkTopDown().filter { it.isFile }.forEach { files.putIfAbsent(it.absolutePath, it) }
+        // Optional progress photos: referenced rows plus everything in the progress_photos folder.
+        dao.allProgressPhotos().forEach { p ->
+            File(p.path).takeIf { it.isFile }?.let { files.putIfAbsent(it.absolutePath, it) }
+        }
+        File(ctx.filesDir, ProgressPhotos.DIR).walkTopDown().filter { it.isFile }.forEach { files.putIfAbsent(it.absolutePath, it) }
         return files.values.mapIndexed { i, f -> PhotoRef("photos/${i}_${BackupArchive.safeName(f.name)}", f) }
     }
 
@@ -295,6 +306,15 @@ object Backup {
                     })
                 }
             })
+            put("progressPhotos", buildJsonArray {
+                dao.allProgressPhotos().forEach { x ->
+                    add(buildJsonObject {
+                        put("id", x.id); put("date", x.date); put("ts", x.ts); put("note", x.note)
+                        // Plain JSON has no image files: store null so a restore never points to dead paths.
+                        put("path", if (photoFiles != null) x.path else null)
+                    })
+                }
+            })
             if (photoFiles != null) put("photoFiles", photoFiles)
         }
         return root.toString()
@@ -387,14 +407,15 @@ object Backup {
             chats = count("chats"),
             photos = count("photoFiles"),
             isEncrypted = decoded.encrypted,
-            isArchive = decoded.archive
+            isArchive = decoded.archive,
+            progressPhotos = if ((root["photoFiles"] as? JsonArray)?.isNotEmpty() == true) count("progressPhotos") else 0
         )
     }
 
     private val ARRAY_KEYS = listOf(
         "daily", "body", "measurements", "workouts", "workoutSets", "dishes", "food", "water", "reports",
         "customFoods", "templates", "threads", "chats", "routines", "fasts", "portions", "mealPlan",
-        "shopping", "productCache", "photoFiles"
+        "shopping", "productCache", "progressPhotos", "photoFiles"
     )
 
     /** Rejects malformed top-level shapes before preview accepts or a replace-restore wipes local data. */
@@ -432,7 +453,7 @@ object Backup {
     )
     private val DEVICE_LONG_KEYS = listOf(
         "onboarded", "hc_export", "hc_backfill", "hc_body_backfill", "last_sync_ms", "auto_backup_last",
-        "rem_pause_until", "rem_sent_count"
+        "rem_pause_until", "rem_sent_count", "app_lock"
     )
 
     private suspend fun restoreFromText(ctx: Context, text: String, replace: Boolean, photos: Map<String, ByteArray>): String {
@@ -510,9 +531,11 @@ object Backup {
         val threads = arr("threads").map { ChatThread(it.l("id"), it.s("title"), it.l("createdTs"), it.s("context").ifBlank { "general" }) }
         val chats = arr("chats").map {
             // Only photos restored from a .hcb archive keep an image path. Plain JSON has no photo files, so a
-            // restored message never points to a dead or foreign absolute path.
-            val rawImg = it.s("imagePath").ifBlank { null }
-            val img = rawImg?.let { p -> photoMap[p] }
+            // restored message never points to a dead or foreign absolute path. Several paths per message
+            // are stored newline-separated; all of them must be restored to keep the attachment list.
+            val rawPaths = splitImagePaths(it.s("imagePath"))
+            val restored = rawPaths.map { p -> photoMap[p] }
+            val img = if (rawPaths.isNotEmpty() && restored.all { it != null }) joinImagePaths(restored.filterNotNull()) else null
             Chat(it.l("id"), it.s("role"), it.s("content"), it.l("ts"), it.s("context").ifBlank { "general" },
                 it.l("threadId"), img)
         }
@@ -546,6 +569,14 @@ object Backup {
                 servingG = it.i("servingG"), lastUsedTs = it.l("lastUsedTs")
             )
         }.filter { it.name.isNotBlank() && it.kcal100 > 0.0 }
+        // Progress photos only exist again when their image file came back from a .hcb archive.
+        val progressPhotos = arr("progressPhotos").mapNotNull { o ->
+            val orig = o.s("path").takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            val restored = photoMap[orig] ?: return@mapNotNull null
+            ProgressPhoto(
+                id = o.l("id"), date = o.s("date"), ts = o.l("ts"), path = restored, note = o.s("note").take(ProgressPhotos.MAX_NOTE)
+            )
+        }.filter { validDate(it.date) && it.ts > 0L && it.path.isNotBlank() }
 
         dao.restoreDaily(daily); dao.upsertBody(body); dao.restoreMeasurements(measurements); dao.upsertWorkouts(workouts)
         // Structured sets: restore them from the backup, or derive them from the description for older backups.
@@ -562,6 +593,7 @@ object Backup {
         dao.restoreWater(water); dao.restoreReports(reports); dao.restoreCustom(custom); dao.restoreTemplates(templates)
         dao.restoreThreads(threads); dao.restoreChats(chats); dao.restoreRoutines(routines); dao.restoreFasts(fasts)
         dao.restorePortions(portions); dao.restorePlan(plan); dao.restoreShopping(shopping); dao.restoreCachedProducts(productCache)
+        dao.restoreProgressPhotos(progressPhotos)
         root["profile"].str()?.takeIf { it.isNotBlank() }?.let { t.put("profile", it) }
         root["targets"]?.jsonObject?.let { o ->
             listOf("t_kcal", "t_protein", "t_carbs", "t_fat", "t_fiber", "t_sugar", "t_sodium").forEach { k ->
@@ -609,6 +641,7 @@ object Backup {
         Tokens(ctx).clear()
         runCatching { File(ctx.filesDir, "chat_images").deleteRecursively() }
         runCatching { File(ctx.filesDir, "chat_files").deleteRecursively() }
+        runCatching { File(ctx.filesDir, ProgressPhotos.DIR).deleteRecursively() }
         runCatching { File(ctx.cacheDir, "photos").deleteRecursively() }
         runCatching { ctx.getSharedPreferences("live_workout", Context.MODE_PRIVATE).edit().clear().commit() }
         if (includeBackups) runCatching { AutoBackup.folder(ctx).listFiles()?.forEach { it.delete() } }

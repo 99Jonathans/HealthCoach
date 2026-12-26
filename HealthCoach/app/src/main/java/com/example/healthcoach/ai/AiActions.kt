@@ -234,16 +234,29 @@ object Attachments {
 
     fun prefix(name: String): String = PREFIX + name
 
-    /** File name from the first line of a message, or null when the message has no file prefix. */
-    fun name(content: String): String? =
-        content.lineSequence().firstOrNull()?.takeIf { it.startsWith(PREFIX) }?.removePrefix(PREFIX)?.trim()?.takeIf { it.isNotEmpty() }
+    /** All file names attached at the top of a message (one prefixed line per attached file). */
+    fun names(content: String): List<String> =
+        content.lineSequence().takeWhile { it.startsWith(PREFIX) }
+            .mapNotNull { it.removePrefix(PREFIX).trim().takeIf { n -> n.isNotEmpty() } }.toList()
 
-    /** Message text without the leading "📎 file" line. */
+    /** File name from the first attachment line of a message, or null when the message has no file prefix. */
+    fun name(content: String): String? = names(content).firstOrNull()
+
+    /** Message text without the leading "📎 file" lines. */
     fun caption(content: String): String {
-        if (name(content) == null) return content
-        return content.lineSequence().drop(1).joinToString("\n").trim()
+        if (names(content).isEmpty()) return content
+        return content.lineSequence().dropWhile { it.startsWith(PREFIX) }.joinToString("\n").trim()
     }
 
-    fun build(name: String, caption: String): String =
-        if (caption.isBlank()) prefix(name) else prefix(name) + "\n" + caption.trim()
+    fun build(name: String, caption: String): String = buildAll(listOf(name), caption)
+
+    /** Message with several attached files: one "📎 name" line per file, then the caption. */
+    fun buildAll(names: List<String>, caption: String): String {
+        val head = names.filter { it.isNotBlank() }.joinToString("\n") { prefix(it.trim()) }
+        return when {
+            head.isEmpty() -> caption.trim()
+            caption.isBlank() -> head
+            else -> head + "\n" + caption.trim()
+        }
+    }
 }

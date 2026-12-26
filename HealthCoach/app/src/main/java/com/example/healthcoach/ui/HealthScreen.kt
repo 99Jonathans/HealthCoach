@@ -1,19 +1,29 @@
 package com.example.healthcoach.ui
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -23,6 +33,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -33,14 +45,21 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.health.connect.client.PermissionController
 import com.example.healthcoach.MainViewModel
 import com.example.healthcoach.R
+import com.example.healthcoach.addProgressPhoto
+import com.example.healthcoach.deleteProgressPhoto
 import com.example.healthcoach.saveWeightGoal
 import com.example.healthcoach.data.BmiCategory
 import com.example.healthcoach.data.Daily
 import com.example.healthcoach.data.HcExport
+import com.example.healthcoach.data.ImageUtil
 import com.example.healthcoach.data.Measurement
+import com.example.healthcoach.data.ProgressPhoto
+import com.example.healthcoach.data.ProgressPhotos
 import com.example.healthcoach.data.Tokens
 import androidx.compose.ui.text.input.KeyboardType
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import com.example.healthcoach.data.bmi
 import com.example.healthcoach.data.bmiCategory
 import com.example.healthcoach.data.healthyWeightRange
@@ -310,7 +329,116 @@ private fun MeasurementSheet(vm: MainViewModel, onDismiss: () -> Unit) {
     }
 }
 
-/** Health tab: readiness, sleep (score breakdown, debt, consistency), activity, heart rate and body trends (7/14/30/90 days). */
+/** Optional progress photos: local-only thumbnails, add with date/note, view and delete. */
+@Composable
+private fun ProgressPhotosCard(vm: MainViewModel) {
+    val photos by vm.progressPhotos.collectAsStateWithLifecycle()
+    val ctx = LocalContext.current
+    val loc = Locale.getDefault()
+    var picked by remember { mutableStateOf<Uri?>(null) }
+    var open by remember { mutableStateOf<ProgressPhoto?>(null) }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) picked = uri
+    }
+    // Remove image files that were left behind without a database row (e.g. after an interrupted delete).
+    LaunchedEffect(Unit) {
+        withContext(Dispatchers.IO) { runCatching { ProgressPhotos.cleanupOrphans(ctx) } }
+    }
+    AppCard(stringResource(R.string.health_progress_photos), Blue, trailing = {
+        TextButton(
+            onClick = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+            contentPadding = PaddingValues(horizontal = 4.dp)
+        ) {
+            Icon(Icons.Filled.Add, null, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(3.dp))
+            Text(stringResource(R.string.health_progress_add), fontSize = 12.sp)
+        }
+    }) {
+        Text(stringResource(R.string.health_progress_note), color = Muted, fontSize = 11.sp)
+        if (photos.isEmpty()) {
+            Text(stringResource(R.string.health_progress_empty), color = Muted, fontSize = 13.sp)
+        } else {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(photos, key = { it.id }) { p ->
+                    val bmp by produceState<Bitmap?>(null, p.path) {
+                        value = withContext(Dispatchers.IO) { ImageUtil.thumbnail(p.path, 240) }
+                    }
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(92.dp)) {
+                        Surface(
+                            onClick = { open = p }, shape = RoundedCornerShape(12.dp),
+                            color = Surf2, modifier = Modifier.size(92.dp)
+                        ) {
+                            bmp?.let {
+                                Image(
+                                    it.asImageBitmap(), null,
+                                    Modifier.fillMaxSize().clip(RoundedCornerShape(12.dp)), contentScale = ContentScale.Crop
+                                )
+                            }
+                        }
+                        Text(shortDay(p.date, loc), color = Muted, fontSize = 10.5.sp, maxLines = 1)
+                    }
+                }
+            }
+        }
+    }
+    picked?.let { uri ->
+        var date by remember(uri) { mutableStateOf(LocalDate.now().toString()) }
+        var note by remember(uri) { mutableStateOf("") }
+        val dateOk = ProgressPhotos.validDate(date) != null
+        AlertDialog(
+            onDismissRequest = { picked = null },
+            title = { Text(stringResource(R.string.health_progress_add)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        date, { date = it.take(10) }, Modifier.fillMaxWidth(), singleLine = true,
+                        label = { Text(stringResource(R.string.health_progress_date)) }, isError = !dateOk
+                    )
+                    OutlinedTextField(
+                        note, { note = it.take(ProgressPhotos.MAX_NOTE) }, Modifier.fillMaxWidth(),
+                        label = { Text(stringResource(R.string.health_progress_caption)) }
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = dateOk, onClick = { vm.addProgressPhoto(uri, date, note); picked = null }) {
+                    Text(stringResource(R.string.common_save))
+                }
+            },
+            dismissButton = { TextButton(onClick = { picked = null }) { Text(stringResource(R.string.common_cancel)) } }
+        )
+    }
+    open?.let { p ->
+        val current = photos.firstOrNull { it.id == p.id } ?: p
+        AlertDialog(
+            onDismissRequest = { open = null },
+            title = { Text(shortDay(current.date, loc)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val bmp by produceState<Bitmap?>(null, current.path) {
+                        value = withContext(Dispatchers.IO) { ImageUtil.thumbnail(current.path, 900) }
+                    }
+                    bmp?.let {
+                        Image(
+                            it.asImageBitmap(), null,
+                            Modifier.fillMaxWidth().heightIn(max = 360.dp).clip(RoundedCornerShape(12.dp)),
+                            contentScale = ContentScale.Fit
+                        )
+                    }
+                    if (current.note.isNotBlank()) Text(current.note, fontSize = 13.sp)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { vm.deleteProgressPhoto(current); open = null }) {
+                    Text(stringResource(R.string.health_progress_delete), color = Warn)
+                }
+            },
+            dismissButton = { TextButton(onClick = { open = null }) { Text(stringResource(R.string.common_close)) } }
+        )
+    }
+}
+
+/** Health tab: readiness, sleep (score breakdown, debt, consistency), activity, body trends and progress photos (7/14/30/90 days). */
 @Composable
 fun HealthScreen(vm: MainViewModel, onAskCoach: () -> Unit, onOpenSettings: () -> Unit) {
     val daily by vm.daily.collectAsStateWithLifecycle()
@@ -327,6 +455,8 @@ fun HealthScreen(vm: MainViewModel, onAskCoach: () -> Unit, onOpenSettings: () -
     var showGoal by remember { mutableStateOf(false) }
     var showHeight by remember { mutableStateOf(false) }
     var showMeasurement by remember { mutableStateOf(false) }
+    // Secondary health cards stay behind one tap so the tab keeps a clear overview.
+    var showMore by rememberSaveable { mutableStateOf(false) }
     val ctx = LocalContext.current
 
     val today = LocalDate.now()
@@ -369,22 +499,6 @@ fun HealthScreen(vm: MainViewModel, onAskCoach: () -> Unit, onOpenSettings: () -
             }
         }
         item { InlineCoach(vm, "health", Purple, onOpenFull = onAskCoach) }
-        // ---- Recovery vitals from Health Connect: HRV, SpO2, breathing rate, resting heart rate ----
-        item { VitalsCard(vm, daily) }
-        // ---- Today: eaten vs. burned ----
-        item {
-            AppCard(stringResource(R.string.en_balance_title), Orange) {
-                Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-                    Stat(stringResource(R.string.en_eaten), stringResource(R.string.health_kcal_value, eatenToday))
-                    Stat(stringResource(R.string.en_burned), stringResource(R.string.health_kcal_value, burnedToday))
-                    Stat(
-                        stringResource(R.string.en_diff),
-                        if (burnedToday > 0 || eatenToday > 0) "%+,d kcal".format(eatenToday - burnedToday) else "\u2014"
-                    )
-                }
-                Text(stringResource(R.string.en_balance_note), color = Muted, fontSize = 11.sp)
-            }
-        }
         if (daily.isEmpty() && body.isEmpty()) {
             item {
                 EmptyState(
@@ -425,14 +539,6 @@ fun HealthScreen(vm: MainViewModel, onAskCoach: () -> Unit, onOpenSettings: () -
                     ready.parts.forEach { Text("${it.label}: ${it.detail}", color = Muted, fontSize = 11.sp) }
                     Text(stringResource(R.string.health_estimate_note), color = Muted, fontSize = 10.sp)
                     Text(stringResource(R.string.en_readiness_disclaimer), color = Muted, fontSize = 10.sp)
-                }
-            }
-
-            // ---- Trend insight ----
-            if (insight != null) item {
-                AppCard(stringResource(R.string.health_trend_insight), Blue) {
-                    Text(insight, style = MaterialTheme.typography.bodyMedium)
-                    Text(stringResource(R.string.health_trend_note), color = Muted, fontSize = 11.sp)
                 }
             }
 
@@ -584,24 +690,6 @@ fun HealthScreen(vm: MainViewModel, onAskCoach: () -> Unit, onOpenSettings: () -
                 }
             }
 
-            // ---- Heart rate ----
-            item {
-                AppCard(stringResource(R.string.health_lowest_hr), Pink) {
-                    val hrChart = if (range >= 30) weeklyBuckets(ctx, days, lowHr) else Triple(lowHr, readout, axis)
-                    if (range >= 30) Text(stringResource(R.string.health_hr_weekly_avg).trim(), color = Muted, fontSize = 11.sp)
-                    LineChart(
-                        hrChart.first, hrChart.second, hrChart.third, Pink,
-                        format = { ctx.getString(R.string.health_bpm_value, it.roundToInt()) },
-                        zeroBased = false, height = 110.dp, contentDescription = stringResource(R.string.a11y_chart_hr)
-                    )
-                    val logged = hrChart.first.filterNotNull()
-                    if (logged.isNotEmpty()) Text(
-                        stringResource(R.string.health_avg_bpm_note, logged.average().roundToInt()),
-                        color = Muted, fontSize = 12.sp
-                    )
-                }
-            }
-
             // ---- Body ----
             item {
                 val zone = ZoneId.systemDefault()
@@ -723,15 +811,68 @@ fun HealthScreen(vm: MainViewModel, onAskCoach: () -> Unit, onOpenSettings: () -
                 }
             }
         }
-        // ---- Body measurements (always visible, also for the first entry) ----
+        // ---- Optional progress photos (local only) ----
+        item { ProgressPhotosCard(vm) }
+        // ---- One tap reveals the secondary health cards (vitals, balance, heart rate, measurements, calculator) ----
         item {
-            MeasurementsCard(
-                measurements, days, readout, axis, range,
-                onAdd = { showMeasurement = true },
-                onDelete = { vm.deleteMeasurement(it) }
-            )
+            val label = stringResource(if (showMore) R.string.dash_more_hide else R.string.health_section_more)
+            AppCard(label, Muted, onClick = { showMore = !showMore }) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(label, fontSize = 13.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+                    Icon(if (showMore) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, null, tint = Muted, modifier = Modifier.size(20.dp))
+                }
+            }
         }
-        item { TargetCalculatorCard(vm) }
+        if (showMore) {
+            // ---- Recovery vitals from Health Connect: HRV, SpO2, breathing rate, resting heart rate ----
+            item { VitalsCard(vm, daily) }
+            // ---- Today: eaten vs. burned ----
+            item {
+                AppCard(stringResource(R.string.en_balance_title), Orange) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+                        Stat(stringResource(R.string.en_eaten), stringResource(R.string.health_kcal_value, eatenToday))
+                        Stat(stringResource(R.string.en_burned), stringResource(R.string.health_kcal_value, burnedToday))
+                        Stat(
+                            stringResource(R.string.en_diff),
+                            if (burnedToday > 0 || eatenToday > 0) "%+,d kcal".format(eatenToday - burnedToday) else "\u2014"
+                        )
+                    }
+                    Text(stringResource(R.string.en_balance_note), color = Muted, fontSize = 11.sp)
+                }
+            }
+            if (insight != null) item {
+                AppCard(stringResource(R.string.health_trend_insight), Blue) {
+                    Text(insight, style = MaterialTheme.typography.bodyMedium)
+                    Text(stringResource(R.string.health_trend_note), color = Muted, fontSize = 11.sp)
+                }
+            }
+            // ---- Heart rate ----
+            item {
+                AppCard(stringResource(R.string.health_lowest_hr), Pink) {
+                    val hrChart = if (range >= 30) weeklyBuckets(ctx, days, lowHr) else Triple(lowHr, readout, axis)
+                    if (range >= 30) Text(stringResource(R.string.health_hr_weekly_avg).trim(), color = Muted, fontSize = 11.sp)
+                    LineChart(
+                        hrChart.first, hrChart.second, hrChart.third, Pink,
+                        format = { ctx.getString(R.string.health_bpm_value, it.roundToInt()) },
+                        zeroBased = false, height = 110.dp, contentDescription = stringResource(R.string.a11y_chart_hr)
+                    )
+                    val logged = hrChart.first.filterNotNull()
+                    if (logged.isNotEmpty()) Text(
+                        stringResource(R.string.health_avg_bpm_note, logged.average().roundToInt()),
+                        color = Muted, fontSize = 12.sp
+                    )
+                }
+            }
+            // ---- Body measurements ----
+            item {
+                MeasurementsCard(
+                    measurements, days, readout, axis, range,
+                    onAdd = { showMeasurement = true },
+                    onDelete = { vm.deleteMeasurement(it) }
+                )
+            }
+            item { TargetCalculatorCard(vm) }
+        }
     }
 
     if (showWeight) WeightDialog(onDismiss = { showWeight = false }) { kg, fat, muscle -> vm.addWeight(kg, fat, muscle) }

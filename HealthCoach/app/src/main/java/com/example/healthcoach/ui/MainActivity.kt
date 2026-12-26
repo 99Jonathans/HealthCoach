@@ -1,5 +1,7 @@
 package com.example.healthcoach.ui
 
+import android.app.KeyguardManager
+import android.content.Context
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -7,8 +9,10 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.annotation.StringRes
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
@@ -25,8 +29,9 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FitnessCenter
 import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.Restaurant
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -46,7 +51,6 @@ import androidx.compose.ui.unit.sp
 import com.example.healthcoach.MainViewModel
 import com.example.healthcoach.R
 import com.example.healthcoach.cancelHistoryImport
-import com.example.healthcoach.askCoach
 import com.example.healthcoach.closePlan
 import com.example.healthcoach.openPlan
 import com.example.healthcoach.setCoachContext
@@ -143,13 +147,15 @@ class MainActivity : ComponentActivity() {
                 runCatching { intent.getStringExtra("action") }.getOrNull()?.takeIf { it.isNotBlank() }?.let {
                     if (it == "plan") vm.openPlan() else vm.requestAction(it)
                 }
-                if (intent.hasExtra("tab")) {
+                val persona = runCatching { intent.getStringExtra("persona") }.getOrNull()?.takeIf { it in TAB_PERSONAS }
+                if (persona != null) {
+                    // Open the tab of that persona and its chat (general chat lives in the Coach tab).
+                    vm.requestChat(persona)
+                } else if (intent.hasExtra("tab")) {
                     val tab = runCatching { intent.getIntExtra("tab", 0) }.getOrDefault(0)
                         .coerceIn(0, TABS.lastIndex)
                     vm.requestTab(tab)
                 }
-                runCatching { intent.getStringExtra("persona") }.getOrNull()
-                    ?.takeIf { it in TAB_PERSONAS }?.let { vm.setCoachContext(it) }
             }
         }
         // Only widget/notification extras are consumed here.
@@ -187,38 +193,75 @@ private val TABS = listOf(
 private const val TAB_COACH = 4
 private val TAB_PERSONAS = listOf("general", "nutrition", "training", "health")
 
+/** The hosting Activity behind a (possibly wrapped) Compose context. */
+private tailrec fun Context.findActivity(): android.app.Activity? = when (this) {
+    is android.app.Activity -> this
+    is android.content.ContextWrapper -> baseContext.findActivity()
+    else -> null
+}
+
+/** Tab of a persona chat: dietitian = Nutrition, trainer = Training, sleep coach = Health, general = Coach. */
+private fun tabForPersona(context: String): Int = when (context) {
+    "nutrition" -> 1
+    "training" -> 2
+    "health" -> 3
+    else -> TAB_COACH
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun Root(vm: MainViewModel) {
     var tab by rememberSaveable { mutableStateOf(0) }
+    /** True while the persona chat of Nutrition/Training/Health is open as an overlay inside its tab. */
+    var tabChat by rememberSaveable { mutableStateOf(false) }
     var showSettings by rememberSaveable { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
     val haptic = LocalHapticFeedback.current
     val ctx = LocalContext.current
     // While the keyboard is open the bottom bar hides and its space goes to the chat history and input.
     val imeVisible = WindowInsets.isImeVisible
-    val persona by vm.coachContext.collectAsStateWithLifecycle()
     val onboarded by vm.onboarded.collectAsStateWithLifecycle()
     val pendingTab by vm.pendingTab.collectAsStateWithLifecycle()
+    val pendingChat by vm.pendingChat.collectAsStateWithLifecycle()
     val planOpen by vm.planOpen.collectAsStateWithLifecycle()
     val pendingItems by vm.pendingItems.collectAsStateWithLifecycle()
     val pendingActions by vm.pendingActions.collectAsStateWithLifecycle()
     val importBusy by vm.importBusy.collectAsStateWithLifecycle()
     val importReview by vm.importReview.collectAsStateWithLifecycle()
-    LaunchedEffect(pendingTab) { pendingTab?.let { tab = it.coerceIn(0, TABS.lastIndex); showSettings = false; vm.consumeTab() } }
+    val lockOn by vm.appLock.collectAsStateWithLifecycle()
+
+    LaunchedEffect(pendingTab) {
+        pendingTab?.let { tab = it.coerceIn(0, TABS.lastIndex); tabChat = false; showSettings = false; vm.consumeTab() }
+    }
+    LaunchedEffect(pendingChat) {
+        pendingChat?.let { c ->
+            tab = tabForPersona(c)
+            tabChat = c != "general"
+            showSettings = false
+            vm.setCoachContext(c)
+            vm.consumeChat()
+        }
+    }
     // After a wipe or a replayed intro, finish on the Today tab, not on the old Settings screen.
-    LaunchedEffect(onboarded) { if (!onboarded) { showSettings = false; tab = 0 } }
-    // Every tab has its own AI persona: Today = general coach, Nutrition = dietitian, Training = trainer, Health = sleep coach.
-    LaunchedEffect(tab, showSettings) { if (!showSettings && tab != TAB_COACH) TAB_PERSONAS.getOrNull(tab)?.let { vm.setCoachContext(it) } }
-    val personaIcon = when (persona) {
-        "nutrition" -> Icons.Filled.Restaurant
-        "training" -> Icons.Filled.FitnessCenter
-        "health" -> Icons.Filled.Bedtime
-        else -> Icons.Filled.AutoAwesome
+    LaunchedEffect(onboarded) { if (!onboarded) { showSettings = false; tabChat = false; tab = 0 } }
+    // Every tab has exactly one AI persona: Today = general coach inline, Nutrition = dietitian,
+    // Training = trainer, Health = sleep coach, Coach = general chat only.
+    LaunchedEffect(tab, showSettings) {
+        if (!showSettings) {
+            val c = when (tab) { 1 -> "nutrition"; 2 -> "training"; 3 -> "health"; else -> "general" }
+            if (vm.coachContext.value != c || vm.activeThread.value == 0L) vm.setCoachContext(c)
+        }
     }
 
     // App-wide snackbar: sync results, import results, errors ... (works on every tab)
     LaunchedEffect(Unit) { vm.messages.collectLatest { snackbar.showSnackbar(it) } }
+    // Immediate undo at the point of change: snackbars from AI actions, confirmed food and imports offer Undo.
+    LaunchedEffect(Unit) {
+        vm.undoBars.collectLatest { bar ->
+            val res = snackbar.showSnackbar(bar.message, actionLabel = bar.actionLabel, duration = SnackbarDuration.Long)
+            if (res == SnackbarResult.ActionPerformed) bar.onAction()
+        }
+    }
     // Rest-done feedback also works when the user switched to another tab while the timer was running.
     LaunchedEffect(Unit) {
         RestTimer.done.collect {
@@ -226,11 +269,61 @@ fun Root(vm: MainViewModel) {
             vm.say(ctx.getString(R.string.train_rest_done))
         }
     }
-    BackHandler(enabled = showSettings || tab != 0) { if (showSettings) showSettings = false else tab = 0 }
+
+    // ---- optional app lock: device PIN, pattern, password or fingerprint (off by default) ----
+    val keyguard = remember { ctx.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager }
+    val canLock = remember { runCatching { keyguard?.isDeviceSecure == true }.getOrDefault(false) }
+    // Saved across rotation: an unlocked app must not ask for the PIN again after a configuration change.
+    var unlocked by rememberSaveable(lockOn, canLock) { mutableStateOf(!lockOn || !canLock) }
+    var unlocking by remember { mutableStateOf(false) }
+    val unlockLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        unlocking = false
+        if (r.resultCode == android.app.Activity.RESULT_OK) unlocked = true
+    }
+    fun askUnlock() {
+        if (unlocked || unlocking) return
+        val intent = runCatching {
+            keyguard?.createConfirmDeviceCredentialIntent(
+                ctx.getString(R.string.app_lock_unlock_title), ctx.getString(R.string.app_lock_unlock_text)
+            )
+        }.getOrNull()
+        if (intent == null) {
+            vm.say(ctx.getString(R.string.app_lock_failed))
+            // Without a usable device credential the user must not be locked out of their own data.
+            unlocked = true
+            return
+        }
+        unlocking = true
+        runCatching { unlockLauncher.launch(intent) }.onFailure {
+            unlocking = false
+            vm.say(ctx.getString(R.string.app_lock_failed))
+        }
+    }
+    LaunchedEffect(lockOn, canLock) {
+        if (lockOn && canLock && !unlocked) askUnlock()
+    }
+    val hostActivity = remember(ctx) { ctx.findActivity() }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
+        // A rotation recreates the activity; only a real trip to the background locks the app again.
+        if (lockOn && hostActivity?.isChangingConfigurations != true) { unlocked = false; unlocking = false }
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_START) { if (lockOn && canLock && !unlocked) askUnlock() }
 
     if (!onboarded) {
         Box(Modifier.fillMaxSize().background(AppGradient)) { OnboardingScreen(vm) }
         return
+    }
+    if (lockOn && canLock && !unlocked) {
+        AppLockScreen(onUnlock = { askUnlock() })
+        return
+    }
+
+    BackHandler(enabled = showSettings || tabChat || tab != 0) {
+        when {
+            showSettings -> showSettings = false
+            tabChat -> tabChat = false
+            else -> tab = 0
+        }
     }
 
     // Full-screen weekly meal plan & shopping list (opened from Today, Nutrition or the app shortcut).
@@ -244,9 +337,6 @@ fun Root(vm: MainViewModel) {
         }
         return
     }
-
-    /** "Ask Coach" buttons: open the Coach tab with the matching persona. */
-    fun askCoach(context: String) { vm.setCoachContext(context); showSettings = false; tab = TAB_COACH }
 
     Box(Modifier.fillMaxSize().background(AppGradient)) {
     Scaffold(
@@ -263,10 +353,10 @@ fun Root(vm: MainViewModel) {
                                 modifier = Modifier.testTag("tab_$i"),
                                 selected = !showSettings && tab == i,
                                 onClick = {
-                                    if (showSettings || tab != i) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    tab = i; showSettings = false
+                                    if (showSettings || tab != i || tabChat) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    tab = i; tabChat = false; showSettings = false
                                 },
-                                icon = { Icon(if (i == TAB_COACH && tab == TAB_COACH && !showSettings) personaIcon else t.icon, stringResource(t.labelRes)) },
+                                icon = { Icon(t.icon, stringResource(t.labelRes)) },
                                 label = { Text(stringResource(t.labelRes), fontSize = 11.sp, maxLines = 1, fontWeight = if (!showSettings && tab == i) FontWeight.SemiBold else FontWeight.Normal) },
                                 colors = NavigationBarItemDefaults.colors(
                                     selectedIconColor = Green, selectedTextColor = Green, indicatorColor = Green.copy(alpha = 0.14f),
@@ -280,8 +370,13 @@ fun Root(vm: MainViewModel) {
         }
     ) { pad ->
         Box(Modifier.fillMaxSize().padding(pad).consumeWindowInsets(pad)) {
+            val pageState = when {
+                showSettings -> -1
+                tabChat && tab in 1..3 -> 10 + tab
+                else -> tab
+            }
             AnimatedContent(
-                targetState = if (showSettings) -1 else tab,
+                targetState = pageState,
                 transitionSpec = {
                     val dir = if (targetState > initialState) 1 else -1
                     (fadeIn(tween(220)) + slideInHorizontally(tween(260)) { dir * it / 8 }) togetherWith
@@ -297,11 +392,14 @@ fun Root(vm: MainViewModel) {
                         }
                         Box(Modifier.weight(1f)) { SettingsScreen(vm) }
                     }
-                    0 -> DashboardScreen(vm, onNavigate = { tab = it }, onOpenSettings = { showSettings = true })
-                    1 -> NutritionScreen(vm, snackbar, onAskCoach = { askCoach("nutrition") })
-                    2 -> TrainingScreen(vm, snackbar, onAskCoach = { askCoach("training") })
-                    3 -> HealthScreen(vm, onAskCoach = { askCoach("health") }, onOpenSettings = { showSettings = true })
-                    else -> ChatScreen(vm)
+                    0 -> DashboardScreen(vm, onNavigate = { tab = it; tabChat = false }, onOpenSettings = { showSettings = true })
+                    1 -> NutritionScreen(vm, snackbar, onAskCoach = { tabChat = true })
+                    2 -> TrainingScreen(vm, snackbar, onAskCoach = { tabChat = true })
+                    3 -> HealthScreen(vm, onAskCoach = { tabChat = true }, onOpenSettings = { showSettings = true })
+                    11 -> ChatScreen(vm, fixedContext = "nutrition", onClose = { tabChat = false })
+                    12 -> ChatScreen(vm, fixedContext = "training", onClose = { tabChat = false })
+                    13 -> ChatScreen(vm, fixedContext = "health", onClose = { tabChat = false })
+                    else -> ChatScreen(vm, fixedContext = "general")
                 }
             }
         }
