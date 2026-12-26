@@ -1,5 +1,62 @@
 # Changelog
 
+## Unreleased — review pass: clearer AI chat, exact day context, bug fixes from the rework review
+
+### AI chat: exact day context, no invented numbers
+- **Viewed day vs. real today:** `buildSystemPrompt` computes a separate `VIEWED DAY` line when the Nutrition tab shows a past day (food, macros, fiber/sugar/sodium, water, remaining vs. targets) next to `TODAY SO FAR`; `FOCUS DAY` and `DATE OVERRIDE` tell the model which day the chat is about and forbid mixing the two days. A viewed day older than the loaded 30-day range is read completely (food + water) instead of showing 0. `askCoachIdea` names that day in its request.
+- **Same targets as the UI:** the prompt now uses `tokens.readTargets()` with the same `forTrainingDay` protein bonus (+20 g) as dashboard, Nutrition tab, inline coach, chat balance card and widget. Only targets that are set appear in `REMAINING` (never negative macros); without a calorie target the prompt says "no daily targets set (never invent ...)".
+- **No invented remaining values:** new "Numbers rule" in the prompt (use only numbers from the day lines/data, quote computed remaining values, never guess a target); planned entries are explicitly excluded in the day lines, the FOOD LOG header and `<read> what=food` results.
+- **Chat balance card:** shows the viewed day (today or selected past day) with its water and training-day targets, labelled with that day; collapsed to one slim line (tap expands).
+
+### Chat layout: less clutter when not typing
+- **Slim header:** one bar with back (in-tab chats), chat title picker (old chats + search), persona subtitle, new chat, options and menu. Removed the duplicated history icon and the unreachable persona chip row. Answer style (Short/Normal/Detailed) and mode (Chat/Co-pilot) open with one tap on the options icon; all functions stay reachable.
+
+### Fixes from the review of the rework
+- **App lock:** replace-restore keeps `app_lock` (moved to device Long keys); unlock state survives rotation (`rememberSaveable`, `isChangingConfigurations`) instead of asking for the PIN again after every rotation.
+- **Restore/wipe reload:** `reloadFromTokens` refreshes `dietProfile` and `appLock` too.
+- **Diet filters:** short terms no longer match inside other words (`Ei` hides "Rührei", "Eier" but not "Reis"/"Eisbergsalat"); plant milk/butter (Kokosmilch, Hafermilch, Erdnussbutter) is not dairy; "Hühnchen"/"Hähnchen" count as meat; eggs use real word aliases.
+- **Muscle balance:** "Butterfly" counts for chest, "Reverse Butterfly" for shoulders.
+- **History import undo + AI workout undo:** replaced/deleted workout snapshots keep their structured `workout_set` rows and restore them exactly.
+- **Backup preview:** plain JSON backups no longer promise progress photos (only archives with `photoFiles` count them).
+
+### Tests & build
+- New `CoachPromptContextTest` (5: viewed day vs. today with training bonus + planned excluded, no targets, viewed day older than range, `<read>` planned note, undo of deleted workout restores sets), extended `DietSuggestionsTest`, `MuscleBalanceTest`, `BackupTest`, `HistoryImportTest`, `MainViewModelReworkTest`.
+- **626 unit tests per variant (Debug + Release), 92 classes, 0 failures/errors/skipped**; `:app:testDebugUnitTest`, `:app:testReleaseUnitTest` and `:app:assembleDebug` green (`app-debug.apk`, ~114 MB); `git diff --check` clean.
+- **Not verified in the VM (no emulator/device):** slim chat header/options menu/collapsed balance card in Compose, app-lock rotation/background flow, real AI replies with the new day context.
+
+## Unreleased — rework: daily nutrition chat, per-tab AI chats, full AI control, simpler screens
+
+### Chats in their tabs
+- **Coach tab = general chat only.** The Coach tab now always shows the general assistant; the dietitian, trainer and sleep-coach chats moved into their tabs: Nutrition, Training and Health each have a chat button / "Ask ..." action that opens the persona chat as an overlay inside the tab (back closes it). Persona shortcuts (`persona` intent extra) open the matching tab with its chat.
+- **Fresh nutrition chat every day.** The dietitian chat starts a new thread each day (title "Nutrition · 26.12.2026" / "Ernährung · 26.12.2026", token `thread_nutrition_day`); older daily chats stay in the history (thread-list icon in the chat header). A manual "New chat" in Nutrition also becomes today's chat. General, trainer and sleep chats keep their single active thread.
+- **Several photos and files in one message.** The chat input attaches up to 10 photos and 10 files (PDF, DOCX, TXT, images) at once; one message carries all names, bubbles show every image, and the AI receives all image parts and extracted document texts in one request. `Chat.imagePath` stores all paths newline-separated (`splitImagePaths`/`joinImagePaths`); chat cleanup and backups handle multi-path messages.
+- **Search inside chats.** The history/search finds matches in thread titles and message content (SQL `LIKE` with escaped `%`/`_`, snippet around the hit) and shows the matching thread with a preview.
+
+### AI with full app control
+- **New `<app_settings>` tag:** theme, coach mode, answer style (with context), autopilot (0–2) and web lookup can be changed by the AI, with undo and an immediate UI refresh (`refreshAiState`).
+- **Extended `<profile>` tag:** diet type, allergies, dislikes, sex, birth year, height, activity level and energy goal are writable by the AI (validated, clamped, undoable) in addition to the free-text profile and goals.
+- **Still blocked for the AI:** AI key/base URL/model, backup restore/delete and wipe, app lock (documented in the prompt).
+- **Structured diet profile:** Settings → Diet profile (`DietProfileStore`, tokens `diet_type`, `diet_allergies`, `diet_dislikes`): diet type (vegetarian, vegan, pescatarian, low-carb, keto, dairy-free, gluten-free, halal, kosher), allergies and dislikes as chips. The prompt gets a strict `DIET PROFILE` block; food suggestions, evening/habit ideas, reminders, widget usual foods and nutrition estimation filter out allergy/dislike conflicts.
+- **Immediate undo:** after an AI change, confirmed pending food items, confirmed pending AI actions and history imports a snackbar offers Undo right away (`UndoBar`, `vm.undoBars`), next to the existing AI action history undo.
+
+### Simpler screens (nothing removed)
+- **Today:** essentials first (header, warnings, hero, snack, inline coach, proactive, adaptive target, today's workout, last sleep, quick stats); weekly focus, minimum day, briefing, reports, plan, review and recap sit behind one "More for today" toggle.
+- **Training:** header, coach, search/filter and the workout list stay visible; "Tools" (safety, routines, rest timer) and "Stats" (this week, all-time, exercises, records, new muscle balance) are collapsible groups.
+- **Nutrition:** "Plan & suggestions" (meal plan button, fit card) is one collapsible group.
+- **Health:** progress photos and the extra health data are grouped behind a toggle; body and weight stay visible.
+- **Settings:** search field and five accordion groups (Daily, AI, Data, App & device, About); Daily starts open, searches show matching cards across all groups.
+
+### New features
+- **Progress photos (Room v17):** `ProgressPhoto` table (`progress_photo`, `MIGRATION_16_17`), add/delete in Health with date, note and downscaled JPEG in app-private storage; included only in encrypted `.hcb` backups (plain JSON leaves photos out), removed by "Delete all data".
+- **Muscle balance:** Training stats show weekly hard sets per muscle group, untrained groups, high-volume groups and a suggested focus (`MuscleBalance`, `MuscleBalanceCard`). Fixed keyword matching so "Trizepsdrücken" no longer counts as back ("Rücken").
+- **App lock:** optional device-credential lock (PIN/pattern/password/biometric prompt via `KeyguardManager.createConfirmDeviceCredentialIntent`), off by default, device-local token `app_lock` (not in backups), re-locks when the app goes to background; falls back to unlocked when the device has no secure lock.
+- **Import review per file:** the import sheet lists the chosen files with entry counts and a checkbox to exclude single files (overlaps of excluded files disappear too); one undo reverses the whole batch (`HistoryImport.undo`).
+
+### Tests & build
+- New `MainViewModelReworkTest` (6: daily nutrition thread split + history, attachment helpers + multi-path cleanup, immediate undo after an AI water change, chat content search + wildcard escaping, diet profile/app lock persistence + AI settings refresh, two files in one message reach the model), plus extended `HistoryImportTest` (undo data, per-file exclusion), `CoachAccessTest` (`<app_settings>`, extended profile, diet prompt/estimation), new `DietSuggestionsTest`, `MuscleBalanceTest`, `ProgressPhotosTest`, `BackupTest` (+2), `MigrationSchemaTest`/`MigrationTest`/`MigrationV1Test` (v16→v17), `MainViewModelImportTest`.
+- **618 unit tests per variant (Debug + Release), 91 classes, 0 failures/skipped**; `:app:testDebugUnitTest`, `:app:testReleaseUnitTest` and `:app:assembleDebug` green (`app-debug.apk`, ~114 MB).
+- **Not verified in the VM (no emulator/device):** Compose UI (tab chat overlays, collapsible groups, Settings search/accordion, multi picker, progress photos), device-credential lock prompt, Keyguard flow, real AI replies/vision, backup/restore of photos, widget and notifications.
+
 ## Unreleased — history import with AI fallback & overlap choices, review cleanup
 
 ### New: import history from CSV and other files

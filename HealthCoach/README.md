@@ -1,6 +1,6 @@
 # Health Coach (Android)
 
-Kotlin + Jetpack Compose + Room (v16) + WorkManager + AlarmManager + Health Connect + Glance widget + CameraX/ML Kit + any OpenAI-compatible LLM (default: Gemini).
+Kotlin + Jetpack Compose + Room (v17) + WorkManager + AlarmManager + Health Connect + Glance widget + CameraX/ML Kit + any OpenAI-compatible LLM (default: Gemini).
 
 Version 1.5 (versionCode 6) plus the hardening & upgrade pass described below.
 
@@ -26,7 +26,7 @@ The app follows the system language; Android 13+ users can change it per app via
 (system screen). AI prompts stay in English; AI-generated replies follow the app language.
 
 ## Tabs
-Today | Nutrition | Training | Health | Coach (General, Dietitian, Trainer, Sleep Coach)
+Today | Nutrition | Training | Health | Coach. Each persona chat lives in its tab: Coach = general assistant only; Nutrition, Training and Health open their own AI chat (dietitian, trainer, sleep coach) as an overlay inside the tab. The nutrition chat starts fresh every day and keeps older daily chats in the history.
 
 ## Features
 - **Today**: calm summary with links to detail tabs, AI briefing (saved to reports), weekly reports and monthly reports with app-calculated fixed facts and AI interpretation only, data-check warning for suspicious rows (weight jumps, duplicate workouts, 0-kcal eaten days), weekly focus card with measurable progress and last week's review, minimum-day checklist, offline "This week" recap (logged days, avg kcal/sleep, training, protein and water goal hits), calorie ring, today's workout, last night's sleep, quick stats. Reports dialog can be filtered by kind (daily/weekly/monthly) and sorted newest/oldest first; each open report can be copied or shared as text, and a local 30/90-day doctor/dietitian summary can be previewed, saved as `.txt` or shared.
@@ -79,6 +79,23 @@ Today | Nutrition | Training | Health | Coach (General, Dietitian, Trainer, Slee
   - [ ] **Extended AI actions:** in Co-pilot mode ask for an extended action (for example "Delete my water entry from yesterday" or "Rename my saved recipe ..."). Check that deletes show a confirmation card first, and that the change appears on the right tab or in Settings after you confirm.
   - [ ] **Undo:** after an AI change open Settings -> "AI action history" -> "Undo last" (or type "undo" in chat). Check that the newest AI change is reversed and the affected card refreshes at once, for example profile, focus, flags, saved recipes or shortcuts.
 - **Tests:** 557 unit tests per variant (Debug + Release), 82 classes, 0 failures/skipped; new `CoachAccessTest` (10, including context/read budgets and single context append). On-device checks for the new button and real AI read-round/context behaviour remain open.
+
+## Rework pass: tab chats, daily nutrition chat, full AI control, simpler screens (after 1.5)
+- **Chats in their tabs:** the Coach tab shows only the general chat; Nutrition, Training and Health have a chat button that opens the persona chat inside the tab (back closes it). The nutrition chat starts a new thread each day ("Nutrition · 26.12.2026") while older chats stay reachable through the thread history; other personas keep one active thread. Chat search covers thread titles and message text with a snippet around the hit.
+- **Several attachments per message:** up to 10 photos and 10 files (PDF, DOCX, TXT, images) in one message; every image shows in the bubble and the AI gets all images plus the extracted document texts in one request. Chat cleanup and backups understand multi-path messages.
+- **AI controls the whole app:** new `<app_settings>` tag (theme, coach mode, answer style, autopilot, web lookup) and extended `<profile>` (diet type, allergies, dislikes, sex, birth year, height, activity level, energy goal), all validated, undoable and refreshed in the UI at once. Still blocked: AI key/base URL/model, backup restore/delete/wipe, app lock.
+- **Structured diet profile:** Settings → Diet profile with diet type, allergy and dislike chips. The prompt gets a strict `DIET PROFILE` block; food suggestions, habit ideas, reminders, widget usual foods and estimates filter conflicts.
+- **Immediate undo:** AI changes, confirmed food items, confirmed AI actions and history imports show a snackbar with Undo right away.
+- **Simpler screens:** Today hides focus, minimum day, briefing, reports, plan, review and recap behind "More for today"; Training groups tools and stats (incl. the new muscle balance card); Nutrition groups plan and suggestions; Health groups progress photos and extra data; Settings has search and five accordion groups.
+- **New:** progress photos (Room v17, only inside encrypted `.hcb` backups), weekly muscle balance, optional app lock via device PIN/pattern/biometric, per-file deselection and batch undo in the import review.
+- **Tests:** 618 unit tests per variant (Debug + Release), 91 classes, 0 failures/skipped; `:app:assembleDebug` green. Device-only flows (Compose UI, keyguard prompt, pickers, real AI vision, photo backup) are not verified in the VM.
+
+## Review pass: clearer AI chat, exact day context, review fixes (after rework)
+- **Exact day context in the AI chat:** the prompt now gives separate numbers for the real today (`TODAY SO FAR`) and the day viewed in the app (`VIEWED DAY`: food, macros, water, remaining vs. targets) and tells the model which day the chat is about. Viewed days older than the loaded range are read completely. Remaining values use the same targets as the UI, including the +20 g training-day protein bonus, show only targets that are set and never appear when no target is set; a "Numbers rule" forbids invented targets or remaining amounts, and planned entries are explicitly excluded from totals.
+- **Chat balance card:** shows the viewed day (today or selected past day) with its own water and targets; collapsed to one slim line that opens on tap.
+- **Slimmer chat screen:** one compact header bar (back, chat picker with search, persona subtitle, new chat, options, menu). Answer style and Chat/Co-pilot mode open from the options icon; the duplicate history icon and the unused persona chips are gone. Nothing was removed.
+- **Review fixes:** app lock survives replace-restores and screen rotation; restore/wipe reloads diet profile and app lock; diet filters match real food words (no "Ei" in "Reis", plant milk/butter is not dairy, eggs and poultry variants are caught); muscle balance recognizes Butterfly/Reverse Butterfly; undo of replaced or AI-deleted workouts restores structured sets; the backup preview counts progress photos only for archives.
+- **Tests:** 626 unit tests per variant (Debug + Release), 92 classes, 0 failures/skipped; `:app:assembleDebug` green. Device-only flows (Compose UI, app lock, real AI replies) are not verified in the VM.
 
 ## QA polish pass: full app test and bug fixes (after 1.5)
 - **UI and inputs:** the dish builder keeps a stable per-ingredient scaling base when grams are cleared and rebases after manual macro edits; the pending-items dialog validates grams once, disables Confirm on invalid input and resyncs on external changes; inline-coach text commands run locally before AI and voice input follows the app language; the reports dialog ignores stale 30/90-day summaries; health inputs clear stale results when edited; the barcode scanner unbinds asynchronously and labels its manual field; chat thread search clears on picker changes; health pending-workout counts only include manual rows; meal-plan macro labels use the localized string.
