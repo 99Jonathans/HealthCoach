@@ -16,12 +16,12 @@ Release build: `gradle :app:assembleRelease` (unsigned). For a signed release AP
 The AI key can also be entered in the app: Settings -> AI connection (key, base URL, model, "Test connection"). It is stored encrypted on the phone, never written to backups, and blank fields fall back to the build defaults from `local.properties`.
 
 ## Phone updates without Android Studio (GitHub APK)
-`.github/workflows/apk.yml` builds `:app:assembleDebug` on GitHub and puts `HealthCoach.apk` into the rolling prerelease `apk-latest`. The APK is signed with the same debug keystore as the Android Studio build on the PC, so it installs as an update over the existing app and keeps all data, including the encrypted AI key that lives only on the phone.
+The workflow `.github/workflows/apk.yml` at the repository root (GitHub only reads workflows from `.github/workflows/` in the root folder; the Android project sits in the `HealthCoach/` subfolder) builds `:app:assembleDebug` on GitHub and puts `HealthCoach.apk` into the rolling prerelease `apk-latest`. The APK is signed with the same debug keystore as the Android Studio build on the PC, so it installs as an update over the existing app and keeps all data, including the encrypted AI key that lives only on the phone.
 
 One-time setup:
 1. On the PC (PowerShell): `[Convert]::ToBase64String([IO.File]::ReadAllBytes("$env:USERPROFILE\.android\debug.keystore"))` and copy the output.
 2. GitHub repo -> Settings -> Secrets and variables -> Actions -> New repository secret: name `DEBUG_KEYSTORE_BASE64`, value = the copied line. Never commit the keystore.
-3. Push to `main` or `feature/daily-companion-v2` (or start the workflow manually under Actions).
+3. Push app changes to `main` or `feature/daily-companion-v2` (or start the workflow manually under Actions). Docs-only pushes skip the build; the workflow file itself must be on the default branch (`main`) to appear in the Actions workflow list and offer the manual start button.
 
 Install on the phone: tap the download link on the release page (or in the workflow summary), confirm the download, tap the file and confirm the update. Only the first time, allow the browser to install unknown apps. Updates keep data and the AI key as long as the app is not uninstalled.
 
@@ -30,7 +30,7 @@ Signing details: `app/build.gradle.kts` signs `debug` builds with `HC_DEBUG_KEYS
 CLI build (with Gradle 8.9 and JDK 17): `gradle :app:assembleDebug`.
 Unit tests: `gradle :app:test`. Tests use JUnit 4 + Robolectric and run on the JVM.
 Tests include Room schema validation for every migration from v1 to v16 (`MigrationSchemaTest` for v2–v16, `MigrationV1Test` for v1) and EN/DE key parity for all string files (`StringParityTest`). On-device smoke tests (androidTest) are in `app/src/androidTest/`: startup (first-run onboarding and onboarded tabs), the pending-food confirmation card, live workout save with structured sets, and an in-memory Room DAO round-trip. Compile them with `gradle :app:assembleDebugAndroidTest` and run them on a connected device/emulator with `gradle :app:connectedDebugAndroidTest`.
-CI: `.github/workflows/apk.yml` builds a debug APK on GitHub (see "Phone updates without Android Studio"). Unit tests (`gradle :app:test`) run locally; the connected tests need a device or emulator and were not run in the build VM.
+CI: both workflows live at the repository root in `.github/workflows/` and run in `working-directory: HealthCoach`. `apk.yml` builds the debug APK and publishes it in release `apk-latest` (see "Phone updates without Android Studio"); `android.yml` ("Android CI") runs unit tests, a debug and release build, and an API 34 emulator job for `connectedDebugAndroidTest`. Unit tests can also run locally with `gradle :app:test`; the connected tests need a device or emulator and were not run in the build VM.
 
 ## Language
 All app UI text lives in Android string resources. `values/` is English, `values-de/` is German.
