@@ -23,7 +23,9 @@ android {
         applicationId = productAppId
         minSdk = 28
         targetSdk = 35
-        versionCode = 6
+        // CI builds pass HC_VERSION_CODE (1000 + workflow run number), so every published APK has a
+        // higher versionCode than local builds and than earlier CI builds (in-app update check).
+        versionCode = System.getenv("HC_VERSION_CODE")?.trim()?.toIntOrNull() ?: 6
         versionName = "1.5"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "AI_API_KEY", "\"${p("AI_API_KEY")}\"")

@@ -119,6 +119,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val openPhoto = MutableStateFlow(false)
     /** One-off action requests from shortcuts/notifications: "label" opens the label sheet, "water" logs 250 ml. */
     val pendingAction = MutableStateFlow<String?>(null)
+    /** In-app update state: newer APK in the rolling GitHub release (silent start check + Settings card). */
+    val update = MutableStateFlow(UpdateUi())
+    internal var updateLastCheckMs = 0L
 
     // ---- meal plan, shopping list, backup folder, AI item confirmation ----
     val planOpen = MutableStateFlow(false)

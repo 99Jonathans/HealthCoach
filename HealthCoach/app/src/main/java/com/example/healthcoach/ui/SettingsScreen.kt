@@ -308,6 +308,10 @@ fun SettingsScreen(vm: MainViewModel) {
                     "app lock pin biometric passwort sperre sicherheit fingerprint"
                 ) { AppLockCard(vm) },
                 SettingsEntry(
+                    "update", stringResource(R.string.set_update_title),
+                    "update aktualisieren version app neu update"
+                ) { UpdateCard(vm) },
+                SettingsEntry(
                     "diagnostics", stringResource(R.string.set_diag_title),
                     "diagnostics diagnose status sync widget prefs"
                 ) { DiagnosticsCard(vm) }

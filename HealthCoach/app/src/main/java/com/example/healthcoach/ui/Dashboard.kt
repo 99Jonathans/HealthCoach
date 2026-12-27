@@ -120,6 +120,7 @@ fun DashboardScreen(vm: MainViewModel, onNavigate: (Int) -> Unit, onOpenSettings
     val dataIssues by vm.dataIssues.collectAsStateWithLifecycle()
     val lastBackup by vm.lastBackupMs.collectAsStateWithLifecycle()
     val diet by vm.dietProfile.collectAsStateWithLifecycle()
+    val updateUi by vm.update.collectAsStateWithLifecycle()
     // Secondary Today cards stay one tap away so the daily overview stays short.
     var showMore by remember { mutableStateOf(false) }
     var showReports by remember { mutableStateOf(false) }
@@ -255,6 +256,9 @@ fun DashboardScreen(vm: MainViewModel, onNavigate: (Int) -> Unit, onOpenSettings
                     }
                 }
             }
+
+            // In-app update: the silent start check sets the banner; one tap downloads and opens the installer.
+            if (updateUi.info != null) item { UpdateBanner(vm) }
 
             // Stale-backup hint: reminds the user when the last backup is too old or missing altogether.
             if (hasAnyData && (backupDays == null || backupDays >= 7)) item {

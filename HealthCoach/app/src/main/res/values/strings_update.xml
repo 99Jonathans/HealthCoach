@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="set_update_title">APP UPDATE</string>
+    <string name="set_update_current">Installed: version %1$s (build %2$d)</string>
+    <string name="set_update_note">Updates come from GitHub and are installed over this app. Your data and the AI key stay.</string>
+    <string name="set_update_check">Check for updates</string>
+    <string name="set_update_checking">Checking for updates…</string>
+    <string name="set_update_up_to_date">You have the latest version.</string>
+    <string name="set_update_available">New version available: %1$s (build %2$d)</string>
+    <string name="set_update_now">Update now</string>
+    <string name="set_update_downloading">Downloading… %1$d %%</string>
+    <string name="set_update_install">Install update</string>
+    <string name="set_update_allow_install">Allow installs from this app, then tap \"Install update\".</string>
+    <string name="set_update_check_failed">Could not check for updates. Check your internet connection.</string>
+    <string name="set_update_download_failed">Download failed. Check your connection and try again.</string>
+    <string name="set_update_install_failed">Could not open the installer.</string>
+    <string name="dash_update_title">Update available</string>
+    <string name="dash_update_text">Version %1$s (build %2$d) is ready to install.</string>
+    <string name="dash_update_button">Update</string>
+</resources>

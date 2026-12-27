@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.healthcoach.MainViewModel
 import com.example.healthcoach.R
+import com.example.healthcoach.autoCheckUpdate
 import com.example.healthcoach.cancelHistoryImport
 import com.example.healthcoach.closePlan
 import com.example.healthcoach.openPlan
@@ -76,6 +77,7 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
         )
         handleIntent(intent)
+        vm.autoCheckUpdate()
         setContent {
             val mode by vm.themeMode.collectAsStateWithLifecycle()
             val dark = when (mode) {
