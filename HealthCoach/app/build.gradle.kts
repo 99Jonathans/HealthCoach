@@ -39,6 +39,10 @@ android {
     // Release signing: set HC_KEYSTORE, HC_KEYSTORE_PASSWORD, HC_KEY_ALIAS, HC_KEY_PASSWORD
     // (never commit the keystore). Without them a release build stays unsigned.
     val ksPath = System.getenv("HC_KEYSTORE").orEmpty()
+    // Shared debug signing (CI / phone updates): HC_DEBUG_KEYSTORE points to the same debug keystore
+    // that signed the installed app, so a new debug APK installs as an update and keeps data + AI key.
+    // Defaults match Android Studio's debug keystore (alias androiddebugkey, password android).
+    val dbgKsPath = System.getenv("HC_DEBUG_KEYSTORE").orEmpty()
     signingConfigs {
         if (ksPath.isNotBlank()) create("release") {
             storeFile = file(ksPath)
@@ -46,8 +50,17 @@ android {
             keyAlias = System.getenv("HC_KEY_ALIAS")
             keyPassword = System.getenv("HC_KEY_PASSWORD")
         }
+        if (dbgKsPath.isNotBlank()) create("sharedDebug") {
+            storeFile = file(dbgKsPath)
+            storePassword = System.getenv("HC_DEBUG_KEYSTORE_PASSWORD") ?: "android"
+            keyAlias = System.getenv("HC_DEBUG_KEY_ALIAS") ?: "androiddebugkey"
+            keyPassword = System.getenv("HC_DEBUG_KEY_PASSWORD") ?: "android"
+        }
     }
     buildTypes {
+        getByName("debug") {
+            signingConfig = signingConfigs.findByName("sharedDebug") ?: signingConfigs.getByName("debug")
+        }
         getByName("release") {
             isMinifyEnabled = false
             signingConfig = signingConfigs.findByName("release")
