@@ -4,10 +4,18 @@ name: APK fürs Handy
 # Signiert wird mit demselben Debug-Schlüssel wie die Android-Studio-Builds auf dem PC
 # (GitHub-Secret DEBUG_KEYSTORE_BASE64, Base64 der Datei .android/debug.keystore).
 # Dadurch installiert die APK als Update über die bestehende App und Daten + KI-Schlüssel bleiben.
+# Wichtig: GitHub liest Workflows nur unter .github/workflows/ im Repo-Wurzelordner.
+# Das Android-Projekt liegt im Unterordner HealthCoach (siehe working-directory).
 
 on:
   push:
     branches: [main, feature/daily-companion-v2]
+    paths:
+      - "HealthCoach/app/**"
+      - "HealthCoach/*.gradle.kts"
+      - "HealthCoach/gradle.properties"
+      - "HealthCoach/gradle/**"
+      - ".github/workflows/apk.yml"
   workflow_dispatch:
 
 concurrency:
@@ -20,6 +28,9 @@ permissions:
 jobs:
   build-apk:
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: HealthCoach
     steps:
       - uses: actions/checkout@v4
 
@@ -65,7 +76,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          cp app/build/outputs/apk/debug/app-debug.apk HealthCoach.apk
+          cp app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/HealthCoach.apk"
           TAG=apk-latest
           TITLE="Health Coach APK (neueste Version)"
           NOTES="Automatisch gebaut aus Commit ${GITHUB_SHA::7} am $(date -u '+%d.%m.%Y %H:%M UTC')."
@@ -73,7 +84,7 @@ jobs:
             || gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
                  --title "$TITLE" --notes "$NOTES" --prerelease
           gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --title "$TITLE" --notes "$NOTES"
-          gh release upload "$TAG" HealthCoach.apk --repo "$GITHUB_REPOSITORY" --clobber
+          gh release upload "$TAG" "$RUNNER_TEMP/HealthCoach.apk" --repo "$GITHUB_REPOSITORY" --clobber
           {
             echo "### Fertig"
             echo "Download am Handy: https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/HealthCoach.apk"
