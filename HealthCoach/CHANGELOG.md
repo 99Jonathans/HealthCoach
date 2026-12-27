@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased — CI-Fixes: GitHub-APK-Lauf grün
+
+- **SDK-Setup:** `android-actions/setup-android@v3` scheitert auf aktuellen Runnern (entferntes Paket `tools`; betraf auch „Android CI“). Beide Workflows (`.github/workflows/apk.yml`, `.github/workflows/android.yml`) nutzen jetzt das im `ubuntu-latest`-Image vorinstallierte Android-SDK (`ANDROID_HOME`/`ANDROID_SDK_ROOT` in `$GITHUB_ENV`, `sdkmanager --licenses`, `platforms;android-35`, `build-tools;35.0.0`); `gradle/actions/setup-gradle@v6` (Node 24) statt `@v4`.
+- **Keystore-Secret:** Das Laden entfernt Whitespace/CRLF, sucht Base64-Blöcke ≥100 Zeichen (längste zuerst, mit 0–3 Zeichen Versatz) und nimmt den ersten, der sich per `base64 -d` dekodieren lässt und den `keytool -list` (Passwort `android`) lesen kann; sonst klare Fehlermeldung mit Secret-Länge. Damit funktioniert auch ein Secret, in das Prompt/Zeilenumbrüche mitkopiert wurden.
+- **Verifiziert:** Lauf „APK fürs Handy“ für `952e4ea` grün (alle Schritte inkl. Signaturprüfung und Release-Upload); öffentliches Release `apk-latest` mit `HealthCoach.apk` (117.147.145 Bytes) und `version.json` (`{"versionCode":1005,"versionName":"1.5","apkSize":117147145}`); `version.json` und APK ohne Login abrufbar (HTTP 200/206, ZIP-Magic). Android-CI-Build-Job (Unit-Tests, Debug-/Release-Build) grün; Emulator-Job beim Prüfen noch offen.
+
 ## Unreleased — in-app update from GitHub (update button)
 
 ### Update-Knopf in der App
