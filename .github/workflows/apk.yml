@@ -60,23 +60,28 @@ jobs:
         env:
           KEY_B64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
         run: |
-          # Accept the pure Base64, Windows line breaks (CRLF), or a whole pasted PowerShell line:
-          # strip whitespace and keep the longest Base64 block (that is the keystore itself).
-          KEY=$(printf '%s' "$KEY_B64" | tr -d '[:space:]' \
+          # Accept a clean Base64 value, Windows line breaks (CRLF) or a whole pasted terminal/prompt line:
+          # try every long Base64 block (longest first, also after dropping 1-3 leading characters) and
+          # keep the first one that decodes to a keystore that keytool can read.
+          STORE_PASS="${HC_DEBUG_KEYSTORE_PASSWORD:-android}"
+          KEY=""
+          for CAND in $(printf '%s' "$KEY_B64" | tr -d '[:space:]' \
             | grep -oE '[A-Za-z0-9+/=]{100,}' \
-            | awk 'length($0) > best { best = length($0); line = $0 } END { print line }' || true)
+            | awk '{ print length($0) " " $0 }' | sort -rn | cut -d' ' -f2-); do
+            for OFF in 0 1 2 3; do
+              TRY="${CAND:OFF}"
+              if printf '%s' "$TRY" | base64 -d > "$RUNNER_TEMP/debug.keystore" 2>/dev/null \
+                && keytool -list -keystore "$RUNNER_TEMP/debug.keystore" -storepass "$STORE_PASS" >/dev/null 2>&1; then
+                KEY="$TRY"
+                break 2
+              fi
+            done
+          done
           if [ -z "$KEY" ]; then
-            echo "::error::Secret DEBUG_KEYSTORE_BASE64 fehlt oder enthaelt kein Base64 (Settings -> Secrets and variables -> Actions -> New repository secret)."
+            echo "::error::Secret DEBUG_KEYSTORE_BASE64 fehlt oder enthaelt keinen gueltigen Debug-Keystore (Laenge Secret: ${#KEY_B64}). Bitte den Base64-Wert der Datei .android/debug.keystore neu setzen."
             exit 1
           fi
-          if ! printf '%s' "$KEY" | base64 -d > "$RUNNER_TEMP/debug.keystore"; then
-            echo "::error::Base64 in DEBUG_KEYSTORE_BASE64 ist ungueltig (Laenge ${#KEY})."
-            exit 1
-          fi
-          if ! keytool -list -keystore "$RUNNER_TEMP/debug.keystore" -storepass "${HC_DEBUG_KEYSTORE_PASSWORD:-android}" >/dev/null 2>&1; then
-            echo "::error::DEBUG_KEYSTORE_BASE64 enthaelt keinen gueltigen Debug-Keystore (Laenge ${#KEY})."
-            exit 1
-          fi
+          echo "Signaturschluessel geladen (Base64-Laenge ${#KEY})."
 
       - name: Versionsnummer für dieses Update setzen
         # Every published build gets a higher versionCode (local builds stay at 6; in-app update check).
