@@ -11,8 +11,8 @@ Pflege-Regel: Bei jeder Änderung am Code wird diese Datei im selben Arbeitsschr
 | Feld | Wert |
 |---|---|
 | Branch | `feature/daily-companion-v2` |
-| Letzter Code-Commit | `f237510` „Rework AI chats and fix review findings“ (Runde 1t + 1u; Details §1t/§1u; auf `feature/daily-companion-v2`, gepusht), davor `b3d78b4` „Import history files with AI fallback and overlap choices“ (Runde 1r + 1s), `a4f9c97`/`a07927a` (Runde 1p/1q) und `7d62ec3` (Runde 1o) |
-| Working Tree | sauber auf `feature/daily-companion-v2`: Runde 1t + 1u sind als `f237510` committet und gepusht (Doku danach als eigener Commit) |
+| Letzter Code-Commit | `142bb60` „Add GitHub APK build with shared debug signing“ (Runde 1v „Verteilung: APK-Auto-Build per GitHub Actions“; Details §1v; auf `feature/daily-companion-v2`, gepusht), davor `f237510` „Rework AI chats and fix review findings“ (Runde 1t + 1u; Details §1t/§1u), `b3d78b4` „Import history files with AI fallback and overlap choices“ (Runde 1r + 1s), `a4f9c97`/`a07927a` (Runde 1p/1q) und `7d62ec3` (Runde 1o) |
+| Working Tree | sauber auf `feature/daily-companion-v2`: Runde 1v ist als `142bb60` committet und gepusht (Doku danach als eigener Commit); Keystore nur in GitHub-Secret `DEBUG_KEYSTORE_BASE64`, nicht im Repo |
 | Package / Namespace | `com.example.healthcoach` |
 | Application-ID | Default `com.example.healthcoach`; optional per `HC_APP_ID` (Environment oder `local.properties`) überschreibbar, Namespace bleibt `com.example.healthcoach`. Signiertes Release hier mit temporärem Keystore und `HC_APP_ID=com.example.healthcoach.check` verifiziert. |
 | App-Version | `versionName "1.5"`, `versionCode 6` |
@@ -20,7 +20,7 @@ Pflege-Regel: Bei jeder Änderung am Code wird diese Datei im selben Arbeitsschr
 | minSdk / targetSdk / compileSdk | 28 / 35 / 35 |
 | Kotlin / Compose / AGP / KSP / Gradle | Kotlin 2.0.21, Compose-Plugin 2.0.21, Compose BOM 2024.10.01, AGP 8.7.3, KSP 2.0.21-1.0.28, Gradle Wrapper 8.9 |
 | Java | 17 (CompileOptions/JavaVersion.VERSION_17) |
-| Build-Status (letzter verifizierter Lauf) | Runde 1u (26.12.2026): `:app:testDebugUnitTest` und `:app:testReleaseUnitTest` grün, **626 Tests je Variante (Debug + Release), 92 Klassen, 0 Fehler/übersprungen**; `:app:assembleDebug` grün gebaut (`app-debug.apk`, ca. 114 MB); `git diff --check` sauber; `:app:assembleRelease` und Instrumentationstests wurden in 1u nicht ausgeführt (weiter 5 Tests in 4 Klassen, **nicht ausgeführt**: kein Emulator/Gerät in der VM) |
+| Build-Status (letzter verifizierter Lauf) | Runde 1u (26.12.2026): `:app:testDebugUnitTest` und `:app:testReleaseUnitTest` grün, **626 Tests je Variante (Debug + Release), 92 Klassen, 0 Fehler/übersprungen**; `:app:assembleDebug` grün gebaut (`app-debug.apk`, ca. 114 MB); `git diff --check` sauber; `:app:assembleRelease` und Instrumentationstests wurden in 1u nicht ausgeführt (weiter 5 Tests in 4 Klassen, **nicht ausgeführt**: kein Emulator/Gerät in der VM). Runde 1v (27.12.2026): `:app:assembleDebug` mit `HC_DEBUG_KEYSTORE` (PC-Debug-Keystore, Alias `androiddebugkey`) grün, Signatur per `apksigner verify --print-certs` geprüft; ohne die Variable ebenfalls grün; kein Kotlin-Code geändert, Unit-Tests nicht neu gelaufen; GitHub-Workflow-Lauf und Geräte-Update nicht in der VM prüfbar |
 | Test-Framework | JUnit 4.13.2, Robolectric 4.14.1, androidx.test:core 1.6.1, room-testing 2.6.1, coroutines-test 1.9.0; androidTest: androidx.test.ext:junit 1.2.1, runner 1.6.2, rules 1.6.1, espresso-core 3.6.1, Compose ui-test-junit4 (BOM 2024.10.01) + debug ui-test-manifest |
 | Sprache | App-UI Englisch (`values/`) + Deutsch (`values-de/`), folgt Systemsprache; KI-Prompts fest englisch, Antwortsprache = App-Sprache (Sprachcode `de` → Deutsch, sonst Englisch), unabhängig von Nutzernachricht/Historie, Mischsprachen verboten |
 
@@ -284,6 +284,15 @@ Pflege-Regel: Bei jeder Änderung am Code wird diese Datei im selben Arbeitsschr
 
 ---
 
+## 1v) VERTEILUNG — APK-AUTO-BUILD PER GITHUB ACTIONS (umgesetzt, getestet, als `142bb60` committet und gepusht)
+
+1. **Workflow:** neue `.github/workflows/apk.yml` (Trigger: Push auf `main`/`feature/daily-companion-v2` + `workflow_dispatch`; `permissions: contents: write`; Concurrency-Gruppe `apk-fuer-handy`): Checkout, JDK 17 (temurin), `android-actions/setup-android@v3` + `sdkmanager "platforms;android-35" "build-tools;35.0.0"`, `gradle/actions/setup-gradle@v4` mit `gradle-version: "8.9"` (im Repo gibt es keine `gradlew`-Skripte, nur `gradle/wrapper/gradle-wrapper.properties`), Keystore aus Secret `DEBUG_KEYSTORE_BASE64` (Base64 der PC-Datei `%USERPROFILE%\.android\debug.keystore`) nach `$RUNNER_TEMP/debug.keystore` (fehlt das Secret: klare Fehlermeldung, Abbruch), `gradle :app:assembleDebug --console=plain --no-daemon`, `apksigner verify --print-certs`, dann `gh release view/create/edit/upload --clobber` der Datei `HealthCoach.apk` in das rollierende Prerelease `apk-latest` (Tag zeigt auf den Commit des Laufs); Download-URL in der Job-Zusammenfassung. Keystore wird nie committet.
+2. **Gemeinsame Debug-Signatur:** `app/build.gradle.kts` legt bei gesetztem `HC_DEBUG_KEYSTORE` die Signierkonfiguration `sharedDebug` an (Alias `HC_DEBUG_KEY_ALIAS` oder `androiddebugkey`, Passwörter `HC_DEBUG_KEYSTORE_PASSWORD`/`HC_DEBUG_KEY_PASSWORD` oder `android`) und nutzt sie für `debug`; ohne die Variable bleibt der Standard-Debug-Keystore. Damit hat die CI-APK dieselbe Application-ID und denselben Signaturschlüssel wie die per Android Studio installierte App: sie installiert als Update darüber, und die Daten inkl. verschlüsseltem KI-Key (`Tokens`, `ai_key` in `EncryptedSharedPreferences`, absichtlich nicht im Backup) bleiben erhalten.
+3. **Doku:** README-Abschnitt „Phone updates without Android Studio (GitHub APK)“ (Secret-Einrichtung, Download am Handy, Signier-Details); alte CI-Zeile verwies auf eine nicht im Repo vorhandene `.github/workflows/android.yml` und ist korrigiert; `CHANGELOG.md`-Eintrag.
+4. **Prüfung:** `:app:assembleDebug` mit dem PC-Debug-Keystore grün (Alias/Passwort vorab per `keytool -list` geprüft: `androiddebugkey`, Zertifikat SHA-256 `4F:75:00:5E:…:89:D6`), `apksigner verify --print-certs` zeigt denselben Signer; Build ohne `HC_DEBUG_KEYSTORE` ebenfalls grün; `git diff --check` sauber. **Nicht in der VM prüfbar:** der Workflow-Lauf auf GitHub (privates Repo, Lauf nicht aus der VM einsehbar; Secret `DEBUG_KEYSTORE_BASE64` vom Nutzer am 27.12.2026 angelegt) und das Update auf dem Handy (alte App → neue APK ohne Daten-/Key-Verlust).
+
+---
+
 ## 2) DATEIBAUM
 
 ### Projektroot / Gradle / Doku
@@ -293,7 +302,8 @@ Pflege-Regel: Bei jeder Änderung am Code wird diese Datei im selben Arbeitsschr
 - `local.properties.example` — Vorlage der Build-Keys (nur Namen in Abschnitt 4).
 - `README.md` — Nutzer-/Entwicklerdoku (Features 1.2–1.5 + Upgrade-Lauf 1g, Room v15, Real-Device-Checkliste Poco F8 Ultra/HyperOS, bekannte Grenzen); `CHANGELOG.md` — v1.5 + Upgrade-Lauf 1g.
 - `PRIVACY.md` — Datenschutzhinweise (lokale Daten, Health Connect, KI-Provider, Backups).
-- `app/build.gradle.kts` — App-Modul: SDK-Versionen, BuildConfig-Felder aus `local.properties`, Dependencies, Release-Signing aus Env-Variablen.
+- `.github/workflows/apk.yml` — GitHub Actions: Debug-APK bauen, mit dem gemeinsamen Debug-Schlüssel (Secret `DEBUG_KEYSTORE_BASE64`) signieren, ins Prerelease `apk-latest` legen (Details §1v).
+- `app/build.gradle.kts` — App-Modul: SDK-Versionen, BuildConfig-Felder aus `local.properties`, Dependencies, Release-Signing aus Env-Variablen, Debug-Signing aus `HC_DEBUG_KEYSTORE` (optional).
 - `app/proguard-rules.pro` — ProGuard-Regeln (Release).
 - `app/src/main/AndroidManifest.xml` — Permissions, Activity/Alias, Provider, Receiver (inkl. `ProactiveActionReceiver`), Service, Share-Filter, Shortcuts.
 - `app/src/androidTest/java/com/example/healthcoach/` — Instrumentation-Smoke-Tests (`HealthDaoSmokeTest` In-Memory-Room, `MainActivitySmokeTest` Compose-Root); `app/schemas/.../15.json` Room-Schema.

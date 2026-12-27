@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased — phone updates from GitHub (APK workflow, shared debug signing)
+
+### Update-Weg ohne Android Studio
+- **GitHub-APK-Workflow:** neue `.github/workflows/apk.yml` baut bei jedem Push auf `main` und `feature/daily-companion-v2` (und manuell per `workflow_dispatch`) `:app:assembleDebug` mit JDK 17, Android SDK 35 und Gradle 8.9, prüft die Signatur mit `apksigner` und legt `HealthCoach.apk` im rollierenden Prerelease `apk-latest` ab (`gh release upload --clobber`); die Download-URL steht in der Job-Zusammenfassung. Der Keystore kommt aus dem GitHub-Secret `DEBUG_KEYSTORE_BASE64` (Base64 der PC-Datei `.android/debug.keystore`), wird nur in `$RUNNER_TEMP` geschrieben und nie committet; fehlt das Secret, bricht der Job mit klarer Meldung ab.
+- **Gemeinsame Debug-Signatur:** `app/build.gradle.kts` signiert Debug-Builds mit `HC_DEBUG_KEYSTORE` (+ optional `HC_DEBUG_KEY_ALIAS`, `HC_DEBUG_KEYSTORE_PASSWORD`, `HC_DEBUG_KEY_PASSWORD`; Defaults `androiddebugkey` / `android`), wenn gesetzt; sonst bleibt alles beim Standard-Debug-Keystore. So installiert die GitHub-APK als Update über die per Android Studio installierte App und Daten + verschlüsselter KI-Schlüssel bleiben erhalten (kein Uninstall nötig).
+- **Doku:** README-Abschnitt "Phone updates without Android Studio (GitHub APK)"; die alte CI-Zeile verwies auf eine nicht im Repo vorhandene `android.yml` und ist korrigiert.
+- **Prüfung:** `:app:assembleDebug` mit `HC_DEBUG_KEYSTORE` (Keystore-Alias `androiddebugkey`) grün; APK mit `apksigner verify --print-certs` geprüft (Signatur vom gemeinsamen Debug-Schlüssel); Build ohne die Variable unverändert grün. Kein Kotlin-Code geändert, Unit-Tests nicht erneut nötig. Der Workflow-Lauf auf GitHub selbst und das Update auf dem Handy sind in der VM nicht prüfbar.
+
 ## Unreleased — review pass: clearer AI chat, exact day context, bug fixes from the rework review
 
 ### AI chat: exact day context, no invented numbers
