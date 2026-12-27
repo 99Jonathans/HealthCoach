@@ -20,8 +20,19 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - uses: android-actions/setup-android@v3
-      - uses: gradle/actions/setup-gradle@v4
+      # android-actions/setup-android@v3 fails on current runners (tries to install the removed "tools" package).
+      # The ubuntu-latest image ships the Android SDK; only licenses and two packages are needed.
+      - name: Android-SDK vorbereiten
+        run: |
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+          SDKM=$(command -v sdkmanager || true)
+          [ -n "$SDKM" ] || SDKM=$(find "$SDK" -path '*/cmdline-tools/*/bin/sdkmanager' 2>/dev/null | head -1)
+          if [ -z "$SDKM" ]; then echo "::error::sdkmanager nicht gefunden"; exit 1; fi
+          yes | "$SDKM" --licenses > /dev/null || true
+          "$SDKM" "platforms;android-35" "build-tools;35.0.0" > /dev/null
+      - uses: gradle/actions/setup-gradle@v6
         with:
           gradle-version: '8.9'
       - name: Unit tests and debug build
@@ -41,8 +52,19 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - uses: android-actions/setup-android@v3
-      - uses: gradle/actions/setup-gradle@v4
+      # android-actions/setup-android@v3 fails on current runners (tries to install the removed "tools" package).
+      # The ubuntu-latest image ships the Android SDK; only licenses and two packages are needed.
+      - name: Android-SDK vorbereiten
+        run: |
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+          SDKM=$(command -v sdkmanager || true)
+          [ -n "$SDKM" ] || SDKM=$(find "$SDK" -path '*/cmdline-tools/*/bin/sdkmanager' 2>/dev/null | head -1)
+          if [ -z "$SDKM" ]; then echo "::error::sdkmanager nicht gefunden"; exit 1; fi
+          yes | "$SDKM" --licenses > /dev/null || true
+          "$SDKM" "platforms;android-35" "build-tools;35.0.0" > /dev/null
+      - uses: gradle/actions/setup-gradle@v6
         with:
           gradle-version: '8.9'
       - name: Enable KVM for the emulator
