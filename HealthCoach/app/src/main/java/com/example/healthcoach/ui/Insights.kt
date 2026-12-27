@@ -65,6 +65,30 @@ fun sleepConsistency(days: List<Daily>, nights: Int = 14): Int? {
     return (100 - sd * 0.8).roundToInt().coerceIn(0, 100)
 }
 
+class SleepRegularity(
+    val nights: Int, val avgBedMin: Int, val avgWakeMin: Int, val spreadMin: Int, val score: Int?
+)
+
+/** Bedtime as minutes since 18:00, so 23:30 and 00:30 stay close together across midnight. */
+fun bedtimeShiftMin(bedMin: Int): Int = (((bedMin - 1080) % 1440) + 1440) % 1440
+
+/**
+ * Bedtime regularity over [dates] (date of waking, as stored in the sleep-times map): average bedtime and
+ * wake time, spread (standard deviation of bedtime in minutes) and a 0-100 score when at least 4 nights exist.
+ */
+fun sleepRegularity(times: Map<String, Pair<Int, Int>>, dates: List<String>): SleepRegularity? {
+    val rows = dates.mapNotNull { d -> times[d]?.let { d to it } }
+    if (rows.isEmpty()) return null
+    val beds = rows.map { bedtimeShiftMin(it.second.first).toDouble() }
+    val wakes = rows.map { it.second.second.toDouble() }
+    val meanBed = beds.average()
+    val sd = sqrt(beds.sumOf { (it - meanBed) * (it - meanBed) } / beds.size)
+    val avgBed = ((1080 + meanBed.roundToInt()) % 1440 + 1440) % 1440
+    val avgWake = wakes.average().roundToInt().coerceIn(0, 1439)
+    val score = if (rows.size >= 4) (100 - sd * 1.6).roundToInt().coerceIn(0, 100) else null
+    return SleepRegularity(rows.size, avgBed, avgWake, sd.roundToInt(), score)
+}
+
 /** Simple correlation: training minutes per day after 7h+ sleep vs after under 7h (last 30 days). Null when data is thin. */
 fun sleepTrainingInsight(
     ctx: Context, days: List<Daily>, workouts: List<Workout>, windowDays: Int = 30, goodSleepMin: Long = 420
@@ -120,4 +144,37 @@ fun readiness(ctx: Context, days: List<Daily>, workouts: List<Workout>, sleepGoa
         ReadinessPart(ctx.getString(R.string.insight_part_load), loadScore, 15, ctx.getString(R.string.insight_load_detail, load))
     )
     return Readiness(parts.sumOf { it.score * it.weight } / 100, parts)
+}
+
+/**
+ * Readiness score for each logged day (oldest first) using the same weights as [readiness]:
+ * sleep 40 %, sleep debt 20 %, lowest heart rate vs. own baseline 25 %, training load 15 %.
+ * Only days with sleep data are returned. Used for the readiness history chart.
+ */
+fun readinessHistory(ctx: Context, days: List<Daily>, workouts: List<Workout>, sleepGoalMin: Long = 480, maxDays: Int = 90): List<Pair<String, Int>> {
+    val goal = sleepGoalMin.coerceAtLeast(1L)
+    val sorted = days.filter { it.sleepMin > 0 }.sortedByDescending { it.date }
+    if (sorted.isEmpty()) return emptyList()
+    val out = ArrayList<Pair<String, Int>>()
+    for (d in sorted.take(maxDays)) {
+        val sleep = sleepScore(d, goal)
+        val logged = sorted.filter { it.date <= d.date }.take(7)
+        val debt = logged.sumOf { maxOf(0L, goal - it.sleepMin) }
+        val debtScore = (100 - (debt / (logged.size * goal.toDouble())) / 0.25 * 100).roundToInt().coerceIn(0, 100)
+        val base = sorted.filter { it.date < d.date && it.minHr > 0 }.take(14).map { it.minHr.toDouble() }
+        val hrScore = if (d.minHr > 0 && base.size >= 3) {
+            (80 - (d.minHr - base.average()) * 6).roundToInt().coerceIn(20, 100)
+        } else 70
+        val dayDate = runCatching { LocalDate.parse(d.date) }.getOrNull()
+        val load = if (dayDate != null) {
+            workouts.filter { w ->
+                val wd = runCatching { LocalDate.parse(w.date) }.getOrNull()
+                wd != null && !wd.isBefore(dayDate.minusDays(1)) && !wd.isAfter(dayDate)
+            }.sumOf { it.durationMin }
+        } else 0
+        val loadScore = (100 - load * 0.4).roundToInt().coerceIn(30, 100)
+        val score = (sleep * 40 + debtScore * 20 + hrScore * 25 + loadScore * 15) / 100
+        out += d.date to score.coerceIn(0, 100)
+    }
+    return out.reversed()
 }

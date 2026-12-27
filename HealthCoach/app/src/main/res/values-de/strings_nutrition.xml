@@ -223,12 +223,12 @@
     <string name="nut_saved_portions">Gespeicherte Portionen</string>
     <string name="nut_usual_for">Üblich zu %1$s</string>
     <string name="sug_fit_title">WAS PASST NOCH?</string>
-    <string name="sug_fit_sub">Offen: %1$s kcal · %2$d g Protein · %3$d g Ballaststoffe</string>
+    <string name="sug_fit_sub">Offen: %1$s kcal · %2$s g Protein · %3$s g Ballaststoffe</string>
     <string name="sug_snack_title">ABSCHLUSS-SNACK</string>
-    <string name="sug_snack_sub">Aus deiner Vergangenheit · offen: %1$s kcal · %2$d g Protein</string>
+    <string name="sug_snack_sub">Aus deiner Vergangenheit · offen: %1$s kcal · %2$s g Protein</string>
     <string name="sug_ask_ai">Kochidee von der KI</string>
     <string name="sug_add">Vorschlag eintragen</string>
-    <string name="sug_sub">%1$s · %2$s kcal · P %3$d g · K %4$d g · F %5$d g</string>
+    <string name="sug_sub">%1$s · %2$s kcal · P %3$s g · K %4$s g · F %5$s g</string>
     <string name="sug_half">½ Portion</string>
     <string name="sug_one">1 Portion</string>
     <string name="sug_two">2 Portionen</string>
@@ -240,7 +240,7 @@
     <string name="nut_recipe_ai_run">Mit KI auslesen</string>
     <string name="nut_recipe_ai_loading">Rezept wird gelesen…</string>
     <string name="nut_recipe_ai_result">ERGEBNIS PRO PORTION</string>
-    <string name="nut_recipe_ai_macros">%1$s kcal · P %2$d g · K %3$d g · F %4$d g · Ballaststoffe %5$d g · %6$d Portionen</string>
+    <string name="nut_recipe_ai_macros">%1$s kcal · P %2$s g · K %3$s g · F %4$s g · Ballaststoffe %5$s g · %6$d Portionen</string>
     <string name="nut_recipe_ai_error">⚠ %1$s</string>
     <string name="nut_stats_macro_chart">Makros pro Tag (Gramm)</string>
     <string name="nut_stats_balance">NÄHRSTOFFBILANZ</string>

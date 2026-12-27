@@ -48,9 +48,11 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.healthcoach.AppLanguage
 import com.example.healthcoach.MainViewModel
 import com.example.healthcoach.R
 import com.example.healthcoach.autoCheckUpdate
+import com.example.healthcoach.checkUpdateOnResume
 import com.example.healthcoach.cancelHistoryImport
 import com.example.healthcoach.closePlan
 import com.example.healthcoach.openPlan
@@ -67,6 +69,11 @@ class MainActivity : ComponentActivity() {
             vm.refreshToday()
             dayHandler.postDelayed(this, 60_000L)
         }
+    }
+
+    override fun attachBaseContext(newBase: Context) {
+        // Applies the in-app language choice (Tokens 'app_lang') on every Android version.
+        super.attachBaseContext(runCatching { AppLanguage.wrap(newBase) }.getOrDefault(newBase))
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -170,6 +177,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         vm.onResumed()
+        vm.checkUpdateOnResume()
         vm.refreshConnections()
         vm.syncIfStale()
         dayHandler.removeCallbacks(dayTick)
@@ -231,6 +239,8 @@ fun Root(vm: MainViewModel) {
     val importBusy by vm.importBusy.collectAsStateWithLifecycle()
     val importReview by vm.importReview.collectAsStateWithLifecycle()
     val lockOn by vm.appLock.collectAsStateWithLifecycle()
+    val lockDelay by vm.appLockDelay.collectAsStateWithLifecycle()
+    val lockReq by vm.lockRequests.collectAsStateWithLifecycle()
 
     LaunchedEffect(pendingTab) {
         pendingTab?.let { tab = it.coerceIn(0, TABS.lastIndex); tabChat = false; showSettings = false; vm.consumeTab() }
@@ -278,9 +288,11 @@ fun Root(vm: MainViewModel) {
     // Saved across rotation: an unlocked app must not ask for the PIN again after a configuration change.
     var unlocked by rememberSaveable(lockOn, canLock) { mutableStateOf(!lockOn || !canLock) }
     var unlocking by remember { mutableStateOf(false) }
+    // Time the app went to the background (0 = in foreground), used for the lock delay.
+    var leftAtMs by remember { mutableStateOf(0L) }
     val unlockLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
         unlocking = false
-        if (r.resultCode == android.app.Activity.RESULT_OK) unlocked = true
+        if (r.resultCode == android.app.Activity.RESULT_OK) { unlocked = true; leftAtMs = 0L }
     }
     fun askUnlock() {
         if (unlocked || unlocking) return
@@ -301,22 +313,45 @@ fun Root(vm: MainViewModel) {
             vm.say(ctx.getString(R.string.app_lock_failed))
         }
     }
+    // Only the "Unlock" button on the lock screen starts the device credential prompt. Never start it
+    // automatically on resume, so cancelling the prompt does not open it again in a loop.
+    LaunchedEffect(lockReq) {
+        if (lockReq > 0 && lockOn && canLock) { unlocked = false; unlocking = false }
+    }
+    // Turning the app lock off (or having no device lock) never keeps the UI locked.
     LaunchedEffect(lockOn, canLock) {
-        if (lockOn && canLock && !unlocked) askUnlock()
+        if (!lockOn || !canLock) { unlocked = true; unlocking = false }
     }
     val hostActivity = remember(ctx) { ctx.findActivity() }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
-        // A rotation recreates the activity; only a real trip to the background locks the app again.
-        if (lockOn && hostActivity?.isChangingConfigurations != true) { unlocked = false; unlocking = false }
+        // A rotation recreates the activity; only a real trip to the background counts.
+        if (lockOn && hostActivity?.isChangingConfigurations != true) {
+            leftAtMs = System.currentTimeMillis()
+            if (lockDelay <= 0) unlocked = false
+            // `unlocking` stays while the system credential screen is open: it also stops this activity.
+        }
     }
-    LifecycleEventEffect(Lifecycle.Event.ON_START) { if (lockOn && canLock && !unlocked) askUnlock() }
+    LifecycleEventEffect(Lifecycle.Event.ON_START) {
+        if (!lockOn || !canLock || !unlocked || unlocking) return@LifecycleEventEffect
+        val left = leftAtMs
+        if (left > 0L) {
+            if (lockDelay <= 0 || System.currentTimeMillis() - left >= lockDelay * 1000L) unlocked = false
+            leftAtMs = 0L
+        }
+    }
 
     if (!onboarded) {
-        Box(Modifier.fillMaxSize().background(AppGradient)) { OnboardingScreen(vm) }
+        Box(Modifier.fillMaxSize().background(AppGradient)) {
+            OnboardingScreen(vm)
+            SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding())
+        }
         return
     }
     if (lockOn && canLock && !unlocked) {
-        AppLockScreen(onUnlock = { askUnlock() })
+        Box(Modifier.fillMaxSize().background(AppGradient)) {
+            AppLockScreen(onUnlock = { askUnlock() })
+            SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding())
+        }
         return
     }
 

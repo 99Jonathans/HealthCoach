@@ -4,6 +4,7 @@ import android.content.Context
 import com.example.healthcoach.R
 import java.time.LocalDate
 import java.util.Locale
+import kotlin.math.roundToInt
 
 /**
  * Answers a small set of questions about the user's own data without AI or network:
@@ -34,7 +35,7 @@ suspend fun answer(
             .sortedWith(compareByDescending<Food> { it.date }.thenByDescending { it.id })
             .firstOrNull()
             ?: return ctx.getString(R.string.local_last_food_none, target)
-        return ctx.getString(R.string.local_last_food, match.text, match.date, match.kcal, match.protein)
+        return ctx.getString(R.string.local_last_food, match.text, match.date, match.kcal.roundToInt(), match.protein.roundToInt())
     }
 
     // 2) Exercise trend: "How is my bench press trending?" / "Wie entwickelt sich mein Bankdrücken?"
@@ -93,7 +94,7 @@ suspend fun answer(
             ctx.getString(R.string.local_yesterday_names_more, shown, names.size - 4)
         } else shown
         return ctx.getString(
-            R.string.local_yesterday_summary, eaten.sumOf { it.kcal }, eaten.sumOf { it.protein },
+            R.string.local_yesterday_summary, eaten.sumOf { it.kcal }.roundToInt(), eaten.sumOf { it.protein }.roundToInt(),
             eaten.size, namesText
         )
     }

@@ -44,7 +44,7 @@ class AutoBackupTest {
     @Test
     fun runWritesEncryptedTodaysBackupInPrivateStorage() = runBlocking {
         val dao = AppDb.get(ctx).dao()
-        dao.addFood(Food(date = "2026-12-20", text = "Oats", kcal = 300, protein = 10, carbs = 54, fat = 6, meal = "breakfast"))
+        dao.addFood(Food(date = "2026-12-20", text = "Oats", kcal = 300.0, protein = 10.0, carbs = 54.0, fat = 6.0, meal = "breakfast"))
         val msg = AutoBackup.run(ctx)
         assertTrue(msg.isNotBlank())
         val dir = File(ctx.filesDir, "backups")
@@ -67,7 +67,7 @@ class AutoBackupTest {
     @Test
     fun localAutoBackupRestoresWithoutUserPassword() = runBlocking {
         val dao = AppDb.get(ctx).dao()
-        dao.addFood(Food(date = "2026-12-20", text = "Oats", kcal = 300, protein = 10, carbs = 54, fat = 6, meal = "breakfast"))
+        dao.addFood(Food(date = "2026-12-20", text = "Oats", kcal = 300.0, protein = 10.0, carbs = 54.0, fat = 6.0, meal = "breakfast"))
         AutoBackup.run(ctx)
         val file = AutoBackup.latest(ctx)
         assertNotNull(file)
@@ -81,7 +81,7 @@ class AutoBackupTest {
     fun localAutoBackupUsesUserPasswordWhenSet() = runBlocking {
         Tokens(ctx).put("backup_pw", "pw-123")
         val dao = AppDb.get(ctx).dao()
-        dao.addFood(Food(date = "2026-12-20", text = "Oats", kcal = 300, protein = 10, carbs = 54, fat = 6, meal = "breakfast"))
+        dao.addFood(Food(date = "2026-12-20", text = "Oats", kcal = 300.0, protein = 10.0, carbs = 54.0, fat = 6.0, meal = "breakfast"))
         AutoBackup.run(ctx)
         val file = AutoBackup.latest(ctx)!!
         val text = file.readText()
@@ -107,14 +107,14 @@ class AutoBackupTest {
     @Test
     fun runOnSameDayOverwritesInsteadOfGrowing() = runBlocking {
         val dao = AppDb.get(ctx).dao()
-        dao.addFood(Food(date = "2026-12-20", text = "Oats", kcal = 300, protein = 10, carbs = 54, fat = 6, meal = "breakfast"))
+        dao.addFood(Food(date = "2026-12-20", text = "Oats", kcal = 300.0, protein = 10.0, carbs = 54.0, fat = 6.0, meal = "breakfast"))
         AutoBackup.run(ctx)
         val dir = AutoBackup.folder(ctx)
         val file = File(dir, "healthcoach-auto-${LocalDate.now()}.json")
         assertTrue(BackupCrypto.decrypt(file.readText(), AutoBackup.localKey(ctx)).contains("Oats"))
 
         withContext(Dispatchers.IO) { AppDb.get(ctx).clearAllTables() }
-        dao.addFood(Food(date = "2026-12-21", text = "Banana", kcal = 100, protein = 1, carbs = 23, fat = 0, meal = "snack"))
+        dao.addFood(Food(date = "2026-12-21", text = "Banana", kcal = 100.0, protein = 1.0, carbs = 23.0, fat = 0.0, meal = "snack"))
         AutoBackup.run(ctx)
         val files = dir.listFiles { f -> f.name.startsWith("healthcoach-auto-") }!!
         assertEquals(1, files.size)

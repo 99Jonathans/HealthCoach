@@ -16,6 +16,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -29,9 +30,9 @@ import com.example.healthcoach.data.Routine
 /** User report of pain or a missed lift; saved locally as a training flag. */
 @Composable
 fun TrainingSafetyDialog(vm: MainViewModel, knownExercises: List<String>, onDismiss: () -> Unit) {
-    var kind by remember { mutableStateOf("stall") }
-    var exercise by remember { mutableStateOf("") }
-    var note by remember { mutableStateOf("") }
+    var kind by rememberSaveable { mutableStateOf("stall") }
+    var exercise by rememberSaveable { mutableStateOf("") }
+    var note by rememberSaveable { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.x_safety_dialog_title)) },

@@ -38,13 +38,13 @@ class FoodCsvImporterTest {
         val b = r.foods.first { it.meal == "breakfast" }
         assertEquals("Cronometer · Breakfast", b.text)
         assertEquals("2026-12-15", b.date)
-        assertEquals(400, b.kcal)
-        assertEquals(50, b.carbs) // "Carbs (g)", not "Net Carbs (g)"
-        assertEquals(25, b.protein)
-        assertEquals(15, b.fat)
-        assertEquals(5, b.fiber)
-        assertEquals(20, b.sugar)
-        assertEquals(600, b.sodium)
+        assertEquals(400.0, b.kcal, 0.001)
+        assertEquals(50.0, b.carbs, 0.001) // "Carbs (g)", not "Net Carbs (g)"
+        assertEquals(25.0, b.protein, 0.001)
+        assertEquals(15.0, b.fat, 0.001)
+        assertEquals(5.0, b.fiber, 0.001)
+        assertEquals(20.0, b.sugar, 0.001)
+        assertEquals(600.0, b.sodium, 0.001)
         assertTrue(r.foods.none { it.text.contains("Total") })
         assertEquals("lunch", r.foods.first { it.text == "Cronometer · Lunch" }.meal)
     }
@@ -58,8 +58,8 @@ class FoodCsvImporterTest {
         val f = r.foods[0]
         assertEquals("Cronometer daily total", f.text)
         assertEquals("2026-12-15", f.date)
-        assertEquals(2000, f.kcal)
-        assertEquals(150, f.protein)
+        assertEquals(2000.0, f.kcal, 0.001)
+        assertEquals(150.0, f.protein, 0.001)
         assertEquals("snack", f.meal)
     }
 
@@ -73,17 +73,17 @@ class FoodCsvImporterTest {
         assertEquals(2, a.foods.size)
         val skyr = a.foods.first { it.text == "Skyr, plain" }
         assertEquals("snack", skyr.meal)
-        assertEquals(150, skyr.kcal)
-        assertEquals(25, skyr.protein)
-        assertEquals(8, skyr.carbs)
-        assertEquals(2, skyr.fat)
-        assertEquals(7, skyr.sugar)
-        assertEquals(60, skyr.sodium)
+        assertEquals(150.0, skyr.kcal, 0.001)
+        assertEquals(25.0, skyr.protein, 0.001)
+        assertEquals(8.0, skyr.carbs, 0.001)
+        assertEquals(2.0, skyr.fat, 0.001)
+        assertEquals(7.0, skyr.sugar, 0.001)
+        assertEquals(60.0, skyr.sodium, 0.001)
         assertEquals(200, skyr.grams)
         assertFalse(skyr.planned)
         val oats = a.foods.first { it.text == "Oats" }
         assertEquals("lunch", oats.meal)
-        assertEquals(8, oats.fiber)
+        assertEquals(8.0, oats.fiber, 0.001)
         assertTrue(oats.planned)
         assertEquals(a.foods.map { it.id }, b.foods.map { it.id })
     }
@@ -98,13 +98,13 @@ class FoodCsvImporterTest {
         assertEquals("2026-12-15", f.date)
         assertEquals("breakfast", f.meal)
         assertEquals("Haferflocken", f.text)
-        assertEquals(350, f.kcal)
-        assertEquals(12, f.protein)
-        assertEquals(60, f.carbs)
-        assertEquals(6, f.fat)
-        assertEquals(8, f.fiber)
-        assertEquals(1, f.sugar)
-        assertEquals(5, f.sodium)
+        assertEquals(350.0, f.kcal, 0.001)
+        assertEquals(12.0, f.protein, 0.001)
+        assertEquals(60.0, f.carbs, 0.001)
+        assertEquals(6.0, f.fat, 0.001)
+        assertEquals(8.0, f.fiber, 0.001)
+        assertEquals(1.0, f.sugar, 0.001)
+        assertEquals(5.0, f.sodium, 0.001)
         assertEquals(80, f.grams)
     }
 
@@ -115,7 +115,7 @@ class FoodCsvImporterTest {
         val r = FoodCsvImporter.parseText(csv, ctx)
         assertEquals(1, r.foods.size)
         assertEquals("Apple", r.foods[0].text)
-        assertEquals(95, r.foods[0].kcal)
+        assertEquals(95.0, r.foods[0].kcal, 0.001)
     }
 
     @Test
@@ -169,10 +169,10 @@ class FoodCsvImporterTest {
         assertEquals("dinner", f.meal)
         assertEquals("Linsensuppe", f.text)
         assertEquals(350, f.grams)
-        assertEquals(281, f.kcal)
-        assertEquals(7, f.fat)
-        assertEquals(38, f.carbs)
-        assertEquals(16, f.protein)
+        assertEquals(280.5, f.kcal, 0.001)
+        assertEquals(6.5, f.fat, 0.001)
+        assertEquals(38.2, f.carbs, 0.001)
+        assertEquals(16.4, f.protein, 0.001)
     }
 
     @Test
@@ -180,8 +180,8 @@ class FoodCsvImporterTest {
         val csv = "Date,Food,Calories,Gesättigte Fettsäuren (g)\n2026-12-15,Apple,95,0.1\n"
         val r = FoodCsvImporter.parseText(csv, ctx)
         assertEquals(1, r.foods.size)
-        assertEquals(0, r.foods[0].fat)
-        assertEquals(95, r.foods[0].kcal)
+        assertEquals(0.0, r.foods[0].fat, 0.001)
+        assertEquals(95.0, r.foods[0].kcal, 0.001)
     }
 
     @Test
@@ -189,8 +189,8 @@ class FoodCsvImporterTest {
         val csv = "Date,Food,Calories,Added Sugars (g),Protein (g)\n2026-12-15,Apple,95,8,0\n"
         val r = FoodCsvImporter.parseText(csv, ctx)
         assertEquals(1, r.foods.size)
-        assertEquals(0, r.foods[0].sugar)
-        assertEquals(95, r.foods[0].kcal)
+        assertEquals(0.0, r.foods[0].sugar, 0.001)
+        assertEquals(95.0, r.foods[0].kcal, 0.001)
     }
 
     @Test

@@ -30,8 +30,8 @@ class PendingFoodStoreTest {
 
     private fun sample(desc: String = "Oats", dishName: String = "", dishKey: String = "") = FoodMatch(
         query = LookupQuery(
-            desc = desc, brand = "Migros", store = "Migros", grams = 80, estKcal = 300, estProtein = 10,
-            estCarbs = 54, estFat = 6, estPer100 = Per100Estimate(375.0, 12.5, 67.5, 7.5)
+            desc = desc, brand = "Migros", store = "Migros", grams = 80, estKcal = 300.0, estProtein = 10.0,
+            estCarbs = 54.0, estFat = 6.0, estPer100 = Per100Estimate(375.0, 12.5, 67.5, 7.5)
         ),
         date = "2026-12-23", meal = "breakfast", planned = true,
         chosen = LookupCandidate(
@@ -42,7 +42,7 @@ class PendingFoodStoreTest {
         alternatives = listOf(
             LookupCandidate(name = "Other", source = LOOKUP_SOURCE_OFF, sourceLabel = "Open Food Facts", kcal100 = 350.0, protein100 = 10.0, carbs100 = 60.0, fat100 = 5.0)
         ),
-        grams = 80, kcal = 300, protein = 10, carbs = 54, fat = 6, fiber = 6, sugar = 1, sodium = 4,
+        grams = 80, kcal = 300.0, protein = 10.0, carbs = 54.0, fat = 6.0, fiber = 6.0, sugar = 1.0, sodium = 4.0,
         dishName = dishName, dishKey = dishKey
     )
 
@@ -66,11 +66,11 @@ class PendingFoodStoreTest {
         assertEquals(1, first.alternatives.size)
         assertEquals("Open Food Facts", first.alternatives[0].sourceLabel)
         assertEquals(80, first.grams)
-        assertEquals(300, first.kcal)
-        assertEquals(54, first.carbs)
-        assertEquals(6, first.fiber)
-        assertEquals(1, first.sugar)
-        assertEquals(4, first.sodium)
+        assertEquals(300.0, first.kcal, 0.001)
+        assertEquals(54.0, first.carbs, 0.001)
+        assertEquals(6.0, first.fiber, 0.001)
+        assertEquals(1.0, first.sugar, 0.001)
+        assertEquals(4.0, first.sodium, 0.001)
         val second = loaded[1]
         assertEquals("Bowl", second.dishName)
         assertEquals("dish_0_2026-12-23_breakfast", second.dishKey)

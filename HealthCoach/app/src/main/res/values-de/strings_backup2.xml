@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Backup & Restore -->
+    <string name="backup2_pw_changed_warning">Backup-Passwort geändert. Bestehende Backup-Dateien bleiben mit dem alten Passwort verschlüsselt.</string>
+    <string name="backup2_pw_removed_warning">Backup-Passwort entfernt. Bestehende verschlüsselte Backup-Dateien brauchen weiterhin das alte Passwort.</string>
+    <string name="backup2_pw_change_title">Backup-Passwort ändern?</string>
+    <string name="backup2_pw_change_warning">Bestehende Backup-Dateien werden nicht neu verschlüsselt. Sie bleiben mit dem alten Passwort verschlüsselt; neue Backups nutzen das neue Passwort (bzw. keins, wenn du es entfernst).</string>
+    <string name="backup2_pw_existing_note">Ändern oder Entfernen des Passworts verschlüsselt bestehende Backups nicht neu.</string>
+    <string name="backup2_cloud_no_pw_warning">Kein Backup-Passwort gesetzt: Automatische Backups in deinem Ordner sind mit dem Geräteschlüssel dieses Handys verschlüsselt. Setze zuerst ein Backup-Passwort, wenn du sie später auf einem anderen Handy wiederherstellen willst.</string>
+    <string name="backup2_merge_settings">Auch Einstellungen, Ziele und Profil übernehmen</string>
+    <string name="backup2_merge_note">Zusammenführen behält deine aktuellen Einstellungen, Ziele und Profil, solange du das Feld nicht anhakst.</string>
+    <string name="backup2_restore_error_snapshot">Deine bisherigen Daten liegen in der Sicherungskopie %1$s.</string>
+    <string name="backup2_recipes_imported">Rezepte importiert: %1$d Lebensmittel, %2$d Vorlagen, %3$d gespeicherte Rezepte, %4$d übersprungen</string>
+
+    <!-- App-Update -->
+    <string name="backup2_update_size">Größe: %1$s</string>
+    <string name="backup2_update_whats_new">Was ist neu</string>
+    <string name="backup2_update_skipped">Du hast diese Version übersprungen. Du kannst sie trotzdem installieren.</string>
+    <string name="backup2_update_skip">Diese Version überspringen</string>
+    <string name="backup2_update_hide">Update-Hinweis ausblenden</string>
+    <string name="backup2_update_wifi_only">Nur im WLAN laden</string>
+    <string name="backup2_update_wifi_only_error">Keine WLAN-Verbindung. Verbinde dich mit dem WLAN oder schalte „Nur im WLAN laden“ aus.</string>
+    <string name="backup2_update_mobile_warning">Großer Download (%1$s). Nutze WLAN, um mobile Daten zu sparen.</string>
+    <string name="backup2_update_cancel">Download abbrechen</string>
+    <string name="backup2_update_progress">Wird geladen… %1$d %% (%2$s von %3$s)</string>
+    <string name="backup2_update_last_check">Letzte Prüfung: %1$s</string>
+    <string name="backup2_update_bad_apk">Die geladene Datei ist kein gültiges Update für diese App. Bitte versuche es erneut.</string>
+</resources>

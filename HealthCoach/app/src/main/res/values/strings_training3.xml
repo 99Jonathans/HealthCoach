@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Training additions: routine order, weekly routine planning -->
+    <string name="t3_move_up">Move up</string>
+    <string name="t3_move_down">Move down</string>
+    <string name="t3_plan">Plan</string>
+    <string name="t3_plan_title">Plan routine: %1$s</string>
+    <string name="t3_plan_note">Choose the weekdays for this routine. It then shows up on Today as a hint.</string>
+    <string name="t3_scheduled_on">Planned: %1$s</string>
+    <string name="t3_day_mo">Mon</string>
+    <string name="t3_day_tu">Tue</string>
+    <string name="t3_day_we">Wed</string>
+    <string name="t3_day_th">Thu</string>
+    <string name="t3_day_fr">Fri</string>
+    <string name="t3_day_sa">Sat</string>
+    <string name="t3_day_su">Sun</string>
+    <string name="t3_exercise_order">Exercise order</string>
+    <string name="t3_today_routine_title">Routine planned for today</string>
+    <string name="t3_today_routine_open">Open training</string>
+</resources>

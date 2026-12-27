@@ -3,9 +3,11 @@ package com.example.healthcoach
 import android.net.Uri
 import androidx.lifecycle.viewModelScope
 import com.example.healthcoach.ai.extractHistory
+import com.example.healthcoach.data.CsvImport
 import com.example.healthcoach.data.CsvText
 import com.example.healthcoach.data.FileUtil
 import com.example.healthcoach.data.HistoryImport
+import com.example.healthcoach.data.ImportHistoryStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -28,6 +30,7 @@ fun MainViewModel.importHistoryUris(uris: List<Uri>) = viewModelScope.launch {
     importBusy.value = ctx.getString(R.string.import_busy_reading)
     val notes = ArrayList<String>()
     val parsed = ArrayList<HistoryImport.ParsedFile>()
+    val unmapped = ArrayList<HistoryImport.Unmapped>()
     try {
         withContext(Dispatchers.IO) {
             for (uri in uris.take(HistoryImport.MAX_FILES)) {
@@ -45,6 +48,14 @@ fun MainViewModel.importHistoryUris(uris: List<Uri>) = viewModelScope.launch {
                 }
                 if (!local.needsAi) {
                     local.note.takeIf { it.isNotBlank() }?.let { notes += it }
+                    continue
+                }
+                // Unknown CSV/TSV tables get a column mapping instead of an AI guess.
+                val csvLike = name.lowercase().let { it.endsWith(".csv") || it.endsWith(".tsv") }
+                val table = if (csvLike) CsvImport.rawTable(text) else null
+                if (table != null) {
+                    unmapped += HistoryImport.Unmapped(name, text, table)
+                    notes += ctx.getString(R.string.imp2_unmapped_note, name)
                     continue
                 }
                 importBusy.value = ctx.getString(R.string.import_busy_ai, name)
@@ -67,7 +78,7 @@ fun MainViewModel.importHistoryUris(uris: List<Uri>) = viewModelScope.launch {
                 }
             }
         }
-        if (parsed.isEmpty()) {
+        if (parsed.isEmpty() && unmapped.isEmpty()) {
             messages.tryEmit(notes.joinToString("\n").ifBlank { ctx.getString(R.string.import_nothing_found) })
             return@launch
         }
@@ -76,7 +87,7 @@ fun MainViewModel.importHistoryUris(uris: List<Uri>) = viewModelScope.launch {
         notes.forEach { if (it !in merged) merged += it }
         review.notes.forEach { if (it !in merged) merged += it }
         if (review.duplicates > 0) merged += ctx.getString(R.string.import_note_duplicates, review.duplicates)
-        importReview.value = review.copy(notes = merged)
+        importReview.value = review.copy(notes = merged, unmapped = unmapped)
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
@@ -106,7 +117,23 @@ fun MainViewModel.applyHistoryImport(replaceKeys: Set<String>, excludedFiles: Se
     if (review.items.isEmpty()) return@launch
     importBusy.value = ctx.getString(R.string.import_busy_saving)
     try {
-        val res = withContext(Dispatchers.IO) { HistoryImport.apply(ctx, review, replaceKeys) }
+        val res = withContext(Dispatchers.IO) {
+            val applied = HistoryImport.apply(ctx, review, replaceKeys)
+            // Local import history: one entry per imported file (device only, never in backups).
+            val ts = System.currentTimeMillis()
+            review.files.forEach { f ->
+                val kind = when {
+                    f.foodCount > 0 && f.workoutCount > 0 -> "mixed"
+                    f.foodCount > 0 -> "food"
+                    f.workoutCount > 0 -> "workout"
+                    else -> ""
+                }
+                if (kind.isNotBlank()) {
+                    ImportHistoryStore.record(ctx, f.name, kind, f.foodCount + f.workoutCount, 0, 0, ts)
+                }
+            }
+            applied
+        }
         LastImportUndo.result = res.takeIf { it.undoable }
         importReview.value = null
         refreshDataIssues()
@@ -139,4 +166,31 @@ fun MainViewModel.undoLastHistoryImport() = viewModelScope.launch {
 
 fun MainViewModel.cancelHistoryImport() {
     if (importBusy.value == null) importReview.value = null
+}
+
+/** Imports an unknown CSV table after the user assigned its columns to food fields. */
+fun MainViewModel.importMappedCsv(name: String, table: CsvImport.Table, mapping: Map<Int, CsvImport.Field>) = viewModelScope.launch {
+    if (importBusy.value != null) return@launch
+    importBusy.value = ctx.getString(R.string.import_busy_saving)
+    try {
+        val out = withContext(Dispatchers.IO) { CsvImport.importMapped(ctx, name, table, mapping) }
+        messages.tryEmit(out.message)
+        if (out.kind.isNotBlank()) {
+            dropUnmapped(name)
+            refreshDataIssues()
+        }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        messages.tryEmit(ctx.getString(R.string.import_failed, e.message?.take(100).orEmpty()))
+    } finally {
+        importBusy.value = null
+    }
+}
+
+/** Removes a mapped file from the review; closes the review when nothing else is left. */
+fun MainViewModel.dropUnmapped(name: String) {
+    val r = importReview.value ?: return
+    val left = r.unmapped.filter { it.name != name }
+    importReview.value = if (r.items.isEmpty() && left.isEmpty()) null else r.copy(unmapped = left)
 }

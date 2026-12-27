@@ -37,6 +37,10 @@ import com.example.healthcoach.updateDish
 import com.example.healthcoach.data.CustomFood
 import com.example.healthcoach.data.Dish
 import com.example.healthcoach.data.Food
+import com.example.healthcoach.data.fmt1
+import com.example.healthcoach.data.input1
+import com.example.healthcoach.data.parseDecimal
+import com.example.healthcoach.data.round1
 import com.example.healthcoach.data.splitAmount
 import java.time.LocalDate
 import kotlin.math.roundToInt
@@ -59,15 +63,19 @@ private fun baseOf(
     fiber: String = "", sugar: String = "", sodium: String = ""
 ): IngBase? = if (grams > 0) IngBase(grams, kcal, protein, carbs, fat, fiber, sugar, sodium) else null
 
+/** Parses a typed nutrition value (comma or dot) into a one-decimal Double; blank or invalid = 0. */
+private fun numOr0(v: String): Double = (parseDecimal(v) ?: 0.0).round1().coerceAtLeast(0.0)
+
 private fun ingFromFood(f: Food, key: Long): IngRow {
+    fun v(d: Double) = d.takeIf { it > 0 }?.input1().orEmpty()
     val grams = f.grams.takeIf { it > 0 }?.toString().orEmpty()
-    val kcal = f.kcal.takeIf { it > 0 }?.toString().orEmpty()
-    val protein = f.protein.takeIf { it > 0 }?.toString().orEmpty()
-    val carbs = f.carbs.takeIf { it > 0 }?.toString().orEmpty()
-    val fat = f.fat.takeIf { it > 0 }?.toString().orEmpty()
-    val fiber = f.fiber.takeIf { it > 0 }?.toString().orEmpty()
-    val sugar = f.sugar.takeIf { it > 0 }?.toString().orEmpty()
-    val sodium = f.sodium.takeIf { it > 0 }?.toString().orEmpty()
+    val kcal = v(f.kcal)
+    val protein = v(f.protein)
+    val carbs = v(f.carbs)
+    val fat = v(f.fat)
+    val fiber = v(f.fiber)
+    val sugar = v(f.sugar)
+    val sodium = v(f.sodium)
     return IngRow(
         key = key, foodId = f.id, name = f.text, grams = grams,
         kcal = kcal, protein = protein, carbs = carbs, fat = fat, fiber = fiber, sugar = sugar, sodium = sodium,
@@ -76,20 +84,25 @@ private fun ingFromFood(f: Food, key: Long): IngRow {
 }
 
 private fun ingFromCustom(c: CustomFood, key: Long) = IngRow(
-    key = key, name = c.name, grams = "", kcal = c.kcal.toString(), protein = c.protein.toString(),
-    carbs = c.carbs.toString(), fat = c.fat.toString(), fiber = c.fiber.takeIf { it > 0 }?.toString().orEmpty()
+    key = key, name = c.name, grams = "", kcal = c.kcal.input1(), protein = c.protein.input1(),
+    carbs = c.carbs.input1(), fat = c.fat.input1(), fiber = c.fiber.takeIf { it > 0 }?.input1().orEmpty()
 )
 
 private fun ingFromRecent(f: Food, key: Long): IngRow {
+    fun v(d: Double) = d.takeIf { it > 0 }?.input1().orEmpty()
     val grams = f.grams.takeIf { it > 0 }?.toString().orEmpty()
-    val fiber = f.fiber.takeIf { it > 0 }?.toString().orEmpty()
-    val sugar = f.sugar.takeIf { it > 0 }?.toString().orEmpty()
-    val sodium = f.sodium.takeIf { it > 0 }?.toString().orEmpty()
+    val fiber = v(f.fiber)
+    val sugar = v(f.sugar)
+    val sodium = v(f.sodium)
+    val kcal = f.kcal.input1()
+    val protein = f.protein.input1()
+    val carbs = f.carbs.input1()
+    val fat = f.fat.input1()
     return IngRow(
         key = key, name = f.text, grams = grams,
-        kcal = f.kcal.toString(), protein = f.protein.toString(), carbs = f.carbs.toString(), fat = f.fat.toString(),
+        kcal = kcal, protein = protein, carbs = carbs, fat = fat,
         fiber = fiber, sugar = sugar, sodium = sodium,
-        base = baseOf(f.grams, f.kcal.toString(), f.protein.toString(), f.carbs.toString(), f.fat.toString(), fiber, sugar, sodium)
+        base = baseOf(f.grams, kcal, protein, carbs, fat, fiber, sugar, sodium)
     )
 }
 
@@ -98,8 +111,10 @@ private fun IngRow.rebased(): IngRow = copy(base = baseOf(grams.toIntOrNull() ?:
 
 /** Changes the portion and rescales the ingredient values from the stable base weight. */
 private fun IngRow.rescaled(newText: String): IngRow {
-    val clean = newText.filter(Char::isDigit).take(4)
-    val new = clean.toIntOrNull() ?: 0
+    val typed = newText.filter(Char::isDigit).take(4)
+    val raw = typed.toIntOrNull() ?: 0
+    val new = raw.coerceIn(0, 5000)
+    val clean = if (new > 0) new.toString() else ""
     val b = base
     if (b != null && b.grams > 0 && new > 0) {
         if (new == b.grams) return copy(
@@ -107,7 +122,7 @@ private fun IngRow.rescaled(newText: String): IngRow {
             fiber = b.fiber, sugar = b.sugar, sodium = b.sodium
         )
         val r = new.toDouble() / b.grams
-        fun s(v: String): String = v.toIntOrNull()?.let { (it * r).roundToInt().coerceAtLeast(0).toString() } ?: v
+        fun s(v: String): String = parseDecimal(v)?.let { (it * r).round1().coerceAtLeast(0.0).input1() } ?: v
         return copy(
             grams = clean, kcal = s(b.kcal), protein = s(b.protein), carbs = s(b.carbs), fat = s(b.fat),
             fiber = s(b.fiber), sugar = s(b.sugar), sodium = s(b.sodium)
@@ -160,15 +175,19 @@ fun DishBuilderDialog(
         vm.lookupIngredient(text, g) { m ->
             looking = false
             if (m != null && (m.kcal > 0 || m.protein > 0 || m.carbs > 0 || m.fat > 0)) {
-                val fiber = m.fiber.takeIf { it > 0 }?.toString().orEmpty()
-                val sugar = m.sugar.takeIf { it > 0 }?.toString().orEmpty()
-                val sodium = m.sodium.takeIf { it > 0 }?.toString().orEmpty()
+                val fiber = m.fiber.takeIf { it > 0 }?.input1().orEmpty()
+                val sugar = m.sugar.takeIf { it > 0 }?.input1().orEmpty()
+                val sodium = m.sodium.takeIf { it > 0 }?.input1().orEmpty()
+                val kText = m.kcal.input1()
+                val pText = m.protein.input1()
+                val cText = m.carbs.input1()
+                val fText = m.fat.input1()
                 addRow(
                     IngRow(
-                        seq++, name = m.displayName, grams = m.grams.toString(), kcal = m.kcal.toString(),
-                        protein = m.protein.toString(), carbs = m.carbs.toString(), fat = m.fat.toString(),
+                        seq++, name = m.displayName, grams = m.grams.toString(), kcal = kText,
+                        protein = pText, carbs = cText, fat = fText,
                         fiber = fiber, sugar = sugar, sodium = sodium,
-                        base = baseOf(m.grams, m.kcal.toString(), m.protein.toString(), m.carbs.toString(), m.fat.toString(), fiber, sugar, sodium)
+                        base = baseOf(m.grams, kText, pText, cText, fText, fiber, sugar, sodium)
                     )
                 )
                 input = ""; inputGrams = ""
@@ -182,13 +201,13 @@ fun DishBuilderDialog(
         }
     }
 
-    val totalKcal = rows.sumOf { rInt(it.kcal) }
-    val totalP = rows.sumOf { rInt(it.protein) }
-    val totalC = rows.sumOf { rInt(it.carbs) }
-    val totalF = rows.sumOf { rInt(it.fat) }
-    val totalFib = rows.sumOf { rInt(it.fiber) }
-    val totalSug = rows.sumOf { rInt(it.sugar) }
-    val totalSod = rows.sumOf { rInt(it.sodium) }
+    val totalKcal = rows.sumOf { numOr0(it.kcal) }
+    val totalP = rows.sumOf { numOr0(it.protein) }
+    val totalC = rows.sumOf { numOr0(it.carbs) }
+    val totalF = rows.sumOf { numOr0(it.fat) }
+    val totalFib = rows.sumOf { numOr0(it.fiber) }
+    val totalSug = rows.sumOf { numOr0(it.sugar) }
+    val totalSod = rows.sumOf { numOr0(it.sodium) }
     val totalGrams = rows.sumOf { rInt(it.grams) }
 
     AppSheet(
@@ -199,10 +218,10 @@ fun DishBuilderDialog(
                 val n = r.name.trim()
                 if (n.isBlank()) null else Food(
                     id = r.foodId, date = date.toString(), text = n.take(70),
-                    kcal = rInt(r.kcal).coerceAtLeast(0), protein = rInt(r.protein).coerceAtLeast(0),
-                    carbs = rInt(r.carbs).coerceAtLeast(0), fat = rInt(r.fat).coerceAtLeast(0),
-                    fiber = rInt(r.fiber).coerceAtLeast(0), sugar = rInt(r.sugar).coerceAtLeast(0),
-                    sodium = rInt(r.sodium).coerceAtLeast(0), meal = meal,
+                    kcal = numOr0(r.kcal), protein = numOr0(r.protein),
+                    carbs = numOr0(r.carbs), fat = numOr0(r.fat),
+                    fiber = numOr0(r.fiber), sugar = numOr0(r.sugar),
+                    sodium = numOr0(r.sodium), meal = meal,
                     grams = rInt(r.grams).coerceIn(0, 5000), planned = planned, dishId = initialDish?.id ?: 0
                 )
             }
@@ -309,8 +328,8 @@ fun DishBuilderDialog(
                         val summary = if (missing) stringResource(R.string.dish_value_missing)
                         else listOfNotNull(
                             r.grams.takeIf { it.isNotBlank() }?.let { "$it g" },
-                            "${rInt(r.kcal)} kcal",
-                            "P ${rInt(r.protein)} · C ${rInt(r.carbs)} · F ${rInt(r.fat)}"
+                            "${numOr0(r.kcal).fmt1()} kcal",
+                            "P ${numOr0(r.protein).fmt1()} · C ${numOr0(r.carbs).fmt1()} · F ${numOr0(r.fat).fmt1()}"
                         ).joinToString(" · ")
                         Text(summary, color = if (missing) Orange else Muted, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
@@ -329,29 +348,29 @@ fun DishBuilderDialog(
                         NumField(stringResource(R.string.dish_ingredient_grams), r.grams, Modifier.weight(1f)) { v ->
                             rows = rows.mapIndexed { idx, x -> if (idx == i) x.rescaled(v) else x }
                         }
-                        NumField(stringResource(R.string.nut_kcal), r.kcal, Modifier.weight(1f)) { v ->
+                        DecimalField(stringResource(R.string.nut_kcal), r.kcal, Modifier.weight(1f)) { v ->
                             rows = rows.mapIndexed { idx, x -> if (idx == i) x.copy(kcal = v).rebased() else x }
                         }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        NumField(stringResource(R.string.nut_protein), r.protein, Modifier.weight(1f)) { v ->
+                        DecimalField(stringResource(R.string.nut_protein), r.protein, Modifier.weight(1f)) { v ->
                             rows = rows.mapIndexed { idx, x -> if (idx == i) x.copy(protein = v).rebased() else x }
                         }
-                        NumField(stringResource(R.string.nut_carbs), r.carbs, Modifier.weight(1f)) { v ->
+                        DecimalField(stringResource(R.string.nut_carbs), r.carbs, Modifier.weight(1f)) { v ->
                             rows = rows.mapIndexed { idx, x -> if (idx == i) x.copy(carbs = v).rebased() else x }
                         }
-                        NumField(stringResource(R.string.nut_fat), r.fat, Modifier.weight(1f)) { v ->
+                        DecimalField(stringResource(R.string.nut_fat), r.fat, Modifier.weight(1f)) { v ->
                             rows = rows.mapIndexed { idx, x -> if (idx == i) x.copy(fat = v).rebased() else x }
                         }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        NumField(stringResource(R.string.dish_fiber_short), r.fiber, Modifier.weight(1f)) { v ->
+                        DecimalField(stringResource(R.string.dish_fiber_short), r.fiber, Modifier.weight(1f)) { v ->
                             rows = rows.mapIndexed { idx, x -> if (idx == i) x.copy(fiber = v).rebased() else x }
                         }
-                        NumField(stringResource(R.string.dish_sugar_short), r.sugar, Modifier.weight(1f)) { v ->
+                        DecimalField(stringResource(R.string.dish_sugar_short), r.sugar, Modifier.weight(1f)) { v ->
                             rows = rows.mapIndexed { idx, x -> if (idx == i) x.copy(sugar = v).rebased() else x }
                         }
-                        NumField(stringResource(R.string.dish_sodium_short), r.sodium, Modifier.weight(1f)) { v ->
+                        DecimalField(stringResource(R.string.dish_sodium_short), r.sodium, Modifier.weight(1f)) { v ->
                             rows = rows.mapIndexed { idx, x -> if (idx == i) x.copy(sodium = v).rebased() else x }
                         }
                     }
@@ -368,15 +387,15 @@ fun DishBuilderDialog(
                         Text(pluralStringResource(R.plurals.dish_ingredients_count, rows.size, rows.size), color = Muted, fontSize = 11.sp)
                     }
                     Text(
-                        "$totalKcal kcal" + if (totalGrams > 0) " · $totalGrams g" else "",
+                        "${totalKcal.fmt1()} kcal" + if (totalGrams > 0) " · $totalGrams g" else "",
                         fontSize = 19.sp, fontWeight = FontWeight.Bold, color = TextPrimary
                     )
                     Text(
-                        stringResource(R.string.nut_macros_short, totalP, totalC, totalF),
+                        stringResource(R.string.n2_macros_short, totalP.fmt1(), totalC.fmt1(), totalF.fmt1()),
                         color = Muted, fontSize = 12.sp
                     )
                     if (totalFib > 0 || totalSug > 0 || totalSod > 0) Text(
-                        stringResource(R.string.nut_totals_extra, totalFib, totalSug, totalSod),
+                        stringResource(R.string.n2_totals_extra, totalFib.fmt1(), totalSug.fmt1(), totalSod.fmt1()),
                         color = Muted, fontSize = 11.sp
                     )
                 }

@@ -102,12 +102,12 @@ class MigrationV1Test {
             assertNull(workout.hcId)
             val food = dao.allFood().single()
             assertEquals("Oats", food.text)
-            assertEquals(300, food.kcal)
-            assertEquals(10, food.protein)
+            assertEquals(300.0, food.kcal, 0.001)
+            assertEquals(10.0, food.protein, 0.001)
             assertEquals("snack", food.meal)
-            assertEquals(0, food.fiber)
-            assertEquals(0, food.sugar)
-            assertEquals(0, food.sodium)
+            assertEquals(0.0, food.fiber, 0.001)
+            assertEquals(0.0, food.sugar, 0.001)
+            assertEquals(0.0, food.sodium, 0.001)
             assertFalse(food.planned)
             val chat = dao.allChats().single()
             assertEquals("Hello", chat.content)
@@ -116,7 +116,7 @@ class MigrationV1Test {
             assertEquals(thread.id, chat.threadId)
             assertNotNull(thread.title)
             // AUTOINCREMENT continues after the copied v1 id.
-            val newFoodId = dao.addFood(Food(date = "2026-12-16", text = "New", kcal = 100, protein = 1, carbs = 1, fat = 1))
+            val newFoodId = dao.addFood(Food(date = "2026-12-16", text = "New", kcal = 100.0, protein = 1.0, carbs = 1.0, fat = 1.0))
             assertTrue("new food id must be above the migrated v1 id", newFoodId > 1L)
         }
     }
@@ -158,16 +158,16 @@ class MigrationV1Test {
             val food = dao.allFood().single()
             assertEquals(4L, food.id)
             assertEquals("Rice", food.text)
-            assertEquals(250, food.kcal)
-            assertEquals(0, food.protein)
-            assertEquals(0, food.carbs)
-            assertEquals(0, food.fat)
+            assertEquals(250.0, food.kcal, 0.001)
+            assertEquals(0.0, food.protein, 0.001)
+            assertEquals(0.0, food.carbs, 0.001)
+            assertEquals(0.0, food.fat, 0.001)
             assertEquals("snack", food.meal)
             // The v1 database had no chat table: it is created empty instead of failing the upgrade.
             assertTrue(dao.allChats().isEmpty())
             assertTrue(dao.allThreads().isEmpty())
             // AUTOINCREMENT continues after the copied v1 id.
-            val newFoodId = dao.addFood(Food(date = "2026-12-15", text = "Bread", kcal = 90, protein = 3, carbs = 18, fat = 1))
+            val newFoodId = dao.addFood(Food(date = "2026-12-15", text = "Bread", kcal = 90.0, protein = 3.0, carbs = 18.0, fat = 1.0))
             assertTrue("new food id must be above the migrated v1 id", newFoodId > 4L)
         }
     }

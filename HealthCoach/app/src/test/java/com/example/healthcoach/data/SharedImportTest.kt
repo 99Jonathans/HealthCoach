@@ -85,11 +85,11 @@ class SharedImportTest {
         val b = foods.first { it.meal == "breakfast" }
         assertEquals("Cronometer · Breakfast", b.text)
         assertEquals("2026-12-15", b.date)
-        assertEquals(400, b.kcal)
-        assertEquals(50, b.carbs)
-        assertEquals(25, b.protein)
-        assertEquals(15, b.fat)
-        assertEquals(600, b.sodium)
+        assertEquals(400.0, b.kcal, 0.001)
+        assertEquals(50.0, b.carbs, 0.001)
+        assertEquals(25.0, b.protein, 0.001)
+        assertEquals(15.0, b.fat, 0.001)
+        assertEquals(600.0, b.sodium, 0.001)
         assertTrue(foods.none { it.text.contains("Total") })
 
         val ids = foods.map { it.id }.toSet()
@@ -109,8 +109,8 @@ class SharedImportTest {
         val f = dao.allFood().single()
         assertEquals("Skyr, plain", f.text)
         assertEquals("snack", f.meal)
-        assertEquals(150, f.kcal)
-        assertEquals(25, f.protein)
+        assertEquals(150.0, f.kcal, 0.001)
+        assertEquals(25.0, f.protein, 0.001)
         assertEquals(200, f.grams)
         assertTrue(dao.allWorkoutsList().isEmpty())
     }
@@ -190,7 +190,7 @@ class SharedImportTest {
         val f = dao.allFood().single()
         assertEquals("Cronometer · Breakfast", f.text)
         assertEquals("2026-12-15", f.date)
-        assertEquals(400, f.kcal)
+        assertEquals(400.0, f.kcal, 0.001)
         assertTrue(dao.allWorkoutsList().isEmpty())
     }
 

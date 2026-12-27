@@ -8,7 +8,7 @@ import org.junit.Test
 class LeftoversTest {
     private fun entry(date: String = "2026-12-24", ingredients: String = "200 g Chicken breast\n100 g Rice") = PlanEntry(
         id = 7L, date = date, meal = "dinner", name = "Chicken bowl", servingsX100 = 100,
-        kcal = 520, protein = 42, carbs = 55, fat = 14, fiber = 6, grams = 450,
+        kcal = 520.0, protein = 42.0, carbs = 55.0, fat = 14.0, fiber = 6.0, grams = 450,
         recipe = "Chicken bowl", ingredients = ingredients
     )
 
@@ -24,11 +24,11 @@ class LeftoversTest {
         out.forEach {
             assertEquals(0L, it.id)
             assertEquals("dinner", it.meal)
-            assertEquals(520, it.kcal)
-            assertEquals(42, it.protein)
-            assertEquals(55, it.carbs)
-            assertEquals(14, it.fat)
-            assertEquals(6, it.fiber)
+            assertEquals(520.0, it.kcal, 0.001)
+            assertEquals(42.0, it.protein, 0.001)
+            assertEquals(55.0, it.carbs, 0.001)
+            assertEquals(14.0, it.fat, 0.001)
+            assertEquals(6.0, it.fiber, 0.001)
             assertEquals(450, it.grams)
             assertEquals(100, it.servingsX100)
             assertEquals("Chicken bowl", it.recipe)

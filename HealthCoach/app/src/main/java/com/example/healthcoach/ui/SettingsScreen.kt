@@ -48,6 +48,7 @@ import com.example.healthcoach.importHistoryUris
 import android.app.AlarmManager
 import com.example.healthcoach.data.AiConfig
 import com.example.healthcoach.data.AppDb
+import com.example.healthcoach.data.AutoBackup
 import com.example.healthcoach.data.Tokens
 import com.example.healthcoach.sync.HealthConnectSource
 import com.example.healthcoach.widget.HealthWidgetReceiver
@@ -70,6 +71,10 @@ internal fun openAppSettings(ctx: Context) {
         ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${ctx.packageName}")))
     }
 }
+
+/** Lowercase search text with umlauts folded to their plain forms (Schlüssel -> schlussel, ß -> ss). */
+internal fun normalizeSettingText(raw: String): String = raw.lowercase(java.util.Locale.ROOT)
+    .replace("ä", "a").replace("ö", "o").replace("ü", "u").replace("ß", "ss")
 
 /** One searchable card inside a settings group. [keywords] are plain search terms in English and German. */
 private class SettingsEntry(
@@ -109,7 +114,8 @@ fun SettingsScreen(vm: MainViewModel) {
     val c by vm.connections.collectAsStateWithLifecycle()
     val status by vm.status.collectAsStateWithLifecycle()
     val profile by vm.profile.collectAsStateWithLifecycle()
-    var draft by remember(profile) { mutableStateOf(profile) }
+    var draft by rememberSaveable(profile) { mutableStateOf(profile) }
+    var profileSaved by remember { mutableStateOf(false) }
     val permLauncher = rememberLauncherForActivityResult(PermissionController.createRequestPermissionResultContract()) {
         vm.refreshConnections(); vm.sync()
     }
@@ -155,11 +161,16 @@ fun SettingsScreen(vm: MainViewModel) {
                     Column {
                         Text(stringResource(R.string.set_profile_title), fontWeight = FontWeight.SemiBold)
                         OutlinedTextField(
-                            draft, { draft = it }, Modifier.fillMaxWidth(), minLines = 3,
+                            draft, { draft = it; profileSaved = false }, Modifier.fillMaxWidth(), minLines = 3,
                             placeholder = { Text(stringResource(R.string.set_profile_placeholder)) }
                         )
                         Spacer(Modifier.height(6.dp))
-                        Button(onClick = { vm.saveProfile(draft) }) { Text(stringResource(R.string.set_save_profile)) }
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Button(onClick = { vm.saveProfile(draft.trim()); profileSaved = true }) {
+                                Text(stringResource(R.string.set_save_profile))
+                            }
+                            if (profileSaved) Text(stringResource(R.string.t2_profile_saved), color = Green, fontSize = 12.sp)
+                        }
                     }
                 }
             )
@@ -205,6 +216,7 @@ fun SettingsScreen(vm: MainViewModel) {
                             Button(onClick = { historyPicker.launch(HISTORY_IMPORT_MIMES) }, Modifier.fillMaxWidth()) {
                                 Text(stringResource(R.string.set_import_button))
                             }
+                            ImportHistorySection()
                         }
                     }
                 },
@@ -331,8 +343,11 @@ fun SettingsScreen(vm: MainViewModel) {
         )
     )
 
-    val q = query.trim().lowercase()
-    fun SettingsEntry.matches(): Boolean = q.isEmpty() || title.lowercase().contains(q) || keywords.contains(q)
+    val qWords = normalizeSettingText(query).trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+    fun SettingsEntry.matches(): Boolean = qWords.isEmpty() || qWords.all { w ->
+        normalizeSettingText(title).contains(w) || normalizeSettingText(keywords).contains(w) ||
+            normalizeSettingText(id).contains(w)
+    }
 
     Column(Modifier.fillMaxSize().imePadding()) {
         OutlinedTextField(
@@ -349,7 +364,7 @@ fun SettingsScreen(vm: MainViewModel) {
             Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            if (q.isNotEmpty()) {
+            if (qWords.isNotEmpty()) {
                 val any = groups.any { g -> g.entries.any { it.matches() } }
                 if (!any) item { Text(stringResource(R.string.settings_search_empty), color = Muted, fontSize = 13.sp) }
                 groups.forEach { g ->
@@ -466,6 +481,15 @@ private fun DiagnosticsCard(vm: MainViewModel) {
     val folder = remember(refresh) { tokens.str("watch_folder")?.takeIf { it.isNotBlank() } }
     val folderLast = remember(refresh) { tokens.str("wf_last")?.takeIf { it.isNotBlank() } }
     val syncError = remember(refresh) { tokens.str("err_hc")?.takeIf { it.isNotBlank() } }
+    val backupLast = remember(refresh) { runCatching { AutoBackup.lastMs(ctx) }.getOrDefault(0L) }
+    val backupError = remember(refresh) { runCatching { AutoBackup.lastError(ctx) }.getOrNull() }
+    val backupKeyReady = remember(refresh) { runCatching { AutoBackup.storedLocalKey(ctx) != null }.getOrDefault(false) }
+    val backupLastText = remember(backupLast) {
+        if (backupLast > 0L) runCatching {
+            java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT)
+                .format(java.util.Date(backupLast))
+        }.getOrNull() else null
+    }
     val notificationsOn = Build.VERSION.SDK_INT < 33 || runCatching {
         ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
     }.getOrDefault(false)
@@ -491,6 +515,18 @@ private fun DiagnosticsCard(vm: MainViewModel) {
         Text(hcLine, fontSize = 12.sp)
         Text(stringResource(R.string.set_diag_last_sync, status), fontSize = 12.sp, color = if (status.contains("\u2717")) Warn else Muted)
         if (syncError != null) Text(stringResource(R.string.set_diag_last_sync_error, syncError), fontSize = 12.sp, color = Warn)
+        Text(
+            if (backupLastText != null) stringResource(R.string.t2_diag_backup_last, backupLastText)
+            else stringResource(R.string.t2_diag_backup_never),
+            fontSize = 12.sp, color = Muted
+        )
+        Text(
+            stringResource(if (backupKeyReady) R.string.t2_diag_backup_key else R.string.t2_diag_backup_key_none),
+            fontSize = 12.sp, color = Muted
+        )
+        if (backupError != null) {
+            Text(stringResource(R.string.t2_diag_backup_error, backupError.take(160)), fontSize = 12.sp, color = Warn)
+        }
         Text(stringResource(if (aiReady) R.string.set_diag_ai_yes else R.string.set_diag_ai_no), fontSize = 12.sp)
         Text(stringResource(if (widgetPlaced) R.string.set_diag_widget_placed else R.string.set_diag_widget_not_placed), fontSize = 12.sp)
         Text(stringResource(R.string.set_diag_tile), fontSize = 12.sp)

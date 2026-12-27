@@ -40,7 +40,7 @@ class ProactiveTest {
         val days = listOf(wed, wed.minusDays(1), wed.minusDays(2)).map { Daily(date = it.toString(), sleepMin = 240) }
         val workouts = listOf(Workout(1L, wed.toString(), ts(wed), "Push day", "WeightTraining", 120, 0.0, 0.0, 0.0, "", "manual"))
         val food = listOf(
-            Food(date = wed.toString(), text = "Oats", kcal = 300, protein = 10, carbs = 50, fat = 5, meal = "breakfast")
+            Food(date = wed.toString(), text = "Oats", kcal = 300.0, protein = 10.0, carbs = 50.0, fat = 5.0, meal = "breakfast")
         )
         val out = buildProactiveSuggestions(
             ctx, days, workouts, food, waterToday = 500, waterGoal = 3000,

@@ -23,7 +23,7 @@ class DataCheckTest {
     )
 
     private fun food(d: LocalDate, kcal: Int = 0, planned: Boolean = false) =
-        Food(date = d.toString(), text = "Food", kcal = kcal, protein = 0, carbs = 0, fat = 0, planned = planned)
+        Food(date = d.toString(), text = "Food", kcal = kcal.toDouble(), protein = 0.0, carbs = 0.0, fat = 0.0, planned = planned)
 
     @Test
     fun weightJumpsFlagTheNewerRowAndRespectTheSevenDayWindow() {

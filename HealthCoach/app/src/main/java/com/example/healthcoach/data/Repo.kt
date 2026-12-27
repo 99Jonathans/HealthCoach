@@ -11,6 +11,7 @@ import androidx.health.connect.client.records.NutritionRecord
 import androidx.health.connect.client.units.Energy
 import androidx.health.connect.client.units.Mass
 import androidx.health.connect.client.units.Volume
+import com.example.healthcoach.tile.WaterTileService
 import com.example.healthcoach.widget.HealthWidget
 import kotlinx.coroutines.CancellationException
 import java.time.Instant
@@ -236,6 +237,7 @@ fun fastGoalMinutes(ctx: Context): Int = Tokens(ctx).long("fast_goal").toInt().t
 object Repo {
     suspend fun refreshWidget(ctx: Context) {
         try { HealthWidget().updateAll(ctx) } catch (ex: CancellationException) { throw ex } catch (ex: Exception) { }
+        WaterTileService.requestUpdate(ctx)
     }
 
     /** Workouts that [HcExport.pushWorkouts] would still write (manual, valid duration, not linked or legacy-marked). */
@@ -249,19 +251,52 @@ object Repo {
         }.getOrDefault(0)
     }
 
-    /** Keeps the dish header in sync with its ingredient rows (weight total, meal, delete when empty). */
+    /** One decimal for every nutrition value and a safe weight range (0..5000 g) for all writes. */
+    private fun Food.cleanForSave(): Food = copy(
+        kcal = kcal.dec1(), protein = protein.dec1(), carbs = carbs.dec1(), fat = fat.dec1(),
+        fiber = fiber.dec1(), sugar = sugar.dec1(), sodium = sodium.dec1(), grams = grams.coerceIn(0, 5000)
+    )
+
+    /** Keeps the dish header in sync with its ingredient rows (weight total, meal, date, delete when empty). */
     private suspend fun syncDish(dao: HealthDao, dishId: Long) {
         if (dishId <= 0L) return
         val dish = dao.dishById(dishId) ?: return
         val items = dao.foodsOfDish(dishId)
         if (items.isEmpty()) dao.deleteDish(dishId)
-        else dao.updateDish(dish.copy(grams = items.sumOf { it.grams }, meal = items.first().meal))
+        else dao.updateDish(
+            dish.copy(grams = items.sumOf { it.grams }.coerceIn(0, 5000), meal = items.first().meal, date = items.first().date)
+        )
+    }
+
+    /** Remembers a manually or barcode-entered standalone food per 100 g for offline lookups (never overwrites a known product). */
+    private suspend fun rememberCachedFood(ctx: Context, dao: HealthDao, f: Food) {
+        if (f.grams <= 0 || f.kcal <= 0.0 || f.dishId > 0L || f.planned) return
+        val name = f.text.trim().take(70)
+        if (name.isBlank()) return
+        runCatching {
+            val exists = dao.allCachedProducts().any { FoodLookup.normalize(it.name) == FoodLookup.normalize(name) }
+            if (!exists) {
+                val k = 100.0 / f.grams
+                FoodLookup.remember(
+                    ctx, dao,
+                    LookupCandidate(
+                        name = name, source = LOOKUP_SOURCE_HISTORY,
+                        kcal100 = (f.kcal * k).round1(), protein100 = (f.protein * k).round1(),
+                        carbs100 = (f.carbs * k).round1(), fat100 = (f.fat * k).round1(),
+                        fiber100 = (f.fiber * k).round1(), sugar100 = (f.sugar * k).round1(),
+                        sodium100 = (f.sodium * k).round1(), servingG = f.grams.coerceIn(0, 2000)
+                    )
+                )
+            }
+        }
     }
 
     suspend fun addFood(ctx: Context, f: Food): Long {
         val dao = AppDb.get(ctx).dao()
-        val id = dao.addFood(f)
-        syncDish(dao, f.dishId)
+        val safe = f.cleanForSave()
+        val id = dao.addFood(safe)
+        syncDish(dao, safe.dishId)
+        rememberCachedFood(ctx, dao, safe)
         HcExport.pushFood(ctx, dao, id)
         refreshWidget(ctx)
         return id
@@ -270,10 +305,20 @@ object Repo {
     suspend fun updateFood(ctx: Context, f: Food) {
         val dao = AppDb.get(ctx).dao()
         val old = dao.foodById(f.id)
-        dao.updateFood(f.copy(hcId = old?.hcId)) // keep the Health Connect link
-        syncDish(dao, f.dishId)
-        if (old != null && old.dishId != f.dishId) syncDish(dao, old.dishId)
-        HcExport.pushFood(ctx, dao, f.id)
+        val safe = f.cleanForSave().copy(hcId = old?.hcId) // keep the Health Connect link
+        dao.updateFood(safe)
+        // A dish is one unit: a changed meal, planned flag or date applies to every ingredient row of the dish.
+        if (safe.dishId > 0L) {
+            dao.foodsOfDish(safe.dishId).filter { it.id != safe.id }.forEach { other ->
+                if (other.meal != safe.meal || other.planned != safe.planned || other.date != safe.date) {
+                    dao.updateFood(other.copy(meal = safe.meal, planned = safe.planned, date = safe.date))
+                    HcExport.pushFood(ctx, dao, other.id)
+                }
+            }
+        }
+        syncDish(dao, safe.dishId)
+        if (old != null && old.dishId != safe.dishId) syncDish(dao, old.dishId)
+        HcExport.pushFood(ctx, dao, safe.id)
         refreshWidget(ctx)
     }
 
@@ -298,6 +343,7 @@ object Repo {
         val dao = AppDb.get(ctx).dao()
         dao.upsertWorkouts(listOf(w))
         setWorkoutSets(dao, w, exercises)
+        refreshWidget(ctx)
     }
 
     /** Updates a workout and its structured sets, and keeps its exported Health Connect record in sync. */
@@ -308,6 +354,7 @@ object Repo {
         dao.upsertWorkouts(listOf(merged))
         setWorkoutSets(dao, merged, exercises)
         old?.hcId?.let { oldHc -> HcExport.replaceWorkout(ctx, dao, oldHc, merged) }
+        refreshWidget(ctx)
     }
 
     /** Deletes a workout and its structured sets and removes its exported Health Connect record (if any). */
@@ -317,6 +364,7 @@ object Repo {
         HcExport.removeWorkout(ctx, old)
         dao.deleteWorkout(w.id)
         dao.deleteSetsFor(w.id)
+        refreshWidget(ctx)
     }
 
     /**
@@ -343,7 +391,7 @@ object Repo {
     /** Writes imported food entries (CSV, shared files). Health Connect export stays explicit, as for workouts. */
     suspend fun saveFoods(ctx: Context, foods: List<Food>) {
         if (foods.isEmpty()) return
-        AppDb.get(ctx).dao().upsertFoods(foods)
+        AppDb.get(ctx).dao().upsertFoods(foods.map { it.cleanForSave() })
         refreshWidget(ctx)
     }
 

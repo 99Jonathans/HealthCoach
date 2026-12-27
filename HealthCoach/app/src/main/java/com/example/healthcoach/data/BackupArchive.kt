@@ -17,7 +17,11 @@ data class PhotoRef(val entry: String, val file: File)
 object BackupArchive {
     const val JSON_ENTRY = "backup.json"
     private const val MAX_ENTRY_BYTES = 25 * 1024 * 1024
-    private const val MAX_TOTAL_BYTES = 250 * 1024 * 1024
+    /**
+     * Uncompressed archive limit. Kept below [Backup.MAX_BACKUP_BYTES] so an encrypted archive
+     * (Base64 grows by about a third) still fits into the read limit on restore.
+     */
+    const val MAX_TOTAL_BYTES = 96 * 1024 * 1024
 
     fun isZip(b: ByteArray): Boolean =
         b.size >= 4 && b[0] == 0x50.toByte() && b[1] == 0x4B.toByte() && b[2] == 0x03.toByte() && b[3] == 0x04.toByte()

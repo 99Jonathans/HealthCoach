@@ -4,6 +4,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -29,7 +30,7 @@ fun GoalsCard(vm: MainViewModel) {
     val sleepGoal by vm.sleepGoal.collectAsStateWithLifecycle()
     val height by vm.heightCm.collectAsStateWithLifecycle()
     val workoutGoal by vm.workoutGoal.collectAsStateWithLifecycle()
-    var editing by remember { mutableStateOf<String?>(null) }
+    var editing by rememberSaveable { mutableStateOf<String?>(null) }
 
     AppCard(stringResource(R.string.set_goals_title), Blue) {
         GoalRow(stringResource(R.string.set_goal_steps), "%,d".format(stepGoal)) { editing = "steps" }
@@ -45,7 +46,11 @@ fun GoalsCard(vm: MainViewModel) {
             "workouts" -> workoutGoal.toString()
             else -> height?.toString() ?: ""
         }
-        var v by remember(key) { mutableStateOf(initial) }
+        val min = when (key) { "steps" -> 1000; "sleep" -> 300; "workouts" -> 1; else -> 100 }
+        val max = when (key) { "steps" -> 50000; "sleep" -> 720; "workouts" -> 14; else -> 250 }
+        var v by rememberSaveable(key) { mutableStateOf(initial) }
+        val n = v.trim().toIntOrNull()
+        val valid = n != null && n in min..max
         val title = when (key) {
             "steps" -> R.string.set_goal_steps
             "sleep" -> R.string.set_goal_sleep
@@ -66,18 +71,26 @@ fun GoalsCard(vm: MainViewModel) {
         }
         AppSheet(
             title = stringResource(title), onDismiss = { editing = null },
+            confirmEnabled = valid,
             onConfirm = {
-                val n = v.toIntOrNull()
-                when (key) {
-                    "steps" -> n?.let { vm.saveStepGoal(it) }
-                    "sleep" -> n?.let { vm.saveSleepGoal(it) }
-                    "workouts" -> n?.let { vm.saveWorkoutGoal(it) }
-                    else -> vm.saveHeight(n)
+                // Only valid values are saved; invalid input never wipes the stored goal.
+                val value = n
+                if (value != null && value in min..max) {
+                    when (key) {
+                        "steps" -> vm.saveStepGoal(value)
+                        "sleep" -> vm.saveSleepGoal(value)
+                        "workouts" -> vm.saveWorkoutGoal(value)
+                        else -> vm.saveHeight(value)
+                    }
                 }
             }
         ) {
             NumField(stringResource(label), v, Modifier.fillMaxWidth()) { v = it }
-            Text(stringResource(hint), color = Muted, fontSize = 12.sp)
+            if (!valid && v.isNotBlank()) {
+                Text(stringResource(R.string.t2_invalid_range, min, max), color = Warn, fontSize = 12.sp)
+            } else {
+                Text(stringResource(hint), color = Muted, fontSize = 12.sp)
+            }
         }
     }
 }

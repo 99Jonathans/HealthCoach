@@ -29,8 +29,8 @@ class FoodShortcutsTest {
     }
 
     private fun sample(phrase: String = "my shake", name: String = "Protein Shake") = FoodShortcut(
-        phrase = phrase, name = name, kcal = 320, protein = 30, carbs = 35, fat = 8,
-        fiber = 5, sugar = 6, sodium = 210, grams = 450, meal = "Breakfast"
+        phrase = phrase, name = name, kcal = 320.0, protein = 30.0, carbs = 35.0, fat = 8.0,
+        fiber = 5.0, sugar = 6.0, sodium = 210.0, grams = 450, meal = "Breakfast"
     )
 
     @Test
@@ -48,13 +48,13 @@ class FoodShortcutsTest {
         val loaded = FoodShortcuts.load(Tokens(ctx)).single()
         assertEquals("my shake", loaded.phrase)
         assertEquals("Protein Shake", loaded.name)
-        assertEquals(320, loaded.kcal)
-        assertEquals(30, loaded.protein)
-        assertEquals(35, loaded.carbs)
-        assertEquals(8, loaded.fat)
-        assertEquals(5, loaded.fiber)
-        assertEquals(6, loaded.sugar)
-        assertEquals(210, loaded.sodium)
+        assertEquals(320.0, loaded.kcal, 0.001)
+        assertEquals(30.0, loaded.protein, 0.001)
+        assertEquals(35.0, loaded.carbs, 0.001)
+        assertEquals(8.0, loaded.fat, 0.001)
+        assertEquals(5.0, loaded.fiber, 0.001)
+        assertEquals(6.0, loaded.sugar, 0.001)
+        assertEquals(210.0, loaded.sodium, 0.001)
         assertEquals(450, loaded.grams)
         assertEquals("breakfast", loaded.meal)
         assertEquals(saved[0].id, loaded.id)
@@ -72,14 +72,14 @@ class FoodShortcutsTest {
         FoodShortcuts.save(
             tokens,
             listOf(
-                sample("My Shake!", "Big Shake").copy(kcal = -50, protein = 5000, grams = 99999, meal = "nonsense"),
+                sample("My Shake!", "Big Shake").copy(kcal = -50.0, protein = 5000.0, grams = 99999, meal = "nonsense"),
                 sample("my   shake", "Other")
             )
         )
         val one = FoodShortcuts.load(tokens).single()
         assertEquals("my shake", one.phrase)
-        assertEquals(0, one.kcal)
-        assertEquals(1000, one.protein)
+        assertEquals(0.0, one.kcal, 0.001)
+        assertEquals(1000.0, one.protein, 0.001)
         assertEquals(5000, one.grams)
         assertEquals("snack", one.meal)
     }

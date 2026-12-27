@@ -34,7 +34,7 @@ class WeeklyFocusTest {
 
     private fun ts(d: LocalDate) = d.atTime(9, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
     private fun food(d: LocalDate, protein: Int, kcal: Int = 2000, planned: Boolean = false) =
-        Food(date = d.toString(), text = "Meal", kcal = kcal, protein = protein, carbs = 0, fat = 0, planned = planned)
+        Food(date = d.toString(), text = "Meal", kcal = kcal.toDouble(), protein = protein.toDouble(), carbs = 0.0, fat = 0.0, planned = planned)
     private fun water(d: LocalDate, ml: Int) = WaterEntry(date = d.toString(), amountMl = ml, ts = ts(d))
     private fun workout(id: Long, d: LocalDate, minutes: Int = 30) = Workout(
         id = id, date = d.toString(), startTs = ts(d), name = "Push", type = "Workout",

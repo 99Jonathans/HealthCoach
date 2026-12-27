@@ -52,8 +52,8 @@ class ClinicianSummaryTest {
             WorkoutSet(2, 1, "Bench Press", 0, 1, 80.0, 7)
         ))
         val food = listOf(
-            Food(id = 1, date = "2026-12-24", text = "Oats", kcal = 400, protein = 25, carbs = 50, fat = 10, meal = "breakfast"),
-            Food(id = 2, date = "2026-12-24", text = "Planned cake", kcal = 500, protein = 5, carbs = 60, fat = 20, meal = "snack", planned = true)
+            Food(id = 1, date = "2026-12-24", text = "Oats", kcal = 400.0, protein = 25.0, carbs = 50.0, fat = 10.0, meal = "breakfast"),
+            Food(id = 2, date = "2026-12-24", text = "Planned cake", kcal = 500.0, protein = 5.0, carbs = 60.0, fat = 20.0, meal = "snack", planned = true)
         )
         val water = listOf(WaterEntry(id = 1, date = "2026-12-24", amountMl = 2000, ts = 1L))
 
@@ -132,7 +132,7 @@ class ClinicianSummaryTest {
                 Workout(2, "2026-12-23", 2L, "New", "Strength", 30, 0.0, 0.0, 0.0, "", "manual")
             ),
             setsByWorkout = emptyMap(),
-            food = listOf(Food(id = 1, date = "2026-12-01", text = "Old meal", kcal = 900, protein = 50, carbs = 0, fat = 0)),
+            food = listOf(Food(id = 1, date = "2026-12-01", text = "Old meal", kcal = 900.0, protein = 50.0, carbs = 0.0, fat = 0.0)),
             water = emptyList(), painNotes = emptyList(), from = from, to = to, generatedAtMs = generatedAt
         )
         assertTrue(text.contains("1 sessions, 30 minutes"))

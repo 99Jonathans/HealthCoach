@@ -12,6 +12,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Mic
@@ -25,6 +26,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.healthcoach.MainViewModel
@@ -32,19 +34,45 @@ import com.example.healthcoach.R
 import com.example.healthcoach.data.MEALS
 import com.example.healthcoach.data.Portion
 import com.example.healthcoach.data.Product
+import com.example.healthcoach.data.WaterEntry
+import com.example.healthcoach.data.fmt1
+import com.example.healthcoach.data.input1
 import com.example.healthcoach.data.mealLabel
 import com.example.healthcoach.data.normalizeMeal
+import com.example.healthcoach.data.round1
 import com.example.healthcoach.data.suggestedMeal
+import java.text.SimpleDateFormat
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
+import java.util.Date
 import java.util.Locale
 import kotlin.math.roundToInt
 
+/** Decimal text field: digits plus one decimal separator (comma or dot), for kcal and gram values. */
 @Composable
-fun WaterCard(ml: Int, goal: Int, onAdd: (Int) -> Unit, onUndo: () -> Unit, onSetGoal: (Int) -> Unit = {}) {
+internal fun DecimalField(label: String, value: String, modifier: Modifier = Modifier, onChange: (String) -> Unit) {
+    OutlinedTextField(
+        value, { raw ->
+            val clean = raw.filter { it.isDigit() || it == ',' || it == '.' }.take(7)
+            if (clean.count { it == ',' || it == '.' } <= 1) onChange(clean)
+        }, modifier,
+        label = { Text(label, maxLines = 1) }, singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
+    )
+}
+
+@Composable
+fun WaterCard(
+    ml: Int, goal: Int, onAdd: (Int) -> Unit, onUndo: () -> Unit, onSetGoal: (Int) -> Unit = {},
+    entries: List<WaterEntry> = emptyList(), onEditEntry: (WaterEntry) -> Unit = {},
+    onDeleteEntry: (WaterEntry) -> Unit = {}, onRestoreEntry: (WaterEntry) -> Unit = {}
+) {
     val haptic = LocalHapticFeedback.current
     var editGoal by remember { mutableStateOf(false) }
     var customAmount by remember { mutableStateOf(false) }
+    var editEntry by remember { mutableStateOf<WaterEntry?>(null) }
+    var removed by remember { mutableStateOf<WaterEntry?>(null) }
+    val timeFmt = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
     val p by animateFloatAsState((ml.toFloat() / goal).coerceIn(0f, 1f), label = "water")
     AppCard(stringResource(R.string.nut_water_title), Blue, trailing = {
         TextButton(onClick = { editGoal = true }, contentPadding = PaddingValues(0.dp)) { Text(stringResource(R.string.nut_goal), fontSize = 12.sp) }
@@ -68,6 +96,54 @@ fun WaterCard(ml: Int, goal: Int, onAdd: (Int) -> Unit, onUndo: () -> Unit, onSe
         }
         TextButton(onClick = { customAmount = true }, contentPadding = PaddingValues(0.dp)) {
             Text(stringResource(R.string.plan_custom_amount), fontSize = 12.sp)
+        }
+        removed?.let { w ->
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    stringResource(R.string.n2_water_removed) + " · " + "+${w.amountMl} ml", Modifier.weight(1f),
+                    color = Muted, fontSize = 12.sp
+                )
+                TextButton(onClick = { onRestoreEntry(w); removed = null }, contentPadding = PaddingValues(horizontal = 8.dp)) {
+                    Text(stringResource(R.string.common_undo), fontSize = 12.sp)
+                }
+            }
+        }
+        if (entries.isNotEmpty()) {
+            SectionTitle(stringResource(R.string.n2_water_entries))
+            entries.forEach { w ->
+                Row(
+                    Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        "+${w.amountMl} ml", fontSize = 13.sp, fontWeight = FontWeight.Medium,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(timeFmt.format(Date(w.ts)), color = Muted, fontSize = 11.5.sp)
+                    TextButton(onClick = { editEntry = w }, contentPadding = PaddingValues(horizontal = 6.dp)) {
+                        Text(stringResource(R.string.common_edit), fontSize = 11.5.sp)
+                    }
+                    TextButton(onClick = { removed = w; onDeleteEntry(w) }, contentPadding = PaddingValues(horizontal = 6.dp)) {
+                        Text(stringResource(R.string.common_delete), color = Warn, fontSize = 11.5.sp)
+                    }
+                }
+            }
+        }
+    }
+    editEntry?.let { w ->
+        var amount by remember(w.id) { mutableStateOf(w.amountMl.toString()) }
+        val parsed = amount.toIntOrNull() ?: 0
+        AppSheet(
+            title = stringResource(R.string.n2_water_entry_edit), onDismiss = { editEntry = null },
+            confirmEnabled = parsed in 1..5000,
+            onConfirm = {
+                val newTs = if (w.date == LocalDate.now().toString() && w.ts > 0) w.ts else w.ts
+                onEditEntry(w.copy(amountMl = parsed.coerceIn(1, 5000), ts = newTs))
+                editEntry = null
+            }
+        ) {
+            NumField(stringResource(R.string.n2_water_amount_ml), amount, Modifier.fillMaxWidth()) { amount = it }
+            Text(w.date, color = Muted, fontSize = 12.sp)
         }
     }
     if (editGoal) {
@@ -102,28 +178,28 @@ fun PortionDialog(
     defaultMeal: String = suggestedMeal(),
     onSavePortion: (String, Int) -> Unit = { _, _ -> }, onDeletePortion: (Portion) -> Unit = {},
     onDismiss: () -> Unit,
-    onSave: (String, Int, Int, Int, Int, Int, Int, Int, Int, String) -> Unit
+    onSave: (String, Int, Double, Double, Double, Double, Double, Double, Double, String) -> Unit
 ) {
     val ctx = LocalContext.current
     var grams by remember(p, initialGrams) { mutableStateOf((initialGrams ?: p.servingG ?: 100).toString()) }
     var meal by remember(p, defaultMeal) { mutableStateOf(normalizeMeal(defaultMeal) ?: suggestedMeal()) }
     var portionLabel by remember { mutableStateOf("") }
-    // Editable per-100 g values (correct wrong OpenFoodFacts or label values before saving).
+    // Editable per-100 g values keep the raw decimal value (no rounding before the portion is calculated).
     var editValues by remember { mutableStateOf(false) }
-    var kcal100 by remember(p) { mutableStateOf(p.kcal100.roundToInt().toString()) }
-    var protein100 by remember(p) { mutableStateOf(p.protein100.roundToInt().toString()) }
-    var carbs100 by remember(p) { mutableStateOf(p.carbs100.roundToInt().toString()) }
-    var fat100 by remember(p) { mutableStateOf(p.fat100.roundToInt().toString()) }
-    var fiber100 by remember(p) { mutableStateOf(p.fiber100.roundToInt().toString()) }
-    var sugar100 by remember(p) { mutableStateOf(p.sugar100.roundToInt().toString()) }
-    var sodium100 by remember(p) { mutableStateOf(p.sodium100.roundToInt().toString()) }
-    fun d(s: String) = s.replace(',', '.').toDoubleOrNull() ?: 0.0
+    var kcal100 by remember(p) { mutableStateOf(p.kcal100.input1()) }
+    var protein100 by remember(p) { mutableStateOf(p.protein100.input1()) }
+    var carbs100 by remember(p) { mutableStateOf(p.carbs100.input1()) }
+    var fat100 by remember(p) { mutableStateOf(p.fat100.input1()) }
+    var fiber100 by remember(p) { mutableStateOf(p.fiber100.input1()) }
+    var sugar100 by remember(p) { mutableStateOf(p.sugar100.input1()) }
+    var sodium100 by remember(p) { mutableStateOf(p.sodium100.input1()) }
+    fun d(s: String) = s.trim().replace(',', '.').toDoubleOrNull() ?: 0.0
     val k100 = d(kcal100); val p100 = d(protein100); val c100 = d(carbs100); val f100 = d(fat100)
     val fib100 = d(fiber100); val sug100 = d(sugar100); val sod100 = d(sodium100)
-    val g = grams.toIntOrNull() ?: 0
-    fun v(per100: Double) = (per100 * g / 100.0).roundToInt()
+    val g = (grams.toIntOrNull() ?: 0).coerceIn(0, 5000)
+    fun v(per100: Double) = (per100 * g / 100.0).round1().coerceAtLeast(0.0)
     AppSheet(
-        title = p.name, onDismiss = onDismiss, confirmEnabled = g > 0,
+        title = p.name, onDismiss = onDismiss, confirmEnabled = g in 1..5000,
         onConfirm = {
             onSave(
                 p.name, g, v(k100), v(p100), v(c100), v(f100),
@@ -139,8 +215,7 @@ fun PortionDialog(
         Text(
             stringResource(
                 R.string.nut_per_100g,
-                k100.roundToInt().toString(), p100.roundToInt().toString(),
-                c100.roundToInt().toString(), f100.roundToInt().toString()
+                k100.fmt1(), p100.fmt1(), c100.fmt1(), f100.fmt1()
             ),
             color = Muted, fontSize = 12.sp
         )
@@ -148,7 +223,7 @@ fun PortionDialog(
             Text(
                 stringResource(
                     R.string.nut_per_100g_extra,
-                    fib100.roundToInt().toString(), sug100.roundToInt().toString(), sod100.roundToInt().toString()
+                    fib100.fmt1(), sug100.fmt1(), sod100.fmt1()
                 ),
                 color = Muted, fontSize = 11.sp
             )
@@ -160,20 +235,20 @@ fun PortionDialog(
         }
         if (editValues) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                NumField(stringResource(R.string.nut_calories_kcal), kcal100, Modifier.weight(1f)) { kcal100 = it }
-                NumField(stringResource(R.string.nut_protein_g), protein100, Modifier.weight(1f)) { protein100 = it }
+                DecimalField(stringResource(R.string.nut_calories_kcal), kcal100, Modifier.weight(1f)) { kcal100 = it }
+                DecimalField(stringResource(R.string.nut_protein_g), protein100, Modifier.weight(1f)) { protein100 = it }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                NumField(stringResource(R.string.nut_carbs_g), carbs100, Modifier.weight(1f)) { carbs100 = it }
-                NumField(stringResource(R.string.nut_fat_g), fat100, Modifier.weight(1f)) { fat100 = it }
+                DecimalField(stringResource(R.string.nut_carbs_g), carbs100, Modifier.weight(1f)) { carbs100 = it }
+                DecimalField(stringResource(R.string.nut_fat_g), fat100, Modifier.weight(1f)) { fat100 = it }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                NumField(stringResource(R.string.nut_fiber_g_optional), fiber100, Modifier.weight(1f)) { fiber100 = it }
-                NumField(stringResource(R.string.nut_sugar_g_optional), sugar100, Modifier.weight(1f)) { sugar100 = it }
+                DecimalField(stringResource(R.string.nut_fiber_g_optional), fiber100, Modifier.weight(1f)) { fiber100 = it }
+                DecimalField(stringResource(R.string.nut_sugar_g_optional), sugar100, Modifier.weight(1f)) { sugar100 = it }
             }
-            NumField(stringResource(R.string.nut_sodium_mg_optional), sodium100, Modifier.fillMaxWidth()) { sodium100 = it }
+            DecimalField(stringResource(R.string.nut_sodium_mg_optional), sodium100, Modifier.fillMaxWidth()) { sodium100 = it }
         }
-        NumField(stringResource(R.string.nut_portion_g), grams, Modifier.fillMaxWidth()) { grams = it }
+        NumField(stringResource(R.string.nut_portion_g), grams, Modifier.fillMaxWidth()) { grams = it.filter(Char::isDigit).take(4) }
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             (listOfNotNull(p.servingG) + listOf(50, 100, 150, 200)).distinct().forEach { q ->
                 AssistChip(onClick = { grams = q.toString() }, label = { Text(stringResource(R.string.nut_grams, q.toString())) })
@@ -215,12 +290,12 @@ fun PortionDialog(
         Text(
             stringResource(
                 R.string.nut_totals,
-                v(k100).toString(), v(p100).toString(), v(c100).toString(), v(f100).toString()
+                v(k100).fmt1(), v(p100).fmt1(), v(c100).fmt1(), v(f100).fmt1()
             ),
             fontWeight = FontWeight.SemiBold, color = Green
         )
         Text(
-            stringResource(R.string.nut_totals_extra, v(fib100), v(sug100), v(sod100)),
+            stringResource(R.string.n2_totals_extra, v(fib100).fmt1(), v(sug100).fmt1(), v(sod100).fmt1()),
             color = Muted, fontSize = 11.sp
         )
     }

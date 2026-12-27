@@ -75,7 +75,7 @@ class PendingFoodNotifyTest {
             )
             val base = FoodMatch(
                 query = q, date = date, meal = meal, planned = planned, chosen = chosen, alternatives = emptyList(),
-                grams = q.grams.coerceAtLeast(1), kcal = 0, protein = 0, carbs = 0, fat = 0
+                grams = q.grams.coerceAtLeast(1), kcal = 0.0, protein = 0.0, carbs = 0.0, fat = 0.0
             )
             FoodLookup.recalc(base, base.grams, chosen)
         }

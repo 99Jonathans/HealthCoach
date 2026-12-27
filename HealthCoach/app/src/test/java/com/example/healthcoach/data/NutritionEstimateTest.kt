@@ -50,14 +50,14 @@ class NutritionEstimateTest {
     @Test
     fun fromPortionConvertsToPer100g() {
         // 200 g chicken breast with 330 kcal, 62 g protein, 7 g fat -> 165 kcal, 31 g protein, 3.5 g fat per 100 g.
-        val per = NutritionEstimate.fromPortion(200, 330, 62, 0, 7)!!
+        val per = NutritionEstimate.fromPortion(200, 330.0, 62.0, 0.0, 7.0)!!
         assertEquals(165.0, per.kcal, 0.01)
         assertEquals(31.0, per.protein, 0.01)
         assertEquals(0.0, per.carbs, 0.01)
         assertEquals(3.5, per.fat, 0.01)
-        assertNull(NutritionEstimate.fromPortion(150, 0, 0, 0, 0))
+        assertNull(NutritionEstimate.fromPortion(150, 0.0, 0.0, 0.0, 0.0))
         // Missing grams are treated as a 100 g portion.
-        val noGrams = NutritionEstimate.fromPortion(0, 52, 0, 14, 0)!!
+        val noGrams = NutritionEstimate.fromPortion(0, 52.0, 0.0, 14.0, 0.0)!!
         assertEquals(52.0, noGrams.kcal, 0.01)
     }
 
@@ -80,16 +80,16 @@ class NutritionEstimateTest {
     @Test
     fun fixKcalRepairsRecipeEnergy() {
         // 20 g protein + 30 g carbs + 10 g fat = 290 kcal.
-        assertEquals(290, NutritionEstimate.fixKcal(100, 20, 30, 10))
-        assertEquals(290, NutritionEstimate.fixKcal(0, 20, 30, 10))
-        assertEquals(300, NutritionEstimate.fixKcal(300, 20, 30, 10))
-        assertEquals(0, NutritionEstimate.fixKcal(0, 0, 0, 0))
-        assertEquals(120, NutritionEstimate.fixKcal(120, 0, 0, 0))
+        assertEquals(290.0, NutritionEstimate.fixKcal(100.0, 20.0, 30.0, 10.0), 0.001)
+        assertEquals(290.0, NutritionEstimate.fixKcal(0.0, 20.0, 30.0, 10.0), 0.001)
+        assertEquals(300.0, NutritionEstimate.fixKcal(300.0, 20.0, 30.0, 10.0), 0.001)
+        assertEquals(0.0, NutritionEstimate.fixKcal(0.0, 0.0, 0.0, 0.0), 0.001)
+        assertEquals(120.0, NutritionEstimate.fixKcal(120.0, 0.0, 0.0, 0.0), 0.001)
     }
 
     @Test
     fun portionKcalRoundsCorrectly() {
-        assertEquals(78, NutritionEstimate.portionKcal(52.0, 150))
-        assertEquals(0, NutritionEstimate.portionKcal(-5.0, 100))
+        assertEquals(78.0, NutritionEstimate.portionKcal(52.0, 150), 0.001)
+        assertEquals(0.0, NutritionEstimate.portionKcal(-5.0, 100), 0.001)
     }
 }

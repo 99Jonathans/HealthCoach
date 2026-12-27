@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="lang_title">App language</string>
+    <string name="lang_note">Changes the language of the whole app right away. System follows the phone language (English/German).</string>
+    <string name="lang_system">System</string>
+    <string name="lang_de">Deutsch</string>
+    <string name="lang_en">English</string>
+</resources>

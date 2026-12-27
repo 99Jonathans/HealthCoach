@@ -12,10 +12,14 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
+import java.time.LocalDate
 import kotlin.math.roundToInt
 
-/** One live-workout set: weight in kg (0 = bodyweight), reps and whether it is done. */
-data class LiveSet(val weightKg: Double = 0.0, val reps: Int = 0, val done: Boolean = false)
+/** One live-workout set: weight in kg (0 = bodyweight), reps, done flag, optional RPE and warm-up flag. */
+data class LiveSet(
+    val weightKg: Double = 0.0, val reps: Int = 0, val done: Boolean = false,
+    val rpe: Double? = null, val warmup: Boolean = false
+)
 
 /** One exercise in a live workout with its sets. */
 data class LiveExercise(val name: String, val sets: List<LiveSet> = emptyList())
@@ -55,10 +59,17 @@ fun parseLiveSet(text: String): LiveSet? {
  * Turns routine lines ("Bench Press: 80x8, 80x8, 82.5x6\nPull-ups: x10") into live exercises.
  * Lines without sets keep an empty set list; unparsable set parts are skipped.
  */
+/** True for a standalone "RPE 8" line, which is a note and not an exercise. */
+private val RPE_LINE = Regex("""^RPE\s*\d{1,2}(?:[.,]\d)?$""", RegexOption.IGNORE_CASE)
+
+/**
+ * Turns routine lines into live exercises. Lines without sets keep an empty set list only when they look
+ * like a short exercise name; free-text notes ("Felt: strong today", "RPE 8", long sentences) are skipped.
+ */
 fun routineToLiveExercises(items: String): List<LiveExercise> =
     items.lines().mapNotNull { line ->
         val p = line.trim()
-        if (p.isEmpty()) return@mapNotNull null
+        if (p.isEmpty() || RPE_LINE.matches(p)) return@mapNotNull null
         val name: String
         val sets: List<LiveSet>
         val colon = p.indexOf(':')
@@ -66,12 +77,96 @@ fun routineToLiveExercises(items: String): List<LiveExercise> =
             name = p.substring(0, colon).trim()
             // Split on commas that are not between two digits, so "12,5x10" stays one decimal set.
             sets = p.substring(colon + 1).split(Regex(";|(?<!\\d),|,(?!\\d)")).mapNotNull { parseLiveSet(it) }
+            // "Felt: strong today" has a colon but no valid set: keep it out of the exercise list.
+            if (sets.isEmpty()) return@mapNotNull null
         } else {
+            val words = p.split(Regex("\\s+"))
+            if (words.size > 3 || p.any { it in ".!?" }) return@mapNotNull null
             name = p.take(60)
             sets = emptyList()
         }
         if (name.isEmpty()) null else LiveExercise(name, sets)
     }
+
+/** Number of real exercises (with at least one set) in routine lines; notes are not counted. */
+fun routineExerciseCount(items: String): Int = routineToLiveExercises(items).count { it.sets.isNotEmpty() }
+
+/**
+ * Local planning data for workout routines, stored in [Tokens] (no database change needed).
+ * The routine order is saved as a comma-separated id list ("3,1,2"); the weekly plan as
+ * routine id -> ISO weekdays 1..7 ("3:1,4;1:2"). Unknown or broken values are ignored.
+ */
+object RoutinePlanner {
+    private const val KEY_ORDER = "routine_order"
+    private const val KEY_SCHEDULE = "routine_schedule"
+
+    fun order(tokens: Tokens): List<Long> =
+        tokens.str(KEY_ORDER).orEmpty().split(',').mapNotNull { it.trim().toLongOrNull() }.distinct()
+
+    /** Routines in saved order; routines without a saved position keep their list order at the end. */
+    fun ordered(routines: List<Routine>, order: List<Long>): List<Routine> {
+        val byId = routines.associateBy { it.id }
+        val out = ArrayList<Routine>(routines.size)
+        order.forEach { id -> byId[id]?.let { out += it } }
+        routines.forEach { r -> if (out.none { it.id == r.id }) out += r }
+        return out
+    }
+
+    fun saveOrder(tokens: Tokens, order: List<Long>) {
+        tokens.put(KEY_ORDER, order.distinct().joinToString(","))
+    }
+
+    /** Moves routine [id] one step up (direction = -1) or down (+1) and returns the new id order. */
+    fun move(routines: List<Routine>, order: List<Long>, id: Long, direction: Int): List<Long> {
+        val ids = ordered(routines, order).map { it.id }.toMutableList()
+        val i = ids.indexOf(id)
+        if (i < 0) return ids
+        val j = (i + direction).coerceIn(0, ids.lastIndex)
+        if (i != j) {
+            val tmp = ids[i]
+            ids[i] = ids[j]
+            ids[j] = tmp
+        }
+        return ids
+    }
+
+    fun schedule(tokens: Tokens): Map<Long, Set<Int>> =
+        tokens.str(KEY_SCHEDULE).orEmpty().split(';').mapNotNull { part ->
+            val kv = part.split(':', limit = 2)
+            if (kv.size != 2) return@mapNotNull null
+            val id = kv[0].trim().toLongOrNull() ?: return@mapNotNull null
+            val days = kv[1].split(',')
+                .mapNotNull { it.trim().toIntOrNull()?.takeIf { d -> d in 1..7 } }
+                .toSet()
+            if (days.isEmpty()) null else id to days
+        }.toMap()
+
+    fun saveSchedule(tokens: Tokens, schedule: Map<Long, Set<Int>>) {
+        val text = schedule.filterValues { it.isNotEmpty() }.toSortedMap().entries.joinToString(";") { (id, days) ->
+            "$id:" + days.sorted().joinToString(",")
+        }
+        tokens.put(KEY_SCHEDULE, text)
+    }
+
+    /** Replaces the planned weekdays of one routine ([] removes the plan) and returns the new schedule. */
+    fun withDays(schedule: Map<Long, Set<Int>>, routineId: Long, days: Set<Int>): Map<Long, Set<Int>> {
+        val clean = days.filter { it in 1..7 }.toSet()
+        return if (clean.isEmpty()) schedule - routineId else schedule + (routineId to clean)
+    }
+
+    /** Routines planned for [today] in the saved routine order. */
+    fun plannedForToday(tokens: Tokens, routines: List<Routine>, today: LocalDate): List<Routine> {
+        val weekDay = today.dayOfWeek.value // 1 = Monday .. 7 = Sunday
+        val sched = schedule(tokens)
+        return ordered(routines, order(tokens)).filter { weekDay in sched[it.id].orEmpty() }
+    }
+
+    /** Removes a deleted routine from the saved order and weekly plan. */
+    fun removeRoutine(tokens: Tokens, id: Long) {
+        saveOrder(tokens, order(tokens) - id)
+        saveSchedule(tokens, schedule(tokens) - id)
+    }
+}
 
 /** Sets that count for an exercise: the done sets, or all sets with reps when none is marked done. */
 fun liveSetsToUse(e: LiveExercise): List<LiveSet> {
@@ -93,12 +188,13 @@ fun liveDescription(exercises: List<LiveExercise>): String =
         if (sets.isEmpty()) null else "$name: " + sets.joinToString(", ") { formatLiveSet(it) }
     }.joinToString("; ")
 
-/** Total volume of the counting sets (weight x reps), rounded to whole kg. */
+/** Total volume of the counting working sets (weight x reps, warm-up sets skipped), rounded to whole kg. */
 fun liveVolume(exercises: List<LiveExercise>): Int =
-    exercises.sumOf { e -> liveSetsToUse(e).sumOf { it.weightKg * it.reps } }.roundToInt()
+    exercises.sumOf { e -> liveSetsToUse(e).filter { !it.warmup }.sumOf { it.weightKg * it.reps } }.roundToInt()
 
-/** Number of counting sets across all exercises. */
-fun liveSetCount(exercises: List<LiveExercise>): Int = exercises.sumOf { liveSetsToUse(it).size }
+/** Number of counting working sets across all exercises (warm-up sets skipped). */
+fun liveSetCount(exercises: List<LiveExercise>): Int =
+    exercises.sumOf { e -> liveSetsToUse(e).count { !it.warmup } }
 
 /** One muscle-group entry of the built-in exercise picker. [key] maps to a localized label in the UI. */
 data class ExerciseLibraryGroup(val key: String, val exercises: List<String>)
@@ -117,20 +213,27 @@ val EXERCISE_LIBRARY: List<ExerciseLibraryGroup> = listOf(
 /** Saved state of an active live workout, so closing the app or rotating does not lose it. */
 data class LiveWorkoutSnapshot(
     val name: String = "", val kcal: String = "", val restSec: Int = 90, val startMs: Long = 0L,
-    val exercises: List<LiveExercise> = emptyList()
+    val exercises: List<LiveExercise> = emptyList(),
+    /** weight unit currently shown in the live dialog: "kg" or "lb" */
+    val unit: String = "kg"
 ) {
     val hasContent: Boolean get() = exercises.any { e -> e.name.isNotBlank() && e.sets.any { it.reps > 0 } }
 }
 
 fun encodeLiveSnapshot(s: LiveWorkoutSnapshot): String = buildJsonObject {
     put("v", 1); put("name", s.name); put("kcal", s.kcal); put("restSec", s.restSec); put("startMs", s.startMs)
+    put("unit", s.unit)
     put("exercises", buildJsonArray {
         s.exercises.forEach { e ->
             add(buildJsonObject {
                 put("name", e.name)
                 put("sets", buildJsonArray {
                     e.sets.forEach { st ->
-                        add(buildJsonObject { put("w", st.weightKg); put("r", st.reps); put("d", st.done) })
+                        add(buildJsonObject {
+                            put("w", st.weightKg); put("r", st.reps); put("d", st.done)
+                            st.rpe?.let { put("rpe", it) }
+                            if (st.warmup) put("warm", true)
+                        })
                     }
                 })
             })
@@ -149,7 +252,11 @@ fun decodeLiveSnapshot(text: String?): LiveWorkoutSnapshot? {
                 val so = sel.jsonObject
                 val w = so["w"]?.jsonPrimitive?.doubleOrNull ?: 0.0
                 val r = so["r"]?.jsonPrimitive?.intOrNull ?: 0
-                LiveSet(w.coerceIn(0.0, 500.0), r.coerceIn(0, 1000), so["d"]?.jsonPrimitive?.booleanOrNull ?: false)
+                LiveSet(
+                    w.coerceIn(0.0, 500.0), r.coerceIn(0, 1000), so["d"]?.jsonPrimitive?.booleanOrNull ?: false,
+                    so["rpe"]?.jsonPrimitive?.doubleOrNull?.takeIf { it in 1.0..10.0 },
+                    so["warm"]?.jsonPrimitive?.booleanOrNull ?: false
+                )
             }.orEmpty()
             LiveExercise(en.take(60), sets)
         }.orEmpty()
@@ -158,7 +265,8 @@ fun decodeLiveSnapshot(text: String?): LiveWorkoutSnapshot? {
             kcal = o["kcal"]?.jsonPrimitive?.contentOrNull.orEmpty(),
             restSec = (o["restSec"]?.jsonPrimitive?.intOrNull ?: 90).coerceIn(15, 600),
             startMs = o["startMs"]?.jsonPrimitive?.longOrNull ?: 0L,
-            exercises = exercises
+            exercises = exercises,
+            unit = o["unit"]?.jsonPrimitive?.contentOrNull?.takeIf { it == "kg" || it == "lb" } ?: "kg"
         )
     }.getOrNull()
 }

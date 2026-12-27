@@ -229,34 +229,64 @@ private fun AxisLabels(labels: List<String>) {
 fun LineChart(
     values: List<Float?>, labels: List<String>, axisLabels: List<String>, color: Color,
     format: (Float) -> String, modifier: Modifier = Modifier, goal: Float? = null,
-    zeroBased: Boolean = true, height: Dp = 140.dp, contentDescription: String? = null
+    zeroBased: Boolean = true, height: Dp = 140.dp, contentDescription: String? = null,
+    secondValues: List<Float?>? = null, secondColor: Color = Color(0xFF9AA0A6),
+    secondFormat: ((Float) -> String)? = null, name: String? = null, secondName: String? = null
 ) {
     val haptic = LocalHapticFeedback.current
-    var sel by remember(values) { mutableStateOf<Int?>(null) }
-    val reveal = remember(values) { Animatable(0f) }
-    LaunchedEffect(values) { reveal.animateTo(1f, tween(900, easing = FastOutSlowInEasing)) }
-    val n = values.size.coerceAtLeast(1)
-    val nn = values.filterNotNull()
-    if (nn.isEmpty()) { EmptyChart(height); return }
-    val hi0 = max(nn.maxOrNull() ?: 0f, goal ?: 0f)
+    var sel by remember(values, secondValues) { mutableStateOf<Int?>(null) }
+    val reveal = remember(values, secondValues) { Animatable(0f) }
+    LaunchedEffect(values, secondValues) { reveal.animateTo(1f, tween(900, easing = FastOutSlowInEasing)) }
+    val hasSecond = secondValues != null && secondValues.any { it != null }
+    val n = maxOf(values.size, secondValues?.size ?: 0).coerceAtLeast(1)
+    val allNn = values.filterNotNull() + (if (hasSecond) secondValues!!.filterNotNull() else emptyList())
+    if (allNn.isEmpty()) { EmptyChart(height); return }
+    val hi0 = max(allNn.maxOrNull() ?: 0f, goal ?: 0f)
     val lo: Float
     val hi: Float
     if (zeroBased) {
         lo = 0f; hi = hi0.coerceAtLeast(1f) * 1.12f
     } else {
-        val mn = nn.minOrNull() ?: 0f
+        val mn = allNn.minOrNull() ?: 0f
         val span = (hi0 - mn).coerceAtLeast(0.5f)
         lo = mn - span * 0.25f; hi = hi0 + span * 0.25f
     }
+    val fmt2 = secondFormat ?: format
 
     Column(if (contentDescription.isNullOrBlank()) modifier else modifier.clearAndSetSemantics { this.contentDescription = contentDescription }) {
         val s = sel
+        val v1 = s?.let { values.getOrNull(it) }
+        val v2 = if (hasSecond && s != null) secondValues?.getOrNull(s) else null
         Surface(shape = RoundedCornerShape(10.dp), color = Surf2) {
             Text(
-                if (s != null && values.getOrNull(s) != null) "${labels.getOrElse(s) { "" }} \u00B7 ${format(values[s]!!)}" else stringResource(R.string.chart_tap_details),
+                if (s != null && (v1 != null || v2 != null)) buildString {
+                    append(labels.getOrElse(s) { "" })
+                    if (v1 != null) {
+                        append(" \u00B7 ")
+                        if (hasSecond && name != null) append(name).append(" ")
+                        append(format(v1))
+                    }
+                    if (v2 != null) {
+                        append(" \u00B7 ")
+                        if (secondName != null) append(secondName).append(" ")
+                        append(fmt2(v2))
+                    }
+                } else stringResource(R.string.chart_tap_details),
                 Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                 color = if (s != null) color else Muted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold
             )
+        }
+        if (hasSecond && (name != null || secondName != null)) {
+            Row(Modifier.fillMaxWidth().padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (name != null) {
+                    Box(Modifier.size(6.dp).background(color, CircleShape))
+                    Text(name, color = Muted, fontSize = 9.sp)
+                }
+                if (secondName != null) {
+                    Box(Modifier.size(6.dp).background(secondColor, CircleShape))
+                    Text(secondName, color = Muted, fontSize = 9.sp)
+                }
+            }
         }
         Row(Modifier.fillMaxWidth().padding(top = 2.dp), horizontalArrangement = Arrangement.End) {
             Text(format(hi0), color = Muted, fontSize = 9.sp, maxLines = 1)
@@ -284,41 +314,52 @@ fun LineChart(
                     pathEffect = PathEffect.dashPathEffect(floatArrayOf(14f, 12f))
                 )
             }
-            val segs = ArrayList<List<Int>>()
-            var cur = ArrayList<Int>()
-            values.forEachIndexed { i, v ->
-                if (v == null) { if (cur.isNotEmpty()) { segs += cur; cur = ArrayList() } } else cur += i
-            }
-            if (cur.isNotEmpty()) segs += cur
-
-            clipRect(right = size.width * reveal.value) {
-                for (seg in segs) {
-                    val line = Path()
-                    seg.forEachIndexed { k, i ->
-                        val x = px(i); val y = py(values[i]!!)
-                        if (k == 0) line.moveTo(x, y) else {
-                            val x0 = px(seg[k - 1]); val y0 = py(values[seg[k - 1]]!!)
-                            line.cubicTo((x0 + x) / 2f, y0, (x0 + x) / 2f, y, x, y)
-                        }
-                    }
-                    if (seg.size > 1) {
-                        val fill = Path().apply {
-                            addPath(line)
-                            lineTo(px(seg.last()), size.height - pad)
-                            lineTo(px(seg.first()), size.height - pad)
-                            close()
-                        }
-                        drawPath(fill, Brush.verticalGradient(listOf(color.copy(alpha = 0.28f), Color.Transparent)))
-                    }
-                    drawPath(line, color, style = Stroke(2.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
-                    if (n <= 31) seg.forEach { i -> drawCircle(color, 3.5.dp.toPx(), Offset(px(i), py(values[i]!!))) }
+            fun segments(list: List<Float?>): List<List<Int>> {
+                val out = ArrayList<List<Int>>()
+                var cur = ArrayList<Int>()
+                list.forEachIndexed { i, v ->
+                    if (v == null) { if (cur.isNotEmpty()) { out += cur; cur = ArrayList() } } else cur += i
                 }
+                if (cur.isNotEmpty()) out += cur
+                return out
+            }
+            clipRect(right = size.width * reveal.value) {
+                fun drawSeries(list: List<Float?>, c: Color, withFill: Boolean, strokeW: Float) {
+                    for (seg in segments(list)) {
+                        val line = Path()
+                        seg.forEachIndexed { k, i ->
+                            val x = px(i); val y = py(list[i]!!)
+                            if (k == 0) line.moveTo(x, y) else {
+                                val x0 = px(seg[k - 1]); val y0 = py(list[seg[k - 1]]!!)
+                                line.cubicTo((x0 + x) / 2f, y0, (x0 + x) / 2f, y, x, y)
+                            }
+                        }
+                        if (seg.size > 1 && withFill) {
+                            val fill = Path().apply {
+                                addPath(line)
+                                lineTo(px(seg.last()), size.height - pad)
+                                lineTo(px(seg.first()), size.height - pad)
+                                close()
+                            }
+                            drawPath(fill, Brush.verticalGradient(listOf(c.copy(alpha = 0.28f), Color.Transparent)))
+                        }
+                        drawPath(line, c, style = Stroke(strokeW.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+                        if (n <= 31) seg.forEach { i -> drawCircle(c, 3.5.dp.toPx(), Offset(px(i), py(list[i]!!))) }
+                    }
+                }
+                // Secondary series first so the main line stays on top.
+                if (hasSecond) drawSeries(secondValues!!, secondColor.copy(alpha = 0.8f), withFill = false, strokeW = 1.8f)
+                drawSeries(values, color, withFill = true, strokeW = 2.5f)
             }
             sel?.let { i ->
                 values.getOrNull(i)?.let { v ->
                     drawLine(color.copy(alpha = 0.4f), Offset(px(i), 0f), Offset(px(i), size.height), 1.dp.toPx())
                     drawCircle(Color.White, 6.5.dp.toPx(), Offset(px(i), py(v)))
                     drawCircle(color, 4.2.dp.toPx(), Offset(px(i), py(v)))
+                }
+                if (hasSecond) secondValues?.getOrNull(i)?.let { v ->
+                    drawCircle(Color.White, 5.5.dp.toPx(), Offset(px(i), py(v)))
+                    drawCircle(secondColor, 3.6.dp.toPx(), Offset(px(i), py(v)))
                 }
             }
         }

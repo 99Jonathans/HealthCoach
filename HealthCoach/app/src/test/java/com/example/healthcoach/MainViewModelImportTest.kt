@@ -144,8 +144,8 @@ class MainViewModelImportTest {
         assertEquals(day, f.date)
         assertEquals("breakfast", f.meal)
         assertEquals("Haferflocken", f.text)
-        assertEquals(300, f.kcal)
-        assertEquals(10, f.protein)
+        assertEquals(300.0, f.kcal, 0.001)
+        assertEquals(10.0, f.protein, 0.001)
         assertNull(vm.importBusy.value)
         assertTrue(runBlocking { dao.allWorkoutsList().isEmpty() })
     }
@@ -157,7 +157,7 @@ class MainViewModelImportTest {
         runBlocking {
             Repo.saveFoods(
                 ctx,
-                listOf(Food(date = day, text = "Haferflocken", kcal = 250, protein = 10, carbs = 50, fat = 5, meal = "breakfast", grams = 100))
+                listOf(Food(date = day, text = "Haferflocken", kcal = 250.0, protein = 10.0, carbs = 50.0, fat = 5.0, meal = "breakfast", grams = 100))
             )
         }
         val uri = Uri.fromFile(writeFile("food.csv", foodCsv(300)))
@@ -172,7 +172,7 @@ class MainViewModelImportTest {
         waitFor { vm.importReview.value == null && vm.importBusy.value == null }
         val kept = runBlocking { dao.allFood() }
         assertEquals(1, kept.size)
-        assertEquals(250, kept.single().kcal)
+        assertEquals(250.0, kept.single().kcal, 0.001)
 
         // Second import: take the imported row.
         vm.importHistoryUris(listOf(uri))
@@ -181,10 +181,10 @@ class MainViewModelImportTest {
         assertEquals(1, takeReview.conflicts.size)
         val key = takeReview.conflicts.single().key
         vm.applyHistoryImport(setOf(key))
-        waitFor { vm.importReview.value == null && runBlocking { dao.allFood().single().kcal } == 300 }
+        waitFor { vm.importReview.value == null && runBlocking { dao.allFood().single().kcal } == 300.0 }
         val replaced = runBlocking { dao.allFood() }
         assertEquals(1, replaced.size)
-        assertEquals(300, replaced.single().kcal)
+        assertEquals(300.0, replaced.single().kcal, 0.001)
         assertEquals("Haferflocken", replaced.single().text)
     }
 
@@ -207,8 +207,8 @@ class MainViewModelImportTest {
         val food = runBlocking { dao.allFood().single() }
         assertEquals("2 Eier mit Brot", food.text)
         assertEquals("breakfast", food.meal)
-        assertEquals(450, food.kcal)
-        assertEquals(22, food.protein)
+        assertEquals(450.0, food.kcal, 0.001)
+        assertEquals(22.0, food.protein, 0.001)
         assertEquals(250, food.grams)
         assertEquals(day, food.date)
         val workout = runBlocking { dao.allWorkoutsList().single() }
@@ -285,7 +285,7 @@ class MainViewModelImportTest {
         waitFor { vm.importReview.value == null && vm.importBusy.value == null }
         val foods = runBlocking { dao.allFood() }
         assertEquals("Haferflocken", foods.single().text)
-        assertEquals(300, foods.single().kcal)
+        assertEquals(300.0, foods.single().kcal, 0.001)
     }
 
     @Test
@@ -295,7 +295,7 @@ class MainViewModelImportTest {
         runBlocking {
             Repo.saveFoods(
                 ctx,
-                listOf(Food(date = day, text = "Haferflocken", kcal = 250, protein = 10, carbs = 50, fat = 5, meal = "breakfast", grams = 100))
+                listOf(Food(date = day, text = "Haferflocken", kcal = 250.0, protein = 10.0, carbs = 50.0, fat = 5.0, meal = "breakfast", grams = 100))
             )
         }
         val (msgs, msgJob) = collectMessages(vm)
@@ -309,7 +309,7 @@ class MainViewModelImportTest {
             val review = vm.importReview.value!!
             val key = review.conflicts.single().key
             vm.applyHistoryImport(setOf(key))
-            waitFor { vm.importReview.value == null && runBlocking { dao.allFood().singleOrNull()?.kcal } == 300 }
+            waitFor { vm.importReview.value == null && runBlocking { dao.allFood().singleOrNull()?.kcal } == 300.0 }
             waitFor { bars.isNotEmpty() }
             val bar = bars.last()
             assertEquals(app.getString(R.string.import_done, 1, 1, 0), bar.message)
@@ -318,11 +318,11 @@ class MainViewModelImportTest {
 
             // One tap on the snackbar action reverses the whole batch: replaced row is back, imported row gone.
             bar.onAction()
-            waitFor { runBlocking { dao.allFood().singleOrNull()?.kcal } == 250 }
+            waitFor { runBlocking { dao.allFood().singleOrNull()?.kcal } == 250.0 }
             val restored = runBlocking { dao.allFood() }
             assertEquals(1, restored.size)
             assertEquals("Haferflocken", restored.single().text)
-            assertEquals(250, restored.single().kcal)
+            assertEquals(250.0, restored.single().kcal, 0.001)
             waitFor { msgs.any { it == app.getString(R.string.import_undo_action) } }
         } finally {
             barJob.cancel(); msgJob.cancel()

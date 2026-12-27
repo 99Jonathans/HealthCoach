@@ -87,7 +87,7 @@ fun findDataIssues(
 
     // 3) Days with eaten food rows but zero calories in total.
     food.filter { !it.planned && it.date.isNotBlank() }.groupBy { it.date }.forEach { (date, list) ->
-        if (list.sumOf { it.kcal } == 0) {
+        if (list.sumOf { it.kcal } == 0.0) {
             issues += DataIssue(id = "zero:$date", kind = "zero_calorie_day", rowId = 0L, date = date)
         }
     }

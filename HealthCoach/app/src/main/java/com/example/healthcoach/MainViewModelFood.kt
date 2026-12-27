@@ -27,16 +27,16 @@ fun MainViewModel.selectDate(d: LocalDate) { selectedDate.value = if (d.isAfter(
 fun MainViewModel.goToToday() { selectedDate.value = LocalDate.now() }
 
 fun MainViewModel.addFood(
-    name: String, kcal: Int, protein: Int, carbs: Int, fat: Int,
-    meal: String = suggestedMeal(), date: LocalDate = selectedDate.value, fiber: Int = 0,
-    sugar: Int = 0, sodium: Int = 0, grams: Int = 0, planned: Boolean = false
+    name: String, kcal: Double, protein: Double, carbs: Double, fat: Double,
+    meal: String = suggestedMeal(), date: LocalDate = selectedDate.value, fiber: Double = 0.0,
+    sugar: Double = 0.0, sodium: Double = 0.0, grams: Int = 0, planned: Boolean = false
 ) = viewModelScope.launch {
     rememberMeal(meal)
     Repo.addFood(
         ctx,
         Food(
-            date = date.toString(), text = name, kcal = kcal, protein = protein, carbs = carbs, fat = fat,
-            fiber = fiber, meal = meal, sugar = sugar, sodium = sodium, grams = grams.coerceIn(0, 10000),
+            date = date.toString(), text = name, kcal = kcal.dec1(), protein = protein.dec1(), carbs = carbs.dec1(), fat = fat.dec1(),
+            fiber = fiber.dec1(), meal = meal, sugar = sugar.dec1(), sodium = sodium.dec1(), grams = grams.coerceIn(0, 5000),
             planned = planned
         )
     )
@@ -48,7 +48,13 @@ fun MainViewModel.quickAdd(f: Food) = addFood(
     fiber = f.fiber, sugar = f.sugar, sodium = f.sodium, grams = f.grams
 )
 fun MainViewModel.updateFood(f: Food) = viewModelScope.launch {
-    Repo.updateFood(ctx, f)
+    Repo.updateFood(
+        ctx,
+        f.copy(
+            kcal = f.kcal.dec1(), protein = f.protein.dec1(), carbs = f.carbs.dec1(), fat = f.fat.dec1(),
+            fiber = f.fiber.dec1(), sugar = f.sugar.dec1(), sodium = f.sodium.dec1(), grams = f.grams.coerceIn(0, 5000)
+        )
+    )
     refreshDataIssues()
 }
 /** Marks a planned entry as eaten (planned=false) or back to planned. */
@@ -97,11 +103,22 @@ private suspend fun MainViewModel.copyEntries(entries: List<Food>, date: LocalDa
     return entries.size
 }
 
-/** Copies one meal of the selected day into another meal (default: same entries, new meal), keeping dishes together. */
+/** Copies the eaten entries of one meal into another meal (never into the same meal), keeping dishes together. */
 fun MainViewModel.copyMeal(entries: List<Food>, toMeal: String) = viewModelScope.launch {
-    if (entries.isEmpty()) return@launch
-    copyEntries(entries, selectedDate.value, mealOverride = toMeal)
-    messages.tryEmit(ctx.getString(R.string.data_copied_items_to, entries.size, mealLabel(ctx, toMeal)))
+    val target = normalizeMeal(toMeal) ?: toMeal
+    val source = entries.firstOrNull()?.let { normalizeMeal(it.meal) ?: it.meal }
+    if (entries.isEmpty() || target == source) {
+        messages.tryEmit(ctx.getString(R.string.n2_copy_same_meal))
+        return@launch
+    }
+    // Planned entries stay planned plans; only eaten entries are copied to the other meal.
+    val copy = entries.filter { !it.planned }
+    if (copy.isEmpty()) {
+        messages.tryEmit(ctx.getString(R.string.n2_copy_nothing_eaten))
+        return@launch
+    }
+    copyEntries(copy, selectedDate.value, mealOverride = target, planned = false)
+    messages.tryEmit(ctx.getString(R.string.data_copied_items_to, copy.size, mealLabel(ctx, target)))
 }
 
 fun MainViewModel.copyYesterday() = viewModelScope.launch {
@@ -164,7 +181,7 @@ fun MainViewModel.deleteFast(f: Fast) = viewModelScope.launch { dao.deleteFast(f
 
 // quick commands + AI action undo
 /** Routes simple one-line commands ("250 ml water", "weight 82.5", "weekly review", "undo") locally without an AI call. */
-fun MainViewModel.runQuickCommand(input: String): Boolean {
+fun MainViewModel.runQuickCommand(input: String, date: LocalDate = LocalDate.now()): Boolean {
     val cmd = QuickCommand.parse(input, shortcuts = foodShortcuts.value)
     return when (cmd.route) {
         "shortcut" -> {
@@ -172,13 +189,13 @@ fun MainViewModel.runQuickCommand(input: String): Boolean {
                 ?: FoodShortcuts.find(foodShortcuts.value, input)
             if (shortcut == null) {
                 messages.tryEmit(ctx.getString(R.string.x_shortcut_not_found))
-            } else logShortcut(shortcut)
+            } else logShortcut(shortcut, date)
             true
         }
         "local_query" -> { answerLocalQuery(cmd.prompt.ifBlank { input }); true }
         "water" -> {
             viewModelScope.launch {
-                Repo.addWater(ctx, cmd.amount, LocalDate.now().toString())
+                Repo.addWater(ctx, cmd.amount, date.toString())
                 messages.tryEmit(ctx.getString(R.string.data_quick_water_logged, cmd.amount))
             }
             true
@@ -212,6 +229,30 @@ fun MainViewModel.askCoach(prompt: String) {
 
 // water
 fun MainViewModel.addWater(ml: Int) = viewModelScope.launch { Repo.addWater(ctx, ml, selectedDate.value.toString()) }
+/** Saves an edited water entry (amount/date) and keeps its Health Connect link in sync. */
+fun MainViewModel.updateWaterEntry(w: WaterEntry) = viewModelScope.launch {
+    if (w.amountMl !in 1..5000) return@launch
+    Repo.updateWater(ctx, w.copy(amountMl = w.amountMl.coerceIn(1, 5000)))
+}
+/** Deletes one water entry; the caller can restore it with [restoreWaterEntry]. */
+fun MainViewModel.deleteWaterEntry(w: WaterEntry) = viewModelScope.launch {
+    Repo.deleteWater(ctx, w)
+}
+fun MainViewModel.restoreWaterEntry(w: WaterEntry) = viewModelScope.launch {
+    Repo.updateWater(ctx, w.copy(id = 0))
+}
+
+/** Corrects the start and/or end time of a fast (history or running); end must be after start. */
+fun MainViewModel.updateFast(f: Fast, startTs: Long, endTs: Long?) = viewModelScope.launch {
+    if (startTs <= 0L || (endTs != null && endTs <= startTs)) {
+        messages.tryEmit(ctx.getString(R.string.n2_fast_edit_invalid))
+        return@launch
+    }
+    val updated = f.copy(startTs = startTs, endTs = endTs)
+    dao.restoreFasts(listOf(updated))
+    if (endTs == null) FastReminder.schedule(ctx, updated) else FastReminder.cancel(ctx)
+    messages.tryEmit(ctx.getString(R.string.n2_fast_updated))
+}
 /** Quick +water from the Today tab always logs to the real today, whatever day the Nutrition tab shows. */
 fun MainViewModel.addWaterToday(ml: Int) = viewModelScope.launch {
     Repo.addWater(ctx, ml, LocalDate.now().toString())
@@ -370,27 +411,42 @@ fun MainViewModel.clearRecipeDraft() {
     recipeDraft.value = null; recipeError.value = null; recipeInput.value = null
 }
 fun MainViewModel.saveRecipeDraft(d: RecipeDraft) = viewModelScope.launch {
-    saveRecipeFull(d.name, d.servings, d.kcal, d.protein, d.carbs, d.fat, d.fiber, input = recipeInput.value)
+    saveRecipeFull(
+        d.name, d.servings, d.kcal.toDouble(), d.protein.toDouble(), d.carbs.toDouble(), d.fat.toDouble(),
+        d.fiber.toDouble(), input = recipeInput.value
+    )
     recipeDraft.value = null; recipeInput.value = null
 }
 
 /** Saves a recipe with servings and per-serving values; full recipe text is kept when [input] is given. */
 fun MainViewModel.saveRecipeFull(
-    name: String, servings: Int, kcal: Int, protein: Int, carbs: Int, fat: Int, fiber: Int, input: String?
+    name: String, servings: Int, kcal: Double, protein: Double, carbs: Double, fat: Double, fiber: Double, input: String?,
+    replaceName: String? = null
 ) = viewModelScope.launch {
     if (name.isBlank()) return@launch
+    // Renaming an edited recipe removes the old entry so no duplicate stays behind.
+    val oldName = replaceName?.trim().orEmpty()
+    if (oldName.isNotBlank() && !oldName.equals(name.trim(), ignoreCase = true)) {
+        val withoutOld = recipes.value.filterNot { it.name.equals(oldName, ignoreCase = true) }
+        if (withoutOld.size != recipes.value.size) {
+            tokens.put("recipes_json", recipesPut(withoutOld)); recipes.value = withoutOld
+        }
+        dao.customFoodsNow().firstOrNull { it.name.equals(oldName, ignoreCase = true) }?.let { dao.deleteCustom(it.id) }
+    }
+    // One decimal place for every stored nutrition value (full precision is kept by callers until here).
+    val k = kcal.dec1(); val p = protein.dec1(); val c = carbs.dec1(); val f = fat.dec1(); val fib = fiber.dec1()
     // Overwriting a recipe with the same name updates the entry instead of adding a duplicate to My foods.
     val existingCustom = dao.customFoodsNow().firstOrNull { it.name.equals(name, ignoreCase = true) }
     if (existingCustom == null) {
-        dao.addCustom(CustomFood(name = name, kcal = kcal, protein = protein, carbs = carbs, fat = fat, fiber = fiber))
+        dao.addCustom(CustomFood(name = name, kcal = k, protein = p, carbs = c, fat = f, fiber = fib))
     } else {
         dao.restoreCustom(
-            listOf(existingCustom.copy(name = name, kcal = kcal, protein = protein, carbs = carbs, fat = fat, fiber = fiber))
+            listOf(existingCustom.copy(name = name, kcal = k, protein = p, carbs = c, fat = f, fiber = fib))
         )
     }
     val list = recipes.value.filterNot { it.name.equals(name, ignoreCase = true) } + SavedRecipe(
-        name = name, servings = servings.coerceIn(1, 50), kcal = kcal, protein = protein, carbs = carbs,
-        fat = fat, fiber = fiber, text = input?.trim().orEmpty().take(12_000), createdTs = System.currentTimeMillis()
+        name = name, servings = servings.coerceIn(1, 50), kcal = k, protein = p, carbs = c,
+        fat = f, fiber = fib, text = input?.trim().orEmpty().take(12_000), createdTs = System.currentTimeMillis()
     )
     tokens.put("recipes_json", recipesPut(list))
     recipes.value = list
@@ -413,6 +469,27 @@ fun MainViewModel.deleteRecipe(r: SavedRecipe) = viewModelScope.launch {
     tokens.put("recipes_json", recipesPut(list))
     recipes.value = list
     dao.customFoodsNow().firstOrNull { it.name.equals(r.name, ignoreCase = true) }?.let { dao.deleteCustom(it.id) }
+}
+
+/** Restores a deleted recipe (undo) and re-adds its favorite food when missing. */
+fun MainViewModel.restoreRecipe(r: SavedRecipe) = viewModelScope.launch {
+    val list = recipes.value.filterNot { it.name.equals(r.name, ignoreCase = true) } + r
+    tokens.put("recipes_json", recipesPut(list))
+    recipes.value = list
+    val exists = dao.customFoodsNow().any { it.name.equals(r.name, ignoreCase = true) }
+    if (!exists) {
+        dao.addCustom(
+            CustomFood(name = r.name, kcal = r.kcal.dec1(), protein = r.protein.dec1(), carbs = r.carbs.dec1(), fat = r.fat.dec1(), fiber = r.fiber.dec1())
+        )
+    }
+    messages.tryEmit(ctx.getString(R.string.data_recipe_saved, r.name))
+}
+
+/** Edits an existing recipe (rename, servings, macros, text). */
+fun MainViewModel.editRecipe(
+    oldName: String, name: String, servings: Int, kcal: Double, protein: Double, carbs: Double, fat: Double, fiber: Double, input: String
+) {
+    saveRecipeFull(name, servings, kcal, protein, carbs, fat, fiber, input = input, replaceName = oldName)
 }
 
 /** Asks the dietitian for one quick idea that fits what is still open today. */
@@ -503,8 +580,9 @@ fun MainViewModel.saveDishAsRecipe(dish: Dish) = viewModelScope.launch {
     val items = dao.foodsOfDish(dish.id)
     if (items.isEmpty()) return@launch
     val t = dishTotals(items)
+    // Amount first ("150 g Hähnchenbrust"): the shopping-list parser understands this form.
     val text = items.joinToString("\n") { f ->
-        f.text + (if (f.grams > 0) " (${f.grams} g)" else "") + " \u2013 ${f.kcal} kcal"
+        (if (f.grams > 0) "${f.grams} g " else "") + f.text
     }
     saveRecipeFull(dish.name, 1, t.kcal, t.protein, t.carbs, t.fat, t.fiber, input = text)
 }
@@ -529,10 +607,10 @@ fun MainViewModel.lookupIngredient(text: String, grams: Int, onResult: (FoodMatc
 fun MainViewModel.aiLogText(text: String, meal: String? = null, date: LocalDate = selectedDate.value) = viewModelScope.launch {
     val clean = text.trim()
     if (clean.isBlank()) return@launch
-    // Shortcuts and offline data questions never need an AI call.
+    // Shortcuts and offline data questions never need an AI call; logging uses the day shown in the sheet.
     val quick = QuickCommand.parse(clean, shortcuts = foodShortcuts.value)
     if (quick.route == "shortcut" || quick.route == "local_query") {
-        runQuickCommand(clean)
+        runQuickCommand(clean, date)
         return@launch
     }
     if (busy.value != null) return@launch

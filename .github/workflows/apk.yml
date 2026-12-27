@@ -84,8 +84,10 @@ jobs:
           echo "Signaturschluessel geladen (Base64-Laenge ${#KEY})."
 
       - name: Versionsnummer für dieses Update setzen
-        # Every published build gets a higher versionCode (local builds stay at 6; in-app update check).
-        run: echo "HC_VERSION_CODE=$((1000 + GITHUB_RUN_NUMBER))" >> "$GITHUB_ENV"
+        # Every published build gets a higher versionCode and a visible versionName (in-app update check).
+        run: |
+          echo "HC_VERSION_CODE=$((1000 + GITHUB_RUN_NUMBER))" >> "$GITHUB_ENV"
+          echo "HC_VERSION_NAME=1.5.$GITHUB_RUN_NUMBER" >> "$GITHUB_ENV"
 
       - name: APK bauen
         env:
@@ -111,8 +113,10 @@ jobs:
             | sed -n "s/.*versionName='\([^']*\)'.*/\1/p" | head -1)
           [ -n "$VERSION_NAME" ] || VERSION_NAME="1.5"
           APK_SIZE=$(stat -c%s "$RUNNER_TEMP/HealthCoach.apk")
-          printf '{"versionCode":%d,"versionName":"%s","apkSize":%d}\n' \
-            "$VERSION_CODE" "$VERSION_NAME" "$APK_SIZE" > "$RUNNER_TEMP/version.json"
+          APK_SHA=$(sha256sum "$RUNNER_TEMP/HealthCoach.apk" | cut -d' ' -f1)
+          RELEASE_NOTES="Automatischer Build aus Commit ${GITHUB_SHA::7} am $(date -u '+%d.%m.%Y'). Siehe CHANGELOG.md."
+          printf '{"versionCode":%d,"versionName":"%s","apkSize":%d,"sha256":"%s","releaseNotes":"%s"}\n' \
+            "$VERSION_CODE" "$VERSION_NAME" "$APK_SIZE" "$APK_SHA" "$RELEASE_NOTES" > "$RUNNER_TEMP/version.json"
           echo "Version $VERSION_NAME (Build $VERSION_CODE), Groesse $(du -h "$RUNNER_TEMP/HealthCoach.apk" | cut -f1)"
           TAG=apk-latest
           TITLE="Health Coach APK (neueste Version)"

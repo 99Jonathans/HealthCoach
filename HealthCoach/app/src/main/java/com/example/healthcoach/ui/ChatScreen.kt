@@ -29,6 +29,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -92,12 +93,20 @@ import com.example.healthcoach.sendAttachments
 import com.example.healthcoach.setCoachContext
 import com.example.healthcoach.setStyle
 import com.example.healthcoach.stopReply
+import com.example.healthcoach.threadMemory
+import com.example.healthcoach.undoAiMessage
+import com.example.healthcoach.forgetThreadMemory
 import com.example.healthcoach.ai.Attachments
+import com.example.healthcoach.data.ATTACHMENT_TOTAL_CHARS
+import com.example.healthcoach.data.ActionRecord
 import com.example.healthcoach.data.Chat
 import com.example.healthcoach.data.ChatThread
 import com.example.healthcoach.data.FileUtil
 import com.example.healthcoach.data.ImageUtil
+import com.example.healthcoach.data.MAX_CHAT_ATTACHMENTS
 import com.example.healthcoach.data.MEALS
+import com.example.healthcoach.data.attachmentBudgetLabel
+import com.example.healthcoach.data.fmt1
 import com.example.healthcoach.data.forTrainingDay
 import com.example.healthcoach.data.mealLabel
 import com.example.healthcoach.data.splitImagePaths
@@ -105,6 +114,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.time.LocalDate
+import kotlin.math.roundToInt
 
 private class Persona(val id: String, val chip: String, val title: String, val intro: String, val suggestions: List<String>)
 
@@ -158,7 +168,6 @@ private fun personas(): List<Persona> = listOf(
 
 private const val WARN_PREFIX = "\u26A0\uFE0F"
 private const val NEW_CHAT_SENTINEL = "New chat"
-private const val MAX_ATTACHMENTS = 10
 private val IMAGE_EXTS = setOf("jpg", "jpeg", "png", "webp", "gif", "bmp", "heic")
 
 /** A file picked from the device but not sent yet. */
@@ -188,6 +197,7 @@ fun ChatScreen(vm: MainViewModel, fixedContext: String? = null, onClose: (() -> 
     val dayFood by vm.dayFood.collectAsStateWithLifecycle()
     val baseTargets by vm.targets.collectAsStateWithLifecycle()
     val allWorkouts by vm.allWorkouts.collectAsStateWithLifecycle()
+    val aiActions by vm.aiActions.collectAsStateWithLifecycle()
     val todayWater by vm.todayWater.collectAsStateWithLifecycle()
     val dayWater by vm.water.collectAsStateWithLifecycle()
     val waterGoal by vm.waterGoal.collectAsStateWithLifecycle()
@@ -211,6 +221,7 @@ fun ChatScreen(vm: MainViewModel, fixedContext: String? = null, onClose: (() -> 
     var attachMenu by remember { mutableStateOf(false) }
     var threadMenu by remember { mutableStateOf(false) }
     var moreMenu by remember { mutableStateOf(false) }
+    var memoryOpen by remember { mutableStateOf(false) }
     var optionsOpen by rememberSaveable { mutableStateOf(false) }
     var gapOpen by rememberSaveable { mutableStateOf(false) }
     var threadQuery by remember { mutableStateOf("") }
@@ -218,7 +229,7 @@ fun ChatScreen(vm: MainViewModel, fixedContext: String? = null, onClose: (() -> 
     val state = rememberLazyListState()
     val imeVisible = WindowInsets.isImeVisible
     val lastId = msgs.lastOrNull()?.id
-    val lastAssistantId = msgs.lastOrNull { it.role == "assistant" }?.id
+    val lastUndoable = aiActions.lastOrNull { it.undoable }
     val rawTitle = threads.firstOrNull { it.id == active }?.title ?: NEW_CHAT_SENTINEL
     @Composable
     fun displayTitle(title: String): String = when (title) {
@@ -277,15 +288,22 @@ fun ChatScreen(vm: MainViewModel, fixedContext: String? = null, onClose: (() -> 
     }
 
     // ---- several photos/files at once: gallery (multiple), camera, files (multiple) ----
-    val gallery = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(MAX_ATTACHMENTS)) { uris ->
-        if (uris.isNotEmpty()) {
-            attachments = (attachments + uris.map { PickedFile(it, "image", isImage = true) }).take(MAX_ATTACHMENTS)
+    // Photos and files share one limit; adding more shows a clear hint instead of silently dropping items.
+    fun addPicked(picked: List<PickedFile>) {
+        if (picked.isEmpty()) return
+        val combined = attachments + picked
+        if (combined.size > MAX_CHAT_ATTACHMENTS) {
+            vm.say(ctx.getString(R.string.coach2_attach_limit, MAX_CHAT_ATTACHMENTS))
         }
+        attachments = combined.distinctBy { it.uri }.take(MAX_CHAT_ATTACHMENTS)
+    }
+    val gallery = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(MAX_CHAT_ATTACHMENTS)) { uris ->
+        addPicked(uris.map { PickedFile(it, "image", isImage = true) })
     }
     var camUri by rememberSaveable { mutableStateOf<Uri?>(null) }
     val takePicture = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
         if (ok) camUri?.let { uri ->
-            attachments = (attachments + PickedFile(uri, "photo", isImage = true)).take(MAX_ATTACHMENTS)
+            addPicked(listOf(PickedFile(uri, "photo", isImage = true)))
         }
     }
     fun startCamera() {
@@ -309,7 +327,7 @@ fun ChatScreen(vm: MainViewModel, fixedContext: String? = null, onClose: (() -> 
                 val isImage = FileUtil.isImageMime(mime) || name.substringAfterLast('.', "").lowercase() in IMAGE_EXTS
                 PickedFile(uri, name, isImage)
             }
-            attachments = (attachments + picked).take(MAX_ATTACHMENTS)
+            addPicked(picked)
         }
     }
     fun pickFiles() = filePicker.launch(arrayOf("*/*"))
@@ -422,6 +440,7 @@ fun ChatScreen(vm: MainViewModel, fixedContext: String? = null, onClose: (() -> 
                             enabled = msgs.isNotEmpty(),
                             onClick = { moreMenu = false; shareThread() }
                         )
+                        DropdownMenuItem(text = { Text(stringResource(R.string.coach2_memory_menu)) }, onClick = { moreMenu = false; memoryOpen = true })
                         DropdownMenuItem(text = { Text(stringResource(R.string.chat_rename)) }, onClick = { moreMenu = false; renaming = true })
                         DropdownMenuItem(text = { Text(stringResource(R.string.chat_delete)) }, onClick = { moreMenu = false; deleting = true })
                     }
@@ -459,9 +478,9 @@ fun ChatScreen(vm: MainViewModel, fixedContext: String? = null, onClose: (() -> 
             val gapDayLabel = dateNote ?: stringResource(R.string.nut_today)
             val gapSummary = listOfNotNull(
                 gapDayLabel,
-                if (gapTargets.kcal > 0) stringResource(R.string.chat_gap_total, "%,d".format(eatenKcal), "%,d".format(gapTargets.kcal)) + " \u00B7 " +
-                    if (diff >= 0) "${"%,d".format(diff)} ${stringResource(R.string.chat_gap_left)}" else "+${"%,d".format(-diff)} ${stringResource(R.string.chat_gap_over)}"
-                else "${"%,d".format(eatenKcal)} ${stringResource(R.string.chat_gap_kcal)}"
+                if (gapTargets.kcal > 0) stringResource(R.string.chat_gap_total, eatenKcal.fmt1(), gapTargets.kcal.toString()) + " \u00B7 " +
+                    if (diff >= 0) "${diff.fmt1()} ${stringResource(R.string.chat_gap_left)}" else "+${(-diff).fmt1()} ${stringResource(R.string.chat_gap_over)}"
+                else "${eatenKcal.fmt1()} ${stringResource(R.string.chat_gap_kcal)}"
             ).joinToString(" \u00B7 ")
             Column(Modifier.padding(horizontal = 12.dp).padding(bottom = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Surface(
@@ -477,10 +496,11 @@ fun ChatScreen(vm: MainViewModel, fixedContext: String? = null, onClose: (() -> 
                         Icon(if (gapOpen) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, null, tint = Muted, modifier = Modifier.size(16.dp))
                     }
                 }
+                // NutritionGapCard (NutritionGap.kt) takes whole numbers until it is migrated to Double.
                 if (gapOpen) NutritionGapCard(
-                    kcal = eatenKcal, protein = gapFood.sumOf { it.protein },
-                    carbs = gapFood.sumOf { it.carbs }, fat = gapFood.sumOf { it.fat },
-                    fiber = gapFood.sumOf { it.fiber }, sodium = gapFood.sumOf { it.sodium },
+                    kcal = eatenKcal.roundToInt(), protein = gapFood.sumOf { it.protein }.roundToInt(),
+                    carbs = gapFood.sumOf { it.carbs }.roundToInt(), fat = gapFood.sumOf { it.fat }.roundToInt(),
+                    fiber = gapFood.sumOf { it.fiber }.roundToInt(), sodium = gapFood.sumOf { it.sodium }.roundToInt(),
                     targets = gapTargets, water = gapWater, waterGoal = waterGoal, dateLabel = gapDayLabel
                 )
             }
@@ -517,8 +537,14 @@ fun ChatScreen(vm: MainViewModel, fixedContext: String? = null, onClose: (() -> 
                 }
             }
             items(msgs, key = { it.id }) { m ->
-                val canRetry = m.id == lastId && m.role == "assistant" && m.content.startsWith(WARN_PREFIX) && !thinking
+                val error = m.role == "assistant" && m.content.startsWith(WARN_PREFIX)
+                // Retry: failed answer OR the last user message that never got an answer.
+                val canRetry = m.id == lastId && !thinking &&
+                    ((m.role == "assistant" && error) || m.role == "user")
                 val canEdit = m.role == "user" && !(splitImagePaths(m.imagePath).isNotEmpty() && m.content.startsWith("\uD83D\uDCF7"))
+                // Regenerate only the newest message, so newer messages can never be deleted by an old answer.
+                val canRegenerate = m.role == "assistant" && m.id == lastId && !error && !thinking
+                val receipts = if (m.role == "assistant") aiActions.filter { it.messageId == m.id && it.undoable } else emptyList()
                 Bubble(
                     m, busy = thinking,
                     onRetry = if (canRetry) ({ vm.retry(meal, dateOverride) }) else null,
@@ -528,7 +554,9 @@ fun ChatScreen(vm: MainViewModel, fixedContext: String? = null, onClose: (() -> 
                         val copy = if (m.role == "assistant") m.content.removePrefix(WARN_PREFIX).trimStart() else m.content
                         clipboard.setText(AnnotatedString(copy)); vm.say(ctx.getString(R.string.chat_copied))
                     },
-                    onRegenerate = if (m.role == "assistant" && m.id == lastAssistantId && !thinking) ({ vm.regenerate(m) }) else null
+                    onRegenerate = if (canRegenerate) ({ vm.regenerate(m, meal, dateOverride) }) else null,
+                    receipts = receipts,
+                    onUndoReceipts = if (receipts.isNotEmpty() && receipts.lastOrNull() == lastUndoable) ({ vm.undoAiMessage(m.id) }) else null
                 )
             }
             if (thinking) item {
@@ -581,6 +609,12 @@ fun ChatScreen(vm: MainViewModel, fixedContext: String? = null, onClose: (() -> 
             if (attachments.any { !it.isImage }) Text(
                 stringResource(R.string.chat_file_hint), color = Muted, fontSize = 11.sp,
                 modifier = Modifier.padding(horizontal = 16.dp)
+            )
+            // Attachment counter and the shared document-text budget, so large sets are never a surprise.
+            Text(
+                stringResource(R.string.coach2_attach_count, attachments.size, MAX_CHAT_ATTACHMENTS) + " \u00B7 " +
+                    stringResource(R.string.coach2_attach_budget, attachmentBudgetLabel(ATTACHMENT_TOTAL_CHARS)),
+                color = Muted, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 16.dp)
             )
         }
         // When the Nutrition tab shows a past day, make clear where new chat entries will be saved.
@@ -691,10 +725,32 @@ fun ChatScreen(vm: MainViewModel, fixedContext: String? = null, onClose: (() -> 
             confirmButton = {
                 TextButton(enabled = text.isNotBlank(), onClick = {
                     val prefix = Attachments.names(m.content).joinToString("") { Attachments.prefix(it) + "\n" }
-                    vm.editMessage(m, prefix + text.trim()); editing = null
+                    vm.editMessage(m, prefix + text.trim(), meal, dateOverride); editing = null
                 }) { Text(stringResource(R.string.chat_save_regenerate)) }
             },
             dismissButton = { TextButton(onClick = { editing = null }) { Text(stringResource(R.string.common_cancel)) } }
+        )
+    }
+    if (memoryOpen) {
+        val mem = remember(memoryOpen, active) { vm.threadMemory(active) }
+        AlertDialog(
+            onDismissRequest = { memoryOpen = false },
+            title = { Text(stringResource(R.string.coach2_memory_title)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(stringResource(R.string.coach2_memory_hint), color = Muted, fontSize = 12.sp)
+                    Text(
+                        if (mem.isBlank()) stringResource(R.string.coach2_memory_empty) else mem,
+                        fontSize = 13.sp, modifier = Modifier.verticalScroll(rememberScrollState())
+                    )
+                }
+            },
+            confirmButton = { TextButton(onClick = { memoryOpen = false }) { Text(stringResource(R.string.common_close)) } },
+            dismissButton = {
+                if (mem.isNotBlank()) TextButton(onClick = { vm.forgetThreadMemory(active); memoryOpen = false }) {
+                    Text(stringResource(R.string.coach2_memory_forget), color = Warn)
+                }
+            }
         )
     }
     if (renaming) NameDialog(stringResource(R.string.chat_rename), activeTitle, onDismiss = { renaming = false }) { vm.renameThread(active, it) }
@@ -802,7 +858,8 @@ internal fun StreamBubble(text: String) {
 @Composable
 fun Bubble(
     m: Chat, busy: Boolean, onRetry: (() -> Unit)?, onEdit: (() -> Unit)?, onDelete: () -> Unit,
-    onCopy: () -> Unit, onRegenerate: (() -> Unit)?
+    onCopy: () -> Unit, onRegenerate: (() -> Unit)?,
+    receipts: List<ActionRecord> = emptyList(), onUndoReceipts: (() -> Unit)? = null
 ) {
     val mine = m.role == "user"
     val error = !mine && m.content.startsWith(WARN_PREFIX)
@@ -856,6 +913,30 @@ fun Bubble(
                             Icon(Icons.Filled.Refresh, null, Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
                             Text(stringResource(R.string.common_retry), fontSize = 13.sp)
+                        }
+                    }
+                    // Per-message action receipt: what this answer changed, with its own Undo when it is still the newest change.
+                    if (receipts.isNotEmpty()) {
+                        Surface(color = Surf2.copy(alpha = 0.7f), shape = RoundedCornerShape(10.dp)) {
+                            Column(Modifier.padding(horizontal = 8.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    stringResource(R.string.coach2_receipt_title), color = Muted,
+                                    fontSize = 11.sp, fontWeight = FontWeight.SemiBold
+                                )
+                                receipts.forEach { r ->
+                                    Text(
+                                        "\u2022 " + r.summary, color = Muted, fontSize = 11.5.sp,
+                                        maxLines = 2, overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                if (onUndoReceipts != null) {
+                                    TextButton(
+                                        onClick = onUndoReceipts,
+                                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
+                                        modifier = Modifier.heightIn(min = 28.dp)
+                                    ) { Text(stringResource(R.string.coach2_receipt_undo_all), fontSize = 12.sp) }
+                                }
+                            }
                         }
                     }
                 }

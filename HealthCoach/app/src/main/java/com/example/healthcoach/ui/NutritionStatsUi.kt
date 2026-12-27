@@ -18,6 +18,7 @@ import com.example.healthcoach.R
 import com.example.healthcoach.Targets
 import com.example.healthcoach.data.Food
 import com.example.healthcoach.data.WaterEntry
+import com.example.healthcoach.data.fmt1
 import com.example.healthcoach.data.mealLabel
 import com.example.healthcoach.data.nutrientBalance
 import com.example.healthcoach.data.nutritionStats
@@ -46,8 +47,11 @@ private fun BalanceRow(label: String, value: String, sub: String, color: Color) 
     }
 }
 
-private fun gText(v: Int?) = if (v == null) "—" else "$v g"
-private fun mgText(v: Int?) = if (v == null) "—" else "%,d mg".format(v)
+/** Accepts Int or Double (Number) so the UI works while data helpers move to decimal values. */
+private fun num(v: Any?): Double? = (v as? Number)?.toDouble()
+
+private fun gText(v: Any?) = num(v)?.let { "${it.fmt1()} g" } ?: "—"
+private fun mgText(v: Any?) = num(v)?.let { "${it.fmt1()} mg" } ?: "—"
 
 /** Offline nutrition statistics for the 7 / 14 / 30 days ending on [today]: averages, charts, nutrient balance, best days and streak. */
 @Composable
@@ -62,21 +66,22 @@ fun NutritionStatsDialog(food: List<Food>, water: List<WaterEntry>, targets: Tar
     val dayFmt = DateTimeFormatter.ofPattern("d MMM", loc)
     val longFmt = DateTimeFormatter.ofPattern("EEE d MMM", loc)
     val shortFmt = DateTimeFormatter.ofPattern("d/M")
-    fun daySum(d: LocalDate, f: (Food) -> Int) = eatenFood.filter { it.date == d.toString() }.sumOf(f)
+    fun daySum(d: LocalDate, f: (Food) -> Double) = eatenFood.filter { it.date == d.toString() }.sumOf(f)
     val dailyKcal = dayLabels.map { d -> daySum(d) { it.kcal }.toFloat() }
 
     val pSub = listOf(
         if (targets.protein > 0) stringResource(R.string.nut_balance_goal_hit, "${targets.protein} g", bal.hitProteinDays, bal.loggedDays) else "",
-        if (bal.prevAvgProtein != null) stringResource(R.string.nut_balance_prev, "${bal.prevAvgProtein} g") else ""
+        num(bal.prevAvgProtein)?.let { stringResource(R.string.nut_balance_prev, "${it.fmt1()} g") } ?: ""
     ).filter { it.isNotEmpty() }.joinToString(" · ")
-    val cSub = if (bal.prevAvgCarbs != null) stringResource(R.string.nut_balance_prev, "${bal.prevAvgCarbs} g") else ""
-    val fSub = if (bal.prevAvgFat != null) stringResource(R.string.nut_balance_prev, "${bal.prevAvgFat} g") else ""
+    val cSub = num(bal.prevAvgCarbs)?.let { stringResource(R.string.nut_balance_prev, "${it.fmt1()} g") } ?: ""
+    val fSub = num(bal.prevAvgFat)?.let { stringResource(R.string.nut_balance_prev, "${it.fmt1()} g") } ?: ""
+    // Limits and goals count only days that carry data for that nutrient (not days with a missing value as 0).
     val fibSub = listOf(
-        if (targets.fiber > 0) stringResource(R.string.nut_balance_goal_hit, "${targets.fiber} g", bal.hitFiberDays, bal.loggedDays) else "",
-        if (bal.prevAvgFiber != null) stringResource(R.string.nut_balance_prev, "${bal.prevAvgFiber} g") else ""
+        if (targets.fiber > 0) stringResource(R.string.nut_balance_goal_hit, "${targets.fiber} g", bal.hitFiberDays, bal.fiberLoggedDays) else "",
+        num(bal.prevAvgFiber)?.let { stringResource(R.string.nut_balance_prev, "${it.fmt1()} g") } ?: ""
     ).filter { it.isNotEmpty() }.joinToString(" · ")
-    val sugSub = if (targets.sugar > 0) stringResource(R.string.nut_balance_goal_low, "${targets.sugar} g", bal.lowSugarDays, bal.loggedDays) else ""
-    val sodSub = if (targets.sodium > 0) stringResource(R.string.nut_balance_goal_low, "%,d mg".format(targets.sodium), bal.lowSodiumDays, bal.loggedDays) else ""
+    val sugSub = if (targets.sugar > 0) stringResource(R.string.nut_balance_goal_low, "${targets.sugar} g", bal.lowSugarDays, bal.sugarLoggedDays) else ""
+    val sodSub = if (targets.sodium > 0) stringResource(R.string.nut_balance_goal_low, "%,d mg".format(targets.sodium), bal.lowSodiumDays, bal.sodiumLoggedDays) else ""
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -104,10 +109,11 @@ fun NutritionStatsDialog(food: List<Food>, water: List<WaterEntry>, targets: Tar
                         color = Gold, fontSize = 11.sp
                     )
                     SectionTitle(stringResource(R.string.nut_stats_macro_chart))
+                    // StackedMacroChart (Charts.kt) draws whole grams.
                     StackedMacroChart(
-                        protein = dayLabels.map { d -> daySum(d) { it.protein } },
-                        carbs = dayLabels.map { d -> daySum(d) { it.carbs } },
-                        fat = dayLabels.map { d -> daySum(d) { it.fat } },
+                        protein = dayLabels.map { d -> daySum(d) { it.protein }.roundToInt() },
+                        carbs = dayLabels.map { d -> daySum(d) { it.carbs }.roundToInt() },
+                        fat = dayLabels.map { d -> daySum(d) { it.fat }.roundToInt() },
                         labels = dayLabels.map { it.format(longFmt) },
                         axisLabels = dayLabels.map { it.format(shortFmt) },
                         height = 110.dp,
@@ -115,11 +121,11 @@ fun NutritionStatsDialog(food: List<Food>, water: List<WaterEntry>, targets: Tar
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                         NutStat(stringResource(R.string.nut_stats_logged), "${s.loggedDays} / ${s.days}", modifier = Modifier.weight(1f))
-                        NutStat(stringResource(R.string.nut_stats_avg_kcal), s.avgKcal?.let { "%,d".format(it) } ?: "—", modifier = Modifier.weight(1f))
+                        NutStat(stringResource(R.string.nut_stats_avg_kcal), num(s.avgKcal)?.fmt1() ?: "—", modifier = Modifier.weight(1f))
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                         NutStat(stringResource(R.string.nut_stats_avg_protein), s.avgProtein?.let { "$it g" } ?: "—", modifier = Modifier.weight(1f))
-                        NutStat(stringResource(R.string.nut_stats_avg_water), s.avgWaterMl?.let { "%,d ml".format(it) } ?: "—", modifier = Modifier.weight(1f))
+                        NutStat(stringResource(R.string.nut_stats_avg_water), num(s.avgWaterMl)?.let { "%,d ml".format(it.roundToInt()) } ?: "—", modifier = Modifier.weight(1f))
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                         NutStat(
@@ -136,13 +142,13 @@ fun NutritionStatsDialog(food: List<Food>, water: List<WaterEntry>, targets: Tar
                     Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                         NutStat(
                             stringResource(R.string.nut_stats_high),
-                            s.highKcalDay?.let { "%,d kcal".format(it.kcal) } ?: "—",
+                            s.highKcalDay?.let { "${num(it.kcal)?.fmt1() ?: "0"} kcal" } ?: "—",
                             s.highKcalDay?.let { runCatching { LocalDate.parse(it.date).format(dayFmt) }.getOrDefault(it.date) } ?: "",
                             Modifier.weight(1f)
                         )
                         NutStat(
                             stringResource(R.string.nut_stats_low),
-                            s.lowKcalDay?.let { "%,d kcal".format(it.kcal) } ?: "—",
+                            s.lowKcalDay?.let { "${num(it.kcal)?.fmt1() ?: "0"} kcal" } ?: "—",
                             s.lowKcalDay?.let { runCatching { LocalDate.parse(it.date).format(dayFmt) }.getOrDefault(it.date) } ?: "",
                             Modifier.weight(1f)
                         )
@@ -150,7 +156,7 @@ fun NutritionStatsDialog(food: List<Food>, water: List<WaterEntry>, targets: Tar
                     NutStat(
                         stringResource(R.string.nut_stats_top_meal),
                         s.topMeal?.let { mealLabel(ctx, it.meal) } ?: "—",
-                        s.topMeal?.let { stringResource(R.string.nut_stats_meal_total, it.kcal) } ?: ""
+                        s.topMeal?.let { stringResource(R.string.nut_stats_meal_total, (num(it.kcal) ?: 0.0).roundToInt()) } ?: ""
                     )
                     HorizontalDivider(color = Line.copy(alpha = 0.6f))
                     SectionTitle(stringResource(R.string.nut_stats_balance))

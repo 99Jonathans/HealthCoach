@@ -13,11 +13,11 @@ class WeeklyRecapTest {
     @Test
     fun summarizesLastSevenDays() {
         val food = listOf(
-            Food(date = "2026-12-18", text = "Oats", kcal = 500, protein = 120, carbs = 50, fat = 10),
-            Food(date = "2026-12-18", text = "Shake", kcal = 300, protein = 60, carbs = 5, fat = 2),
-            Food(date = "2026-12-17", text = "Pasta", kcal = 900, protein = 70, carbs = 120, fat = 20),
+            Food(date = "2026-12-18", text = "Oats", kcal = 500.0, protein = 120.0, carbs = 50.0, fat = 10.0),
+            Food(date = "2026-12-18", text = "Shake", kcal = 300.0, protein = 60.0, carbs = 5.0, fat = 2.0),
+            Food(date = "2026-12-17", text = "Pasta", kcal = 900.0, protein = 70.0, carbs = 120.0, fat = 20.0),
             // 7 days before today: outside the 7-day window (12..18)
-            Food(date = "2026-12-11", text = "Old", kcal = 2000, protein = 200, carbs = 0, fat = 0)
+            Food(date = "2026-12-11", text = "Old", kcal = 2000.0, protein = 200.0, carbs = 0.0, fat = 0.0)
         )
         val water = listOf(
             WaterEntry(date = "2026-12-18", amountMl = 2000, ts = 1),
@@ -65,14 +65,14 @@ class WeeklyRecapTest {
     fun futureDaysAreIgnoredAndTodayCounts() {
         val future = weeklyRecap(
             today,
-            listOf(Food(date = "2026-12-19", text = "Future", kcal = 999, protein = 99, carbs = 0, fat = 0)),
+            listOf(Food(date = "2026-12-19", text = "Future", kcal = 999.0, protein = 99.0, carbs = 0.0, fat = 0.0)),
             emptyList(), emptyList(), emptyList(), 100, 3000
         )
         assertFalse(future.hasAnyData)
 
         val r = weeklyRecap(
             today,
-            listOf(Food(date = "2026-12-18", text = "Today", kcal = 400, protein = 100, carbs = 0, fat = 0)),
+            listOf(Food(date = "2026-12-18", text = "Today", kcal = 400.0, protein = 100.0, carbs = 0.0, fat = 0.0)),
             emptyList(), emptyList(), emptyList(), 100, 3000
         )
         assertEquals(1, r.loggedDays)

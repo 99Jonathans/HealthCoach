@@ -43,13 +43,13 @@ class BackupTest {
         dao.upsertDaily(Daily(date = "2026-12-15", steps = 8000, kcalBurned = 2200.0, avgHr = 62, minHr = 48, maxHr = 120, sleepMin = 450, deepMin = 80, remMin = 100, lightMin = 250, awakeMin = 20))
         dao.upsertBody(listOf(Body(1700000000000L, 82.5, 18.2, null)))
         dao.upsertWorkouts(listOf(Workout(42L, "2026-12-15", 1700000000000L, "Push day", "WeightTraining", 45, 0.0, 320.0, 110.0, "Bench Press: 80x8", "manual", hcId = "hc-42")))
-        dao.addFood(Food(date = "2026-12-15", text = "Oats", kcal = 300, protein = 10, carbs = 54, fat = 6, meal = "breakfast", fiber = 8, sugar = 12, sodium = 450))
-        dao.addFood(Food(date = "2026-12-15", text = "Apple", kcal = 80, protein = 0, carbs = 20, fat = 0, meal = "snack", fiber = 3))
-        dao.addFood(Food(date = "2026-12-15", text = "Quark", kcal = 140, protein = 24, carbs = 8, fat = 1, meal = "snack", grams = 200, planned = true))
+        dao.addFood(Food(date = "2026-12-15", text = "Oats", kcal = 300.0, protein = 10.0, carbs = 54.0, fat = 6.0, meal = "breakfast", fiber = 8.0, sugar = 12.0, sodium = 450.0))
+        dao.addFood(Food(date = "2026-12-15", text = "Apple", kcal = 80.0, protein = 0.0, carbs = 20.0, fat = 0.0, meal = "snack", fiber = 3.0))
+        dao.addFood(Food(date = "2026-12-15", text = "Quark", kcal = 140.0, protein = 24.0, carbs = 8.0, fat = 1.0, meal = "snack", grams = 200, planned = true))
         dao.addPortion(Portion(foodKey = "quark", label = "1 cup", grams = 250))
         dao.addWater(WaterEntry(date = "2026-12-15", amountMl = 250, ts = 1700000001000L))
         dao.addReport(Report(weekStart = "2026-12-09", createdTs = 1700000002000L, text = "Weekly summary", kind = "weekly"))
-        dao.addCustom(CustomFood(name = "Protein shake", kcal = 200, protein = 30, carbs = 5, fat = 2, fiber = 1))
+        dao.addCustom(CustomFood(name = "Protein shake", kcal = 200.0, protein = 30.0, carbs = 5.0, fat = 2.0, fiber = 1.0))
         dao.addTemplate(MealTemplate(name = "Usual breakfast", meal = "breakfast", items = "Oats|300|10|54|6|8"))
         val threadId = dao.addThread(ChatThread(title = "New chat", createdTs = 1700000003000L, context = "nutrition"))
         dao.addChat(Chat(role = "user", content = "I ate oats", ts = 1700000004000L, context = "nutrition", threadId = threadId))
@@ -75,8 +75,8 @@ class BackupTest {
     @Test
     fun backupRoundTripKeepsDishes() = runBlocking {
         val dishId = dao.addDish(Dish(date = "2026-12-21", meal = "lunch", name = "Spaghetti Bolognese", grams = 270, createdTs = 1))
-        dao.addFood(Food(date = "2026-12-21", text = "Spaghetti", kcal = 430, protein = 14, carbs = 85, fat = 2, meal = "lunch", grams = 120, dishId = dishId))
-        dao.addFood(Food(date = "2026-12-21", text = "Sauce", kcal = 110, protein = 4, carbs = 8, fat = 6, meal = "lunch", grams = 150, dishId = dishId))
+        dao.addFood(Food(date = "2026-12-21", text = "Spaghetti", kcal = 430.0, protein = 14.0, carbs = 85.0, fat = 2.0, meal = "lunch", grams = 120, dishId = dishId))
+        dao.addFood(Food(date = "2026-12-21", text = "Sauce", kcal = 110.0, protein = 4.0, carbs = 8.0, fat = 6.0, meal = "lunch", grams = 150, dishId = dishId))
         val file = File(ctx.cacheDir, "backup-dishes.json")
         file.delete()
         Backup.exportJson(ctx, Uri.fromFile(file))
@@ -124,11 +124,11 @@ class BackupTest {
         val foods = dao.allFood()
         assertEquals(3, foods.size)
         val oats = foods.first { it.text == "Oats" }
-        assertEquals(12, oats.sugar); assertEquals(450, oats.sodium); assertEquals(8, oats.fiber)
+        assertEquals(12.0, oats.sugar, 0.001); assertEquals(450.0, oats.sodium, 0.001); assertEquals(8.0, oats.fiber, 0.001)
         assertEquals("breakfast", oats.meal)
         assertEquals(0, oats.grams); assertTrue(!oats.planned)
         val quark = foods.first { it.text == "Quark" }
-        assertEquals(200, quark.grams); assertTrue(quark.planned); assertEquals(24, quark.protein); assertEquals(8, quark.carbs); assertEquals(1, quark.fat)
+        assertEquals(200, quark.grams); assertTrue(quark.planned); assertEquals(24.0, quark.protein, 0.001); assertEquals(8.0, quark.carbs, 0.001); assertEquals(1.0, quark.fat, 0.001)
         val portion = dao.allPortions().single()
         assertEquals("quark", portion.foodKey); assertEquals("1 cup", portion.label); assertEquals(250, portion.grams)
         assertEquals(250, dao.allWater().single().amountMl)
@@ -265,9 +265,9 @@ class BackupTest {
         Backup.restoreJson(ctx, Uri.fromFile(file))
         val f = dao.allFood().single()
         assertEquals("Legacy meal", f.text)
-        assertEquals(5, f.fiber)
-        assertEquals(0, f.sugar)
-        assertEquals(0, f.sodium)
+        assertEquals(5.0, f.fiber, 0.001)
+        assertEquals(0.0, f.sugar, 0.001)
+        assertEquals(0.0, f.sodium, 0.001)
         assertEquals(0, f.grams)
         assertEquals(false, f.planned)
     }
@@ -296,7 +296,7 @@ class BackupTest {
 
     @Test
     fun backupKeepsHealthConnectIdsForFoodAndWater() = runBlocking {
-        dao.addFood(Food(date = "2026-12-15", text = "Oats", kcal = 300, protein = 10, carbs = 54, fat = 6, meal = "breakfast", hcId = "hc-food-1"))
+        dao.addFood(Food(date = "2026-12-15", text = "Oats", kcal = 300.0, protein = 10.0, carbs = 54.0, fat = 6.0, meal = "breakfast", hcId = "hc-food-1"))
         dao.addWater(WaterEntry(date = "2026-12-15", amountMl = 250, ts = 1L, hcId = "hc-water-1"))
         val file = File(ctx.cacheDir, "backup-hcid.json")
         file.delete()
@@ -372,7 +372,7 @@ class BackupTest {
         Backup.exportJson(ctx, Uri.fromFile(file))
 
         // After the backup: extra rows, changed profile and a locally entered AI key.
-        dao.addFood(Food(date = "2026-12-20", text = "Extra meal", kcal = 500, protein = 0, carbs = 0, fat = 0, meal = "dinner"))
+        dao.addFood(Food(date = "2026-12-20", text = "Extra meal", kcal = 500.0, protein = 0.0, carbs = 0.0, fat = 0.0, meal = "dinner"))
         dao.addWater(WaterEntry(date = "2026-12-20", amountMl = 750, ts = 1L))
         val t = Tokens(ctx)
         t.put("profile", "changed")
@@ -402,7 +402,7 @@ class BackupTest {
         val file = File(ctx.cacheDir, "backup-merge.json")
         file.delete()
         Backup.exportJson(ctx, Uri.fromFile(file))
-        dao.addFood(Food(date = "2026-12-20", text = "Extra meal", kcal = 500, protein = 0, carbs = 0, fat = 0, meal = "dinner"))
+        dao.addFood(Food(date = "2026-12-20", text = "Extra meal", kcal = 500.0, protein = 0.0, carbs = 0.0, fat = 0.0, meal = "dinner"))
         Backup.restoreJson(ctx, Uri.fromFile(file), replace = false)
         assertEquals(4, dao.allFood().size)
     }
@@ -601,12 +601,12 @@ class BackupTest {
 
     @Test
     fun exportFoodCsvIncludesSecondaryFields() = runBlocking {
-        dao.addFood(Food(date = "2026-12-15", text = "Oats", kcal = 300, protein = 10, carbs = 54, fat = 6, meal = "breakfast", fiber = 8, sugar = 12, sodium = 450))
+        dao.addFood(Food(date = "2026-12-15", text = "Oats", kcal = 300.0, protein = 10.0, carbs = 54.0, fat = 6.0, meal = "breakfast", fiber = 8.0, sugar = 12.0, sodium = 450.0))
         val file = File(ctx.cacheDir, "food.csv")
         val msg = Backup.exportFoodCsv(ctx, Uri.fromFile(file))
         assertNotNull(msg)
         val lines = file.readLines()
         assertTrue(lines[0].contains("sugar_g") && lines[0].contains("sodium_mg"))
-        assertTrue(lines[1].contains(",12,450"))
+        assertTrue(lines[1].contains(",12.0,450.0"))
     }
 }

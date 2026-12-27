@@ -36,7 +36,7 @@ class HistoryImportTest {
     }
 
     private fun food(date: String, meal: String, text: String, kcal: Int, id: Long = 0) =
-        Food(id = id, date = date, text = text, kcal = kcal, protein = 10, carbs = 50, fat = 5, meal = meal, grams = 100)
+        Food(id = id, date = date, text = text, kcal = kcal.toDouble(), protein = 10.0, carbs = 50.0, fat = 5.0, meal = meal, grams = 100)
 
     private fun noon(date: String): Long =
         LocalDate.parse(date).atTime(12, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
@@ -108,18 +108,18 @@ class HistoryImportTest {
         val oats = foods.first { it.text == "Haferflocken" }
         assertEquals("2026-12-15", oats.date)
         assertEquals("breakfast", oats.meal)
-        assertEquals(300, oats.kcal)
-        assertEquals(10, oats.protein)
-        assertEquals(54, oats.carbs)
-        assertEquals(6, oats.fat)
-        assertEquals(8, oats.fiber)
-        assertEquals(1, oats.sugar)
-        assertEquals(5, oats.sodium)
+        assertEquals(300.0, oats.kcal, 0.001)
+        assertEquals(10.0, oats.protein, 0.001)
+        assertEquals(54.0, oats.carbs, 0.001)
+        assertEquals(6.0, oats.fat, 0.001)
+        assertEquals(8.0, oats.fiber, 0.001)
+        assertEquals(1.0, oats.sugar, 0.001)
+        assertEquals(5.0, oats.sodium, 0.001)
         assertEquals(80, oats.grams)
         assertFalse(oats.planned)
         val apple = foods.first { it.text == "Apple" }
-        assertEquals(0, apple.kcal)
-        assertEquals(500, apple.protein)
+        assertEquals(0.0, apple.kcal, 0.001)
+        assertEquals(500.0, apple.protein, 0.001)
 
         val w = entries.filterIsInstance<HistoryImport.Entry.WorkoutEntry>().single().workout
         assertEquals("Push day", w.name)
@@ -251,9 +251,9 @@ class HistoryImportTest {
         assertEquals(2, res.kept)
 
         // Existing overlapping rows are unchanged, fresh rows are saved, skipped overlaps are not.
-        assertEquals(250, dao.foodById(501)!!.kcal)
+        assertEquals(250.0, dao.foodById(501)!!.kcal, 0.001)
         assertNull(dao.foodById(701))
-        assertEquals(400, dao.foodById(703)!!.kcal)
+        assertEquals(400.0, dao.foodById(703)!!.kcal, 0.001)
         assertEquals(45, dao.workoutById(601)!!.durationMin)
         assertNull(dao.workoutById(702))
         assertEquals("Legs", dao.workoutById(704)!!.name)
@@ -286,8 +286,8 @@ class HistoryImportTest {
         assertEquals(1, first.replaced)
         assertEquals(1, first.kept)
         assertNull(dao.foodById(501))
-        assertEquals(350, dao.foodById(701)!!.kcal)
-        assertEquals(400, dao.foodById(703)!!.kcal)
+        assertEquals(350.0, dao.foodById(701)!!.kcal, 0.001)
+        assertEquals(400.0, dao.foodById(703)!!.kcal, 0.001)
         assertEquals(45, dao.workoutById(601)!!.durationMin)
         assertNull(dao.workoutById(702))
         assertEquals(2, dao.allFood().size)
@@ -386,7 +386,7 @@ class HistoryImportTest {
         assertEquals(setOf(905L, 906L), res.addedWorkoutIds.toSet())
         assertEquals(listOf(901L), res.removedFoods.map { it.id })
         assertEquals(listOf(902L), res.removedWorkouts.map { it.id })
-        assertEquals(350, dao.foodById(903)!!.kcal)
+        assertEquals(350.0, dao.foodById(903)!!.kcal, 0.001)
         assertEquals(60, dao.workoutById(905)!!.durationMin)
 
         // Undo removes the imported rows and brings back the replaced ones unchanged.
@@ -395,7 +395,7 @@ class HistoryImportTest {
         assertNull(dao.foodById(904))
         assertNull(dao.workoutById(905))
         assertNull(dao.workoutById(906))
-        assertEquals(250, dao.foodById(901)!!.kcal)
+        assertEquals(250.0, dao.foodById(901)!!.kcal, 0.001)
         assertEquals(45, dao.workoutById(902)!!.durationMin)
         assertEquals(1, dao.allFood().size)
         assertEquals(1, dao.allWorkoutsList().size)
@@ -412,7 +412,7 @@ class HistoryImportTest {
         )
         val freshRes = HistoryImport.apply(ctx, freshReview, emptySet())
         assertTrue(freshRes.undoable)
-        assertEquals(80, dao.foodById(907)!!.kcal)
+        assertEquals(80.0, dao.foodById(907)!!.kcal, 0.001)
         HistoryImport.undo(ctx, freshRes)
         assertNull(dao.foodById(907))
         assertEquals(1, dao.allFood().size)
@@ -454,9 +454,9 @@ class HistoryImportTest {
         val review = HistoryImport.review(listOf(parsed), dao.allFood(), dao.allWorkoutsList())
         assertTrue(review.items.single().conflict!!.sameId)
         val res = HistoryImport.apply(ctx, review, setOf(review.items.single().key))
-        assertEquals(380, dao.foodById(stableId)!!.kcal)
+        assertEquals(380.0, dao.foodById(stableId)!!.kcal, 0.001)
         HistoryImport.undo(ctx, res)
         assertEquals(1, dao.allFood().size)
-        assertEquals(250, dao.foodById(stableId)!!.kcal)
+        assertEquals(250.0, dao.foodById(stableId)!!.kcal, 0.001)
     }
 }

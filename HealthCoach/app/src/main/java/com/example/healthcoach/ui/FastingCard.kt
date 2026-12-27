@@ -4,6 +4,7 @@ import android.text.format.DateFormat
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -45,12 +46,14 @@ private fun dateLabel(ts: Long): String =
 @Composable
 fun FastingCard(
     active: Fast?, history: List<Fast>, goalMin: Int,
-    onStart: () -> Unit, onEnd: () -> Unit, onGoal: (Int) -> Unit, onDelete: (Fast) -> Unit
+    onStart: () -> Unit, onEnd: () -> Unit, onGoal: (Int) -> Unit, onDelete: (Fast) -> Unit,
+    onEdit: ((Fast, Long, Long?) -> Unit)? = null
 ) {
     var now by remember { mutableStateOf(System.currentTimeMillis()) }
     var showAllHistory by remember { mutableStateOf(false) }
     var showCustom by remember { mutableStateOf(false) }
     var deleteFor by remember { mutableStateOf<Fast?>(null) }
+    var editFor by remember { mutableStateOf<Fast?>(null) }
     val isCustomGoal = FAST_PRESETS.none { it.first == goalMin }
     LaunchedEffect(active?.id) {
         while (active != null) {
@@ -88,6 +91,9 @@ fun FastingCard(
                             stringResource(R.string.nut_fast_history_item, durText(mins), dateLabel(f.startTs)),
                             Modifier.weight(1f), fontSize = 13.sp
                         )
+                        if (onEdit != null) IconButton(onClick = { editFor = f }, modifier = Modifier.size(36.dp)) {
+                            Icon(Icons.Filled.Edit, stringResource(R.string.n2_fast_edit), tint = Muted, modifier = Modifier.size(15.dp))
+                        }
                         IconButton(onClick = { deleteFor = f }, modifier = Modifier.size(36.dp)) {
                             Icon(Icons.Filled.Close, stringResource(R.string.nut_fast_delete), tint = Muted, modifier = Modifier.size(16.dp))
                         }
@@ -145,6 +151,62 @@ fun FastingCard(
                 }
             }
             OutlinedButton(onClick = onEnd, Modifier.fillMaxWidth()) { Text(stringResource(R.string.nut_fast_end)) }
+            if (onEdit != null) TextButton(
+                onClick = { editFor = active }, modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(4.dp)
+            ) { Text(stringResource(R.string.n2_fast_edit), fontSize = 12.sp) }
+        }
+    }
+    editFor?.let { f ->
+        if (onEdit != null) {
+            var startShift by remember(f.id) { mutableStateOf(0L) }
+            var endShift by remember(f.id) { mutableStateOf(0L) }
+            val running = f.endTs == null
+            val start = f.startTs + startShift * 60000L
+            val end = if (running) null else (f.endTs ?: f.startTs) + endShift * 60000L
+            val valid = end == null || end > start
+            AlertDialog(
+                onDismissRequest = { editFor = null },
+                title = { Text(stringResource(R.string.n2_fast_edit_title)) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(stringResource(R.string.n2_fast_edit_hint), color = Muted, fontSize = 12.sp)
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(stringResource(R.string.n2_fast_start_label), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            Text("${dateLabel(start)} · ${timeLabel(start)}", fontSize = 14.sp)
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                listOf(-60L to "−1 h", -15L to "−15 min", 15L to "+15 min", 60L to "+1 h").forEach { (d, label) ->
+                                    OutlinedButton(
+                                        onClick = { startShift += d }, contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
+                                        modifier = Modifier.weight(1f)
+                                    ) { Text(label, fontSize = 10.5.sp, maxLines = 1) }
+                                }
+                            }
+                        }
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(stringResource(R.string.n2_fast_end_label), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            if (end == null) Text(stringResource(R.string.n2_fast_running), color = Purple, fontSize = 14.sp)
+                            else {
+                                Text("${dateLabel(end)} · ${timeLabel(end)}", fontSize = 14.sp)
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    listOf(-60L to "−1 h", -15L to "−15 min", 15L to "+15 min", 60L to "+1 h").forEach { (d, label) ->
+                                        OutlinedButton(
+                                            onClick = { endShift += d }, contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
+                                            modifier = Modifier.weight(1f)
+                                        ) { Text(label, fontSize = 10.5.sp, maxLines = 1) }
+                                    }
+                                }
+                            }
+                        }
+                        if (!valid) Text(stringResource(R.string.n2_fast_edit_invalid), color = Warn, fontSize = 12.sp)
+                    }
+                },
+                confirmButton = {
+                    TextButton(enabled = valid, onClick = { onEdit.invoke(f, start, end); editFor = null }) {
+                        Text(stringResource(R.string.common_save))
+                    }
+                },
+                dismissButton = { TextButton(onClick = { editFor = null }) { Text(stringResource(R.string.common_cancel)) } }
+            )
         }
     }
     deleteFor?.let { f ->

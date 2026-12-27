@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="lang_title">App-Sprache</string>
+    <string name="lang_note">Ändert die Sprache der ganzen App sofort. „System“ folgt der Sprache des Handys (Englisch/Deutsch).</string>
+    <string name="lang_system">System</string>
+    <string name="lang_de">Deutsch</string>
+    <string name="lang_en">English</string>
+</resources>

@@ -58,7 +58,7 @@ object PendingFoodStore {
 
     private fun queryFrom(o: JsonObject) = LookupQuery(
         desc = o.s("desc"), brand = o.s("brand"), store = o.s("store"), grams = o.i("grams"),
-        estKcal = o.i("estKcal"), estProtein = o.i("estProtein"), estCarbs = o.i("estCarbs"), estFat = o.i("estFat"),
+        estKcal = o.d("estKcal"), estProtein = o.d("estProtein"), estCarbs = o.d("estCarbs"), estFat = o.d("estFat"),
         estPer100 = per100From(o["estPer100"] as? JsonObject)
     )
 
@@ -95,8 +95,8 @@ object PendingFoodStore {
             query = queryFrom(o["query"] as? JsonObject ?: JsonObject(emptyMap())),
             date = o.s("date"), meal = o.s("meal"), planned = o.b("planned"),
             chosen = candidateFrom(chosenObj), alternatives = alternatives,
-            grams = o.i("grams"), kcal = o.i("kcal"), protein = o.i("protein"), carbs = o.i("carbs"), fat = o.i("fat"),
-            fiber = o.i("fiber"), sugar = o.i("sugar"), sodium = o.i("sodium"),
+            grams = o.i("grams"), kcal = o.d("kcal"), protein = o.d("protein"), carbs = o.d("carbs"), fat = o.d("fat"),
+            fiber = o.d("fiber"), sugar = o.d("sugar"), sodium = o.d("sodium"),
             dishName = o.s("dishName"), dishKey = o.s("dishKey")
         )
     }

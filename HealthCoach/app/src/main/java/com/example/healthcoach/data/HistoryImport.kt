@@ -1,6 +1,7 @@
 package com.example.healthcoach.data
 
 import android.content.Context
+import androidx.room.withTransaction
 import com.example.healthcoach.R
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -78,12 +79,17 @@ object HistoryImport {
         val viaAi: Boolean
     )
 
+    /** A CSV table with an unknown header: the user can assign its columns to food fields. */
+    data class Unmapped(val name: String, val raw: String, val table: CsvImport.Table)
+
     /** Preview of all imported entries; nothing is written until [apply] is called. */
     data class Review(
         val items: List<Item>,
         val notes: List<String> = emptyList(),
         val duplicates: Int = 0,
-        val files: List<FileSummary> = emptyList()
+        val files: List<FileSummary> = emptyList(),
+        /** Unknown tables waiting for a column mapping (see [CsvImport.importMapped]). */
+        val unmapped: List<Unmapped> = emptyList()
     ) {
         val conflicts: List<Item> get() = items.filter { it.conflict != null }
         val fresh: List<Item> get() = items.filter { it.conflict == null }
@@ -91,7 +97,10 @@ object HistoryImport {
         /** Copy without the entries of the files named in [names] (files the user deselected in the review). */
         fun excluding(names: Set<String>): Review =
             if (names.isEmpty()) this
-            else copy(items = items.filter { it.source !in names }, files = files.filter { it.name !in names })
+            else copy(
+                items = items.filter { it.source !in names }, files = files.filter { it.name !in names },
+                unmapped = unmapped.filter { it.name !in names }
+            )
     }
 
     data class ApplyResult(
@@ -233,20 +242,20 @@ object HistoryImport {
             } else {
                 val n = name.take(120)
                 val meal = mealOf(str(o, "meal", "group", "mahlzeit"))
-                val kcal = int(o, 0, 5000, "kcal", "calories", "energy")
-                val protein = int(o, 0, 500, "protein", "protein_g", "eiweiss")
-                val carbs = int(o, 0, 500, "carbs", "carbohydrates", "carbs_g", "kohlenhydrate")
-                val fat = int(o, 0, 500, "fat", "fat_g", "fett")
-                if (kcal == 0 && protein == 0 && carbs == 0 && fat == 0) continue
+                val kcal = dec(o, 0.0, 5000.0, "kcal", "calories", "energy")
+                val protein = dec(o, 0.0, 500.0, "protein", "protein_g", "eiweiss")
+                val carbs = dec(o, 0.0, 500.0, "carbs", "carbohydrates", "carbs_g", "kohlenhydrate")
+                val fat = dec(o, 0.0, 500.0, "fat", "fat_g", "fett")
+                if (kcal == 0.0 && protein == 0.0 && carbs == 0.0 && fat == 0.0) continue
                 val key = "f|${fileName.lowercase()}|$date|$meal|${normalizeName(n)}"
                 val occ = occurrences.getOrPut(key) { 0 }
                 occurrences[key] = occ + 1
                 out += Entry.FoodEntry(
                     Food(
                         id = aiId("$key#$occ"), date = date.toString(), text = n, kcal = kcal, protein = protein,
-                        carbs = carbs, fat = fat, meal = meal, fiber = int(o, 0, 500, "fiber", "fibre", "fiber_g"),
-                        sugar = int(o, 0, 500, "sugar", "sugars", "sugar_g"),
-                        sodium = int(o, 0, 30000, "sodium", "sodium_mg"),
+                        carbs = carbs, fat = fat, meal = meal, fiber = dec(o, 0.0, 500.0, "fiber", "fibre", "fiber_g"),
+                        sugar = dec(o, 0.0, 500.0, "sugar", "sugars", "sugar_g"),
+                        sodium = dec(o, 0.0, 30000.0, "sodium", "sodium_mg"),
                         grams = int(o, 0, 5000, "grams", "gram", "weight_g"), planned = false
                     )
                 )
@@ -294,7 +303,7 @@ object HistoryImport {
                 name = pf.name,
                 foodCount = foods.size,
                 workoutCount = workouts.size,
-                kcalSum = foods.sumOf { maxOf(0, it.food.kcal) },
+                kcalSum = foods.sumOf { maxOf(0.0, it.food.kcal) }.roundToInt(),
                 firstDate = dates.firstOrNull().orEmpty(),
                 lastDate = dates.lastOrNull().orEmpty(),
                 viaAi = pf.viaAi
@@ -308,53 +317,57 @@ object HistoryImport {
      * overlapping existing rows, all other overlaps stay unchanged (kept). Returns added/replaced/kept counts.
      */
     suspend fun apply(ctx: Context, review: Review, replaceKeys: Set<String>): ApplyResult {
-        val dao = AppDb.get(ctx).dao()
-        val foods = ArrayList<Food>()
-        val workouts = ArrayList<Workout>()
-        val removedFoods = ArrayList<Food>()
-        val removedWorkouts = ArrayList<Workout>()
-        val removedSets = ArrayList<WorkoutSet>()
-        var replaced = 0
-        var kept = 0
-        for (item in review.items) {
-            val c = item.conflict
-            if (c != null && item.key !in replaceKeys) {
-                kept++
-                continue
-            }
-            if (c != null) {
-                for (ex in c.existing) when (ex) {
-                    is Entry.FoodEntry -> {
-                        removedFoods += ex.food
-                        Repo.deleteFood(ctx, ex.food)
-                    }
-                    is Entry.WorkoutEntry -> {
-                        removedWorkouts += ex.workout
-                        removedSets += dao.setsFor(ex.workout.id)
-                        Repo.deleteWorkout(ctx, ex.workout)
-                    }
+        val db = AppDb.get(ctx)
+        val dao = db.dao()
+        // One Room transaction: a failure rolls back deletions and inserts, never leaving half-imported data.
+        return db.withTransaction {
+            val foods = ArrayList<Food>()
+            val workouts = ArrayList<Workout>()
+            val removedFoods = ArrayList<Food>()
+            val removedWorkouts = ArrayList<Workout>()
+            val removedSets = ArrayList<WorkoutSet>()
+            var replaced = 0
+            var kept = 0
+            for (item in review.items) {
+                val c = item.conflict
+                if (c != null && item.key !in replaceKeys) {
+                    kept++
+                    continue
                 }
-                replaced++
+                if (c != null) {
+                    for (ex in c.existing) when (ex) {
+                        is Entry.FoodEntry -> {
+                            removedFoods += ex.food
+                            Repo.deleteFood(ctx, ex.food)
+                        }
+                        is Entry.WorkoutEntry -> {
+                            removedWorkouts += ex.workout
+                            removedSets += dao.setsFor(ex.workout.id)
+                            Repo.deleteWorkout(ctx, ex.workout)
+                        }
+                    }
+                    replaced++
+                }
+                when (val e = item.entry) {
+                    is Entry.FoodEntry -> foods += e.food
+                    is Entry.WorkoutEntry -> workouts += e.workout
+                }
             }
-            when (val e = item.entry) {
-                is Entry.FoodEntry -> foods += e.food
-                is Entry.WorkoutEntry -> workouts += e.workout
-            }
+            // Rows without a fixed id get an auto id from SQLite; record the real ids so undo can find them.
+            val foodIdsBefore = if (foods.any { it.id <= 0L }) dao.allFood().map { it.id }.toSet() else emptySet()
+            val workoutIdsBefore = if (workouts.any { it.id <= 0L }) dao.allWorkoutsList().map { it.id }.toSet() else emptySet()
+            Repo.saveFoods(ctx, foods)
+            Repo.saveWorkouts(ctx, workouts)
+            val addedFoodIds = foods.map { it.id }.filter { it > 0L }.toMutableList()
+            if (foods.any { it.id <= 0L }) addedFoodIds += dao.allFood().map { it.id }.filter { it !in foodIdsBefore }
+            val addedWorkoutIds = workouts.map { it.id }.filter { it > 0L }.toMutableList()
+            if (workouts.any { it.id <= 0L }) addedWorkoutIds += dao.allWorkoutsList().map { it.id }.filter { it !in workoutIdsBefore }
+            ApplyResult(
+                foods.size, workouts.size, replaced, kept,
+                addedFoodIds = addedFoodIds.distinct(), addedWorkoutIds = addedWorkoutIds.distinct(),
+                removedFoods = removedFoods, removedWorkouts = removedWorkouts, removedSets = removedSets
+            )
         }
-        // Rows without a fixed id get an auto id from SQLite; record the real ids so undo can find them.
-        val foodIdsBefore = if (foods.any { it.id <= 0L }) dao.allFood().map { it.id }.toSet() else emptySet()
-        val workoutIdsBefore = if (workouts.any { it.id <= 0L }) dao.allWorkoutsList().map { it.id }.toSet() else emptySet()
-        Repo.saveFoods(ctx, foods)
-        Repo.saveWorkouts(ctx, workouts)
-        val addedFoodIds = foods.map { it.id }.filter { it > 0L }.toMutableList()
-        if (foods.any { it.id <= 0L }) addedFoodIds += dao.allFood().map { it.id }.filter { it !in foodIdsBefore }
-        val addedWorkoutIds = workouts.map { it.id }.filter { it > 0L }.toMutableList()
-        if (workouts.any { it.id <= 0L }) addedWorkoutIds += dao.allWorkoutsList().map { it.id }.filter { it !in workoutIdsBefore }
-        return ApplyResult(
-            foods.size, workouts.size, replaced, kept,
-            addedFoodIds = addedFoodIds.distinct(), addedWorkoutIds = addedWorkoutIds.distinct(),
-            removedFoods = removedFoods, removedWorkouts = removedWorkouts, removedSets = removedSets
-        )
     }
 
     /**
@@ -427,6 +440,10 @@ object HistoryImport {
 
     private fun int(o: JsonObject, min: Int, max: Int, vararg keys: String): Int =
         (num(o, *keys) ?: 0.0).roundToInt().coerceIn(min, max)
+
+    /** Decimal variant for nutrition values (one decimal place, kept instead of rounded to Int). */
+    private fun dec(o: JsonObject, min: Double, max: Double, vararg keys: String): Double =
+        (num(o, *keys) ?: 0.0).round1().coerceIn(min, max)
 
     private fun parseDate(raw: String?): LocalDate? {
         val t = raw?.trim()?.takeIf { it.isNotBlank() } ?: return null

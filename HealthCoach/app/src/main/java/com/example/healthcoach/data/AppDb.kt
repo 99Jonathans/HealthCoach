@@ -290,13 +290,65 @@ val MIGRATION_16_17 = object : Migration(16, 17) {
     }
 }
 
+/**
+ * v17 -> v18: decimal nutrition tracking (food, custom_food and meal_plan macros become REAL with one
+ * decimal place) and per-set RPE / warm-up flags. Existing integer values keep their value (4 -> 4.0).
+ */
+val MIGRATION_17_18 = object : Migration(17, 18) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE workout_set ADD COLUMN rpe REAL")
+        db.execSQL("ALTER TABLE workout_set ADD COLUMN warmup INTEGER NOT NULL DEFAULT 0")
+        // food
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `_new_food` (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, date TEXT NOT NULL, " +
+                "text TEXT NOT NULL, kcal REAL NOT NULL, protein REAL NOT NULL, carbs REAL NOT NULL, fat REAL NOT NULL, " +
+                "meal TEXT NOT NULL, fiber REAL NOT NULL, sugar REAL NOT NULL, sodium REAL NOT NULL, hcId TEXT, " +
+                "grams INTEGER NOT NULL, planned INTEGER NOT NULL, dishId INTEGER NOT NULL)"
+        )
+        db.execSQL(
+            "INSERT INTO `_new_food` (id, date, text, kcal, protein, carbs, fat, meal, fiber, sugar, sodium, hcId, grams, planned, dishId) " +
+                "SELECT id, date, text, kcal, protein, carbs, fat, meal, fiber, sugar, sodium, hcId, grams, planned, dishId FROM food"
+        )
+        db.execSQL("DROP TABLE food")
+        db.execSQL("ALTER TABLE `_new_food` RENAME TO food")
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_food_date ON food(date)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_food_dishId ON food(dishId)")
+        // custom_food
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `_new_custom_food` (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, name TEXT NOT NULL, " +
+                "kcal REAL NOT NULL, protein REAL NOT NULL, carbs REAL NOT NULL, fat REAL NOT NULL, fiber REAL NOT NULL, " +
+                "favorite INTEGER NOT NULL)"
+        )
+        db.execSQL(
+            "INSERT INTO `_new_custom_food` (id, name, kcal, protein, carbs, fat, fiber, favorite) " +
+                "SELECT id, name, kcal, protein, carbs, fat, fiber, favorite FROM custom_food"
+        )
+        db.execSQL("DROP TABLE custom_food")
+        db.execSQL("ALTER TABLE `_new_custom_food` RENAME TO custom_food")
+        // meal_plan
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `_new_meal_plan` (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, date TEXT NOT NULL, " +
+                "meal TEXT NOT NULL, name TEXT NOT NULL, servingsX100 INTEGER NOT NULL, kcal REAL NOT NULL, protein REAL NOT NULL, " +
+                "carbs REAL NOT NULL, fat REAL NOT NULL, fiber REAL NOT NULL, grams INTEGER NOT NULL, recipe TEXT NOT NULL, " +
+                "ingredients TEXT NOT NULL)"
+        )
+        db.execSQL(
+            "INSERT INTO `_new_meal_plan` (id, date, meal, name, servingsX100, kcal, protein, carbs, fat, fiber, grams, recipe, ingredients) " +
+                "SELECT id, date, meal, name, servingsX100, kcal, protein, carbs, fat, fiber, grams, recipe, ingredients FROM meal_plan"
+        )
+        db.execSQL("DROP TABLE meal_plan")
+        db.execSQL("ALTER TABLE `_new_meal_plan` RENAME TO meal_plan")
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_meal_plan_date ON meal_plan(date)")
+    }
+}
+
 @Database(
     entities = [
         Daily::class, Body::class, Workout::class, WorkoutSet::class, Food::class, Dish::class, Chat::class, WaterEntry::class, Report::class,
         CustomFood::class, MealTemplate::class, ChatThread::class, Routine::class, Fast::class, Portion::class,
         PlanEntry::class, ShoppingItem::class, CachedProduct::class, Measurement::class, ProgressPhoto::class
     ],
-    version = 17,
+    version = 18,
     exportSchema = true
 )
 abstract class AppDb : RoomDatabase() {
@@ -304,13 +356,13 @@ abstract class AppDb : RoomDatabase() {
 
     companion object {
         /** Current Room schema version (shown in Diagnostics). */
-        const val VERSION = 17
+        const val VERSION = 18
 
         /** Every schema step from the earliest beta (v1) to the current version. No destructive fallback. */
         internal val MIGRATIONS = arrayOf(
             MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8,
             MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14,
-            MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17
+            MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18
         )
 
         @Volatile private var inst: AppDb? = null

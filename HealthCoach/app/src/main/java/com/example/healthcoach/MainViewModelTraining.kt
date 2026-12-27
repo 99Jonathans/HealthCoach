@@ -28,8 +28,8 @@ fun MainViewModel.logWorkout(
     refreshDataIssues()
     messages.tryEmit(ctx.getString(R.string.data_workout_logged))
 }
-fun MainViewModel.updateWorkout(w: Workout) = viewModelScope.launch {
-    Repo.updateWorkout(ctx, w)
+fun MainViewModel.updateWorkout(w: Workout, exercises: List<WorkoutExercise>? = null) = viewModelScope.launch {
+    Repo.updateWorkout(ctx, w, exercises)
     refreshDataIssues()
     messages.tryEmit(ctx.getString(R.string.data_workout_updated))
 }
@@ -37,8 +37,8 @@ fun MainViewModel.deleteWorkout(w: Workout) = viewModelScope.launch {
     Repo.deleteWorkout(ctx, w)
     refreshDataIssues()
 }
-fun MainViewModel.restoreWorkout(w: Workout) = viewModelScope.launch {
-    Repo.restoreWorkout(ctx, w)
+fun MainViewModel.restoreWorkout(w: Workout, sets: List<WorkoutSet> = emptyList()) = viewModelScope.launch {
+    Repo.restoreWorkout(ctx, w, sets)
     refreshDataIssues()
 }
 
@@ -49,7 +49,10 @@ fun MainViewModel.saveRoutine(name: String, items: String) = viewModelScope.laun
     dao.addRoutine(Routine(name = name.trim().take(60), createdTs = System.currentTimeMillis(), items = clean))
     messages.tryEmit(ctx.getString(R.string.data_routine_saved, name.trim().take(40)))
 }
-fun MainViewModel.deleteRoutine(r: Routine) = viewModelScope.launch { dao.deleteRoutine(r.id) }
+fun MainViewModel.deleteRoutine(r: Routine) = viewModelScope.launch {
+    dao.deleteRoutine(r.id)
+    RoutinePlanner.removeRoutine(Tokens(ctx), r.id)
+}
 fun MainViewModel.restoreRoutine(r: Routine) = viewModelScope.launch { dao.restoreRoutines(listOf(r)) }
 /** Renames a routine and replaces its exercise lines. */
 fun MainViewModel.updateRoutine(r: Routine, name: String, items: String) = viewModelScope.launch {
@@ -58,15 +61,50 @@ fun MainViewModel.updateRoutine(r: Routine, name: String, items: String) = viewM
     dao.updateRoutine(r.id, name.trim().take(60), clean)
     messages.tryEmit(ctx.getString(R.string.data_routine_saved, name.trim().take(40)))
 }
-/** Adds a copy of a routine under a new name. */
+/** Adds a copy of a routine under the next free name ("Name 2", "Name 3", ...). */
 fun MainViewModel.duplicateRoutine(r: Routine) = viewModelScope.launch {
-    dao.addRoutine(Routine(name = (r.name + " 2").take(60), createdTs = System.currentTimeMillis(), items = r.items))
-    messages.tryEmit(ctx.getString(R.string.data_routine_saved, (r.name + " 2").take(40)))
+    val existing = runCatching { dao.allRoutines().map { it.name.trim().lowercase() }.toSet() }.getOrDefault(emptySet())
+    val base = r.name.trim().replace(Regex("""\s+\d+$"""), "").ifBlank { r.name.trim() }
+    var n = 2
+    var candidate = "$base $n".take(60)
+    while (candidate.lowercase() in existing && n < 1000) {
+        n++
+        candidate = "$base $n".take(60)
+    }
+    dao.addRoutine(Routine(name = candidate, createdTs = System.currentTimeMillis(), items = r.items))
+    messages.tryEmit(ctx.getString(R.string.data_routine_saved, candidate.take(40)))
+}
+
+/** Moves a routine up (-1) or down (+1), saves the new order and returns it for the UI state. */
+fun MainViewModel.moveRoutine(routines: List<Routine>, order: List<Long>, r: Routine, direction: Int): List<Long> {
+    val next = RoutinePlanner.move(routines, order, r.id, direction)
+    RoutinePlanner.saveOrder(Tokens(ctx), next)
+    return next
+}
+
+/** Saves the planned weekdays (ISO 1..7) for one routine; an empty set removes the plan. */
+fun MainViewModel.setRoutineSchedule(routineId: Long, days: Set<Int>): Map<Long, Set<Int>> {
+    val tokens = Tokens(ctx)
+    val next = RoutinePlanner.withDays(RoutinePlanner.schedule(tokens), routineId, days)
+    RoutinePlanner.saveSchedule(tokens, next)
+    return next
 }
 
 // ---- favorites / templates / voice / backup ----
-fun MainViewModel.saveFavorite(name: String, kcal: Int, protein: Int, carbs: Int, fat: Int, fiber: Int) = viewModelScope.launch {
-    dao.addCustom(CustomFood(name = name, kcal = kcal, protein = protein, carbs = carbs, fat = fat, fiber = fiber))
+fun MainViewModel.saveFavorite(name: String, kcal: Double, protein: Double, carbs: Double, fat: Double, fiber: Double) = viewModelScope.launch {
+    val clean = name.trim().take(60)
+    if (clean.isEmpty()) return@launch
+    val values = CustomFood(
+        name = clean, kcal = kcal.dec1(), protein = protein.dec1(), carbs = carbs.dec1(),
+        fat = fat.dec1(), fiber = fiber.dec1()
+    )
+    // Saving the same name again updates the existing favorite instead of adding a duplicate.
+    val existing = runCatching { dao.customFoodsNow().firstOrNull { it.name.equals(clean, ignoreCase = true) } }.getOrNull()
+    if (existing != null) {
+        dao.restoreCustom(listOf(existing.copy(kcal = values.kcal, protein = values.protein, carbs = values.carbs, fat = values.fat, fiber = values.fiber)))
+    } else {
+        dao.addCustom(values)
+    }
 }
 fun MainViewModel.deleteCustom(c: CustomFood) = viewModelScope.launch { dao.deleteCustom(c.id) }
 fun MainViewModel.restoreCustom(c: CustomFood) = viewModelScope.launch { dao.restoreCustom(listOf(c)) }

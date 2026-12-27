@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="coach2_memory_menu">Gedächtnis</string>
+    <string name="coach2_memory_title">Gedächtnis dieses Chats</string>
+    <string name="coach2_memory_empty">Noch kein Gedächtnis gespeichert.</string>
+    <string name="coach2_memory_hint">Ältere Nachrichten werden hier zusammengefasst und dem Coach als Kontext mitgeschickt.</string>
+    <string name="coach2_memory_forget">Vergessen</string>
+    <string name="coach2_memory_forgotten">Gedächtnis gelöscht.</string>
+    <string name="coach2_receipt_title">Änderungen dieser Antwort</string>
+    <string name="coach2_receipt_undo_all">Alle rückgängig</string>
+    <string name="coach2_attach_count">%1$d von %2$d Anhängen</string>
+    <string name="coach2_attach_budget">Dokumenttext zusammen bis %1$s Zeichen</string>
+    <string name="coach2_attach_limit">Du kannst höchstens %1$d Anhänge pro Nachricht hinzufügen.</string>
+    <string name="coach2_future_too_far">Nicht gespeichert: Geplantes Essen höchstens 30 Tage im Voraus.</string>
+    <string name="coach2_fast_invalid">Fasten nicht geändert: Das Ende muss nach dem Start liegen.</string>
+</resources>

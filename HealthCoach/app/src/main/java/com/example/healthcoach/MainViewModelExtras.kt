@@ -195,18 +195,17 @@ fun MainViewModel.deleteFoodShortcut(id: Long) {
     messages.tryEmit(ctx.getString(R.string.shortcut_removed))
 }
 
-internal fun MainViewModel.logShortcut(s: FoodShortcut) = viewModelScope.launch {
-    val today = LocalDate.now().toString()
+internal fun MainViewModel.logShortcut(s: FoodShortcut, date: LocalDate = LocalDate.now()) = viewModelScope.launch {
     rememberMeal(s.meal)
     Repo.addFood(
         ctx,
         Food(
-            date = today, text = s.name, kcal = s.kcal, protein = s.protein, carbs = s.carbs, fat = s.fat,
+            date = date.toString(), text = s.name, kcal = s.kcal, protein = s.protein, carbs = s.carbs, fat = s.fat,
             meal = s.meal, fiber = s.fiber, sugar = s.sugar, sodium = s.sodium, grams = s.grams, planned = false
         )
     )
     refreshDataIssues()
-    messages.tryEmit(ctx.getString(R.string.shortcut_logged, s.name, s.kcal))
+    messages.tryEmit(ctx.getString(R.string.n2_shortcut_logged, s.name, s.kcal.fmt1()))
 }
 
 // ---- offline data questions ----

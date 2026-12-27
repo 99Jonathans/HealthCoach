@@ -15,6 +15,7 @@ import androidx.core.content.ContextCompat
 import com.example.healthcoach.R
 import com.example.healthcoach.data.AppDb
 import com.example.healthcoach.data.Fast
+import com.example.healthcoach.data.Tokens
 import com.example.healthcoach.data.fastGoalText
 import com.example.healthcoach.ui.MainActivity
 import kotlinx.coroutines.CoroutineScope
@@ -27,14 +28,27 @@ object FastReminder {
     private const val NOTIF_ID = 87
     private const val REQ = 8701
     const val ACTION_FAST_GOAL = "com.example.healthcoach.FAST_GOAL"
+    /** Device-local marker of the fast goal that was already announced (startTs:goalMin). */
+    private const val KEY_SHOWN = "fast_goal_shown"
 
     private fun alarmIntent(ctx: Context): Intent =
         Intent(ctx, FastGoalReceiver::class.java).setAction(ACTION_FAST_GOAL)
 
+    private fun marker(fast: Fast) = "${fast.startTs}:${fast.goalMin}"
+
     fun schedule(ctx: Context, fast: Fast) {
         if (fast.endTs != null) return
         val at = fast.startTs + fast.goalMin * 60_000L
-        if (at <= System.currentTimeMillis()) return
+        val now = System.currentTimeMillis()
+        val t = Tokens(ctx)
+        if (at <= now) {
+            // The goal passed while the phone was off or the app was closed: show it now, once per fast.
+            if (t.str(KEY_SHOWN) != marker(fast)) {
+                show(ctx, fast.goalMin)
+                t.put(KEY_SHOWN, marker(fast))
+            }
+            return
+        }
         val am = ctx.getSystemService(AlarmManager::class.java) ?: return
         val pi = PendingIntent.getBroadcast(
             ctx, REQ, alarmIntent(ctx), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
@@ -57,6 +71,12 @@ object FastReminder {
             pi.cancel()
         }
         ctx.getSystemService(NotificationManager::class.java)?.cancel(NOTIF_ID)
+        Tokens(ctx).remove(KEY_SHOWN)
+    }
+
+    /** Marks the goal notification as shown for [fast] (called by the alarm receiver). */
+    internal fun markShown(ctx: Context, fast: Fast) {
+        Tokens(ctx).put(KEY_SHOWN, marker(fast))
     }
 
     internal fun show(ctx: Context, goalMin: Int) {
@@ -95,7 +115,10 @@ class FastGoalReceiver : BroadcastReceiver() {
         CoroutineScope(Dispatchers.IO).launch {
             try {
                 val active = AppDb.get(c).dao().activeFastNow() ?: return@launch
-                if (active.endTs == null) FastReminder.show(c, active.goalMin)
+                if (active.endTs == null) {
+                    FastReminder.show(c, active.goalMin)
+                    FastReminder.markShown(c, active)
+                }
             } catch (_: Exception) {
             } finally {
                 pending.finish()

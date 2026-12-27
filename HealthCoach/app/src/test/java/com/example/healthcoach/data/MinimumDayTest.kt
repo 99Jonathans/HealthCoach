@@ -31,7 +31,7 @@ class MinimumDayTest {
 
     private fun ts(d: LocalDate) = d.atTime(9, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
     private fun food(d: LocalDate, planned: Boolean = false) =
-        Food(date = d.toString(), text = "Meal", kcal = 400, protein = 25, carbs = 40, fat = 10, planned = planned)
+        Food(date = d.toString(), text = "Meal", kcal = 400.0, protein = 25.0, carbs = 40.0, fat = 10.0, planned = planned)
     private fun water(d: LocalDate, ml: Int) = WaterEntry(date = d.toString(), amountMl = ml, ts = ts(d))
     private fun workout(d: LocalDate, minutes: Int) = Workout(
         id = 1L, date = d.toString(), startTs = ts(d), name = "Walk", type = "Workout",

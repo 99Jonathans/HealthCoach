@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Backup & restore -->
+    <string name="backup2_pw_changed_warning">Backup password changed. Existing backup files stay encrypted with the old password.</string>
+    <string name="backup2_pw_removed_warning">Backup password removed. Existing encrypted backup files still need the old password.</string>
+    <string name="backup2_pw_change_title">Change backup password?</string>
+    <string name="backup2_pw_change_warning">Existing backup files are not re-encrypted. They stay encrypted with the old password; new backups use the new password (or none after you remove it).</string>
+    <string name="backup2_pw_existing_note">Changing or removing the password does not re-encrypt existing backups.</string>
+    <string name="backup2_cloud_no_pw_warning">No backup password set: automatic backups in your folder are encrypted with the device key of this phone. Set a backup password first if you want to restore them on a new phone later.</string>
+    <string name="backup2_merge_settings">Also apply settings, targets and profile</string>
+    <string name="backup2_merge_note">Merge keeps your current settings, targets and profile unless you tick the box.</string>
+    <string name="backup2_restore_error_snapshot">Your previous data is kept in the safety copy %1$s.</string>
+    <string name="backup2_recipes_imported">Recipes imported: %1$d foods, %2$d templates, %3$d saved recipes, %4$d skipped</string>
+
+    <!-- App update -->
+    <string name="backup2_update_size">Size: %1$s</string>
+    <string name="backup2_update_whats_new">What\'s new</string>
+    <string name="backup2_update_skipped">You skipped this version. You can still install it.</string>
+    <string name="backup2_update_skip">Skip this version</string>
+    <string name="backup2_update_hide">Hide update banner</string>
+    <string name="backup2_update_wifi_only">Download only on WLAN</string>
+    <string name="backup2_update_wifi_only_error">No WLAN connection. Connect to WLAN or switch off \"Download only on WLAN\".</string>
+    <string name="backup2_update_mobile_warning">Large download (%1$s). Use WLAN to save mobile data.</string>
+    <string name="backup2_update_cancel">Cancel download</string>
+    <string name="backup2_update_progress">Downloading… %1$d %% (%2$s of %3$s)</string>
+    <string name="backup2_update_last_check">Last check: %1$s</string>
+    <string name="backup2_update_bad_apk">The downloaded file is not a valid update for this app. Please try again.</string>
+</resources>

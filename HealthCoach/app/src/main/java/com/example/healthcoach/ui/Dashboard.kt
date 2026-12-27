@@ -23,6 +23,7 @@ import androidx.compose.material.icons.filled.WaterDrop
 import androidx.compose.material3.*
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -67,7 +68,10 @@ import com.example.healthcoach.data.Tokens
 import com.example.healthcoach.data.ReviewActionType
 import com.example.healthcoach.data.buildProactiveSuggestions
 import com.example.healthcoach.data.buildWeeklyReview
+import com.example.healthcoach.data.RoutinePlanner
+import com.example.healthcoach.data.fmt1
 import com.example.healthcoach.data.parsedWorkout
+import com.example.healthcoach.data.routineExerciseCount
 import com.example.healthcoach.data.suggestTargetAdjustment
 import com.example.healthcoach.data.weeklyRecap
 import java.time.DayOfWeek
@@ -77,6 +81,7 @@ import java.time.LocalTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.temporal.TemporalAdjusters
+import kotlinx.coroutines.delay
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -121,34 +126,55 @@ fun DashboardScreen(vm: MainViewModel, onNavigate: (Int) -> Unit, onOpenSettings
     val lastBackup by vm.lastBackupMs.collectAsStateWithLifecycle()
     val diet by vm.dietProfile.collectAsStateWithLifecycle()
     val updateUi by vm.update.collectAsStateWithLifecycle()
-    // Secondary Today cards stay one tap away so the daily overview stays short.
-    var showMore by remember { mutableStateOf(false) }
-    var showReports by remember { mutableStateOf(false) }
-    var showDataCheck by remember { mutableStateOf(false) }
+    val todayKey by vm.todayKey.collectAsStateWithLifecycle()
+    val routines by vm.routines.collectAsStateWithLifecycle()
+    val focusSuggestion by vm.focusSuggestion.collectAsStateWithLifecycle()
+    // Secondary Today cards stay one tap away so the daily overview stays short (kept across tab switches/rotation).
+    var showMore by rememberSaveable { mutableStateOf(false) }
+    var showReports by rememberSaveable { mutableStateOf(false) }
+    var showDataCheck by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(dataIssues.isEmpty()) { if (dataIssues.isEmpty()) showDataCheck = false }
 
     val ctx = LocalContext.current
+    val tokens = remember { Tokens(ctx) }
+    var hour by remember { mutableIntStateOf(LocalTime.now().hour) }
     var batteryOk by remember { mutableStateOf(batteryOptimizationIgnored(ctx)) }
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { batteryOk = batteryOptimizationIgnored(ctx) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        batteryOk = batteryOptimizationIgnored(ctx)
+        hour = LocalTime.now().hour
+    }
 
-    val today = LocalDate.now()
+    // The day and the hour are state, so the Today tab rolls over at midnight and evening cards appear on time.
+    val today = remember(todayKey) { runCatching { LocalDate.parse(todayKey) }.getOrDefault(LocalDate.now()) }
     val todayStr = today.toString()
+    LaunchedEffect(Unit) {
+        while (true) {
+            hour = LocalTime.now().hour
+            delay(30_000L)
+        }
+    }
+    LaunchedEffect(today) { vm.refreshFocusSuggestion(today) }
     val td = daily.firstOrNull { it.date == todayStr }
     val lastSleep = daily.firstOrNull { it.sleepMin > 0 } // list is newest first
     val freshSleep = lastSleep?.takeIf { isFreshSleep(it, today) }
     val todays = workouts.filter { it.date == todayStr }
+    // Routines planned for this weekday (Training tab -> Planen); shown as a small hint until a workout is logged.
+    val plannedRoutines = runCatching { RoutinePlanner.plannedForToday(tokens, routines, today) }.getOrDefault(emptyList())
     val weekStart = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)).toString()
     val weekSessions = workouts.count { it.date >= weekStart }
     val weight = body.firstOrNull { it.weightKg != null }?.weightKg
     val autopilotMode by vm.autopilot.collectAsStateWithLifecycle()
     // Local proactive suggestions (no API call, works offline): readiness, hydration, macro gap, sleep debt, review.
-    val proactive = remember(daily, workouts, food, todayWater, waterGoal, targets, autopilotMode, sleepGoal) {
+    val proactive = remember(daily, workouts, food, todayWater, waterGoal, targets, autopilotMode, sleepGoal, hour, today) {
         buildProactiveSuggestions(
-            ctx, daily, workouts, food, todayWater, waterGoal, targets, LocalTime.now().hour, today, sleepGoal.toLong(), autopilotMode
+            ctx, daily, workouts, food, todayWater, waterGoal, targets, hour, today, sleepGoal.toLong(), autopilotMode
         )
     }
+    var hiddenProactive by rememberSaveable { mutableStateOf(ArrayList<String>()) }
+    val shownProactive = proactive.filter { s ->
+        s.id !in hiddenProactive && tokens.str("proactive_hide_${s.id}") != todayStr
+    }
 
-    val hour = LocalTime.now().hour
     val greeting = stringResource(
         when { hour < 12 -> R.string.dash_greeting_morning; hour < 18 -> R.string.dash_greeting_afternoon; else -> R.string.dash_greeting_evening }
     )
@@ -160,7 +186,7 @@ fun DashboardScreen(vm: MainViewModel, onNavigate: (Int) -> Unit, onOpenSettings
             Instant.ofEpochMilli(lastSync).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("HH:mm"))
         )
     } else stringResource(R.string.dash_not_synced)
-    val hasProblem = status.contains("\u2717") || status.contains("expired")
+    val hasProblem = status.contains("\u2717")
 
     val eatenFood = food.filter { !it.planned }
     val plannedFood = food.filter { it.planned }
@@ -175,7 +201,6 @@ fun DashboardScreen(vm: MainViewModel, onNavigate: (Int) -> Unit, onOpenSettings
     val plannedProt = plannedFood.sumOf { it.protein }
     val plannedFiber = plannedFood.sumOf { it.fiber }
     val trainingBonus = targetsToday.protein - targets.protein
-    val tokens = remember { Tokens(ctx) }
     var adaptHidden by remember { mutableStateOf(false) }
     var adaptDismissed by remember { mutableStateOf(tokens.long("adapt_until") > System.currentTimeMillis()) }
     val adapt = remember(body, statsFood, targets.kcal, weightGoal, todayStr, adaptDismissed) {
@@ -293,7 +318,7 @@ fun DashboardScreen(vm: MainViewModel, onNavigate: (Int) -> Unit, onOpenSettings
                     t = targetsToday, plannedKcal = plannedKcal, trainingBonus = trainingBonus,
                     onOpen = { onNavigate(1) },
                     onPhoto = { vm.requestPhoto(); onNavigate(1) },
-                    onWater = { vm.addWaterToday(250) },
+                    onWater = { vm.addWaterUndoable(250, todayStr) },
                     onWeight = { onNavigate(3) }
                 )
             }
@@ -303,12 +328,12 @@ fun DashboardScreen(vm: MainViewModel, onNavigate: (Int) -> Unit, onOpenSettings
                 EveningSnackCard(
                     recent = recent, favorites = favorites, history = statsFood, diet = diet,
                     remKcal = targetsToday.kcal - eaten - plannedKcal,
-                    remProtein = (targetsToday.protein - prot - plannedProt).coerceAtLeast(0),
-                    remFiber = (targetsToday.fiber - fiber - plannedFiber).coerceAtLeast(0),
+                    remProtein = (targetsToday.protein - prot - plannedProt).coerceAtLeast(0.0),
+                    remFiber = (targetsToday.fiber - fiber - plannedFiber).coerceAtLeast(0.0),
                     onLog = { s ->
                         vm.addFood(
-                            s.name, s.kcal, s.protein, s.carbs, s.fat, "snack", date = today,
-                            fiber = s.fiber, sugar = s.sugar, sodium = s.sodium, grams = s.grams
+                            s.name, s.kcal.toDouble(), s.protein.toDouble(), s.carbs.toDouble(), s.fat.toDouble(), "snack", date = today,
+                            fiber = s.fiber.toDouble(), sugar = s.sugar.toDouble(), sodium = s.sodium.toDouble(), grams = s.grams
                         )
                         vm.say(ctx.getString(R.string.data_snack_added, s.name))
                     },
@@ -319,17 +344,33 @@ fun DashboardScreen(vm: MainViewModel, onNavigate: (Int) -> Unit, onOpenSettings
             // In-tab AI coach
             item { InlineCoach(vm, "general", Green, onOpenFull = { onNavigate(4) }) }
 
-            // Proactive co-pilot suggestions with one-tap water or a ready-to-send coach question
-            if (proactive.isNotEmpty()) item {
+            // Routine hint for today (from the weekly routine plan on the Training tab)
+            if (plannedRoutines.isNotEmpty() && todays.isEmpty()) item {
+                AppCard(stringResource(R.string.t3_today_routine_title), Orange) {
+                    plannedRoutines.forEach { r ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(r.name, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1)
+                                val exCount = routineExerciseCount(r.items)
+                                Text(pluralStringResource(R.plurals.train_exercises_count, exCount, exCount), color = Muted, fontSize = 12.sp)
+                            }
+                            TextButton(onClick = { vm.requestTab(2) }) { Text(stringResource(R.string.t3_today_routine_open), fontSize = 12.sp) }
+                        }
+                    }
+                }
+            }
+
+            // Proactive co-pilot suggestions with one-tap water (with Undo) or a ready-to-send coach question
+            if (shownProactive.isNotEmpty()) item {
                 AppCard(stringResource(R.string.data_proactive_title), Green, enterIndex = 1) {
-                    proactive.forEachIndexed { i, s ->
+                    shownProactive.forEachIndexed { i, s ->
                         if (i > 0) Spacer(Modifier.height(10.dp))
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(s.title, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                             Text(s.text, color = Muted, fontSize = 13.sp)
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                                 if (s.kind == "water") {
-                                    FilledTonalButton(onClick = { vm.addWaterToday(s.waterMl) }) {
+                                    FilledTonalButton(onClick = { vm.addWaterUndoable(s.waterMl, todayStr) }) {
                                         Text(stringResource(R.string.data_proactive_add_water, s.waterMl))
                                     }
                                 }
@@ -337,6 +378,13 @@ fun DashboardScreen(vm: MainViewModel, onNavigate: (Int) -> Unit, onOpenSettings
                                     Text(stringResource(R.string.data_proactive_ask))
                                 }
                             }
+                            TextButton(
+                                onClick = {
+                                    tokens.put("proactive_hide_${s.id}", todayStr)
+                                    hiddenProactive = ArrayList(hiddenProactive + s.id)
+                                },
+                                contentPadding = PaddingValues(horizontal = 4.dp)
+                            ) { Text(stringResource(R.string.t2_proactive_hide), color = Muted, fontSize = 11.sp) }
                         }
                     }
                 }
@@ -387,7 +435,14 @@ fun DashboardScreen(vm: MainViewModel, onNavigate: (Int) -> Unit, onOpenSettings
                             }
                         }
                     } else {
-                        Text(stringResource(R.string.x_focus_empty), color = Muted, fontSize = 13.sp)
+                        if (focusSuggestion.isNotEmpty()) {
+                            Text(stringResource(R.string.t2_focus_suggested), color = Muted, fontSize = 12.sp)
+                            focusSuggestion.forEach { item ->
+                                Text("\u2022 " + vm.focusLabel(item), fontSize = 13.sp)
+                            }
+                        } else {
+                            Text(stringResource(R.string.x_focus_empty), color = Muted, fontSize = 13.sp)
+                        }
                         if (prevFocusResults.isNotEmpty()) {
                             Text(
                                 stringResource(
@@ -398,7 +453,7 @@ fun DashboardScreen(vm: MainViewModel, onNavigate: (Int) -> Unit, onOpenSettings
                             )
                         }
                         FilledTonalButton(onClick = { vm.createWeeklyFocus(today) }) {
-                            Text(stringResource(R.string.x_focus_create))
+                            Text(stringResource(if (focusSuggestion.isNotEmpty()) R.string.t2_focus_adopt else R.string.x_focus_create))
                         }
                     }
                 }
@@ -500,14 +555,19 @@ fun DashboardScreen(vm: MainViewModel, onNavigate: (Int) -> Unit, onOpenSettings
 
             // Offline weekly review with concrete one-tap actions
             if (showMore) item {
-                WeeklyReviewCard(review, onAction = { type ->
-                    when (type) {
-                        ReviewActionType.ADJUST_TARGETS -> onNavigate(1)
-                        ReviewActionType.PLAN_MEALS, ReviewActionType.PROTEIN -> vm.openPlan()
-                        ReviewActionType.TRAIN -> onNavigate(2)
-                        ReviewActionType.SLEEP, ReviewActionType.HYDRATE -> onNavigate(3)
-                    }
-                })
+                WeeklyReviewCard(
+                    review,
+                    onAction = { type ->
+                        when (type) {
+                            ReviewActionType.ADJUST_TARGETS -> onNavigate(1)
+                            ReviewActionType.PLAN_MEALS, ReviewActionType.PROTEIN -> vm.openPlan()
+                            ReviewActionType.TRAIN -> onNavigate(2)
+                            ReviewActionType.SLEEP, ReviewActionType.HYDRATE -> onNavigate(3)
+                        }
+                    },
+                    suggestedFocus = if (focus == null) focusSuggestion.map { vm.focusLabel(it) } else emptyList(),
+                    onAdoptFocus = { vm.createWeeklyFocus(today) }
+                )
             }
 
             // Week at a glance (offline, no AI)
@@ -551,7 +611,8 @@ fun DashboardScreen(vm: MainViewModel, onNavigate: (Int) -> Unit, onOpenSettings
                         adaptHidden = true
                     },
                     onLater = {
-                        tokens.put("adapt_until", System.currentTimeMillis() + 14L * 86_400_000L)
+                        // Short snooze: ask again in 3 days, not in two weeks.
+                        tokens.put("adapt_until", System.currentTimeMillis() + 3L * 86_400_000L)
                         adaptDismissed = true
                     }
                 )
@@ -637,8 +698,8 @@ fun DashboardScreen(vm: MainViewModel, onNavigate: (Int) -> Unit, onOpenSettings
 /** Cronometer-style hero card: calorie ring, what is left, macros, micro targets, macro split and quick actions. */
 @Composable
 private fun TodayNutritionCard(
-    eaten: Int, protein: Int, carbs: Int, fat: Int, fiber: Int, sugar: Int, sodium: Int, t: Targets,
-    plannedKcal: Int = 0, trainingBonus: Int = 0,
+    eaten: Double, protein: Double, carbs: Double, fat: Double, fiber: Double, sugar: Double, sodium: Double, t: Targets,
+    plannedKcal: Double = 0.0, trainingBonus: Int = 0,
     onOpen: () -> Unit, onPhoto: () -> Unit, onWater: () -> Unit, onWeight: () -> Unit
 ) {
     val over = t.kcal > 0 && eaten > t.kcal
@@ -650,13 +711,13 @@ private fun TodayNutritionCard(
                 Text(
                     when {
                         t.kcal == 0 -> stringResource(R.string.dash_set_targets_hint)
-                        over -> stringResource(R.string.dash_kcal_over, "%,d".format(abs(t.kcal - eaten)))
-                        else -> stringResource(R.string.dash_kcal_left, "%,d".format(t.kcal - eaten))
+                        over -> stringResource(R.string.dash_kcal_over, abs(t.kcal - eaten).fmt1())
+                        else -> stringResource(R.string.dash_kcal_left, (t.kcal - eaten).fmt1())
                     },
                     color = if (over) Warn else Green, fontSize = 14.sp, fontWeight = FontWeight.SemiBold
                 )
                 if (plannedKcal > 0) Text(
-                    stringResource(R.string.dash_planned_free, "%,d".format(plannedKcal), "%,d".format((t.kcal - eaten - plannedKcal).coerceAtLeast(0))),
+                    stringResource(R.string.dash_planned_free, plannedKcal.fmt1(), (t.kcal - eaten - plannedKcal).coerceAtLeast(0.0).fmt1()),
                     color = Blue, fontSize = 11.sp
                 )
                 if (trainingBonus > 0) Text(
@@ -672,10 +733,11 @@ private fun TodayNutritionCard(
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             Ring(
                 if (t.kcal > 0) eaten.toFloat() / t.kcal else 0f, if (over) Warn else Pink, Modifier.size(124.dp), 12.dp,
-                contentDescription = if (t.kcal > 0) stringResource(R.string.a11y_kcal_of_target, eaten, t.kcal) else null
+                contentDescription = if (t.kcal > 0) stringResource(R.string.a11y_kcal_of_target, eaten.roundToInt(), t.kcal) else null
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    AnimatedNumber(eaten, 24.sp)
+                    // AnimatedNumber animates whole numbers (Components.kt); the macro bars below show decimals.
+                    AnimatedNumber(eaten.roundToInt(), 24.sp)
                     Text(if (t.kcal > 0) stringResource(R.string.dash_of_kcal, "%,d".format(t.kcal)) else stringResource(R.string.dash_kcal), color = Muted, fontSize = 11.sp)
                 }
             }
@@ -688,19 +750,20 @@ private fun TodayNutritionCard(
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             NutrientMini(
-                stringResource(R.string.nut_sugar), "$sugar / ${t.sugar} g",
+                stringResource(R.string.nut_sugar), "${sugar.fmt1()} / ${t.sugar} g",
                 if (t.sugar > 0) sugar.toFloat() / t.sugar else 0f,
                 if (t.sugar > 0 && sugar > t.sugar) Warn else Orange, Modifier.weight(1f)
             )
             NutrientMini(
-                stringResource(R.string.nut_sodium), "%,d / %,d mg".format(sodium, t.sodium),
+                stringResource(R.string.nut_sodium), "${sodium.fmt1()} / ${t.sodium} mg",
                 if (t.sodium > 0) sodium.toFloat() / t.sodium else 0f,
                 if (t.sodium > 0 && sodium > t.sodium) Warn else Blue, Modifier.weight(1f)
             )
         }
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(stringResource(R.string.nut_macro_split), color = Muted, style = MaterialTheme.typography.labelSmall)
-            MacroSplitBar(protein, carbs, fat)
+            // MacroSplitBar (NutritionGap.kt) takes whole grams; the bars above show one decimal place.
+            MacroSplitBar(protein.roundToInt(), carbs.roundToInt(), fat.roundToInt())
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             QuickAction(Icons.Filled.Restaurant, stringResource(R.string.dash_quick_food), Green, Modifier.weight(1f), onClick = onOpen)
@@ -758,11 +821,11 @@ private fun AdaptiveTargetCard(adj: TargetAdjustment, currentKcal: Int, onApply:
 }
 
 @Composable
-private fun MacroBar(label: String, value: Int, target: Int, color: Color) {
+private fun MacroBar(label: String, value: Double, target: Int, color: Color) {
     Column {
         Row {
             Text(label, color = Muted, fontSize = 12.sp, modifier = Modifier.weight(1f))
-            Text(if (target > 0) "$value / $target g" else "$value g", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            Text(if (target > 0) "${value.fmt1()} / $target g" else "${value.fmt1()} g", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
         }
         Spacer(Modifier.height(3.dp))
         LinearProgressIndicator(

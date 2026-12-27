@@ -1,5 +1,6 @@
 package com.example.healthcoach.ui
 
+import android.content.Context
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -13,6 +14,7 @@ import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -21,10 +23,18 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.healthcoach.AppLanguage
 import com.example.healthcoach.BuildConfig
 import com.example.healthcoach.MainViewModel
 import com.example.healthcoach.R
 import com.example.healthcoach.data.AiConfig
+
+/** The Activity behind a (possibly wrapped) Compose context, to recreate it after a language change. */
+private tailrec fun Context.findHostActivity(): android.app.Activity? = when (this) {
+    is android.app.Activity -> this
+    is android.content.ContextWrapper -> baseContext.findHostActivity()
+    else -> null
+}
 
 /** The manifest blocks cleartext traffic, so only https:// URLs can work in this app. */
 private fun invalidAiBase(raw: String): Boolean {
@@ -40,14 +50,15 @@ fun AiSettingsCard(vm: MainViewModel) {
     val ai by vm.aiSettings.collectAsStateWithLifecycle()
     val testing by vm.aiTesting.collectAsStateWithLifecycle()
     val result by vm.aiTestResult.collectAsStateWithLifecycle()
-    var key by remember { mutableStateOf("") }
+    // Saved across rotation so typing a key is not lost when the phone turns.
+    var key by rememberSaveable { mutableStateOf("") }
     val defaultBase = remember { AiConfig.normalizeBaseUrl("") }
-    var base by remember(ai) { mutableStateOf(if (ai.isCustom) ai.baseUrl.takeIf { it != defaultBase } ?: "" else "") }
-    var model by remember(ai) { mutableStateOf(if (ai.isCustom) ai.model.takeIf { it != BuildConfig.AI_MODEL } ?: "" else "") }
-    var saved by remember { mutableStateOf(false) }
-    var showKey by remember { mutableStateOf(false) }
-    var badUrl by remember { mutableStateOf(false) }
-    var confirmReset by remember { mutableStateOf(false) }
+    var base by rememberSaveable(ai) { mutableStateOf(if (ai.isCustom) ai.baseUrl.takeIf { it != defaultBase } ?: "" else "") }
+    var model by rememberSaveable(ai) { mutableStateOf(if (ai.isCustom) ai.model.takeIf { it != BuildConfig.AI_MODEL } ?: "" else "") }
+    var saved by rememberSaveable { mutableStateOf(false) }
+    var showKey by rememberSaveable { mutableStateOf(false) }
+    var badUrl by rememberSaveable { mutableStateOf(false) }
+    var confirmReset by rememberSaveable { mutableStateOf(false) }
     val okPrefix = stringResource(R.string.ai_test_ok).substringBefore("%")
     // Quick presets: base URL + model. Blank values mean "use the build defaults".
     val presets = listOf(
@@ -186,15 +197,41 @@ fun HelpAboutCard(vm: MainViewModel) {
             vm.resetOnboarding()
             android.widget.Toast.makeText(ctx, ctx.getString(R.string.set_about_done), android.widget.Toast.LENGTH_SHORT).show()
         }, Modifier.fillMaxWidth()) { Text(stringResource(R.string.set_about_replay)) }
-        // Android 13+: jump to the system per-app language screen (English/German follow the app language).
+        // In-app language switch for every Android version (English/German), stored in Tokens 'app_lang'.
+        val language = AppLanguage.current(ctx)
+        var selectedLanguage by remember(language) { mutableStateOf(language) }
+        Column(Modifier.fillMaxWidth().padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(stringResource(R.string.lang_title), fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+            Text(stringResource(R.string.lang_note), color = Muted, fontSize = 11.sp)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf(
+                    "system" to R.string.lang_system,
+                    "de" to R.string.lang_de,
+                    "en" to R.string.lang_en
+                ).forEach { (code, label) ->
+                    FilterChip(
+                        selected = selectedLanguage == code,
+                        onClick = {
+                            if (selectedLanguage != code) {
+                                AppLanguage.save(ctx, code)
+                                selectedLanguage = code
+                                ctx.findHostActivity()?.recreate()
+                            }
+                        },
+                        label = { Text(stringResource(label), fontSize = 12.sp) }
+                    )
+                }
+            }
+        }
+        // Android 13+: optional shortcut to the system per-app language screen (used when the choice is "System").
         if (android.os.Build.VERSION.SDK_INT >= 33) {
-            OutlinedButton(onClick = {
+            TextButton(onClick = {
                 runCatching {
                     ctx.startActivity(
                         android.content.Intent("android.settings.APP_LOCALE_SETTINGS", android.net.Uri.parse("package:${ctx.packageName}"))
                     )
                 }.onFailure { openAppSettings(ctx) }
-            }, Modifier.fillMaxWidth()) { Text(stringResource(R.string.set_app_language)) }
+            }, contentPadding = PaddingValues(0.dp)) { Text(stringResource(R.string.set_app_language), fontSize = 12.sp) }
             Text(stringResource(R.string.set_app_language_note), color = Muted, fontSize = 11.sp)
         }
         Text(stringResource(R.string.set_about_licenses), color = Muted, fontSize = 10.sp)

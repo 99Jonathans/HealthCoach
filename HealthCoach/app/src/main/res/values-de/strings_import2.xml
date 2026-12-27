@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Backup-Vorschau: Einstellungen, die sich ändern -->
+    <string name="imp2_changed_title">Einstellungen, die sich ändern</string>
+    <string name="imp2_changed_none">Ziele, Profil und Einstellungen sind gleich.</string>
+    <string name="imp2_changed_more">+%1$d weitere</string>
+    <string name="imp2_change_line">%1$s: %2$s → %3$s</string>
+    <string name="imp2_set_profile">Profil</string>
+    <string name="imp2_set_kcal">Kalorienziel</string>
+    <string name="imp2_set_protein">Proteinziel</string>
+    <string name="imp2_set_carbs">Kohlenhydratziel</string>
+    <string name="imp2_set_fat">Fettziel</string>
+    <string name="imp2_set_fiber">Ballaststoffziel</string>
+    <string name="imp2_set_sugar">Zuckerlimit</string>
+    <string name="imp2_set_sodium">Natriumlimit</string>
+    <string name="imp2_set_water">Wasserziel</string>
+    <string name="imp2_set_steps">Schrittziel</string>
+    <string name="imp2_set_sleep">Schlafziel</string>
+    <string name="imp2_set_workouts">Trainingseinheiten pro Woche</string>
+    <string name="imp2_set_fast">Fastenziel</string>
+    <string name="imp2_set_weight">Gewichtsziel</string>
+    <string name="imp2_set_height">Körpergröße</string>
+    <string name="imp2_set_reminders">Erinnerungen</string>
+    <string name="imp2_set_quiet">Ruhezeiten</string>
+    <string name="imp2_set_backup">Backup und Automatik</string>
+    <string name="imp2_set_coach">Coach-Einstellungen</string>
+    <string name="imp2_set_diet">Ernährungsprofil</string>
+    <string name="imp2_set_birth">Geburtsjahr</string>
+    <string name="imp2_set_activity">Aktivitätslevel</string>
+    <string name="imp2_set_energy">Energieziel</string>
+
+    <!-- Spaltenzuordnung für unbekannte Tabellen -->
+    <string name="imp2_unmapped_title">Spalten zuordnen</string>
+    <string name="imp2_unmapped_note">%1$s: unbekannte Tabelle – Spalten zuordnen</string>
+    <string name="imp2_unmapped_button">Spalten zuordnen</string>
+    <string name="imp2_mapping_title">Spalten zuordnen: %1$s</string>
+    <string name="imp2_mapping_hint">Wähle, was jede Spalte bedeutet. Die Tabelle wird als Essen importiert und braucht ein Datum, einen Namen oder eine Mahlzeit und mindestens eine Kalorien- oder Makrospalte.</string>
+    <string name="imp2_mapping_rows">%1$d Zeilen · %2$d Spalten</string>
+    <string name="imp2_mapping_incomplete">Ordne eine Datumsspalte, eine Namens- oder Mahlzeitspalte und mindestens eine Kalorien- oder Makrospalte zu.</string>
+    <string name="imp2_mapping_import">Tabelle importieren</string>
+    <string name="imp2_field_ignore">Ignorieren</string>
+    <string name="imp2_field_date">Datum</string>
+    <string name="imp2_field_name">Lebensmittel / Name</string>
+    <string name="imp2_field_meal">Mahlzeit</string>
+    <string name="imp2_field_kcal">Kalorien (kcal)</string>
+    <string name="imp2_field_protein">Protein (g)</string>
+    <string name="imp2_field_carbs">Kohlenhydrate (g)</string>
+    <string name="imp2_field_fat">Fett (g)</string>
+    <string name="imp2_field_fiber">Ballaststoffe (g)</string>
+    <string name="imp2_field_sugar">Zucker (g)</string>
+    <string name="imp2_field_sodium">Natrium (mg)</string>
+    <string name="imp2_field_grams">Gramm</string>
+    <string name="imp2_field_planned">Geplant</string>
+
+    <!-- Import-Verlauf -->
+    <string name="imp2_history_title">Import-Verlauf</string>
+    <string name="imp2_history_empty">Noch keine Importe.</string>
+    <string name="imp2_history_clear">Leeren</string>
+    <string name="imp2_kind_food">Essen</string>
+    <string name="imp2_kind_workout">Training</string>
+    <string name="imp2_kind_mixed">Essen und Training</string>
+    <string name="imp2_history_line">%1$s · %2$d Einträge</string>
+    <string name="imp2_history_detail">%1$d neu, %2$d aktualisiert, %3$d übersprungen</string>
+</resources>

@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="t2_step_of">Schritt %1$d von %2$d</string>
+    <string name="t2_next">Weiter</string>
+    <string name="t2_back">Zurück</string>
+    <string name="t2_finish">HealthCoach starten</string>
+    <string name="t2_ai_key_label">KI-Schlüssel (optional)</string>
+    <string name="t2_ai_save">Schlüssel speichern</string>
+    <string name="t2_ai_saved">Schlüssel gespeichert.</string>
+    <string name="t2_ai_testing">Teste…</string>
+    <string name="t2_ai_missing_note">Ohne Schlüssel sind Coach, Briefing, Berichte und Foto-Schätzungen nicht verfügbar. Du kannst die App auch ohne Schlüssel nutzen.</string>
+    <string name="t2_goals_title">Deine Ziele</string>
+    <string name="t2_goals_note">Du kannst alle Ziele später in den Einstellungen ändern.</string>
+    <string name="t2_sleep_goal">Schlaf pro Nacht (Minuten)</string>
+    <string name="t2_steps_goal">Schritte pro Tag</string>
+    <string name="t2_workouts_goal">Trainingseinheiten pro Woche</string>
+    <string name="t2_profile_saved">Profil gespeichert.</string>
+    <string name="t2_invalid_range">Gib einen Wert von %1$d bis %2$d ein.</string>
+    <string name="t2_diag_backup_last">Letztes Auto-Backup: %1$s</string>
+    <string name="t2_diag_backup_never">Letztes Auto-Backup: nie</string>
+    <string name="t2_diag_backup_error">Letzter Backup-Fehler: %1$s</string>
+    <string name="t2_diag_backup_key">Geräteschlüssel für Cloud-Backup: bereit</string>
+    <string name="t2_diag_backup_key_none">Geräteschlüssel für Cloud-Backup: noch nicht erstellt</string>
+    <string name="t2_lock_now">Jetzt sperren</string>
+    <string name="t2_lock_delay">Sperren nach Verlassen der App</string>
+    <string name="t2_lock_immediate">Sofort</string>
+    <string name="t2_lock_1min">Nach 1 Min</string>
+    <string name="t2_lock_5min">Nach 5 Min</string>
+    <string name="t2_proactive_hide">Heute nicht mehr</string>
+    <string name="t2_focus_suggested">Vorschlag aus deinen letzten 7 Tagen</string>
+    <string name="t2_focus_adopt">Vorschlag übernehmen</string>
+    <string name="t2_doctor_save_report">Als Bericht speichern</string>
+    <string name="t2_doctor_report_saved">Arzt-Zusammenfassung als Bericht gespeichert.</string>
+    <string name="t2_report_doctor_title">Arzt-Zusammenfassung</string>
+</resources>

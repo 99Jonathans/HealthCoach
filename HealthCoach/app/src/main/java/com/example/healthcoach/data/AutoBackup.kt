@@ -124,6 +124,12 @@ object AutoBackup {
         runCatching { legacy.delete() }
     }
 
+    /** Existing device key for automatic backups, or null when none was created yet (does not create one). */
+    fun storedLocalKey(ctx: Context): String? = Tokens(ctx).str(LOCAL_KEY)?.takeIf { it.length >= 32 }
+
+    /** Message of the last failed automatic backup, if any (for diagnostics). */
+    fun lastError(ctx: Context): String? = Tokens(ctx).str("auto_backup_error")?.takeIf { it.isNotBlank() }
+
     /** Random key for local automatic backups when no backup password is set; created on first use. */
     fun localKey(ctx: Context): String {
         val t = Tokens(ctx)
@@ -186,7 +192,7 @@ object AutoBackup {
         return if (tree != null) runToTree(ctx, tree) else runLocal(ctx)
     }
 
-    private suspend fun runLocal(ctx: Context): String {
+    private suspend fun runLocal(ctx: Context): String = withContext(Dispatchers.IO) {
         val dir = folder(ctx)
         val file = File(dir, "healthcoach-auto-${LocalDate.now()}.json")
         val json = Backup.plainJson(ctx)
@@ -195,7 +201,7 @@ object AutoBackup {
         writeAtomic(ctx, file, BackupCrypto.encrypt(json, pw).toByteArray(Charsets.UTF_8))
         listLocal(ctx).drop(keep(ctx)).forEach { runCatching { it.delete() } }
         Tokens(ctx).put("auto_backup_last", System.currentTimeMillis())
-        return Backup.savedMessage(ctx)
+        Backup.savedMessage(ctx)
     }
 
     /** Writes [bytes] through a temporary file and atomically replaces [file]; the old file stays until the swap. */
@@ -216,11 +222,13 @@ object AutoBackup {
         }
     }
 
-    private suspend fun runToTree(ctx: Context, tree: Uri): String {
+    private suspend fun runToTree(ctx: Context, tree: Uri): String = withContext(Dispatchers.IO) {
         val dir = DocumentFile.fromTreeUri(ctx, tree) ?: error(ctx.getString(R.string.data_backup_folder_missing))
         if (!dir.exists() || !dir.canWrite()) error(ctx.getString(R.string.data_backup_folder_not_writable))
         val name = "healthcoach-auto-${LocalDate.now()}.hcb"
-        val bytes = Backup.archiveBytes(ctx)
+        // Always encrypted (zip with photos included): user password when set, otherwise the device-bound key.
+        val pw = Tokens(ctx).str("backup_pw")?.takeIf { it.isNotBlank() } ?: localKey(ctx)
+        val bytes = Backup.archiveBytes(ctx, pw)
         val tmpName = "$name.tmp"
         dir.findFile(tmpName)?.let { runCatching { it.delete() } }
         val tmp = dir.createFile("application/octet-stream", tmpName)
@@ -254,7 +262,7 @@ object AutoBackup {
         dir.listFiles().filter { it.isFile && it.name?.startsWith("healthcoach-auto-") == true }
             .sortedByDescending { it.name ?: "" }.drop(keep(ctx)).forEach { runCatching { it.delete() } }
         Tokens(ctx).put("auto_backup_last", System.currentTimeMillis())
-        return ctx.getString(R.string.set_backup_saved_archive)
+        ctx.getString(R.string.set_backup_saved_archive)
     }
 
     /** Newest automatic backup file in the app-private folder, if any. */
@@ -278,9 +286,13 @@ object AutoBackup {
 
 class AutoBackupWorker(ctx: Context, p: WorkerParameters) : CoroutineWorker(ctx, p) {
     override suspend fun doWork(): Result = try {
-        if (AutoBackup.enabled(applicationContext)) AutoBackup.run(applicationContext)
+        if (AutoBackup.enabled(applicationContext)) {
+            AutoBackup.run(applicationContext)
+            Tokens(applicationContext).remove("auto_backup_error")
+        }
         Result.success()
     } catch (e: Exception) {
+        Tokens(applicationContext).put("auto_backup_error", e.message?.take(160) ?: "Backup failed")
         // A removed cloud folder / revoked permission would otherwise retry forever.
         if (runAttemptCount < 3) Result.retry() else Result.failure()
     }

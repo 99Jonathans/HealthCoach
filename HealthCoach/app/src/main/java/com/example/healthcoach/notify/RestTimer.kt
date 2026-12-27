@@ -45,10 +45,46 @@ object RestTimer {
     private var endAtMs = 0L
     private var ticker: Job? = null
 
+    // Lightweight persistence so a running or paused rest timer survives a process kill.
+    private const val PREFS = "rest_timer_state"
+    private fun prefs(ctx: Context) = ctx.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    private fun persist(ctx: Context) {
+        val s = _state.value
+        val p = prefs(ctx)
+        if (s == null || s.remainingSec <= 0) p.edit().clear().apply()
+        else p.edit().putInt("total", s.totalSec).putInt("remaining", s.remainingSec)
+            .putBoolean("running", s.running).putLong("endAt", endAtMs).apply()
+    }
+    private fun clearPersisted(ctx: Context) { prefs(ctx).edit().clear().apply() }
+
+    /** Restores an active or paused timer after the app process was recreated (no-op when already loaded). */
+    fun restore(ctx: Context) {
+        if (_state.value != null) return
+        val app = ctx.applicationContext
+        val p = prefs(app)
+        val total = p.getInt("total", 0)
+        if (total <= 0) return
+        val running = p.getBoolean("running", false)
+        if (running) {
+            val end = p.getLong("endAt", 0L)
+            val left = ceil((end - System.currentTimeMillis()) / 1000.0).toInt()
+            if (left <= 0) { clearPersisted(app); return }
+            endAtMs = end
+            _state.value = State(totalSec = total, remainingSec = left, running = true)
+            RestTimerNotifier.show(app, endAtMs, total)
+            launchTicker(app)
+        } else {
+            val rem = p.getInt("remaining", 0)
+            if (rem <= 0) { clearPersisted(app); return }
+            _state.value = State(totalSec = total, remainingSec = rem, running = false)
+        }
+    }
+
     fun start(ctx: Context, sec: Int) {
         val app = ctx.applicationContext
         endAtMs = System.currentTimeMillis() + sec * 1000L
         _state.value = State(totalSec = sec, remainingSec = sec, running = true)
+        persist(app)
         RestTimerNotifier.show(app, endAtMs, sec)
         launchTicker(app)
     }
@@ -57,6 +93,7 @@ object RestTimer {
         val s = _state.value ?: return
         ticker?.cancel()
         _state.value = s.copy(running = false)
+        persist(ctx)
         RestTimerNotifier.cancel(ctx.applicationContext)
     }
 
@@ -65,6 +102,7 @@ object RestTimer {
         if (s.remainingSec <= 0) return
         endAtMs = System.currentTimeMillis() + s.remainingSec * 1000L
         _state.value = s.copy(running = true)
+        persist(ctx)
         RestTimerNotifier.show(ctx.applicationContext, endAtMs, s.totalSec)
         launchTicker(ctx.applicationContext)
     }
@@ -73,6 +111,7 @@ object RestTimer {
     fun skip(ctx: Context) {
         ticker?.cancel()
         _state.value = null
+        clearPersisted(ctx)
         RestTimerNotifier.cancel(ctx.applicationContext)
     }
 
@@ -92,6 +131,7 @@ object RestTimer {
                 val left = ceil((endAtMs - System.currentTimeMillis()) / 1000.0).toInt().coerceAtLeast(0)
                 if (left <= 0) {
                     _state.value = null
+                    clearPersisted(app)
                     // The exact end alarm replaces the countdown with the "rest finished" notification.
                     _done.tryEmit(Unit)
                     return@launch

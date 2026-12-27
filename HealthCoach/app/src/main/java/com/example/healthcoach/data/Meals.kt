@@ -42,12 +42,13 @@ fun suggestedMeal(now: LocalTime = LocalTime.now()): String = when {
     else -> "snack"
 }
 
-/** Template items are stored as lines "name|kcal|protein|carbs|fat|fiber|sugar|sodium|grams|dish" (older templates end earlier). */
+/** Template items are stored as lines "name|kcal|protein|carbs|fat|fiber|sugar|sodium|grams|dish|planned" (older templates end earlier). */
 fun encodeItems(l: List<Food>, dishNames: Map<Long, String> = emptyMap()): String = l.joinToString("\n") {
     listOf(
-        it.text.replace('|', '/').replace('\n', ' '), it.kcal, it.protein, it.carbs, it.fat,
-        it.fiber, it.sugar, it.sodium, it.grams,
-        it.dishId.takeIf { d -> d > 0 }?.let { d -> dishNames[d].orEmpty() }?.replace('|', ' ').orEmpty()
+        it.text.replace('|', '/').replace('\n', ' '), it.kcal.pnum(), it.protein.pnum(), it.carbs.pnum(), it.fat.pnum(),
+        it.fiber.pnum(), it.sugar.pnum(), it.sodium.pnum(), it.grams,
+        it.dishId.takeIf { d -> d > 0 }?.let { d -> dishNames[d].orEmpty() }?.replace('|', ' ').orEmpty(),
+        if (it.planned) 1 else 0
     ).joinToString("|")
 }
 
@@ -57,9 +58,9 @@ fun decodeItems(s: String): List<Food> = decodeTemplate(s).map { it.first }
 fun decodeTemplate(s: String): List<Pair<Food, String>> = s.lines().mapNotNull { line ->
     val p = line.split('|')
     if (p.size < 5) null else Food(
-        date = "", text = p[0], kcal = p[1].toIntOrNull() ?: 0, protein = p[2].toIntOrNull() ?: 0,
-        carbs = p[3].toIntOrNull() ?: 0, fat = p[4].toIntOrNull() ?: 0, fiber = p.getOrNull(5)?.toIntOrNull() ?: 0,
-        sugar = p.getOrNull(6)?.toIntOrNull() ?: 0, sodium = p.getOrNull(7)?.toIntOrNull() ?: 0,
-        grams = p.getOrNull(8)?.toIntOrNull() ?: 0
+        date = "", text = p[0], kcal = p[1].toDoubleOrNull() ?: 0.0, protein = p[2].toDoubleOrNull() ?: 0.0,
+        carbs = p[3].toDoubleOrNull() ?: 0.0, fat = p[4].toDoubleOrNull() ?: 0.0, fiber = p.getOrNull(5)?.toDoubleOrNull() ?: 0.0,
+        sugar = p.getOrNull(6)?.toDoubleOrNull() ?: 0.0, sodium = p.getOrNull(7)?.toDoubleOrNull() ?: 0.0,
+        grams = p.getOrNull(8)?.toIntOrNull() ?: 0, planned = p.getOrNull(10)?.trim() == "1"
     ) to (p.getOrNull(9)?.trim().orEmpty())
 }

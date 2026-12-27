@@ -79,29 +79,29 @@ class CoachFixesTest {
     @Test
     fun editFoodGramsRescalesAllMacrosProportionally() = runBlocking {
         val id = dao.addFood(
-            Food(date = today, text = "Reis", kcal = 400, protein = 20, carbs = 40, fat = 10, fiber = 4, sugar = 8, sodium = 400, meal = "lunch", grams = 200)
+            Food(date = today, text = "Reis", kcal = 400.0, protein = 20.0, carbs = 40.0, fat = 10.0, fiber = 4.0, sugar = 8.0, sodium = 400.0, meal = "lunch", grams = 200)
         )
         val out = coach.applyActions("<edit_food>{\"id\":$id,\"grams\":100}</edit_food>", "halbe Portion", null)
         assertFalse(out.contains("<edit_food>"))
         val f = dao.foodById(id)!!
         assertEquals(100, f.grams)
-        assertEquals(200, f.kcal)
-        assertEquals(10, f.protein)
-        assertEquals(20, f.carbs)
-        assertEquals(5, f.fat)
-        assertEquals(2, f.fiber)
-        assertEquals(4, f.sugar)
-        assertEquals(200, f.sodium)
+        assertEquals(200.0, f.kcal, 0.001)
+        assertEquals(10.0, f.protein, 0.001)
+        assertEquals(20.0, f.carbs, 0.001)
+        assertEquals(5.0, f.fat, 0.001)
+        assertEquals(2.0, f.fiber, 0.001)
+        assertEquals(4.0, f.sugar, 0.001)
+        assertEquals(200.0, f.sodium, 0.001)
     }
 
     @Test
     fun editFoodExplicitMacrosWinOverScaling() = runBlocking {
-        val id = dao.addFood(Food(date = today, text = "Reis", kcal = 400, protein = 20, carbs = 40, fat = 10, meal = "lunch", grams = 200))
+        val id = dao.addFood(Food(date = today, text = "Reis", kcal = 400.0, protein = 20.0, carbs = 40.0, fat = 10.0, meal = "lunch", grams = 200))
         coach.applyActions("<edit_food>{\"id\":$id,\"grams\":100,\"kcal\":250}</edit_food>", "weniger", null)
         val f = dao.foodById(id)!!
         assertEquals(100, f.grams)
-        assertEquals(250, f.kcal)
-        assertEquals(10, f.protein)
+        assertEquals(250.0, f.kcal, 0.001)
+        assertEquals(10.0, f.protein, 0.001)
     }
 
     @Test

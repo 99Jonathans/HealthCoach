@@ -12,11 +12,15 @@ import androidx.compose.material.icons.filled.FitnessCenter
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.health.connect.client.PermissionController
@@ -27,18 +31,39 @@ import com.example.healthcoach.R
 import com.example.healthcoach.saveTargets
 import com.example.healthcoach.sync.HealthConnectSource
 
-/** First-run flow: what the app does, Health Connect, AI key status, profile, targets and water goal. */
+/** Number of onboarding steps (welcome, Health Connect, AI key, profile, goals). */
+private const val ONB_STEPS = 5
+
+/**
+ * First-run flow in short steps with progress: what the app does, Health Connect, AI key (enter and
+ * test right here), profile and targets, and optional step / sleep / workout goals.
+ */
 @Composable
 fun OnboardingScreen(vm: MainViewModel) {
     val c by vm.connections.collectAsStateWithLifecycle()
     val profile by vm.profile.collectAsStateWithLifecycle()
     val targets by vm.targets.collectAsStateWithLifecycle()
     val waterGoal by vm.waterGoal.collectAsStateWithLifecycle()
-    var name by remember(profile) { mutableStateOf(profile) }
-    var kcal by remember(targets) { mutableStateOf(targets.kcal.takeIf { it > 0 }?.toString() ?: "") }
-    var protein by remember(targets) { mutableStateOf(targets.protein.takeIf { it > 0 }?.toString() ?: "") }
-    var water by remember(waterGoal) { mutableStateOf(waterGoal.toString()) }
-    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val sleepGoal by vm.sleepGoal.collectAsStateWithLifecycle()
+    val stepGoal by vm.stepGoal.collectAsStateWithLifecycle()
+    val workoutGoal by vm.workoutGoal.collectAsStateWithLifecycle()
+    val aiSettings by vm.aiSettings.collectAsStateWithLifecycle()
+    val aiTesting by vm.aiTesting.collectAsStateWithLifecycle()
+    val aiTestResult by vm.aiTestResult.collectAsStateWithLifecycle()
+    val ctx = LocalContext.current
+    val haptic = LocalHapticFeedback.current
+
+    var step by rememberSaveable { mutableStateOf(0) }
+    var name by rememberSaveable { mutableStateOf(profile) }
+    var kcal by rememberSaveable { mutableStateOf(targets.kcal.takeIf { it > 0 }?.toString() ?: "") }
+    var protein by rememberSaveable { mutableStateOf(targets.protein.takeIf { it > 0 }?.toString() ?: "") }
+    var water by rememberSaveable { mutableStateOf(waterGoal.toString()) }
+    var sleepMin by rememberSaveable { mutableStateOf(sleepGoal.toString()) }
+    var stepsGoal by rememberSaveable { mutableStateOf(stepGoal.toString()) }
+    var workoutsGoal by rememberSaveable { mutableStateOf(workoutGoal.toString()) }
+    var aiKey by rememberSaveable { mutableStateOf("") }
+    var aiSaved by rememberSaveable { mutableStateOf(false) }
+
     val bgPermLauncher = rememberLauncherForActivityResult(PermissionController.createRequestPermissionResultContract()) {
         vm.refreshConnections(); vm.sync()
     }
@@ -47,108 +72,200 @@ fun OnboardingScreen(vm: MainViewModel) {
         // Ask for background reading right after the core data types are allowed, so the hourly sync works.
         if (res.isNotEmpty()) runCatching { bgPermLauncher.launch(HealthConnectSource.BACKGROUND) }
     }
-    val aiSettings by vm.aiSettings.collectAsStateWithLifecycle()
     val aiReady = aiSettings.apiKey.isNotBlank() || BuildConfig.AI_API_KEY.isNotBlank()
-    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val okPrefix = stringResource(R.string.ai_test_ok).substringBefore("%")
+
+    fun saveProfileTargets() {
+        if (name.isNotBlank()) vm.saveProfile(name.trim())
+        // Only save valid targets; blank or invalid fields keep the existing values (never wipe them to 0).
+        val k = kcal.trim().toIntOrNull()?.takeIf { it in 800..6000 } ?: targets.kcal
+        val p = protein.trim().toIntOrNull()?.takeIf { it in 0..500 } ?: targets.protein
+        if (k != targets.kcal || p != targets.protein) {
+            vm.saveTargets(k, p, targets.carbs, targets.fat, targets.fiber, targets.sugar, targets.sodium)
+        }
+        water.trim().toIntOrNull()?.takeIf { it in 500..10000 }?.let { vm.saveWaterGoal(it) }
+    }
+
+    fun saveGoalFields() {
+        sleepMin.trim().toIntOrNull()?.takeIf { it in 300..720 }?.let { vm.saveSleepGoal(it) }
+        stepsGoal.trim().toIntOrNull()?.takeIf { it in 1000..50000 }?.let { vm.saveStepGoal(it) }
+        workoutsGoal.trim().toIntOrNull()?.takeIf { it in 1..14 }?.let { vm.saveWorkoutGoal(it) }
+    }
+
+    fun saveAiKey() {
+        if (aiKey.isNotBlank()) {
+            vm.saveAiSettings(aiKey.trim(), aiSettings.baseUrl, aiSettings.model)
+            aiKey = ""
+            aiSaved = true
+        }
+    }
 
     Column(
         Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(20.dp)
             .statusBarsPadding().navigationBarsPadding(),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Spacer(Modifier.height(8.dp))
-        Text(stringResource(R.string.onb_welcome), style = MaterialTheme.typography.headlineMedium)
-        Text(
-            stringResource(R.string.onb_subtitle),
-            color = Muted, fontSize = 14.sp
-        )
-        AppCard(stringResource(R.string.onb_what_you_get), Green) {
-            OnboardRow(Icons.Filled.Favorite, stringResource(R.string.onb_nutrition_title), stringResource(R.string.onb_nutrition_sub))
-            OnboardRow(Icons.Filled.FitnessCenter, stringResource(R.string.onb_training_title), stringResource(R.string.onb_training_sub))
-            OnboardRow(Icons.Filled.AutoAwesome, stringResource(R.string.onb_coach_title), stringResource(R.string.onb_coach_sub))
-        }
-        AppCard(stringResource(R.string.onb_hc_title), Blue) {
+        Spacer(Modifier.height(4.dp))
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(
-                if (!c.hcAvailable) stringResource(R.string.onb_hc_unavailable)
-                else if (c.hc) stringResource(R.string.onb_hc_connected_note)
-                else stringResource(R.string.onb_hc_prompt),
-                color = if (c.hc) Green else Muted, fontSize = 13.sp
+                stringResource(R.string.t2_step_of, step + 1, ONB_STEPS),
+                Modifier.weight(1f), color = Muted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold
             )
-            if (c.hcAvailable) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (c.hc) Text(stringResource(R.string.onb_hc_connected), color = Green, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                    else Button(onClick = { permLauncher.launch(HealthConnectSource.CORE) }) { Text(stringResource(R.string.onb_hc_connect)) }
+            if (step < ONB_STEPS - 1) {
+                TextButton(onClick = { vm.completeOnboarding() }, contentPadding = PaddingValues(0.dp)) {
+                    Text(stringResource(R.string.onb_skip), fontSize = 12.sp)
                 }
-                if (c.hc && !c.hcBg) {
-                    TextButton(onClick = { bgPermLauncher.launch(HealthConnectSource.BACKGROUND) }, contentPadding = PaddingValues(0.dp)) {
-                        Text(stringResource(R.string.onb_hc_bg_button), fontSize = 12.sp)
+            }
+        }
+        LinearProgressIndicator(
+            progress = { (step + 1f) / ONB_STEPS },
+            modifier = Modifier.fillMaxWidth().height(4.dp),
+            color = Green, trackColor = Green.copy(alpha = 0.15f), drawStopIndicator = {}
+        )
+
+        when (step) {
+            0 -> {
+                Text(stringResource(R.string.onb_welcome), style = MaterialTheme.typography.headlineMedium)
+                Text(stringResource(R.string.onb_subtitle), color = Muted, fontSize = 14.sp)
+                AppCard(stringResource(R.string.onb_what_you_get), Green) {
+                    OnboardRow(Icons.Filled.Favorite, stringResource(R.string.onb_nutrition_title), stringResource(R.string.onb_nutrition_sub))
+                    OnboardRow(Icons.Filled.FitnessCenter, stringResource(R.string.onb_training_title), stringResource(R.string.onb_training_sub))
+                    OnboardRow(Icons.Filled.AutoAwesome, stringResource(R.string.onb_coach_title), stringResource(R.string.onb_coach_sub))
+                }
+                Text(stringResource(R.string.onb_hyperos_hint), color = Muted, fontSize = 11.sp)
+            }
+            1 -> {
+                Text(stringResource(R.string.onb_hc_title), style = MaterialTheme.typography.titleLarge)
+                AppCard(stringResource(R.string.onb_hc_title), Blue) {
+                    Text(
+                        if (!c.hcAvailable) stringResource(R.string.onb_hc_unavailable)
+                        else if (c.hc) stringResource(R.string.onb_hc_connected_note)
+                        else stringResource(R.string.onb_hc_prompt),
+                        color = if (c.hc) Green else Muted, fontSize = 13.sp
+                    )
+                    if (c.hcAvailable) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (c.hc) Text(stringResource(R.string.onb_hc_connected), color = Green, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                            else Button(onClick = { permLauncher.launch(HealthConnectSource.CORE) }) { Text(stringResource(R.string.onb_hc_connect)) }
+                        }
+                        if (c.hc && !c.hcBg) {
+                            TextButton(onClick = { bgPermLauncher.launch(HealthConnectSource.BACKGROUND) }, contentPadding = PaddingValues(0.dp)) {
+                                Text(stringResource(R.string.onb_hc_bg_button), fontSize = 12.sp)
+                            }
+                        }
+                        Text(stringResource(R.string.onb_hc_optional_note), color = Muted, fontSize = 11.sp)
                     }
                 }
-                Text(
-                    stringResource(R.string.onb_hc_optional_note),
-                    color = Muted, fontSize = 11.sp
-                )
             }
-        }
-        AppCard(stringResource(R.string.onb_ai_title), if (aiReady) Green else Orange) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Icon(Icons.Filled.Key, null, tint = if (aiReady) Green else Orange)
-                Column {
-                    Text(stringResource(if (aiReady) R.string.onb_ai_found else R.string.onb_ai_missing), fontWeight = FontWeight.SemiBold)
-                    Text(
-                        stringResource(if (aiReady) R.string.onb_ai_ready else R.string.onb_ai_hint),
-                        color = Muted, fontSize = 12.sp
-                    )
-                }
-            }
-            if (!aiReady) {
-                Text(stringResource(R.string.onb_ai_open_settings), color = Muted, fontSize = 11.sp)
-                Text(stringResource(R.string.onb_ai_inapp_hint), color = Muted, fontSize = 11.sp)
-                OutlinedButton(
-                    onClick = {
-                        runCatching {
-                            ctx.startActivity(
-                                android.content.Intent(
-                                    android.content.Intent.ACTION_VIEW,
-                                    android.net.Uri.parse("https://aistudio.google.com/app/apikey")
-                                )
+            2 -> {
+                Text(stringResource(R.string.onb_ai_title), style = MaterialTheme.typography.titleLarge)
+                AppCard(stringResource(R.string.onb_ai_title), if (aiReady) Green else Orange) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Icon(Icons.Filled.Key, null, tint = if (aiReady) Green else Orange)
+                        Column {
+                            Text(stringResource(if (aiReady) R.string.onb_ai_found else R.string.onb_ai_missing), fontWeight = FontWeight.SemiBold)
+                            Text(
+                                stringResource(if (aiReady) R.string.onb_ai_ready else R.string.t2_ai_missing_note),
+                                color = Muted, fontSize = 12.sp
                             )
                         }
                     }
-                ) { Text(stringResource(R.string.ai_get_key), fontSize = 12.sp) }
-            }
-        }
-        AppCard(stringResource(R.string.onb_profile_title), Purple) {
-            OutlinedTextField(
-                name, { name = it.take(300) }, Modifier.fillMaxWidth(), minLines = 2,
-                label = { Text(stringResource(R.string.onb_profile_label)) },
-                placeholder = { Text(stringResource(R.string.onb_profile_placeholder)) }
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                NumField(stringResource(R.string.onb_calories), kcal, Modifier.weight(1f)) { kcal = it }
-                NumField(stringResource(R.string.onb_protein), protein, Modifier.weight(1f)) { protein = it }
-            }
-            NumField(stringResource(R.string.onb_water_goal), water, Modifier.fillMaxWidth()) { water = it }
-            Text(stringResource(R.string.onb_empty_hint), color = Muted, fontSize = 11.sp)
-        }
-        Text(stringResource(R.string.onb_hyperos_hint), color = Muted, fontSize = 11.sp)
-        Button(
-            onClick = {
-                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                if (name.isNotBlank()) vm.saveProfile(name.trim())
-                // Only save valid targets; blank or invalid fields keep the existing values (never wipe them to 0).
-                val k = kcal.trim().toIntOrNull()?.takeIf { it in 800..6000 } ?: targets.kcal
-                val p = protein.trim().toIntOrNull()?.takeIf { it in 0..500 } ?: targets.protein
-                if (k != targets.kcal || p != targets.protein) {
-                    vm.saveTargets(k, p, targets.carbs, targets.fat, targets.fiber, targets.sugar, targets.sodium)
+                    OutlinedTextField(
+                        aiKey, { aiKey = it.take(200); aiSaved = false }, Modifier.fillMaxWidth(), singleLine = true,
+                        label = { Text(stringResource(R.string.t2_ai_key_label)) },
+                        placeholder = { Text(stringResource(if (aiReady) R.string.set_ai_key_set else R.string.set_ai_key_missing)) },
+                        visualTransformation = PasswordVisualTransformation()
+                    )
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = { saveAiKey() },
+                            enabled = aiKey.isNotBlank(), modifier = Modifier.weight(1f)
+                        ) { Text(stringResource(R.string.t2_ai_save), fontSize = 12.sp) }
+                        OutlinedButton(
+                            onClick = { vm.testAi(aiKey.trim(), aiSettings.baseUrl, aiSettings.model) },
+                            enabled = !aiTesting, modifier = Modifier.weight(1f)
+                        ) { Text(stringResource(if (aiTesting) R.string.t2_ai_testing else R.string.set_ai_test), fontSize = 12.sp) }
+                    }
+                    if (aiSaved) Text(stringResource(R.string.t2_ai_saved), color = Green, fontSize = 12.sp)
+                    aiTestResult?.let {
+                        Text(it, color = if (it.startsWith(okPrefix)) Green else Warn, fontSize = 12.sp)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            runCatching {
+                                ctx.startActivity(
+                                    android.content.Intent(
+                                        android.content.Intent.ACTION_VIEW,
+                                        android.net.Uri.parse("https://aistudio.google.com/app/apikey")
+                                    )
+                                )
+                            }
+                        }
+                    ) { Text(stringResource(R.string.ai_get_key), fontSize = 12.sp) }
+                    // Developer wording (local.properties) is only shown in debug builds.
+                    if (BuildConfig.DEBUG) Text(stringResource(R.string.onb_ai_hint), color = Muted, fontSize = 11.sp)
                 }
-                water.trim().toIntOrNull()?.takeIf { it in 500..10000 }?.let { vm.saveWaterGoal(it) }
-                vm.completeOnboarding()
-            },
-            Modifier.fillMaxWidth()
-        ) { Text(stringResource(R.string.onb_start)) }
-        TextButton(onClick = { vm.completeOnboarding() }, Modifier.fillMaxWidth()) {
-            Text(stringResource(R.string.onb_skip))
+            }
+            3 -> {
+                Text(stringResource(R.string.onb_profile_title), style = MaterialTheme.typography.titleLarge)
+                AppCard(stringResource(R.string.onb_profile_title), Purple) {
+                    OutlinedTextField(
+                        name, { name = it.take(300) }, Modifier.fillMaxWidth(), minLines = 2,
+                        label = { Text(stringResource(R.string.onb_profile_label)) },
+                        placeholder = { Text(stringResource(R.string.onb_profile_placeholder)) }
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        NumField(stringResource(R.string.onb_calories), kcal, Modifier.weight(1f)) { kcal = it }
+                        NumField(stringResource(R.string.onb_protein), protein, Modifier.weight(1f)) { protein = it }
+                    }
+                    NumField(stringResource(R.string.onb_water_goal), water, Modifier.fillMaxWidth()) { water = it }
+                    Text(stringResource(R.string.onb_empty_hint), color = Muted, fontSize = 11.sp)
+                }
+            }
+            else -> {
+                Text(stringResource(R.string.t2_goals_title), style = MaterialTheme.typography.titleLarge)
+                AppCard(stringResource(R.string.t2_goals_title), Blue) {
+                    Text(stringResource(R.string.t2_goals_note), color = Muted, fontSize = 12.sp)
+                    NumField(stringResource(R.string.t2_sleep_goal), sleepMin, Modifier.fillMaxWidth()) { sleepMin = it }
+                    Text(stringResource(R.string.set_goal_sleep_hint), color = Muted, fontSize = 11.sp)
+                    NumField(stringResource(R.string.t2_steps_goal), stepsGoal, Modifier.fillMaxWidth()) { stepsGoal = it }
+                    Text(stringResource(R.string.set_goal_steps_hint), color = Muted, fontSize = 11.sp)
+                    NumField(stringResource(R.string.t2_workouts_goal), workoutsGoal, Modifier.fillMaxWidth()) { workoutsGoal = it }
+                    Text(stringResource(R.string.set_goal_workouts_hint), color = Muted, fontSize = 11.sp)
+                }
+            }
+        }
+
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (step > 0) {
+                OutlinedButton(
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        step--
+                    }, Modifier.weight(1f)
+                ) { Text(stringResource(R.string.t2_back)) }
+            }
+            Button(
+                onClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    when (step) {
+                        2 -> saveAiKey()
+                        3 -> saveProfileTargets()
+                    }
+                    if (step < ONB_STEPS - 1) {
+                        step++
+                    } else {
+                        saveProfileTargets(); saveGoalFields(); saveAiKey()
+                        vm.completeOnboarding()
+                    }
+                },
+                Modifier.weight(1f)
+            ) { Text(stringResource(if (step < ONB_STEPS - 1) R.string.t2_next else R.string.t2_finish)) }
+        }
+        if (step == ONB_STEPS - 1) {
+            TextButton(onClick = { vm.completeOnboarding() }, Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.onb_skip))
+            }
         }
         Spacer(Modifier.height(16.dp))
     }

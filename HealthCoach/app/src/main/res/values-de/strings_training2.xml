@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Training additions: live workout, RPE/warm-up, rest timer, plate calculator, muscle balance -->
+    <string name="t2_set_rpe">RPE</string>
+    <string name="t2_set_warmup">Aufwärmen</string>
+    <string name="t2_live_unit">Gewichtseinheit</string>
+    <string name="t2_live_rest_running">Pausen-Timer</string>
+    <string name="t2_plate_title">Hantelscheiben-Rechner (20-kg-Stange)</string>
+    <string name="t2_plate_target">Zielgewicht (kg)</string>
+    <string name="t2_plate_bar_only">Nur die Stange (20 kg).</string>
+    <string name="t2_plate_none">Keine Scheiben pro Seite nötig.</string>
+    <string name="t2_plate_result">Pro Seite: %1$s kg</string>
+    <string name="t2_plate_result_left">Pro Seite: %1$s kg · Rest %2$s kg nicht möglich</string>
+    <string name="t2_plate_note">Scheiben: 25, 20, 15, 10, 5, 2,5 und 1,25 kg.</string>
+    <string name="t2_live_conflict_title">Ein anderes Workout ist offen</string>
+    <string name="t2_live_conflict_note">Das angefangene Workout \"%1$s\" ist gespeichert. Willst du es fortsetzen oder \"%2$s\" neu starten?</string>
+    <string name="t2_live_conflict_continue">Gespeichertes fortsetzen</string>
+    <string name="t2_live_conflict_new">Neu starten</string>
+    <string name="t2_live_unchecked_title">Sätze nicht abgehakt</string>
+    <string name="t2_live_unchecked_note">%1$d gefüllte Sätze sind nicht abgehakt und werden nicht gespeichert. Trotzdem speichern?</string>
+    <string name="t2_live_unchecked_save">Trotzdem speichern</string>
+    <string name="t2_live_unchecked_back">Zurück</string>
+    <string name="t2_repeat_last">Wiederholen: %1$s</string>
+    <string name="t2_repeat">Wiederholen</string>
+    <string name="t2_exact_alarm_hint">Exakte Alarme sind aus. Der Pausen-Timer kann verspätet klingeln.</string>
+    <string name="t2_exact_alarm_open">Exakte Alarme erlauben</string>
+    <string name="t2_date_label">Datum (JJJJ-MM-TT)</string>
+    <string name="t2_date_invalid">Gib ein gültiges Datum ein (nicht in der Zukunft).</string>
+    <string name="t2_muscle_sets_target">%1$d / %2$d</string>
+    <string name="t2_muscle_counted">Gezählt: %1$s</string>
+    <string name="t2_muscle_sets_legend">Sätze diese Woche / Wochen-Soll pro Gruppe.</string>
+    <string name="t2_long_trend">Langzeit-Trend (%1$d Einheiten)</string>
+</resources>

@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -19,6 +20,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
@@ -28,6 +30,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -46,15 +49,29 @@ import com.example.healthcoach.data.formatWeight
 /** Editable exercise with text fields for its sets (manual workout and routine editors). */
 data class SetEditorExercise(val name: String, val sets: List<SetEditorSet>)
 
-/** One editable set; weight and reps stay text while the user types. */
-data class SetEditorSet(val weight: String, val reps: String)
+/** One editable set; weight, reps and the optional RPE stay text while the user types. */
+data class SetEditorSet(
+    val weight: String, val reps: String,
+    val rpe: String = "", val warmup: Boolean = false
+)
 
 /** Parses a stored description ("Bench Press: 80x8, 82.5x6") into editor rows. */
 fun setEditorFromText(text: String): List<SetEditorExercise> =
-    exercisesFromDescription(text).map { e ->
+    setEditorFromExercises(exercisesFromDescription(text))
+
+/** Builds editor rows from stored exercises (keeps RPE and warm-up flags of structured rows). */
+fun setEditorFromExercises(list: List<WorkoutExercise>): List<SetEditorExercise> =
+    list.map { e ->
         SetEditorExercise(
             e.name,
-            e.sets.map { s -> SetEditorSet(if (s.weight > 0.0) formatWeight(s.weight) else "", s.reps.toString()) }
+            e.sets.map { s ->
+                SetEditorSet(
+                    if (s.weight > 0.0) formatWeight(s.weight) else "",
+                    s.reps.toString(),
+                    s.rpe?.let { formatWeight(it) } ?: "",
+                    s.warmup
+                )
+            }
         )
     }
 
@@ -65,17 +82,50 @@ private fun SetEditorExercise.toWorkoutExercise(): WorkoutExercise? {
         val reps = s.reps.trim().toIntOrNull()?.coerceIn(0, 1000) ?: 0
         if (reps <= 0) return@mapNotNull null
         val weight = s.weight.trim().replace(',', '.').toDoubleOrNull()?.coerceIn(0.0, 1000.0) ?: 0.0
-        SetEntry(weight, reps)
+        val rpe = s.rpe.trim().replace(',', '.').toDoubleOrNull()?.takeIf { it in 1.0..10.0 }
+        SetEntry(weight, reps, rpe, s.warmup)
     }
     if (parsed.isEmpty()) return null
     return WorkoutExercise(clean, parsed)
 }
 
+/** Structured exercises including RPE and warm-up flags, ready for storage. */
+fun setEditorToExercises(list: List<SetEditorExercise>): List<WorkoutExercise> =
+    list.mapNotNull { it.toWorkoutExercise() }
+
 /** Serializes editor rows to the description format that workouts and routines store. */
 fun setEditorToText(list: List<SetEditorExercise>): String =
-    exercisesToDescription(list.mapNotNull { it.toWorkoutExercise() })
+    exercisesToDescription(setEditorToExercises(list))
 
-/** Structured exercise/set editor: add exercises, set weight x reps, remove sets or exercises. */
+// State save/restore for rememberSaveable (rotation, process death while a dialog is open).
+fun encodeSetEditor(list: List<SetEditorExercise>): String =
+    list.joinToString("\u001E") { e ->
+        e.name + "\u001F" + e.sets.joinToString("\u001D") { s ->
+            listOf(s.weight, s.reps, s.rpe, if (s.warmup) "1" else "0").joinToString("\u001F")
+        }
+    }
+
+fun decodeSetEditor(text: String): List<SetEditorExercise> {
+    if (text.isEmpty()) return emptyList()
+    return text.split('\u001E').mapNotNull { line ->
+        val parts = line.split('\u001F')
+        val name = parts.getOrNull(0) ?: return@mapNotNull null
+        val sets = parts.drop(1).joinToString("\u001F").split('\u001D').mapNotNull { setText ->
+            if (setText.isEmpty() && parts.size <= 1) return@mapNotNull null
+            val f = setText.split('\u001F')
+            if (f.size < 2) return@mapNotNull null
+            SetEditorSet(f[0], f[1], f.getOrNull(2).orEmpty(), f.getOrNull(3) == "1")
+        }
+        if (name.isEmpty() && sets.isEmpty()) null else SetEditorExercise(name, sets)
+    }
+}
+
+val SetEditorSaver: Saver<List<SetEditorExercise>, String> = Saver(
+    save = { encodeSetEditor(it) },
+    restore = { decodeSetEditor(it) }
+)
+
+/** Structured exercise/set editor: add exercises, set weight x reps, RPE and warm-up mark, remove sets. */
 @Composable
 fun SetEditor(
     exercises: List<SetEditorExercise>,
@@ -112,39 +162,60 @@ fun SetEditor(
                     }
                 }
                 ex.sets.forEachIndexed { si, s ->
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        OutlinedTextField(
-                            s.weight,
-                            { v ->
-                                val clean = v.filter { c -> c.isDigit() || c == '.' || c == ',' }.take(6)
-                                update(ei) { e -> e.copy(sets = e.sets.mapIndexed { i, st -> if (i == si) st.copy(weight = clean) else st }) }
-                            },
-                            Modifier.weight(1f), singleLine = true,
-                            label = { Text(stringResource(R.string.live_weight_kg), fontSize = 11.sp) },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
-                        )
-                        Text("\u00D7", color = Muted, fontSize = 13.sp)
-                        OutlinedTextField(
-                            s.reps,
-                            { v ->
-                                val clean = v.filter(Char::isDigit).take(4)
-                                update(ei) { e -> e.copy(sets = e.sets.mapIndexed { i, st -> if (i == si) st.copy(reps = clean) else st }) }
-                            },
-                            Modifier.weight(1f), singleLine = true,
-                            label = { Text(stringResource(R.string.live_reps), fontSize = 11.sp) },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
-                        )
-                        IconButton(
-                            onClick = { update(ei) { e -> e.copy(sets = e.sets.filterIndexed { i, _ -> i != si }) } },
-                            enabled = ex.sets.size > 1
-                        ) {
-                            Icon(Icons.Filled.Close, stringResource(R.string.live_remove_set), tint = Muted)
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            OutlinedTextField(
+                                s.weight,
+                                { v ->
+                                    val clean = v.filter { c -> c.isDigit() || c == '.' || c == ',' }.take(6)
+                                    update(ei) { e -> e.copy(sets = e.sets.mapIndexed { i, st -> if (i == si) st.copy(weight = clean) else st }) }
+                                },
+                                Modifier.weight(1f), singleLine = true,
+                                label = { Text(stringResource(R.string.live_weight_kg), fontSize = 11.sp) },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
+                            )
+                            Text("\u00D7", color = Muted, fontSize = 13.sp)
+                            OutlinedTextField(
+                                s.reps,
+                                { v ->
+                                    val clean = v.filter(Char::isDigit).take(4)
+                                    update(ei) { e -> e.copy(sets = e.sets.mapIndexed { i, st -> if (i == si) st.copy(reps = clean) else st }) }
+                                },
+                                Modifier.weight(1f), singleLine = true,
+                                label = { Text(stringResource(R.string.live_reps), fontSize = 11.sp) },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                            )
+                            IconButton(
+                                onClick = { update(ei) { e -> e.copy(sets = e.sets.filterIndexed { i, _ -> i != si }) } },
+                                enabled = ex.sets.size > 1
+                            ) {
+                                Icon(Icons.Filled.Close, stringResource(R.string.live_remove_set), tint = Muted)
+                            }
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            OutlinedTextField(
+                                s.rpe,
+                                { v ->
+                                    val clean = v.filter { c -> c.isDigit() || c == '.' || c == ',' }.take(4)
+                                    update(ei) { e -> e.copy(sets = e.sets.mapIndexed { i, st -> if (i == si) st.copy(rpe = clean) else st }) }
+                                },
+                                Modifier.width(92.dp), singleLine = true,
+                                label = { Text(stringResource(R.string.t2_set_rpe), fontSize = 10.sp) },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
+                            )
+                            FilterChip(
+                                selected = s.warmup,
+                                onClick = {
+                                    update(ei) { e -> e.copy(sets = e.sets.mapIndexed { i, st -> if (i == si) st.copy(warmup = !st.warmup) else st }) }
+                                },
+                                label = { Text(stringResource(R.string.t2_set_warmup), fontSize = 11.sp) }
+                            )
                         }
                     }
                 }
                 TextButton(
                     onClick = { update(ei) { it.copy(sets = it.sets + SetEditorSet("", "")) } },
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp)
+                    contentPadding = PaddingValues(horizontal = 4.dp)
                 ) {
                     Icon(Icons.Filled.Add, stringResource(R.string.live_add_set), Modifier.size(18.dp))
                     Spacer(Modifier.width(4.dp))

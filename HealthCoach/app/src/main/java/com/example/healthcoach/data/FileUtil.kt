@@ -128,7 +128,7 @@ object FileUtil {
     /** Saves extracted document text under filesDir/chat_files and returns the absolute path. */
     fun saveText(ctx: Context, text: String): String {
         val dir = File(ctx.filesDir, "chat_files").apply { mkdirs() }
-        val f = File(dir, "doc_${System.currentTimeMillis()}.txt")
+        val f = File(dir, "doc_${System.currentTimeMillis()}_${java.util.UUID.randomUUID().toString().take(8)}.txt")
         f.writeText(text, Charsets.UTF_8)
         return f.absolutePath
     }

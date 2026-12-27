@@ -14,8 +14,18 @@ enum class MuscleGroup(val id: String) {
     CHEST("chest"), BACK("back"), LEGS("legs"), SHOULDERS("shoulders"), ARMS("arms"), CORE("core")
 }
 
+/** Simple weekly guideline for hard sets per muscle group (lower bound of common recommendations). */
+val MUSCLE_WEEKLY_TARGETS: Map<MuscleGroup, Int> = mapOf(
+    MuscleGroup.CHEST to 10, MuscleGroup.BACK to 12, MuscleGroup.LEGS to 12,
+    MuscleGroup.SHOULDERS to 8, MuscleGroup.ARMS to 8, MuscleGroup.CORE to 6
+)
+
 /** Sets of one muscle group in the current week plus the exercises that contributed them. */
-data class MuscleGroupSets(val group: MuscleGroup, val sets: Int, val exercises: List<String>)
+data class MuscleGroupSets(
+    val group: MuscleGroup, val sets: Int, val exercises: List<String>,
+    /** simple weekly target sets for this group */
+    val target: Int = MUSCLE_WEEKLY_TARGETS[group] ?: 10
+)
 
 /** Result of [weeklyMuscleBalance] for one calendar week (Monday to Sunday). */
 data class MuscleBalance(
@@ -49,31 +59,43 @@ private fun normalizeExercise(name: String): String =
  * shoulders, not for the back, and "leg curl" counts for legs, not for the arms). Compound lifts can
  * count for two groups on purpose: dips -> chest + arms, deadlifts -> back + legs.
  */
+/** Words that only describe cardio or mobility work; a name made only of these never counts as strength. */
+private val CARDIO_WORDS = setOf(
+    "rowing", "rower", "indoor", "machine", "ergometer", "ruderergometer", "run", "running", "laufen", "jogging",
+    "walk", "walking", "gehen", "spazieren", "ride", "riding", "bike", "cycling", "radfahren", "swim", "swimming",
+    "schwimmen", "jump", "rope", "seilspringen", "hiit", "stretch", "stretching", "mobility", "yoga"
+)
+
 private val MUSCLE_RULES: List<Pair<List<String>, List<MuscleGroup>>> = listOf(
     listOf(
         "plank", "crunch", "sit up", "situp", "bauch", "russian twist", "leg raise", "beinheben",
         "dead bug", "hollow", "mountain climber", "toe touch", "ab wheel"
     ) to listOf(MuscleGroup.CORE),
+    // Close-grip bench is arm work, not chest (checked before the bench rule).
+    listOf("close grip bench", "closegrip bench", "close grip", "enger bankdruecken", "engbankdruecken") to listOf(MuscleGroup.ARMS),
     listOf(
-        "shoulder press", "schulterdruecken", "schulter", "overhead press", "ohp", "military press",
-        "lateral raise", "seitheben", "front raise", "frontheben", "arnold press", "upright row",
-        "aufrechtes rudern", "rear delt", "reverse fly", "reverse butterfly", "face pull", "nackenheben", "shrug"
+        "seated dumbbell press", "dumbbell shoulder press", "shoulder press", "schulterdruecken", "schulter",
+        "overhead press", "ohp", "military press", "lateral raise", "seitheben", "front raise", "frontheben",
+        "arnold press", "upright row", "aufrechtes rudern", "rear delt", "reverse fly", "reverse butterfly",
+        "face pull", "nackenheben", "shrug"
     ) to listOf(MuscleGroup.SHOULDERS),
     listOf("dip") to listOf(MuscleGroup.CHEST, MuscleGroup.ARMS),
+    // Deadlifts (incl. Romanian / stiff-leg) hit back and legs; this rule is checked before the legs rule.
+    listOf("deadlift", "kreuzheben", "romanian", "rumaenisch", "stiff leg", "stiffleg") to listOf(MuscleGroup.BACK, MuscleGroup.LEGS),
     listOf(
-        "bench", "bankdruecken", "brustpresse", "chest press", "fly", "fliegende", "butterfly", "push up", "pushup",
+        "bench", "bankdruecken", "brustpresse", "chest press", "dumbbell press", "incline press", "incline dumbbell",
+        "incline db", "db press", "fly", "fliegende", "butterfly", "push up", "pushup",
         "liegestuetz", "crossover", "pec deck", "schraegbank", "brust"
     ) to listOf(MuscleGroup.CHEST),
     listOf(
         "squat", "kniebeuge", "leg press", "beinpresse", "lunge", "ausfallschritt", "leg curl",
-        "beincurl", "leg extension", "beinstrecker", "calf", "wade", "hip thrust", "glute",
-        "rumaenisch", "romanian", "step up"
+        "beincurl", "leg extension", "beinstrecker", "calf", "wade", "hip thrust", "glute", "step up"
     ) to listOf(MuscleGroup.LEGS),
-    listOf("deadlift", "kreuzheben") to listOf(MuscleGroup.BACK, MuscleGroup.LEGS),
     listOf(
-        "pull up", "pullup", "klimmzug", "klimmzuege", "lat pulldown", "lat pull", "pulldown", "latzug",
+        "pull up", "pullup", "chin up", "chinup", "klimmzug", "klimmzuege", "lat pulldown", "lat pull", "pulldown", "latzug",
         "row", "rudern", "back extension", "rueckenstrecken", "hyperextension", "t bar", "ruecken"
     ) to listOf(MuscleGroup.BACK),
+    // Arm isolation work last, so "Leg Curl" stays legs and "Upright Row" stays shoulders.
     listOf(
         "curl", "bizeps", "biceps", "trizeps", "triceps", "pushdown", "push down", "skull", "tate",
         "kickback", "hammer"
@@ -94,6 +116,9 @@ private fun matchesMuscleKeyword(n: String, keyword: String): Boolean =
 fun muscleGroupsFor(exercise: String): List<MuscleGroup> {
     val n = normalizeExercise(exercise)
     if (n.isEmpty()) return emptyList()
+    // Cardio and mobility work (e.g. "Rowing", "Rowing Machine", "Run") never counts as strength,
+    // but a real lift with a cardio word ("Walking Lunge") keeps counting for its muscle group.
+    if (n.split(' ').all { it in CARDIO_WORDS }) return emptyList()
     return MUSCLE_RULES.firstOrNull { (keywords, _) -> keywords.any { matchesMuscleKeyword(n, it) } }?.second.orEmpty()
 }
 
@@ -119,7 +144,8 @@ fun weeklyMuscleBalance(
     val ordered = inWeek.sortedWith(compareBy<Workout> { it.startTs }.thenBy { it.date }.thenBy { it.id })
     for (w in ordered) {
         for (ex in exercisesFor(w, setsByWorkout[w.id].orEmpty())) {
-            val sets = ex.sets.count { it.reps > 0 }
+            // Warm-up sets are stored but do not count as hard working sets.
+            val sets = ex.sets.count { it.reps > 0 && !it.warmup }
             if (sets <= 0) continue
             for (g in muscleGroupsFor(ex.name)) {
                 setCounts[g] = (setCounts[g] ?: 0) + sets

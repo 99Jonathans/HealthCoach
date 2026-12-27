@@ -14,10 +14,10 @@ internal fun onePortion(entry: PlanEntry): PlanEntry {
     if (raw <= 100) return entry
     val servings = raw
     val r = 100.0 / servings
-    fun s(v: Int) = (v * r).roundToInt()
+    fun s(v: Double) = (v * r).round1()
     return entry.copy(
         servingsX100 = 100, kcal = s(entry.kcal), protein = s(entry.protein), carbs = s(entry.carbs),
-        fat = s(entry.fat), fiber = s(entry.fiber), grams = s(entry.grams)
+        fat = s(entry.fat), fiber = s(entry.fiber), grams = (entry.grams * r).roundToInt()
     )
 }
 

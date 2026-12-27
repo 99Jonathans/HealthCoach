@@ -68,8 +68,8 @@ fun buildProactiveSuggestions(
 
     // 3) Midday/evening calorie & protein gap.
     if (hour in 14..21 && targets.kcal > 0 && kcal < targets.kcal * 0.6) {
-        val rem = targets.kcal - kcal
-        val pRem = (targets.protein - protein).coerceAtLeast(0)
+        val rem = (targets.kcal - kcal).roundToInt().coerceAtLeast(0)
+        val pRem = (targets.protein - protein).roundToInt().coerceAtLeast(0)
         out += ProactiveSuggestion(
             id = "gap", title = ctx.getString(R.string.data_proactive_gap_title),
             text = ctx.getString(R.string.data_proactive_gap_text, rem, pRem),

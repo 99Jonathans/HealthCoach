@@ -12,13 +12,13 @@ data class FoodShortcut(
     val id: Long = 0,
     val phrase: String,
     val name: String,
-    val kcal: Int = 0,
-    val protein: Int = 0,
-    val carbs: Int = 0,
-    val fat: Int = 0,
-    val fiber: Int = 0,
-    val sugar: Int = 0,
-    val sodium: Int = 0,
+    val kcal: Double = 0.0,
+    val protein: Double = 0.0,
+    val carbs: Double = 0.0,
+    val fat: Double = 0.0,
+    val fiber: Double = 0.0,
+    val sugar: Double = 0.0,
+    val sodium: Double = 0.0,
     val grams: Int = 0,
     val meal: String = "snack"
 )
@@ -51,10 +51,10 @@ object FoodShortcuts {
             val id = if (raw.id > 0L) raw.id else nextId++
             clean += raw.copy(
                 id = id, phrase = phrase, name = name,
-                kcal = raw.kcal.coerceIn(0, 10000), protein = raw.protein.coerceIn(0, 1000),
-                carbs = raw.carbs.coerceIn(0, 2000), fat = raw.fat.coerceIn(0, 1000),
-                fiber = raw.fiber.coerceIn(0, 1000), sugar = raw.sugar.coerceIn(0, 1000),
-                sodium = raw.sodium.coerceIn(0, 30000), grams = raw.grams.coerceIn(0, 5000),
+                kcal = raw.kcal.round1().coerceIn(0.0, 10000.0), protein = raw.protein.round1().coerceIn(0.0, 1000.0),
+                carbs = raw.carbs.round1().coerceIn(0.0, 2000.0), fat = raw.fat.round1().coerceIn(0.0, 1000.0),
+                fiber = raw.fiber.round1().coerceIn(0.0, 1000.0), sugar = raw.sugar.round1().coerceIn(0.0, 1000.0),
+                sodium = raw.sodium.round1().coerceIn(0.0, 30000.0), grams = raw.grams.coerceIn(0, 5000),
                 meal = normalizeMeal(raw.meal) ?: "snack"
             )
             if (clean.size >= MAX) break
@@ -89,6 +89,7 @@ object FoodShortcuts {
 
     private fun JsonObject.s(k: String): String = this[k]?.jsonPrimitive?.contentOrNull.orEmpty()
     private fun JsonObject.i(k: String): Int = (this[k]?.jsonPrimitive?.doubleOrNull ?: 0.0).roundToInt()
+    private fun JsonObject.d(k: String): Double = this[k]?.jsonPrimitive?.doubleOrNull ?: 0.0
     private fun JsonObject.l(k: String): Long = this[k]?.jsonPrimitive?.longOrNull ?: 0L
 
     private fun toJson(s: FoodShortcut) = buildJsonObject {
@@ -99,8 +100,8 @@ object FoodShortcuts {
     }
 
     private fun fromJson(o: JsonObject) = FoodShortcut(
-        id = o.l("id"), phrase = o.s("phrase"), name = o.s("name"), kcal = o.i("kcal"),
-        protein = o.i("protein"), carbs = o.i("carbs"), fat = o.i("fat"), fiber = o.i("fiber"),
-        sugar = o.i("sugar"), sodium = o.i("sodium"), grams = o.i("grams"), meal = o.s("meal")
+        id = o.l("id"), phrase = o.s("phrase"), name = o.s("name"), kcal = o.d("kcal"),
+        protein = o.d("protein"), carbs = o.d("carbs"), fat = o.d("fat"), fiber = o.d("fiber"),
+        sugar = o.d("sugar"), sodium = o.d("sodium"), grams = o.i("grams"), meal = o.s("meal")
     )
 }

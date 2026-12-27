@@ -3,11 +3,15 @@ package com.example.healthcoach.data
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
+import androidx.room.withTransaction
 import com.example.healthcoach.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.*
 import java.io.File
+
+/** One setting, target or profile value that a restore would change (shown in the restore preview). */
+data class BackupSettingChange(val key: String, val current: String, val backup: String)
 
 /** Summary of a backup file shown before a restore; reading it never touches the database. */
 data class BackupPreview(
@@ -24,13 +28,30 @@ data class BackupPreview(
     val isEncrypted: Boolean,
     val isArchive: Boolean,
     /** Optional progress photos (restorable only from .hcb archives, which contain the image files). */
-    val progressPhotos: Int = 0
+    val progressPhotos: Int = 0,
+    /** Settings, targets and profile values that differ from the current phone (empty when identical). */
+    val changedSettings: List<BackupSettingChange> = emptyList()
 )
 
 /** JSON backup / restore of every table (+ profile, targets and settings) and CSV export of food / workouts. */
 object Backup {
-    /** Current backup JSON schema. Older backups (12-16) stay readable; newer ones are rejected. */
-    const val SCHEMA = 17
+    /** Current backup JSON schema. Older backups (12-17) stay readable; newer ones are rejected. */
+    const val SCHEMA = 18
+
+    /**
+     * App defaults of numeric settings that are non-zero. A backup stores the effective value (stored
+     * value or this default), so restoring a backup never switches an untouched feature off.
+     */
+    private val NONZERO_DEFAULTS = mapOf(
+        "water_goal" to 3000L, "step_goal" to 10_000L, "sleep_goal" to 480L, "workout_goal" to 3L, "fast_goal" to 960L,
+        "t_fiber" to 30L, "t_sugar" to 50L, "t_sodium" to 2300L, "auto_backup_keep" to 7L,
+        "rem_m1" to 720L, "rem_m2" to 1080L, "rem_ws" to 540L, "rem_we" to 1260L, "rem_wi" to 2L,
+        "rem_et" to 1230L, "rem_pt" to 1020L, "rem_wt" to 1020L, "rem_wd" to 0x1FL,
+        "rem_quiet_start" to 1320L, "rem_quiet_end" to 420L, "rem_daily_cap" to 8L,
+        "web_lookup" to 1L, "autopilot" to 1L
+    )
+
+    private fun effectiveLong(t: Tokens, k: String): Long = if (t.has(k)) t.long(k) else (NONZERO_DEFAULTS[k] ?: 0L)
 
     private val LONG_SETTINGS = listOf(
         "t_kcal", "t_protein", "t_carbs", "t_fat", "t_fiber", "t_sugar", "t_sodium", "water_goal", "weight_goal", "fast_goal",
@@ -38,7 +59,7 @@ object Backup {
         "rem_meals", "rem_water", "rem_m1", "rem_m2", "rem_ws", "rem_we", "rem_wi", "rem_evening", "rem_et",
         "rem_planned", "rem_pt", "rem_workout", "rem_wt", "rem_wd", "auto_backup",
         "rem_quiet_enabled", "rem_quiet_start", "rem_quiet_end", "rem_daily_cap",
-        "birth_year", "activity_level", "energy_goal", "auto_backup_keep", "autopilot", "web_lookup"
+        "birth_year", "activity_level", "energy_goal", "auto_backup_keep", "autopilot", "web_lookup", "adapt_until"
     )
     // Note: "ai_key" (API key) is deliberately NOT backed up.
     private val STRING_SETTINGS = listOf(
@@ -76,6 +97,7 @@ object Backup {
         }
         val json = buildPayload(ctx, refs)
         val zip = BackupArchive.buildZip(json, photos.map { it.entry to it.file.readBytes() })
+        if (zip.size > BackupArchive.MAX_TOTAL_BYTES) error(ctx.getString(R.string.data_file_too_large))
         val pw = encryptionKey?.takeIf { it.isNotBlank() } ?: Tokens(ctx).str("backup_pw")?.takeIf { it.isNotBlank() }
         // Encrypt the whole ZIP (photos included) so no chat photo stays readable in a protected backup.
         if (pw != null) BackupCrypto.encrypt(ZIP_PREFIX + java.util.Base64.getEncoder().encodeToString(zip), pw).toByteArray()
@@ -157,14 +179,12 @@ object Backup {
             put("app", "HealthCoach"); put("schema", SCHEMA); put("exportedAt", System.currentTimeMillis())
             put("profile", t.str("profile").orEmpty())
             put("targets", buildJsonObject {
-                listOf("t_kcal", "t_protein", "t_carbs", "t_fat", "t_fiber", "t_sugar", "t_sodium").forEach { k -> put(k, t.long(k)) }
+                // Effective values (stored value or app default) so untouched goals keep their default.
+                listOf("t_kcal", "t_protein", "t_carbs", "t_fat", "t_fiber", "t_sugar", "t_sodium").forEach { k -> put(k, effectiveLong(t, k)) }
             })
             put("settings", buildJsonObject {
                 // Include zero values so a restore can switch reminders/goals off again.
-                LONG_SETTINGS.forEach { k ->
-                    // An unset autopilot means the default (suggest), not "off".
-                    put(k, if (k == "autopilot" && !t.has(k)) 1L else t.long(k))
-                }
+                LONG_SETTINGS.forEach { k -> put(k, effectiveLong(t, k)) }
                 STRING_SETTINGS.forEach { k -> t.str(k)?.let { put(k, it) } }
             })
             put("daily", buildJsonArray {
@@ -207,6 +227,7 @@ object Backup {
                     add(buildJsonObject {
                         put("workoutId", x.workoutId); put("exercise", x.exercise); put("exerciseIndex", x.exerciseIndex)
                         put("setIndex", x.setIndex); put("weightKg", x.weightKg); put("reps", x.reps)
+                        put("rpe", x.rpe); put("warmup", x.warmup)
                     })
                 }
             })
@@ -324,8 +345,8 @@ object Backup {
      * Restore: with [replace] = false rows with the same id are overwritten and everything else is kept (merge).
      * With [replace] = true all current data and settings are deleted first.
      */
-    suspend fun restoreJson(ctx: Context, uri: Uri, replace: Boolean = false): String =
-        restoreAny(ctx, uri, replace, Tokens(ctx).str("backup_pw")?.takeIf { it.isNotBlank() })
+    suspend fun restoreJson(ctx: Context, uri: Uri, replace: Boolean = false, includeSettings: Boolean = true): String =
+        restoreAny(ctx, uri, replace, Tokens(ctx).str("backup_pw")?.takeIf { it.isNotBlank() }, includeSettings)
 
     private data class DecodedBackup(
         val jsonText: String,
@@ -366,9 +387,12 @@ object Backup {
      * Restores any backup: plain JSON, encrypted envelope, or ZIP archive (.hcb with photos).
      * Throws [BackupPasswordRequired] when the file is encrypted and no password was given.
      */
-    suspend fun restoreAny(ctx: Context, uri: Uri, replace: Boolean = false, password: String? = null): String = withContext(Dispatchers.IO) {
+    suspend fun restoreAny(
+        ctx: Context, uri: Uri, replace: Boolean = false, password: String? = null,
+        includeSettings: Boolean = true, beforeChange: (suspend () -> Unit)? = null
+    ): String = withContext(Dispatchers.IO) {
         val decoded = decodeBackup(ctx, uri, password)
-        restoreFromText(ctx, decoded.jsonText, replace, decoded.photos)
+        restoreFromText(ctx, decoded.jsonText, replace, decoded.photos, includeSettings, beforeChange)
     }
 
     /**
@@ -395,6 +419,7 @@ object Backup {
         require(schema == null || schema <= SCHEMA) { ctx.getString(R.string.data_backup_newer) }
         validateBackupRoot(ctx, root)
         fun count(key: String): Int = (root[key] as? JsonArray)?.size ?: 0
+        val changes = previewSettingChanges(ctx, root)
         return@withContext BackupPreview(
             schema = schema,
             exportedAt = (root["exportedAt"] as? JsonPrimitive)?.longOrNull ?: 0L,
@@ -408,8 +433,55 @@ object Backup {
             photos = count("photoFiles"),
             isEncrypted = decoded.encrypted,
             isArchive = decoded.archive,
-            progressPhotos = if ((root["photoFiles"] as? JsonArray)?.isNotEmpty() == true) count("progressPhotos") else 0
+            progressPhotos = if ((root["photoFiles"] as? JsonArray)?.isNotEmpty() == true) count("progressPhotos") else 0,
+            changedSettings = changes
         )
+    }
+
+    /** Compares targets, profile and settings of a backup with the current phone (read only). */
+    private fun previewSettingChanges(ctx: Context, root: JsonObject): List<BackupSettingChange> {
+        val t = Tokens(ctx)
+        val out = ArrayList<BackupSettingChange>()
+        fun short(raw: String): String {
+            val one = raw.replace(Regex("\\s+"), " ").trim()
+            return if (one.length > 48) one.take(48) + "\u2026" else one
+        }
+        fun jsonLong(o: JsonObject, k: String): Long? =
+            (o[k] as? JsonPrimitive)?.let { it.longOrNull ?: it.contentOrNull?.trim()?.toLongOrNull() }
+        fun jsonStr(o: JsonObject, k: String): String? = (o[k] as? JsonPrimitive)?.contentOrNull
+
+        val currentProfile = t.str("profile").orEmpty()
+        jsonStr(root, "profile")?.let { backupProfile ->
+            if (backupProfile != currentProfile) out += BackupSettingChange("profile", short(currentProfile), short(backupProfile))
+        }
+        val targetKeys = listOf("t_kcal", "t_protein", "t_carbs", "t_fat", "t_fiber", "t_sugar", "t_sodium")
+        (root["targets"] as? JsonObject)?.let { targets ->
+            for (k in targetKeys) {
+                val backupVal = jsonLong(targets, k) ?: continue
+                val currentVal = effectiveLong(t, k)
+                if (backupVal != currentVal) out += BackupSettingChange(k, currentVal.toString(), backupVal.toString())
+            }
+        }
+        (root["settings"] as? JsonObject)?.let { settings ->
+            for (k in LONG_SETTINGS) {
+                if (k in targetKeys) continue
+                val backupVal = jsonLong(settings, k) ?: continue
+                val currentVal = effectiveLong(t, k)
+                if (backupVal != currentVal) out += BackupSettingChange(k, currentVal.toString(), backupVal.toString())
+            }
+            // Large JSON blobs (recipes, shortcuts, weekly focus...) are data, not settings: keep the list readable.
+            val skipStrings = setOf(
+                "profile", "recipes_json", "food_shortcuts", "weekly_focus_current", "weekly_focus_prev",
+                "min_day_actions", "training_flags", "data_check_hidden"
+            )
+            for (k in STRING_SETTINGS) {
+                if (k in skipStrings) continue
+                val backupVal = jsonStr(settings, k) ?: continue
+                val currentVal = t.str(k).orEmpty()
+                if (backupVal != currentVal) out += BackupSettingChange(k, short(currentVal), short(backupVal))
+            }
+        }
+        return out.take(30)
     }
 
     private val ARRAY_KEYS = listOf(
@@ -449,35 +521,40 @@ object Backup {
     private val DEVICE_STRING_KEYS = listOf(
         "ai_key", "ai_base", "ai_model", "backup_tree", "backup_pw", "auto_backup_key", "watch_folder", "theme_mode", "last_meal",
         "wf_seen", "wf_last", "last_sync", "err_hc", "last_grams", "hc_exported_workouts", "briefing_date", "briefing_text",
-        "rem_sent_date"
+        "rem_sent_date", "auto_backup_error", "import_history",
+        "hc_source", "hc_origins", "hc_sync_detail", "hc_sync_state", "app_lang"
     )
     private val DEVICE_LONG_KEYS = listOf(
         "onboarded", "hc_export", "hc_backfill", "hc_body_backfill", "last_sync_ms", "auto_backup_last",
-        "rem_pause_until", "rem_sent_count", "app_lock"
+        "rem_pause_until", "rem_sent_count", "app_lock",
+        "update_last_check", "update_skip_code", "update_banner_hidden_code", "update_wifi_only"
     )
 
-    private suspend fun restoreFromText(ctx: Context, text: String, replace: Boolean, photos: Map<String, ByteArray>): String {
+    /** Tables wiped inside the restore transaction before a replace-restore inserts the backup rows. */
+    private val DATA_TABLES = listOf(
+        "daily", "body", "workout", "workout_set", "food", "dish", "chat", "chat_thread", "water", "report", "routine",
+        "custom_food", "meal_template", "portion", "meal_plan", "shopping_item", "product_cache", "measurement",
+        "progress_photo", "fast"
+    )
+
+    private fun clearDataTables(db: AppDb) {
+        val sql = db.openHelper.writableDatabase
+        for (table in DATA_TABLES) sql.execSQL("DELETE FROM \"$table\"")
+    }
+
+    private suspend fun restoreFromText(
+        ctx: Context, text: String, replace: Boolean, photos: Map<String, ByteArray>,
+        includeSettings: Boolean = true, beforeChange: (suspend () -> Unit)? = null
+    ): String {
         val root = Json.parseToJsonElement(text).jsonObject
         require(root["app"].str() == "HealthCoach") { ctx.getString(R.string.data_not_hc_backup) }
         val schema = (root["schema"] as? JsonPrimitive)?.intOrNull
         require(schema == null || schema <= SCHEMA) { ctx.getString(R.string.data_backup_newer) }
         validateBackupRoot(ctx, root)
-        // Device-local settings: keep AI settings, backup folder/password, watched folder, Health Connect export,
-        // theme, last meal, sync flags and photos/gram memory when replacing data. Never read them from the file.
-        val old = Tokens(ctx)
-        val deviceKeep = DEVICE_STRING_KEYS.associateWith { old.str(it) }
-        val deviceLong = DEVICE_LONG_KEYS.associateWith { old.long(it) }
-        val oldThreadKeys = listOf("thread_general", "thread_nutrition", "thread_training", "thread_health").associateWith { old.long(it) }
-        if (replace) wipeAll(ctx)
-        val dao = AppDb.get(ctx).dao()
-        val t = Tokens(ctx)
-        if (replace) {
-            // wipeAll clears the whole store (old instance); the new instance writes the kept phone settings back.
-            deviceKeep.forEach { (k, v) -> if (v != null) t.put(k, v) }
-            deviceLong.forEach { (k, v) -> t.put(k, v) }
-            oldThreadKeys.forEach { (k, v) -> if (v > 0L && dao.threadById(v) != null) t.put(k, v) }
-        }
-        val photoMap = extractPhotos(ctx, root, photos)
+        val appDb = AppDb.get(ctx)
+        val dao = appDb.dao()
+        // Photos are planned here (paths only); files are written after the database commit succeeded.
+        val (photoMap, photoWrites) = planPhotos(ctx, root, photos)
         fun arr(k: String): List<JsonObject> = root[k]?.jsonArray?.map { it.jsonObject } ?: emptyList()
         // Corrupted/tampered backups with impossible dates must never crash date-parsing screens later.
         fun validDate(s: String): Boolean = runCatching { java.time.LocalDate.parse(s) }.isSuccess
@@ -505,16 +582,18 @@ object Backup {
             val wid = o.l("workoutId"); val ex = o.s("exercise").take(60); val reps = o.i("reps")
             if (wid == 0L || ex.isBlank() || reps !in 1..1000) null else WorkoutSet(
                 workoutId = wid, exercise = ex, exerciseIndex = o.i("exerciseIndex").coerceAtLeast(0),
-                setIndex = o.i("setIndex").coerceAtLeast(0), weightKg = o.d("weightKg").coerceIn(0.0, 1000.0), reps = reps
+                setIndex = o.i("setIndex").coerceAtLeast(0), weightKg = o.d("weightKg").coerceIn(0.0, 1000.0), reps = reps,
+                rpe = o.dn("rpe")?.takeIf { it in 0.0..10.0 },
+                warmup = (o["warmup"] as? JsonPrimitive)?.booleanOrNull ?: false
             )
         }.groupBy { it.workoutId }
         val dishes = arr("dishes").map {
             Dish(it.l("id"), it.s("date"), it.s("meal").ifBlank { "snack" }, it.s("name"), it.i("grams"), it.l("createdTs"), it.s("recipe"))
         }.filter { validDate(it.date) && it.name.isNotBlank() }
         val food = arr("food").map {
-            Food(id = it.l("id"), date = it.s("date"), text = it.s("text"), kcal = it.i("kcal"), protein = it.i("protein"),
-                carbs = it.i("carbs"), fat = it.i("fat"), meal = it.s("meal").ifBlank { "snack" }, fiber = it.i("fiber"),
-                sugar = it.i("sugar"), sodium = it.i("sodium"), hcId = it.s("hcId").ifBlank { null }, grams = it.i("grams"),
+            Food(id = it.l("id"), date = it.s("date"), text = it.s("text"), kcal = it.d("kcal"), protein = it.d("protein"),
+                carbs = it.d("carbs"), fat = it.d("fat"), meal = it.s("meal").ifBlank { "snack" }, fiber = it.d("fiber"),
+                sugar = it.d("sugar"), sodium = it.d("sodium"), hcId = it.s("hcId").ifBlank { null }, grams = it.i("grams"),
                 planned = (it["planned"] as? JsonPrimitive)?.booleanOrNull ?: false, dishId = it.l("dishId"))
         }.filter { validDate(it.date) && it.text.isNotBlank() }
         val water = arr("water").map {
@@ -524,7 +603,7 @@ object Backup {
             Report(it.l("id"), it.s("weekStart"), it.l("createdTs"), it.s("text"), it.s("kind").ifBlank { "weekly" })
         }.filter { validDate(it.weekStart) && it.text.isNotBlank() }
         val custom = arr("customFoods").map {
-            CustomFood(it.l("id"), it.s("name"), it.i("kcal"), it.i("protein"), it.i("carbs"), it.i("fat"), it.i("fiber"),
+            CustomFood(it.l("id"), it.s("name"), it.d("kcal"), it.d("protein"), it.d("carbs"), it.d("fat"), it.d("fiber"),
                 (it["favorite"] as? JsonPrimitive)?.booleanOrNull ?: true)
         }
         val templates = arr("templates").map { MealTemplate(it.l("id"), it.s("name"), it.s("meal"), it.s("items")) }
@@ -550,8 +629,8 @@ object Backup {
             PlanEntry(
                 id = it.l("id"), date = it.s("date"), meal = it.s("meal").ifBlank { "lunch" }, name = it.s("name"),
                 servingsX100 = it.i("servingsX100").takeIf { v -> v > 0 } ?: 100,
-                kcal = it.i("kcal"), protein = it.i("protein"), carbs = it.i("carbs"), fat = it.i("fat"),
-                fiber = it.i("fiber"), grams = it.i("grams"), recipe = it.s("recipe"), ingredients = it.s("ingredients")
+                kcal = it.d("kcal"), protein = it.d("protein"), carbs = it.d("carbs"), fat = it.d("fat"),
+                fiber = it.d("fiber"), grams = it.i("grams"), recipe = it.s("recipe"), ingredients = it.s("ingredients")
             )
         }.filter { validDate(it.date) && it.name.isNotBlank() }
         val shopping = arr("shopping").map {
@@ -578,44 +657,83 @@ object Backup {
             )
         }.filter { validDate(it.date) && it.ts > 0L && it.path.isNotBlank() }
 
-        dao.restoreDaily(daily); dao.upsertBody(body); dao.restoreMeasurements(measurements); dao.upsertWorkouts(workouts)
-        // Structured sets: restore them from the backup, or derive them from the description for older backups.
-        if (workouts.isNotEmpty()) {
-            dao.deleteSetsForWorkouts(workouts.map { it.id })
-            for (w in workouts) {
-                val fromBackup = workoutSetsByWorkout[w.id].orEmpty()
-                val rows = if (fromBackup.isNotEmpty()) rowsFor(w.id, exercisesFromRows(fromBackup))
-                else rowsFor(w.id, exercisesFromDescription(w.description))
-                if (rows.isNotEmpty()) dao.upsertSets(rows)
+        // Only after the backup was decoded (password checked) and parsed: write the safety copy first.
+        beforeChange?.invoke()
+        // Device-local settings captured after the safety copy (which may create the device key): keep AI settings,
+        // backup folder/password, watched folder, Health Connect export, theme, last meal, sync flags and photo
+        // memory when replacing data. Never read them from the file.
+        val old = Tokens(ctx)
+        val deviceKeep = DEVICE_STRING_KEYS.associateWith { old.str(it) }
+        val deviceLong = DEVICE_LONG_KEYS.associateWith { old.long(it) }
+        val oldThreadKeys = listOf("thread_general", "thread_nutrition", "thread_training", "thread_health").associateWith { old.long(it) }
+        // Every table write runs in one Room transaction: a failure rolls everything back instead of leaving half data.
+        appDb.withTransaction {
+            if (replace) clearDataTables(appDb)
+            dao.restoreDaily(daily); dao.upsertBody(body); dao.restoreMeasurements(measurements); dao.upsertWorkouts(workouts)
+            // Structured sets: restore them from the backup, or derive them from the description for older backups.
+            if (workouts.isNotEmpty()) {
+                dao.deleteSetsForWorkouts(workouts.map { it.id })
+                for (w in workouts) {
+                    val fromBackup = workoutSetsByWorkout[w.id].orEmpty()
+                    val rows = if (fromBackup.isNotEmpty()) rowsFor(w.id, exercisesFromRows(fromBackup))
+                    else rowsFor(w.id, exercisesFromDescription(w.description))
+                    if (rows.isNotEmpty()) dao.upsertSets(rows)
+                }
             }
+            dao.restoreDishes(dishes); dao.restoreFood(food)
+            dao.restoreWater(water); dao.restoreReports(reports); dao.restoreCustom(custom); dao.restoreTemplates(templates)
+            dao.restoreThreads(threads); dao.restoreChats(chats); dao.restoreRoutines(routines); dao.restoreFasts(fasts)
+            dao.restorePortions(portions); dao.restorePlan(plan); dao.restoreShopping(shopping); dao.restoreCachedProducts(productCache)
+            dao.restoreProgressPhotos(progressPhotos)
         }
-        dao.restoreDishes(dishes); dao.restoreFood(food)
-        dao.restoreWater(water); dao.restoreReports(reports); dao.restoreCustom(custom); dao.restoreTemplates(templates)
-        dao.restoreThreads(threads); dao.restoreChats(chats); dao.restoreRoutines(routines); dao.restoreFasts(fasts)
-        dao.restorePortions(portions); dao.restorePlan(plan); dao.restoreShopping(shopping); dao.restoreCachedProducts(productCache)
-        dao.restoreProgressPhotos(progressPhotos)
-        root["profile"].str()?.takeIf { it.isNotBlank() }?.let { t.put("profile", it) }
-        root["targets"]?.jsonObject?.let { o ->
-            listOf("t_kcal", "t_protein", "t_carbs", "t_fat", "t_fiber", "t_sugar", "t_sodium").forEach { k ->
-                (o[k] as? JsonPrimitive)?.longOrNull?.let { v -> t.put(k, v) }
+        // Settings are written only after the database transaction succeeded, so a failed restore leaves them untouched.
+        val t = Tokens(ctx)
+        if (replace) {
+            t.clear()
+            deviceKeep.forEach { (k, v) -> if (v != null) t.put(k, v) }
+            deviceLong.forEach { (k, v) -> t.put(k, v) }
+            oldThreadKeys.forEach { (k, v) -> if (v > 0L && dao.threadById(v) != null) t.put(k, v) }
+            // Local media of the replaced data is removed; restored archive photos are written again below.
+            runCatching { File(ctx.filesDir, "chat_images").deleteRecursively() }
+            runCatching { File(ctx.filesDir, "chat_files").deleteRecursively() }
+            runCatching { File(ctx.filesDir, ProgressPhotos.DIR).deleteRecursively() }
+            runCatching { File(ctx.cacheDir, "photos").deleteRecursively() }
+            runCatching { ctx.getSharedPreferences("live_workout", Context.MODE_PRIVATE).edit().clear().commit() }
+        }
+        // Write photos only after the transaction succeeded. Replace always rewrites them; merge keeps existing files.
+        for (w in photoWrites) {
+            if (replace || !w.target.exists()) runCatching { w.target.parentFile?.mkdirs(); w.target.writeBytes(w.data) }
+        }
+        if (replace || includeSettings) {
+            root["profile"].str()?.takeIf { it.isNotBlank() }?.let { t.put("profile", it) }
+            root["targets"]?.jsonObject?.let { o ->
+                listOf("t_kcal", "t_protein", "t_carbs", "t_fat", "t_fiber", "t_sugar", "t_sodium").forEach { k ->
+                    (o[k] as? JsonPrimitive)?.longOrNull?.let { v -> t.put(k, v) }
+                }
             }
-        }
-        root["settings"]?.jsonObject?.let { o ->
-            STRING_SETTINGS.forEach { k -> o[k].str()?.let { v -> t.put(k, v) } }
-            LONG_SETTINGS.forEach { k -> (o[k] as? JsonPrimitive)?.longOrNull?.let { v -> t.put(k, v) } }
+            root["settings"]?.jsonObject?.let { o ->
+                STRING_SETTINGS.forEach { k -> o[k].str()?.let { v -> t.put(k, v) } }
+                LONG_SETTINGS.forEach { k -> (o[k] as? JsonPrimitive)?.longOrNull?.let { v -> t.put(k, v) } }
+            }
         }
         // The AI action log is not part of backups, and old entries can point to rows overwritten by this restore.
         ActionLog.clear(t)
         return ctx.getString(R.string.data_backup_restored, daily.size, food.size, workouts.size, water.size, threads.size)
     }
 
-    /** Extracts archived photos and returns a map old path -> restored path. Never writes outside filesDir. */
-    private fun extractPhotos(ctx: Context, root: JsonObject, photos: Map<String, ByteArray>): Map<String, String> {
+    private data class PhotoWrite(val target: File, val data: ByteArray)
+
+    /**
+     * Resolves archive photos to target files under filesDir (old path -> restored path) and collects the
+     * bytes to write after the database commit. Never maps a path outside filesDir.
+     */
+    private fun planPhotos(ctx: Context, root: JsonObject, photos: Map<String, ByteArray>): Pair<Map<String, String>, List<PhotoWrite>> {
         val map = HashMap<String, String>()
-        if (photos.isEmpty()) return map
-        val refs = root["photoFiles"]?.jsonArray?.mapNotNull { runCatching { it.jsonObject }.getOrNull() } ?: return map
+        val writes = ArrayList<PhotoWrite>()
+        if (photos.isEmpty()) return map to writes
+        val refs = root["photoFiles"]?.jsonArray?.mapNotNull { runCatching { it.jsonObject }.getOrNull() } ?: return map to writes
         val filesDir = runCatching { ctx.filesDir.canonicalFile }.getOrElse { ctx.filesDir }
-        val fallbackDir = File(ctx.filesDir, "chat_images").apply { runCatching { mkdirs() } }
+        val fallbackDir = File(ctx.filesDir, "chat_images")
         for (r in refs) {
             val entry = BackupArchive.safeEntry(r.s("entry")) ?: continue
             val orig = r.s("path")
@@ -626,10 +744,10 @@ object Backup {
                 else File(fallbackDir, BackupArchive.safeName(origCanon.name))
             val canon = runCatching { target.canonicalFile }.getOrNull() ?: continue
             if (!canon.path.startsWith(filesDir.path + File.separator)) continue
-            if (!canon.exists()) runCatching { canon.parentFile?.mkdirs(); canon.writeBytes(data) }
-            if (canon.exists()) map[orig] = canon.path
+            map[orig] = canon.path
+            writes += PhotoWrite(canon, data)
         }
-        return map
+        return map to writes
     }
 
     /**
@@ -644,14 +762,19 @@ object Backup {
         runCatching { File(ctx.filesDir, ProgressPhotos.DIR).deleteRecursively() }
         runCatching { File(ctx.cacheDir, "photos").deleteRecursively() }
         runCatching { ctx.getSharedPreferences("live_workout", Context.MODE_PRIVATE).edit().clear().commit() }
-        if (includeBackups) runCatching { AutoBackup.folder(ctx).listFiles()?.forEach { it.delete() } }
+        if (includeBackups) {
+            runCatching { AutoBackup.folder(ctx).listFiles()?.forEach { it.delete() } }
+            // Remove a downloaded update APK as well: it is not user data and can be large.
+            runCatching { File(ctx.filesDir, "updates").deleteRecursively() }
+        }
     }
 
     suspend fun exportFoodCsv(ctx: Context, uri: Uri): String = withContext(Dispatchers.IO) {
         val food = AppDb.get(ctx).dao().allFood()
         fun q(s: String) = "\"" + s.replace("\"", "\"\"") + "\""
-        val sb = StringBuilder("date,meal,name,kcal,protein_g,carbs_g,fat_g,fiber_g,sugar_g,sodium_mg,grams,planned\n")
-        food.forEach { sb.append("${it.date},${it.meal},${q(it.text)},${it.kcal},${it.protein},${it.carbs},${it.fat},${it.fiber},${it.sugar},${it.sodium},${it.grams},${it.planned}\n") }
+        // The trailing id column makes a re-import update the same rows instead of adding duplicates.
+        val sb = StringBuilder("date,meal,name,kcal,protein_g,carbs_g,fat_g,fiber_g,sugar_g,sodium_mg,grams,planned,id\n")
+        food.forEach { sb.append("${it.date},${it.meal},${q(it.text)},${it.kcal},${it.protein},${it.carbs},${it.fat},${it.fiber},${it.sugar},${it.sodium},${it.grams},${it.planned},${it.id}\n") }
         ctx.contentResolver.openOutputStream(uri, "wt")?.use { it.write(sb.toString().toByteArray()) }
             ?: error(ctx.getString(R.string.data_could_not_open_file))
         ctx.getString(R.string.data_food_csv_exported, food.size)
@@ -700,13 +823,13 @@ object Backup {
         val dao = AppDb.get(ctx).dao()
         val existingFoods = dao.allCustom().map { it.name.lowercase() }.toMutableSet()
         val existingTemplates = dao.allTemplates().map { it.name.lowercase() }.toMutableSet()
-        var addedFoods = 0; var addedTemplates = 0; var skipped = 0
+        var addedFoods = 0; var addedTemplates = 0; var addedRecipes = 0; var skipped = 0
         arr(root, "customFoods").forEach { o ->
             val name = o.s("name").trim()
             if (name.isBlank() || !existingFoods.add(name.lowercase())) { skipped++; return@forEach }
             dao.addCustom(CustomFood(
-                name = name, kcal = o.i("kcal"), protein = o.i("protein"), carbs = o.i("carbs"), fat = o.i("fat"),
-                fiber = o.i("fiber"), favorite = (o["favorite"] as? JsonPrimitive)?.booleanOrNull ?: true
+                name = name, kcal = o.d("kcal"), protein = o.d("protein"), carbs = o.d("carbs"), fat = o.d("fat"),
+                fiber = o.d("fiber"), favorite = (o["favorite"] as? JsonPrimitive)?.booleanOrNull ?: true
             ))
             addedFoods++
         }
@@ -723,26 +846,32 @@ object Backup {
             val list = recipesGet(Tokens(ctx).str("recipes_json"))
             if (list.none { it.name.equals(name, ignoreCase = true) }) {
                 val r = SavedRecipe(
-                    name = name, servings = o.i("servings").takeIf { it > 0 } ?: 1, kcal = o.i("kcal"), protein = o.i("protein"),
-                    carbs = o.i("carbs"), fat = o.i("fat"), fiber = o.i("fiber"), text = o.s("text"),
+                    name = name, servings = o.i("servings").takeIf { it > 0 } ?: 1, kcal = o.d("kcal"), protein = o.d("protein"),
+                    carbs = o.d("carbs"), fat = o.d("fat"), fiber = o.d("fiber"), text = o.s("text"),
                     createdTs = o.l("createdTs").takeIf { it > 0 } ?: System.currentTimeMillis()
                 )
                 Tokens(ctx).put("recipes_json", recipesPut(list + r))
-                addedFoods++
+                addedRecipes++
             } else skipped++
         }
-        ctx.getString(R.string.data_recipes_imported, addedFoods, addedTemplates, skipped)
+        ctx.getString(R.string.backup2_recipes_imported, addedFoods, addedTemplates, addedRecipes, skipped)
     }
 
     private fun arr(root: JsonObject, k: String): List<JsonObject> =
         root[k]?.jsonArray?.map { it.jsonObject } ?: emptyList()
 
     suspend fun exportWorkoutsCsv(ctx: Context, uri: Uri): String = withContext(Dispatchers.IO) {
-        val workouts = AppDb.get(ctx).dao().allWorkoutsList().sortedBy { it.startTs }
+        val dao = AppDb.get(ctx).dao()
+        val workouts = dao.allWorkoutsList().sortedBy { it.startTs }
+        val setsByWorkout = runCatching { dao.allSets() }.getOrDefault(emptyList()).groupBy { it.workoutId }
         fun q(s: String) = "\"" + s.replace("\"", "\"\"") + "\""
-        val sb = StringBuilder("Date,Name,Type,Duration_min,Calories,Avg_hr,Description,Source\n")
+        // Trailing id and structured sets columns allow a complete round-trip (same rows, sets included).
+        val sb = StringBuilder("Date,Name,Type,Duration_min,Calories,Avg_hr,Description,Source,id,Sets\n")
         workouts.forEach {
-            sb.append("${it.date},${q(it.name)},${q(it.type)},${it.durationMin},${it.kcal.toInt()},${it.avgHr.toInt()},${q(it.description)},${it.source}\n")
+            val rows = setsByWorkout[it.id].orEmpty()
+            val setsText = if (rows.isEmpty()) "" else
+                exercisesToDescription(exercisesFor(it, rows)).replace("\n", "; ").take(2000)
+            sb.append("${it.date},${q(it.name)},${q(it.type)},${it.durationMin},${it.kcal.pnum()},${it.avgHr.pnum()},${q(it.description)},${it.source},${it.id},${q(setsText)}\n")
         }
         ctx.contentResolver.openOutputStream(uri, "wt")?.use { it.write(sb.toString().toByteArray()) }
             ?: error(ctx.getString(R.string.data_could_not_open_file))

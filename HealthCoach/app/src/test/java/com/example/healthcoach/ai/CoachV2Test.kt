@@ -104,7 +104,7 @@ class CoachV2Test {
         val out = coach.applyActions("<favorite>{\"name\":\"Protein shake\",\"kcal\":250,\"protein\":30,\"carbs\":20,\"fat\":5,\"fiber\":2}</favorite>", "save favorite", null)
         assertFalse(out.contains("<favorite>"))
         val fav = dao.allCustom().single()
-        assertEquals("Protein shake", fav.name); assertEquals(250, fav.kcal); assertEquals(30, fav.protein)
+        assertEquals("Protein shake", fav.name); assertEquals(250.0, fav.kcal, 0.001); assertEquals(30.0, fav.protein, 0.001)
         // Duplicate name is not saved twice.
         coach.applyActions("<favorite>{\"name\":\"protein shake\",\"kcal\":1}</favorite>", "x", null)
         assertEquals(1, dao.allCustom().size)
@@ -141,7 +141,7 @@ class CoachV2Test {
         coach.applyActions("<meal_plan>{\"date\":\"$tomorrow\",\"meal\":\"lunch\",\"name\":\"Chicken bowl\",\"servings\":1.5,\"kcal\":550,\"protein\":45,\"carbs\":50,\"fat\":18,\"fiber\":6}</meal_plan>", "x", null)
         val p = dao.allPlan().single()
         assertEquals(tomorrow, p.date); assertEquals("lunch", p.meal); assertEquals("Chicken bowl", p.name)
-        assertEquals(150, p.servingsX100); assertEquals(550, p.kcal)
+        assertEquals(150, p.servingsX100); assertEquals(550.0, p.kcal, 0.001)
         ActionUndo.undoLast(ctx, tokens)
         assertTrue(dao.allPlan().isEmpty())
 
@@ -220,7 +220,7 @@ class CoachV2Test {
         tokens.put("coach_facts", "Vegetarian, no nuts, Push/Pull/Legs")
         tokens.put("water_goal", 3200L)
         tokens.put("weight_goal", 760L)
-        dao.addPlan(PlanEntry(date = today.toString(), meal = "lunch", name = "Tofu bowl", kcal = 550, protein = 40, carbs = 50, fat = 18))
+        dao.addPlan(PlanEntry(date = today.toString(), meal = "lunch", name = "Tofu bowl", kcal = 550.0, protein = 40.0, carbs = 50.0, fat = 18.0))
         dao.addShopping(ShoppingItem(name = "Lentils", amount = "500 g", createdTs = 1))
         dao.addFast(Fast(startTs = System.currentTimeMillis() - 3 * 3600_000L, goalMin = 960))
         val p = coach.buildSystemPrompt("nutrition", null, actions = true)
@@ -352,12 +352,12 @@ class CoachV2Test {
     @Test
     fun destructiveActionsWaitForConfirmationAndQueueWithoutUi() = runBlocking {
         val day = today.toString()
-        val foodId = dao.addFood(Food(date = day, text = "Banana", kcal = 100, protein = 1, carbs = 23, fat = 0, meal = "snack"))
+        val foodId = dao.addFood(Food(date = day, text = "Banana", kcal = 100.0, protein = 1.0, carbs = 23.0, fat = 0.0, meal = "snack"))
         dao.upsertWorkouts(listOf(Workout(77L, day, 1L, "Push", "Workout", 45, 0.0, 0.0, 0.0, "", "manual")))
-        dao.addCustom(CustomFood(name = "Toast", kcal = 80, protein = 3, carbs = 14, fat = 1))
+        dao.addCustom(CustomFood(name = "Toast", kcal = 80.0, protein = 3.0, carbs = 14.0, fat = 1.0))
         dao.addTemplate(MealTemplate(name = "Breakfast", meal = "breakfast", items = "Oats|300|10|54|6|8"))
         dao.addRoutine(Routine(name = "Push day", createdTs = 1L, items = "Bench Press: 80x8"))
-        val planId = dao.addPlan(PlanEntry(date = day, meal = "lunch", name = "Soup", kcal = 300, protein = 10, carbs = 30, fat = 8))
+        val planId = dao.addPlan(PlanEntry(date = day, meal = "lunch", name = "Soup", kcal = 300.0, protein = 10.0, carbs = 30.0, fat = 8.0))
         dao.addShopping(ShoppingItem(name = "Lentils", done = true, createdTs = 1L))
         dao.addFast(Fast(startTs = System.currentTimeMillis() - 3600_000L, goalMin = 960))
         val templateId = dao.allTemplates().single().id

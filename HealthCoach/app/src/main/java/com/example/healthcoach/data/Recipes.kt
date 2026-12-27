@@ -1,17 +1,16 @@
 package com.example.healthcoach.data
 
 import kotlinx.serialization.json.*
-import kotlin.math.roundToInt
 
 /** A saved recipe with servings, per-serving values and its original text (ingredients/steps). Stored in Tokens. */
 data class SavedRecipe(
     val name: String, val servings: Int = 1,
-    val kcal: Int = 0, val protein: Int = 0, val carbs: Int = 0, val fat: Int = 0, val fiber: Int = 0,
+    val kcal: Double = 0.0, val protein: Double = 0.0, val carbs: Double = 0.0, val fat: Double = 0.0, val fiber: Double = 0.0,
     val text: String = "", val createdTs: Long = 0L
 ) {
     /** Values for [portions] servings (0.5, 1, 2 ...). */
     fun scaled(portions: Double): SavedRecipe {
-        fun s(v: Int) = (v * portions).roundToInt()
+        fun s(v: Double) = (v * portions).round1()
         return copy(kcal = s(kcal), protein = s(protein), carbs = s(carbs), fat = s(fat), fiber = s(fiber))
     }
 }
@@ -23,11 +22,11 @@ fun recipesGet(json: String?): List<SavedRecipe> =
             SavedRecipe(
                 name = o["name"]?.jsonPrimitive?.contentOrNull.orEmpty(),
                 servings = o["servings"]?.jsonPrimitive?.intOrNull ?: 1,
-                kcal = o["kcal"]?.jsonPrimitive?.intOrNull ?: 0,
-                protein = o["protein"]?.jsonPrimitive?.intOrNull ?: 0,
-                carbs = o["carbs"]?.jsonPrimitive?.intOrNull ?: 0,
-                fat = o["fat"]?.jsonPrimitive?.intOrNull ?: 0,
-                fiber = o["fiber"]?.jsonPrimitive?.intOrNull ?: 0,
+                kcal = o["kcal"]?.jsonPrimitive?.doubleOrNull ?: 0.0,
+                protein = o["protein"]?.jsonPrimitive?.doubleOrNull ?: 0.0,
+                carbs = o["carbs"]?.jsonPrimitive?.doubleOrNull ?: 0.0,
+                fat = o["fat"]?.jsonPrimitive?.doubleOrNull ?: 0.0,
+                fiber = o["fiber"]?.jsonPrimitive?.doubleOrNull ?: 0.0,
                 text = o["text"]?.jsonPrimitive?.contentOrNull.orEmpty(),
                 createdTs = o["createdTs"]?.jsonPrimitive?.longOrNull ?: 0L
             )

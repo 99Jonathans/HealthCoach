@@ -30,6 +30,8 @@ internal object CoachData {
     fun hm(m: Long) = "${m / 60}h${(m % 60).toString().padStart(2, '0')}"
     fun hhmm(min: Int) = "%02d:%02d".format(Locale.US, min / 60, min % 60)
     fun fmt1(v: Double) = String.format(Locale.US, "%.1f", v)
+    /** Compact prompt number: "24", "23.5" (dot decimal, trailing .0 trimmed). */
+    fun n(v: Double): String = v.pnum()
     fun localDate(ts: Long): String =
         Instant.ofEpochMilli(ts).atZone(ZoneId.systemDefault()).toLocalDate().toString()
     fun localDateTime(ts: Long): String =
@@ -40,7 +42,7 @@ internal object CoachData {
         if (f.dishId > 0) append(" {dish #${f.dishId}: ${dishNames[f.dishId] ?: "dish"}}")
         append(" ${f.text.take(100)}")
         if (f.grams > 0) append(" (${f.grams} g)")
-        append(": ${f.kcal} kcal, P${f.protein} C${f.carbs} F${f.fat} fiber${f.fiber} sugar${f.sugar} sodium${f.sodium}")
+        append(": ${f.kcal.pnum()} kcal, P${f.protein.pnum()} C${f.carbs.pnum()} F${f.fat.pnum()} fiber${f.fiber.pnum()} sugar${f.sugar.pnum()} sodium${f.sodium.pnum()}")
     }
 
     fun workoutLine(w: Workout, rows: List<WorkoutSet> = emptyList(), detail: Boolean = false): String = buildString {
@@ -81,7 +83,7 @@ internal object CoachData {
 
     fun planLine(p: PlanEntry): String = buildString {
         append("#${p.id} ${p.date} ${p.meal}: ${p.name} x${"%.2f".format(Locale.US, p.servingsX100 / 100.0)} ")
-        append("${p.kcal} kcal, P${p.protein} C${p.carbs} F${p.fat} fiber${p.fiber} grams${p.grams}")
+        append("${p.kcal.pnum()} kcal, P${p.protein.pnum()} C${p.carbs.pnum()} F${p.fat.pnum()} fiber${p.fiber.pnum()} grams${p.grams}")
         if (p.recipe.isNotBlank()) append(", recipe=${p.recipe.take(50)}")
         if (p.ingredients.isNotBlank()) append(", ingredients=[${p.ingredients.replace("\n", "; ").take(180)}]")
     }
@@ -90,21 +92,21 @@ internal object CoachData {
         "#${s.id} ${if (s.done) "[done]" else "[open]"} ${s.name}${if (s.amount.isNotBlank()) " (${s.amount})" else ""}${if (s.fromPlan) " [from plan]" else ""}"
 
     fun customLine(c: CustomFood): String =
-        "#${c.id} ${c.name}: ${c.kcal} kcal, P${c.protein} C${c.carbs} F${c.fat}, fiber${c.fiber}${if (c.favorite) " [favorite]" else ""}"
+        "#${c.id} ${c.name}: ${c.kcal.pnum()} kcal, P${c.protein.pnum()} C${c.carbs.pnum()} F${c.fat.pnum()}, fiber${c.fiber.pnum()}${if (c.favorite) " [favorite]" else ""}"
 
     fun templateItems(t: MealTemplate): String =
         decodeTemplate(t.items).joinToString("; ") { (f, d) ->
-            (if (d.isNotBlank()) "[$d] " else "") + f.text + (if (f.grams > 0) " ${f.grams}g" else "") + " ${f.kcal}kcal P${f.protein}/C${f.carbs}/F${f.fat}"
+            (if (d.isNotBlank()) "[$d] " else "") + f.text + (if (f.grams > 0) " ${f.grams}g" else "") + " ${f.kcal.pnum()}kcal P${f.protein.pnum()}/C${f.carbs.pnum()}/F${f.fat.pnum()}"
         }.take(500)
 
     fun recipeLine(r: SavedRecipe, index: Int): String {
         val text = r.text.replace("\n", " ").take(160)
-        return "${index + 1}. ${r.name}: servings ${r.servings}, per serving ${r.kcal} kcal, P${r.protein} C${r.carbs} F${r.fat} fiber${r.fiber}" +
+        return "${index + 1}. ${r.name}: servings ${r.servings}, per serving ${r.kcal.pnum()} kcal, P${r.protein.pnum()} C${r.carbs.pnum()} F${r.fat.pnum()} fiber${r.fiber.pnum()}" +
             (if (text.isNotBlank()) " | text: $text" else "")
     }
 
     fun shortcutLine(s: FoodShortcut): String =
-        "#${s.id} \"${s.phrase}\" -> ${s.name} (${s.grams} g, ${s.meal}): ${s.kcal} kcal, P${s.protein} C${s.carbs} F${s.fat} fiber${s.fiber} sugar${s.sugar} sodium${s.sodium}"
+        "#${s.id} \"${s.phrase}\" -> ${s.name} (${s.grams} g, ${s.meal}): ${s.kcal.pnum()} kcal, P${s.protein.pnum()} C${s.carbs.pnum()} F${s.fat.pnum()} fiber${s.fiber.pnum()} sugar${s.sugar.pnum()} sodium${s.sodium.pnum()}"
 
     fun flagLine(f: TrainingFlag): String =
         "#${f.id} ${f.date} [${f.kind}] ${f.exercise}${if (f.note.isNotBlank()) " – ${f.note.take(200)}" else ""}"
@@ -312,15 +314,15 @@ internal suspend fun Coach.estimationContext(today: LocalDate): String {
     if (body != null) sb.append("Latest body: ${CoachData.fmt1(body.weightKg!!)} kg${body.fatPct?.let { ", ${CoachData.fmt1(it)} % fat" } ?: ""} (${CoachData.localDate(body.ts)})\n")
     val custom = runCatching { dao.allCustom() }.getOrDefault(emptyList())
     if (custom.isNotEmpty()) sb.append("Saved foods: " + custom.take(15).joinToString("; ") {
-        "${it.name} ${it.kcal}kcal P${it.protein}/C${it.carbs}/F${it.fat} fiber${it.fiber} (portion from entry)"
+        "${it.name} ${it.kcal.pnum()}kcal P${it.protein.pnum()}/C${it.carbs.pnum()}/F${it.fat.pnum()} fiber${it.fiber.pnum()} (portion from entry)"
     } + "\n")
     val recipes = runCatching { recipesGet(tokens.str("recipes_json")) }.getOrDefault(emptyList())
     if (recipes.isNotEmpty()) sb.append("Saved recipes (per serving): " + recipes.take(10).joinToString("; ") {
-        "${it.name} ${it.kcal}kcal P${it.protein}/C${it.carbs}/F${it.fat}/fiber${it.fiber}"
+        "${it.name} ${it.kcal.pnum()}kcal P${it.protein.pnum()}/C${it.carbs.pnum()}/F${it.fat.pnum()}/fiber${it.fiber.pnum()}"
     } + "\n")
     val shortcuts = runCatching { FoodShortcuts.load(tokens) }.getOrDefault(emptyList())
     if (shortcuts.isNotEmpty()) sb.append("Saved shortcuts: " + shortcuts.take(12).joinToString("; ") {
-        "\"${it.phrase}\"=${it.name} ${it.grams}g ${it.kcal}kcal P${it.protein}/C${it.carbs}/F${it.fat}"
+        "\"${it.phrase}\"=${it.name} ${it.grams}g ${it.kcal.pnum()}kcal P${it.protein.pnum()}/C${it.carbs.pnum()}/F${it.fat.pnum()}"
     } + "\n")
     val portions = runCatching { dao.allPortions() }.getOrDefault(emptyList())
     if (portions.isNotEmpty()) sb.append("Usual portions: " + portions.take(25).joinToString("; ") {
@@ -564,6 +566,46 @@ private suspend fun Coach.renderReadSection(
                 } + "\n"
             }
         }
+        "attachment", "attachments" -> {
+            // Files/photos attached to chat messages. id = chat message id; without id the newest attached
+            // messages are searched. Document text is returned (bounded); images cannot be shown as text.
+            val chats = runCatching { dao.allChats() }.getOrDefault(emptyList())
+            val withFiles = if (id > 0) chats.filter { it.id == id }
+            else chats.filter { it.role == "user" && !it.imagePath.isNullOrBlank() }.sortedByDescending { it.id }.take(limit)
+            val out = StringBuilder()
+            var budget = READ_RESULT_BUDGET_CHARS - 400
+            for (m in withFiles) {
+                val paths = splitImagePaths(m.imagePath)
+                if (paths.isEmpty()) continue
+                val names = Attachments.names(m.content)
+                var docIndex = 0
+                for (p in paths) {
+                    val isImg = FileUtil.isImagePath(p)
+                    val display = if (isImg) p.substringAfterLast('/').ifBlank { "photo" }
+                    else names.getOrNull(docIndex) ?: p.substringAfterLast('/').ifBlank { "file" }
+                    if (!isImg) docIndex++
+                    if (!matchSearch(display, m.content.take(200))) continue
+                    if (isImg) {
+                        out.append("message #${m.id} [photo] $display: photos cannot be returned as text; ask the user if you need to see it again.\n")
+                    } else {
+                        val text = runCatching { FileUtil.readText(p) }.getOrNull()
+                        if (text == null) out.append("message #${m.id} [file] $display: (file could not be read)\n")
+                        else {
+                            val room = budget.coerceAtLeast(0)
+                            if (room <= 80) {
+                                out.append("message #${m.id} [file] $display: [budget reached — request this message alone with its id]\n")
+                                continue
+                            }
+                            val allowed = minOf(text.length, room, ATTACHMENT_PER_DOC_CHARS)
+                            budget -= allowed
+                            val cut = if (allowed < text.length) "\n[... shortened: request this message alone or a narrower search]" else ""
+                            out.append("message #${m.id} [file] $display:\n${text.take(allowed)}$cut\n")
+                        }
+                    }
+                }
+            }
+            if (out.isBlank()) "(no attachments found${if (id > 0) " for message #$id" else ""})\n" else out.toString()
+        }
         "counts" -> {
             val counts = listOf(
                 "food" to runCatching { dao.allFood().size }.getOrDefault(0),
@@ -587,6 +629,6 @@ private suspend fun Coach.renderReadSection(
             counts.joinToString(", ") { (k, v) -> "$k=$v" } + "\n"
         }
         "all", "everything" -> "Use a specific section.\n"
-        else -> "Unknown section \"$what\". Supported: food, workouts, water, body/weight, measurements, daily, meal_plan, shopping, fasting, reports, custom, templates, routines, recipes, portions, shortcuts, flags, focus, min_day, dishes, action_log, data_check, settings/profile/memory, chats, counts, all.\n"
+        else -> "Unknown section \"$what\". Supported: food, workouts, water, body/weight, measurements, daily, meal_plan, shopping, fasting, reports, custom, templates, routines, recipes, portions, shortcuts, flags, focus, min_day, dishes, action_log, data_check, settings/profile/memory, chats, attachment, counts, all.\n"
     }
 }

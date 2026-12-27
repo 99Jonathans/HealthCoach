@@ -64,9 +64,9 @@ class CoachPhase1Test {
                 Workout(2L, today.minusDays(40).toString(), ts(40), "Old Pull", "WeightTraining", 50, 0.0, 250.0, 0.0, "Rows: 60x10", "manual")
             )
         )
-        dao.addFood(Food(date = today.minusDays(5).toString(), text = "Current oats", kcal = 300, protein = 10, carbs = 50, fat = 5, meal = "breakfast"))
-        dao.addFood(Food(date = today.minusDays(40).toString(), text = "Previous oats", kcal = 320, protein = 11, carbs = 52, fat = 6, meal = "breakfast"))
-        dao.addFood(Food(date = today.minusDays(62).toString(), text = "Too old oats", kcal = 999, protein = 1, carbs = 1, fat = 1, meal = "snack"))
+        dao.addFood(Food(date = today.minusDays(5).toString(), text = "Current oats", kcal = 300.0, protein = 10.0, carbs = 50.0, fat = 5.0, meal = "breakfast"))
+        dao.addFood(Food(date = today.minusDays(40).toString(), text = "Previous oats", kcal = 320.0, protein = 11.0, carbs = 52.0, fat = 6.0, meal = "breakfast"))
+        dao.addFood(Food(date = today.minusDays(62).toString(), text = "Too old oats", kcal = 999.0, protein = 1.0, carbs = 1.0, fat = 1.0, meal = "snack"))
         dao.addWater(WaterEntry(date = today.minusDays(5).toString(), amountMl = 2000, ts = ts(5)))
         dao.addWater(WaterEntry(date = today.minusDays(45).toString(), amountMl = 1500, ts = ts(45)))
 

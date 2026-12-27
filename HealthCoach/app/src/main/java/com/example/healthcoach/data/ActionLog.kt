@@ -19,7 +19,9 @@ import kotlin.math.roundToLong
 
 /** One entry of the AI action audit log (newest last). [payload] holds the data needed to undo it. */
 data class ActionRecord(
-    val ts: Long, val kind: String, val summary: String, val payload: String = "", val undoable: Boolean = true
+    val ts: Long, val kind: String, val summary: String, val payload: String = "", val undoable: Boolean = true,
+    /** Chat message this record belongs to (0 = no receipt, e.g. background jobs or older records). */
+    val messageId: Long = 0L
 )
 
 /**
@@ -44,7 +46,8 @@ object ActionLog {
                 kind = o["kind"]?.jsonPrimitive?.content.orEmpty(),
                 summary = o["summary"]?.jsonPrimitive?.content.orEmpty(),
                 payload = o["payload"]?.jsonPrimitive?.content.orEmpty(),
-                undoable = o["undoable"]?.jsonPrimitive?.booleanOrNull ?: true
+                undoable = o["undoable"]?.jsonPrimitive?.booleanOrNull ?: true,
+                messageId = o["messageId"]?.jsonPrimitive?.longOrNull ?: 0L
             )
         }
     }.getOrDefault(emptyList())
@@ -53,7 +56,7 @@ object ActionLog {
         list.forEach { r ->
             add(buildJsonObject {
                 put("ts", r.ts); put("kind", r.kind); put("summary", r.summary)
-                put("payload", r.payload); put("undoable", r.undoable)
+                put("payload", r.payload); put("undoable", r.undoable); put("messageId", r.messageId)
             })
         }
     }.toString()
@@ -62,6 +65,26 @@ object ActionLog {
     fun add(tokens: Tokens, kind: String, summary: String, payload: JsonObject = JsonObject(emptyMap()), undoable: Boolean = true) {
         val rec = ActionRecord(System.currentTimeMillis(), kind, summary, payload.toString(), undoable)
         write(tokens, encode((list(tokens) + rec).takeLast(MAX)))
+    }
+
+    /**
+     * Attaches the records added since [before] to the assistant message [messageId], so each chat answer
+     * shows its own action receipt with an Undo button. Records that already existed keep their message id.
+     */
+    fun tagNewRecords(tokens: Tokens, before: List<ActionRecord>, messageId: Long) {
+        if (messageId <= 0L) return
+        fun sig(r: ActionRecord) = listOf(r.ts, r.kind, r.summary, r.payload, r.undoable).joinToString("\u0000")
+        val counts = HashMap<String, Int>()
+        before.forEach { counts.merge(sig(it), 1, Int::plus) }
+        var changed = false
+        val updated = list(tokens).map { r ->
+            val s = sig(r)
+            val left = counts[s] ?: 0
+            if (left > 0) { counts[s] = left - 1; r }
+            else if (r.messageId == 0L) { changed = true; r.copy(messageId = messageId) }
+            else r
+        }
+        if (changed) write(tokens, encode(updated))
     }
 
     /** Removes the newest undoable record; newer non-undoable info entries are kept. */
@@ -103,8 +126,30 @@ object ActionUndo {
     )
 
     suspend fun undoLast(ctx: Context, tokens: Tokens): String? {
-        val dao = AppDb.get(ctx).dao()
         val rec = ActionLog.list(tokens).lastOrNull { it.undoable } ?: return null
+        return undoRecord(ctx, tokens, rec)
+    }
+
+    /**
+     * Reverses the newest actions of one chat message (its action receipt), as long as no newer action came
+     * after them. Stops at the first failure and returns the last localized confirmation (null if none).
+     */
+    suspend fun undoMessage(ctx: Context, tokens: Tokens, messageId: Long): String? {
+        if (messageId <= 0L) return null
+        var last: String? = null
+        while (true) {
+            val rec = ActionLog.list(tokens).lastOrNull { it.undoable } ?: break
+            if (rec.messageId != messageId) break
+            val res = undoRecord(ctx, tokens, rec) ?: break
+            last = res
+            // A failed undo keeps its record in the log: stop instead of looping forever.
+            if (ActionLog.list(tokens).lastOrNull { it.undoable } == rec) break
+        }
+        return last
+    }
+
+    private suspend fun undoRecord(ctx: Context, tokens: Tokens, rec: ActionRecord): String? {
+        val dao = AppDb.get(ctx).dao()
         val failed = ctx.getString(com.example.healthcoach.R.string.data_undo_failed)
         val p = runCatching { Json.parseToJsonElement(rec.payload).jsonObject }.getOrNull() ?: return failed
 
@@ -217,8 +262,8 @@ object ActionUndo {
                     dao.addCustom(
                         CustomFood(
                             id = id, name = strAt(o, "name").orEmpty(),
-                            kcal = int(o, "kcal"), protein = int(o, "protein"), carbs = int(o, "carbs"), fat = int(o, "fat"),
-                            fiber = int(o, "fiber"), favorite = boolAt(o, "favorite") ?: true
+                            kcal = double(o, "kcal"), protein = double(o, "protein"), carbs = double(o, "carbs"), fat = double(o, "fat"),
+                            fiber = double(o, "fiber"), favorite = boolAt(o, "favorite") ?: true
                         )
                     )
                 }
@@ -270,8 +315,8 @@ object ActionUndo {
                             id = id, date = date.orEmpty(), meal = strAt(o, "meal").orEmpty(),
                             name = strAt(o, "name").orEmpty(),
                             servingsX100 = int(o, "servingsX100").takeIf { it > 0 } ?: 100,
-                            kcal = int(o, "kcal"), protein = int(o, "protein"), carbs = int(o, "carbs"), fat = int(o, "fat"),
-                            fiber = int(o, "fiber"), grams = int(o, "grams"),
+                            kcal = double(o, "kcal"), protein = double(o, "protein"), carbs = double(o, "carbs"), fat = double(o, "fat"),
+                            fiber = double(o, "fiber"), grams = int(o, "grams"),
                             recipe = strAt(o, "recipe").orEmpty(), ingredients = strAt(o, "ingredients").orEmpty()
                         )
                     )
@@ -437,6 +482,8 @@ object ActionUndo {
     }
 
     private fun int(o: JsonObject, k: String): Int = o[k]?.jsonPrimitive?.content?.toDoubleOrNull()?.toInt() ?: 0
+    /** Decimal variant for nutrition values (one decimal place), tolerant of old integer snapshots. */
+    private fun double(o: JsonObject, k: String): Double = o[k]?.jsonPrimitive?.content?.toDoubleOrNull() ?: 0.0
     private fun long(o: JsonObject, k: String): Long = o[k]?.jsonPrimitive?.longOrNull ?: 0L
     private fun str(o: JsonObject, k: String): String = o[k]?.jsonPrimitive?.content.orEmpty()
 
@@ -448,9 +495,9 @@ object ActionUndo {
         put("hcId", f.hcId ?: "")
     }
     private fun foodFrom(o: JsonObject): Food = Food(
-        id = long(o, "id"), date = str(o, "date"), text = str(o, "text"), kcal = int(o, "kcal"), protein = int(o, "protein"),
-        carbs = int(o, "carbs"), fat = int(o, "fat"), meal = str(o, "meal").ifBlank { "snack" }, fiber = int(o, "fiber"),
-        sugar = int(o, "sugar"), sodium = int(o, "sodium"), grams = int(o, "grams"),
+        id = long(o, "id"), date = str(o, "date"), text = str(o, "text"), kcal = double(o, "kcal"), protein = double(o, "protein"),
+        carbs = double(o, "carbs"), fat = double(o, "fat"), meal = str(o, "meal").ifBlank { "snack" }, fiber = double(o, "fiber"),
+        sugar = double(o, "sugar"), sodium = double(o, "sodium"), grams = int(o, "grams"),
         planned = o["planned"]?.jsonPrimitive?.booleanOrNull ?: false, hcId = str(o, "hcId").ifBlank { null },
         dishId = long(o, "dishId").coerceAtLeast(0)
     )
@@ -471,6 +518,7 @@ object ActionUndo {
                 add(buildJsonObject {
                     put("workoutId", s.workoutId); put("exercise", s.exercise); put("exerciseIndex", s.exerciseIndex)
                     put("setIndex", s.setIndex); put("weightKg", s.weightKg); put("reps", s.reps)
+                    put("rpe", s.rpe); put("warmup", s.warmup)
                 })
             }
         })
@@ -483,7 +531,9 @@ object ActionUndo {
                 id = long(s, "id"), workoutId = long(s, "workoutId"), exercise = exercise,
                 exerciseIndex = int(s, "exerciseIndex"), setIndex = int(s, "setIndex"),
                 weightKg = s["weightKg"]?.jsonPrimitive?.content?.toDoubleOrNull() ?: 0.0,
-                reps = int(s, "reps")
+                reps = int(s, "reps"),
+                rpe = s["rpe"]?.jsonPrimitive?.content?.toDoubleOrNull()?.takeIf { it in 0.0..10.0 },
+                warmup = s["warmup"]?.jsonPrimitive?.content?.toBooleanStrictOrNull() ?: false
             )
         } ?: emptyList()
     private fun workoutFrom(o: JsonObject): Workout = Workout(
@@ -540,8 +590,8 @@ object ActionUndo {
         put("carbs", c.carbs); put("fat", c.fat); put("fiber", c.fiber); put("favorite", c.favorite)
     }
     private fun customFrom(o: JsonObject): CustomFood = CustomFood(
-        id = long(o, "id"), name = str(o, "name"), kcal = int(o, "kcal"), protein = int(o, "protein"),
-        carbs = int(o, "carbs"), fat = int(o, "fat"), fiber = int(o, "fiber"),
+        id = long(o, "id"), name = str(o, "name"), kcal = double(o, "kcal"), protein = double(o, "protein"),
+        carbs = double(o, "carbs"), fat = double(o, "fat"), fiber = double(o, "fiber"),
         favorite = o["favorite"]?.jsonPrimitive?.booleanOrNull ?: true
     )
     fun shoppingJson(s: ShoppingItem): JsonObject = buildJsonObject {
@@ -562,8 +612,8 @@ object ActionUndo {
     private fun planFrom(o: JsonObject): PlanEntry = PlanEntry(
         id = long(o, "id"), date = str(o, "date"), meal = str(o, "meal"), name = str(o, "name"),
         servingsX100 = int(o, "servingsX100").takeIf { it > 0 } ?: 100,
-        kcal = int(o, "kcal"), protein = int(o, "protein"), carbs = int(o, "carbs"), fat = int(o, "fat"),
-        fiber = int(o, "fiber"), grams = int(o, "grams"), recipe = str(o, "recipe"), ingredients = str(o, "ingredients")
+        kcal = double(o, "kcal"), protein = double(o, "protein"), carbs = double(o, "carbs"), fat = double(o, "fat"),
+        fiber = double(o, "fiber"), grams = int(o, "grams"), recipe = str(o, "recipe"), ingredients = str(o, "ingredients")
     )
 
     /** Snapshot of token keys before an AI edit; restores exact presence (set/unset) and value on undo. */

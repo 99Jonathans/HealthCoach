@@ -210,14 +210,26 @@ class Coach(internal val ctx: Context, private val settingsOverride: AiSettings?
         }
     }
 
-    /** Compact local memory of older messages (no extra API call), used when a thread grows long. */
+    /** Character budget of the structured thread memory (visible in the chat menu and can be forgotten). */
+    private val THREAD_MEMORY_CHARS = 2600
+
+    /**
+     * Structured local memory of older messages (no extra API call), used when a thread grows long.
+     * Whole bullet lines are kept newest-first until the budget is used, so no line is cut mid-sentence.
+     */
     private fun summarize(older: List<Chat>): String {
-        val lines = older.takeLast(40).map { m ->
+        val kept = ArrayList<String>()
+        var used = 0
+        for (m in older.takeLast(60).asReversed()) {
             val who = if (m.role == "user") "User" else "Coach"
-            "$who: " + m.content.replace("\n", " ").trim().take(160)
+            val text = Attachments.caption(m.content).replace(Regex("\\s+"), " ").trim().take(200)
+            if (text.isBlank()) continue
+            val line = "\u2022 $who: $text"
+            if (used + line.length + 1 > THREAD_MEMORY_CHARS) break
+            kept += line
+            used += line.length + 1
         }
-        val s = lines.joinToString("\n")
-        return if (s.length > 2200) s.takeLast(2200) else s
+        return kept.asReversed().joinToString("\n")
     }
 
     /**
@@ -302,9 +314,34 @@ class Coach(internal val ctx: Context, private val settingsOverride: AiSettings?
             val attachmentPaths = if (last != null && last.role == "user") splitImagePaths(last.imagePath) else emptyList()
             val images = attachmentPaths.filter { FileUtil.isImagePath(it) }.mapNotNull { ImageUtil.fileBase64(it) }
             val attachedNames = if (last != null) Attachments.names(last.content) else emptyList()
-            val docs = attachmentPaths.filter { !FileUtil.isImagePath(it) }.mapIndexed { i, p ->
-                (attachedNames.getOrNull(i) ?: "file") to FileUtil.readText(p)?.take(12_000)
+            // Total attachment budget: all documents of one message share [ATTACHMENT_TOTAL_CHARS], so many
+            // PDFs/photos cannot blow up the request. Omitted/ shortened text is marked for the model.
+            val docPaths = attachmentPaths.filter { !FileUtil.isImagePath(it) }
+            var docCharsUsed = 0
+            var docBudgetHit = false
+            val docs = docPaths.mapIndexed { i, p ->
+                val docName = attachedNames.getOrNull(i) ?: p.substringAfterLast('/').ifBlank { "file" }
+                val full = FileUtil.readText(p)
+                if (full == null) docName to null
+                else {
+                    val room = (ATTACHMENT_TOTAL_CHARS - docCharsUsed).coerceAtLeast(0)
+                    val allowed = minOf(full.length, ATTACHMENT_PER_DOC_CHARS, room)
+                    if (allowed <= 0) {
+                        docBudgetHit = true
+                        docName to "[text omitted: attachment budget reached]"
+                    } else {
+                        docCharsUsed += allowed
+                        if (allowed < full.length) {
+                            docBudgetHit = true
+                            docName to full.take(allowed) + "\n[... shortened: attachment budget reached]"
+                        } else docName to full
+                    }
+                }
             }.filter { it.second != null }
+            val attachmentNote = if (docPaths.isNotEmpty()) {
+                "[Attachments: ${attachmentPaths.size} file(s) including ${images.size} photo(s); document text $docCharsUsed of $ATTACHMENT_TOTAL_CHARS characters included" +
+                    (if (docBudgetHit) "; budget reached — ask for the specific file or read it later with <read> attachment" else "") + ".]"
+            } else ""
             val overrideDate = dateOverride
             // buildSystemPrompt already appends the budgeted full context when actions or read tools are on.
             val systemPrompt = buildSystemPrompt(
@@ -325,7 +362,7 @@ class Coach(internal val ctx: Context, private val settingsOverride: AiSettings?
                             val docBlock = docs.joinToString("\n\n") { (name, text) ->
                                 "[ATTACHED FILE: $name]\n$text"
                             }
-                            val ask = listOf(caption.trim(), docBlock).filter { it.isNotBlank() }.joinToString("\n\n")
+                            val ask = listOf(caption.trim(), docBlock, attachmentNote).filter { it.isNotBlank() }.joinToString("\n\n")
                                 .ifBlank {
                                     if (images.isNotEmpty()) {
                                         if (context == "nutrition") NutritionPrompts.VISION_ASK
@@ -353,10 +390,21 @@ class Coach(internal val ctx: Context, private val settingsOverride: AiSettings?
                             val raw = when {
                                 paths.isEmpty() || isLast -> m.content
                                 paths.all { FileUtil.isImagePath(it) } -> m.content + " [photo attached earlier]"
-                                else -> m.content + " [file attached earlier]"
+                                else -> {
+                                    val markerNames = Attachments.names(m.content)
+                                    val docNames = paths.filter { !FileUtil.isImagePath(it) }.mapIndexed { i, p ->
+                                        markerNames.getOrNull(i) ?: p.substringAfterLast('/').ifBlank { "file" }
+                                    }
+                                    m.content + " [file attached earlier: ${docNames.joinToString(", ")} — read with <read>{\"what\":\"attachment\",\"id\":${m.id}}</read>]"
+                                }
                             }
-                            // Keep old replies bounded so a long thread cannot blow up the request size.
-                            put("content", if (raw.length <= 2500) raw else raw.take(2500) + "\n[... truncated]")
+                            // Keep old messages bounded so a long thread cannot blow up the request size.
+                            // The newest message is never truncated: the user's current request always fits in full.
+                            put("content", when {
+                                isLast -> raw
+                                raw.length <= 2500 -> raw
+                                else -> raw.take(2500) + "\n[... truncated]"
+                            })
                         })
                     }
                 }
@@ -424,7 +472,8 @@ class Coach(internal val ctx: Context, private val settingsOverride: AiSettings?
                         baseMessages.forEach { add(it) }
                         toolMessages.forEach { add(it) }
                     }
-                    raw = callModel(msgs, stream = false)
+                    // Stream again after each read round, so the final answer still appears live instead of at once.
+                    raw = callModel(msgs, stream = onDelta != null)
                 }
                 if (readTag.containsMatchIn(raw)) {
                     toolMessages += buildJsonObject { put("role", "assistant"); put("content", raw) }
@@ -436,7 +485,7 @@ class Coach(internal val ctx: Context, private val settingsOverride: AiSettings?
                         baseMessages.forEach { add(it) }
                         toolMessages.forEach { add(it) }
                     }
-                    raw = callModel(msgs, stream = false)
+                    raw = callModel(msgs, stream = onDelta != null)
                 }
             }
             val text = applyActions(

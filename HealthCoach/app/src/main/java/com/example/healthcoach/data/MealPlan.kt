@@ -42,14 +42,28 @@ fun parseRecipeIngredients(text: String, max: Int = 24): List<Ingredient> {
         if (line.contains(':') && line.substringBefore(':').length < 24) continue // sub-heading like "Für die Sauce:"
         val lower = line.lowercase()
         val startsWithQty = quantityRegex.matches(line)
-        if (!startsWithQty && stepWords.any { w -> lower.split(' ', ',', '.').contains(w) }) continue
+        // Old saved dishes read "Name (150 g) – 250 kcal": the amount after the name is accepted too.
+        val trailing = Regex("""^(.+?)\s*\((\d+(?:[.,]\d+)?\s*(?:g|gr|gramm|ml|kg|l|stk|st|stück|stueck)?)\)\s*(?:[–-].*)?$""", RegexOption.IGNORE_CASE)
+            .matchEntire(line)
+        if (!startsWithQty && trailing == null && stepWords.any { w -> lower.split(' ', ',', '.').contains(w) }) continue
         val m = quantityRegex.matchEntire(line)
-        val ing = if (m != null) {
-            val amount = m.groupValues[1].trim()
-            val name = m.groupValues[2].trim().trimStart('-', '–').trim()
-            if (name.length in 2..60 && name.any { it.isLetter() }) Ingredient(name = name.replaceFirstChar { it.uppercase() }, amount = amount) else null
-        } else {
-            if (line.length in 2..40 && line.split(' ').size <= 6) Ingredient(name = line.replaceFirstChar { it.uppercase() }) else null
+        val ing = when {
+            m != null -> {
+                val amount = m.groupValues[1].trim()
+                // Trailing calorie notes ("– 250 kcal") are not part of the ingredient name.
+                val name = m.groupValues[2].trim().trimStart('-', '–').trim()
+                    .replace(Regex("""\s*[–-]\s*\d+(?:[.,]\d+)?\s*kcal.*$""", RegexOption.IGNORE_CASE), "").trim()
+                if (name.length in 2..60 && name.any { it.isLetter() }) Ingredient(name = name.replaceFirstChar { it.uppercase() }, amount = amount) else null
+            }
+            trailing != null -> {
+                val rawName = trailing.groupValues[1].trim().trimEnd('–', '-', ',').trim()
+                val amount = trailing.groupValues[2].trim()
+                if (rawName.length in 2..60 && rawName.any { it.isLetter() })
+                    Ingredient(name = rawName.replaceFirstChar { it.uppercase() }, amount = amount) else null
+            }
+            else -> {
+                if (line.length in 2..40 && line.split(' ').size <= 6) Ingredient(name = line.replaceFirstChar { it.uppercase() }) else null
+            }
         } ?: continue
         val key = ing.name.lowercase()
         if (key !in out) out[key] = ing

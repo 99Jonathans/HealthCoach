@@ -73,14 +73,14 @@ class MainViewModelPendingTest {
     }
 
     private fun match(desc: String = "Oats"): FoodMatch {
-        val q = LookupQuery(desc = desc, grams = 80, estKcal = 300, estProtein = 10, estCarbs = 54, estFat = 6)
+        val q = LookupQuery(desc = desc, grams = 80, estKcal = 300.0, estProtein = 10.0, estCarbs = 54.0, estFat = 6.0)
         val c = LookupCandidate(
             name = desc, source = LOOKUP_SOURCE_ESTIMATE, sourceLabel = "Estimate",
             kcal100 = 375.0, protein100 = 12.5, carbs100 = 67.5, fat100 = 7.5
         )
         val base = FoodMatch(
             query = q, date = java.time.LocalDate.now().toString(), meal = "breakfast", planned = false,
-            chosen = c, alternatives = listOf(c.copy(name = "$desc alt")), grams = 80, kcal = 0, protein = 0, carbs = 0, fat = 0
+            chosen = c, alternatives = listOf(c.copy(name = "$desc alt")), grams = 80, kcal = 0.0, protein = 0.0, carbs = 0.0, fat = 0.0
         )
         return FoodLookup.recalc(base, 80, c)
     }
@@ -99,7 +99,7 @@ class MainViewModelPendingTest {
         assertTrue(PendingFoodStore.load(Tokens(ctx)).isEmpty())
         val saved = runBlocking { dao.allFood() }
         assertEquals(setOf("Oats", "Banana"), saved.map { it.text }.toSet())
-        assertEquals(300, saved.first { it.text == "Oats" }.kcal)
+        assertEquals(300.0, saved.first { it.text == "Oats" }.kcal, 0.001)
     }
 
     @Test
@@ -110,7 +110,7 @@ class MainViewModelPendingTest {
 
         vm.pendingItemGrams(0, 160)
         assertEquals(160, PendingFoodStore.load(Tokens(ctx)).single().grams)
-        assertEquals(600, PendingFoodStore.load(Tokens(ctx)).single().kcal)
+        assertEquals(600.0, PendingFoodStore.load(Tokens(ctx)).single().kcal, 0.001)
         assertEquals(160, vm.pendingItems.value!!.single().grams)
 
         vm.pendingItemChoose(0, vm.pendingItems.value!!.single().alternatives.single())

@@ -13,11 +13,11 @@ class NutrientBalanceTest {
     @Test
     fun averagesCurrentWindowCountsGoalHitsAndComparesPreviousWindow() {
         val food = listOf(
-            Food(date = "2026-12-18", text = "A", kcal = 2000, protein = 150, carbs = 200, fat = 60, meal = "dinner", fiber = 30, sugar = 40, sodium = 2000),
-            Food(date = "2026-12-17", text = "B", kcal = 1000, protein = 50, carbs = 100, fat = 30, meal = "dinner", fiber = 10, sugar = 80, sodium = 3000),
-            Food(date = "2026-12-18", text = "Planned", kcal = 5000, protein = 300, carbs = 600, fat = 200, meal = "snack", planned = true),
-            Food(date = "2026-12-11", text = "Prev", kcal = 1800, protein = 120, carbs = 180, fat = 50, meal = "lunch", fiber = 20),
-            Food(date = "2026-12-04", text = "Too old", kcal = 9000, protein = 900, carbs = 900, fat = 900, meal = "lunch", fiber = 90)
+            Food(date = "2026-12-18", text = "A", kcal = 2000.0, protein = 150.0, carbs = 200.0, fat = 60.0, meal = "dinner", fiber = 30.0, sugar = 40.0, sodium = 2000.0),
+            Food(date = "2026-12-17", text = "B", kcal = 1000.0, protein = 50.0, carbs = 100.0, fat = 30.0, meal = "dinner", fiber = 10.0, sugar = 80.0, sodium = 3000.0),
+            Food(date = "2026-12-18", text = "Planned", kcal = 5000.0, protein = 300.0, carbs = 600.0, fat = 200.0, meal = "snack", planned = true),
+            Food(date = "2026-12-11", text = "Prev", kcal = 1800.0, protein = 120.0, carbs = 180.0, fat = 50.0, meal = "lunch", fiber = 20.0),
+            Food(date = "2026-12-04", text = "Too old", kcal = 9000.0, protein = 900.0, carbs = 900.0, fat = 900.0, meal = "lunch", fiber = 90.0)
         )
         val b = nutrientBalance(today, food, targets, days = 7)
         assertEquals(7, b.days)
@@ -61,7 +61,7 @@ class NutrientBalanceTest {
 
     @Test
     fun unsetTargetsGiveNoHitDays() {
-        val food = listOf(Food(date = "2026-12-18", text = "A", kcal = 2000, protein = 150, carbs = 200, fat = 60, fiber = 30, sugar = 40, sodium = 2000))
+        val food = listOf(Food(date = "2026-12-18", text = "A", kcal = 2000.0, protein = 150.0, carbs = 200.0, fat = 60.0, fiber = 30.0, sugar = 40.0, sodium = 2000.0))
         val b = nutrientBalance(today, food, Targets(kcal = 2000, protein = 0, carbs = 0, fat = 0, fiber = 0, sugar = 0, sodium = 0), days = 7)
         assertEquals(1, b.loggedDays)
         assertEquals(0, b.hitProteinDays)

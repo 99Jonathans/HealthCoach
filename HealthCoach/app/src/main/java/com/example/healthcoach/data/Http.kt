@@ -1,13 +1,17 @@
 package com.example.healthcoach.data
 
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.serialization.json.*
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.FormBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.Response
 import java.io.IOException
 import java.util.concurrent.TimeUnit
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 
 /** Non-2xx answer from an HTTP API; [retryAfterSec] is the Retry-After header in seconds when present. */
 class HttpError(val code: Int, val body: String, val retryAfterSec: Long? = null) : IOException("HTTP $code: ${body.take(300)}")
@@ -43,11 +47,34 @@ object Http {
         }
     }
 
-    suspend fun json(req: Request): JsonElement = withContext(Dispatchers.IO) {
-        clientFor(req).newCall(req).execute().use { r ->
-            val b = r.body?.string().orEmpty()
-            if (!r.isSuccessful) throw HttpError(r.code, b, r.header("Retry-After")?.trim()?.toLongOrNull())
-            Json.parseToJsonElement(b)
+    /**
+     * Runs one JSON request. The OkHttp call is cancelled as soon as the coroutine is cancelled
+     * (Stop button), so non-streaming requests really stop and do not keep a connection open.
+     */
+    suspend fun json(req: Request): JsonElement {
+        val call = clientFor(req).newCall(req)
+        return suspendCancellableCoroutine { cont ->
+            cont.invokeOnCancellation { runCatching { call.cancel() } }
+            call.enqueue(object : Callback {
+                override fun onFailure(call: Call, e: IOException) {
+                    if (cont.isActive) cont.resumeWithException(e)
+                }
+
+                override fun onResponse(call: Call, response: Response) {
+                    try {
+                        response.use { r ->
+                            val b = r.body?.string().orEmpty()
+                            if (!r.isSuccessful) {
+                                throw HttpError(r.code, b, r.header("Retry-After")?.trim()?.toLongOrNull())
+                            }
+                            val parsed = Json.parseToJsonElement(b)
+                            if (cont.isActive) cont.resume(parsed)
+                        }
+                    } catch (e: Exception) {
+                        if (cont.isActive) cont.resumeWithException(e)
+                    }
+                }
+            })
         }
     }
 

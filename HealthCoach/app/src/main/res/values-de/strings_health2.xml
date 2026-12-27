@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="h2_sleep_stale_note">Dieser Schlaf ist älter als die letzte Nacht. Die Schlaf-Karte zeigt ihn als neuesten Wert; die Regeneration bleibt ausgeblendet, bis eine neuere Nacht synchronisiert ist.</string>
+    <string name="h2_burned_total">Verbrannt (gesamt)</string>
+    <string name="h2_burned_basal">Grundumsatz</string>
+    <string name="h2_burned_active">Aktiv</string>
+    <string name="h2_burned_note">Die verbrannten Kalorien aus Health Connect enthalten den Grundumsatz. Aktiv = gesamt minus Grundumsatz (ca.).</string>
+    <string name="h2_readiness_history">Regeneration Verlauf</string>
+    <string name="h2_chart_weight">Gewicht</string>
+    <string name="h2_chart_waist">Taille</string>
+    <string name="h2_chart_muscle">Muskelmasse</string>
+    <string name="h2_muscle_trend">Muskelmasse-Verlauf</string>
+    <string name="h2_photos_compare">Vorher / Nachher</string>
+    <string name="h2_photos_before">Vorher</string>
+    <string name="h2_photos_after">Nachher</string>
+    <string name="h2_photos_compare_hint">Ältestes und neuestes Foto nebeneinander.</string>
+    <string name="h2_hc_sync_title">Health Connect Sync-Status</string>
+    <string name="h2_hc_sync_partial">Teilweise verbunden: Einige Datentypen sind nicht erlaubt.</string>
+    <string name="h2_hc_sync_none">Nicht verbunden oder noch keine Berechtigung.</string>
+    <string name="h2_status_ok">OK</string>
+    <string name="h2_status_error">Fehler</string>
+    <string name="h2_status_off">Nicht erlaubt</string>
+    <string name="h2_sync_sleep">Schlaf</string>
+    <string name="h2_sync_steps">Schritte</string>
+    <string name="h2_sync_calories">Kalorien</string>
+    <string name="h2_sync_heart">Herzfrequenz</string>
+    <string name="h2_sync_workouts">Workouts</string>
+    <string name="h2_sync_body">Gewicht und Körperfett</string>
+    <string name="h2_sync_vitals">Erholungswerte</string>
+    <string name="h2_hc_auto_export_title">Workouts automatisch nach Health Connect schreiben</string>
+    <string name="h2_hc_auto_export_note">Neue manuelle Workouts werden nach dem nächsten Sync geschrieben. Schreibberechtigung ist nötig.</string>
+    <string name="h2_hc_body_export_title">Gewicht und Körperfett nach Health Connect schreiben</string>
+    <string name="h2_hc_body_export_note">Sendet manuelle Gewichts- und Körperfettwerte, die noch nicht gesendet wurden.</string>
+    <string name="h2_hc_body_done">%1$d Körperwerte nach Health Connect geschrieben.</string>
+    <string name="h2_hc_body_none">Nichts Neues zu schreiben oder Health Connect ist nicht verfügbar.</string>
+    <string name="h2_widget_ready">Regeneration %1$d / 100</string>
+    <string name="h2_widget_next">Nächste Erinnerung %1$s</string>
+    <string name="h2_widget_fasting">Fasten %1$s / %2$s</string>
+    <string name="h2_tile_progress">%1$s / %2$s ml · %3$d %%</string>
+    <string name="h2_tile_fast">Fasten %1$s</string>
+    <string name="h2_sync_hc_partial">Health Connect ✓ %1$d (teilweise)</string>
+</resources>

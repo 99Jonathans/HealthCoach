@@ -37,8 +37,8 @@ suspend fun Coach.estimatePortion(name: String, grams: Int): FoodEstimate {
     val raw = completion(payload, Coach.TIMEOUT_QUICK_MS)
     val per = AiActions.parseEstimateResponse(raw, 1).firstOrNull() ?: error("The AI returned no nutrition values")
     val f = g / 100.0
-    fun i(v: Double) = (v * f).roundToInt().coerceAtLeast(0)
-    return FoodEstimate(i(per.kcal), i(per.protein), i(per.carbs), i(per.fat), i(per.fiber), i(per.sugar), i(per.sodium))
+    fun d(v: Double) = (v * f).round1().coerceAtLeast(0.0)
+    return FoodEstimate(d(per.kcal), d(per.protein), d(per.carbs), d(per.fat), d(per.fiber), d(per.sugar), d(per.sodium))
 }
 
 /**
@@ -113,6 +113,14 @@ internal suspend fun Coach.applyActions(
         }
         return null
     }
+    /** Decimal value of the first matching key (nutrition values keep one decimal place). */
+    fun JsonObject.dnum(vararg keys: String): Double? {
+        for (k in keys) {
+            val v = this[k]?.dbl() ?: continue
+            return v.round1().coerceAtLeast(0.0)
+        }
+        return null
+    }
     fun JsonObject.date(planned: Boolean = false): LocalDate =
         AiActions.resolveDate(this["date"].str(), today, defaultDate, maxFutureDays = if (planned) 30 else 0)
     // "Chicken (200 g)" or "Chicken 200 g" -> ("Chicken", 200); plain names stay unchanged.
@@ -122,6 +130,21 @@ internal suspend fun Coach.applyActions(
         val name = m.groupValues[1].trim()
         val g = m.groupValues[2].toIntOrNull() ?: return null
         return if (name.isNotEmpty() && g in 1..5000) name to g else null
+    }
+    fun parseTs(v: JsonElement?): Long? {
+        val p = v as? JsonPrimitive ?: return null
+        p.longOrNull?.takeIf { it > 0 }?.let { return it }
+        val s = p.contentOrNull?.trim().orEmpty()
+        if (s.isEmpty()) return null
+        runCatching { java.time.LocalDateTime.parse(s).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli() }.getOrNull()?.let { return it }
+        runCatching { LocalDate.parse(s).atTime(12, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli() }.getOrNull()?.let { return it }
+        return null
+    }
+    // Planned food more than 30 days ahead is rejected with a clear note instead of silently moving to today.
+    fun JsonObject.plannedTooFar(): Boolean {
+        if ((this["planned"] as? JsonPrimitive)?.booleanOrNull != true) return false
+        val d = AiActions.parseDate(this["date"].str(), today) ?: return false
+        return d.isAfter(today.plusDays(30))
     }
     // Destructive or stopping actions (deletes, clearing done shopping items, ending a fast) never run silently:
     // without confirmSensitive they are held back and returned/queued as pending until the user confirms.
@@ -203,8 +226,10 @@ internal suspend fun Coach.applyActions(
                     // Editing a running fast to set an end time ends it: hold back for confirmation too.
                     val id = j["id"].lng()
                     val old = runCatching { dao.allFasts() }.getOrNull()?.firstOrNull { it.id == id && id != 0L && it.endTs == null } ?: continue
-                    val endPresent = (j["end"] as? JsonPrimitive)?.contentOrNull != null
-                    if (endPresent) holdTag(m.value, PendingAiAction(m.value, ctx.getString(R.string.ai_action_end_fast, old.goalMin)))
+                    val endRaw = (j["end"] as? JsonPrimitive)?.contentOrNull
+                    val endParsed = if (endRaw != null) parseTs(j["end"]) else null
+                    // Only a readable end after the start ends the running fast; invalid values are rejected later.
+                    if (endParsed != null && endParsed > old.startTs) holdTag(m.value, PendingAiAction(m.value, ctx.getString(R.string.ai_action_end_fast, old.goalMin)))
                 }
             }
         }
@@ -278,10 +303,10 @@ internal suspend fun Coach.applyActions(
             brand = j["brand"].str()?.trim().orEmpty().take(40),
             store = j["store"].str()?.trim().orEmpty().take(30),
             grams = grams,
-            estKcal = j.num("estKcal", "kcal", "calories") ?: 0,
-            estProtein = j.num("estProtein", "protein", "proteins") ?: 0,
-            estCarbs = j.num("estCarbs", "carbs", "carbohydrates", "carbohydrate") ?: 0,
-            estFat = j.num("estFat", "fat", "fats") ?: 0,
+            estKcal = j.dnum("estKcal", "kcal", "calories") ?: 0.0,
+            estProtein = j.dnum("estProtein", "protein", "proteins") ?: 0.0,
+            estCarbs = j.dnum("estCarbs", "carbs", "carbohydrates", "carbohydrate") ?: 0.0,
+            estFat = j.dnum("estFat", "fat", "fats") ?: 0.0,
             estPer100 = AiActions.estimateFromTag(j, grams)
         )
         val meal = mealOverride ?: normalizeMeal(j["meal"].str()) ?: suggestedMeal()
@@ -292,6 +317,10 @@ internal suspend fun Coach.applyActions(
     val dishRun = java.util.UUID.randomUUID().toString().take(8)
     for (m in dishTag.findAll(actionRaw)) {
         obj(m.groupValues[1])?.let { j ->
+            if (j.plannedTooFar()) {
+                notes += ctx.getString(R.string.coach2_future_too_far)
+                return@let
+            }
             val name = (j["name"].str() ?: j["desc"].str() ?: j["title"].str() ?: "").trim().take(70)
             val meal = mealOverride ?: normalizeMeal(j["meal"].str()) ?: suggestedMeal()
             val planned = (j["planned"] as? JsonPrimitive)?.booleanOrNull ?: false
@@ -322,7 +351,10 @@ internal suspend fun Coach.applyActions(
         reply = reply.replace(m.value, "")
     }
     for (m in itemTag.findAll(actionRaw)) {
-        obj(m.groupValues[1])?.let { j -> groups += FoodGroup("", "", 0, listOf(LookupTask(j, "", "")), null) }
+        obj(m.groupValues[1])?.let { j ->
+            if (j.plannedTooFar()) notes += ctx.getString(R.string.coach2_future_too_far)
+            else groups += FoodGroup("", "", 0, listOf(LookupTask(j, "", "")), null)
+        }
         reply = reply.replace(m.value, "")
     }
     // Legacy <food> tags are locked down: they never run (no lookup, no write). New food must use
@@ -380,25 +412,26 @@ internal suspend fun Coach.applyActions(
             val grams = newGrams?.coerceIn(0, 5000) ?: old.grams
             // A changed weight rescales the macros proportionally; explicit values in the tag win.
             val factor = if (old.grams > 0 && newGrams != null && grams != old.grams) grams.toDouble() / old.grams else null
-            fun scaled(v: Int): Int = factor?.let { (v * it).roundToInt().coerceAtLeast(0) } ?: v
+            fun scaled(v: Double): Double = factor?.let { (v * it).round1().coerceAtLeast(0.0) } ?: v
             val n = old.copy(
                 date = date.toString(),
                 text = j["desc"].str() ?: j["text"].str() ?: j["name"].str() ?: old.text,
-                kcal = (j.num("kcal", "calories", "energy_kcal", "energy") ?: scaled(old.kcal)).coerceIn(0, 1_000_000),
-                protein = (j.num("protein", "proteins", "protein_g") ?: scaled(old.protein)).coerceIn(0, 1_000_000),
-                carbs = (j.num("carbs", "carbohydrates", "carbs_g", "carbohydrate") ?: scaled(old.carbs)).coerceIn(0, 1_000_000),
-                fat = (j.num("fat", "fats", "fat_g") ?: scaled(old.fat)).coerceIn(0, 1_000_000),
-                fiber = (j.num("fiber", "fibre", "fiber_g") ?: scaled(old.fiber)).coerceIn(0, 1_000_000),
-                sugar = (j.num("sugar", "sugars", "sugar_g") ?: scaled(old.sugar)).coerceIn(0, 1_000_000),
-                sodium = (j.num("sodium", "sodium_mg", "salt_mg") ?: scaled(old.sodium)).coerceIn(0, 1_000_000),
+                kcal = (j.dnum("kcal", "calories", "energy_kcal", "energy") ?: scaled(old.kcal)).coerceIn(0.0, 1_000_000.0),
+                protein = (j.dnum("protein", "proteins", "protein_g") ?: scaled(old.protein)).coerceIn(0.0, 1_000_000.0),
+                carbs = (j.dnum("carbs", "carbohydrates", "carbs_g", "carbohydrate") ?: scaled(old.carbs)).coerceIn(0.0, 1_000_000.0),
+                fat = (j.dnum("fat", "fats", "fat_g") ?: scaled(old.fat)).coerceIn(0.0, 1_000_000.0),
+                fiber = (j.dnum("fiber", "fibre", "fiber_g") ?: scaled(old.fiber)).coerceIn(0.0, 1_000_000.0),
+                sugar = (j.dnum("sugar", "sugars", "sugar_g") ?: scaled(old.sugar)).coerceIn(0.0, 1_000_000.0),
+                sodium = (j.dnum("sodium", "sodium_mg", "salt_mg") ?: scaled(old.sodium)).coerceIn(0.0, 1_000_000.0),
                 grams = grams,
                 planned = planned,
                 meal = normalizeMeal(j["meal"].str()) ?: old.meal
             )
             Repo.updateFood(ctx, n)
             logAction { ActionLog.add(tokens, "food_edited", n.text, buildJsonObject { put("old", ActionUndo.foodJson(old)) }) }
-            notes += if (date == today) ctx.getString(R.string.data_coach_updated_food, n.text, n.kcal, mealLabel(ctx, n.meal))
-            else ctx.getString(R.string.data_coach_updated_food_on, n.text, n.kcal, mealLabel(ctx, n.meal), n.date)
+            // The string resource uses %d kcal, so the decimal value is rounded for this confirmation text.
+            notes += if (date == today) ctx.getString(R.string.data_coach_updated_food, n.text, n.kcal.roundToInt(), mealLabel(ctx, n.meal))
+            else ctx.getString(R.string.data_coach_updated_food_on, n.text, n.kcal.roundToInt(), mealLabel(ctx, n.meal), n.date)
         } else notes += ctx.getString(R.string.data_coach_food_not_found_edit)
         reply = reply.replace(m.value, "")
     }
@@ -623,11 +656,11 @@ internal suspend fun Coach.applyActions(
                     } else if (existing != null) {
                         val c = existing.copy(
                             name = name,
-                            kcal = (j.num("kcal", "calories") ?: existing.kcal).coerceIn(0, 5000),
-                            protein = (j.num("protein") ?: existing.protein).coerceIn(0, 500),
-                            carbs = (j.num("carbs") ?: existing.carbs).coerceIn(0, 1000),
-                            fat = (j.num("fat") ?: existing.fat).coerceIn(0, 500),
-                            fiber = (j.num("fiber") ?: existing.fiber).coerceIn(0, 300),
+                            kcal = (j.dnum("kcal", "calories") ?: existing.kcal).coerceIn(0.0, 5000.0),
+                            protein = (j.dnum("protein") ?: existing.protein).coerceIn(0.0, 500.0),
+                            carbs = (j.dnum("carbs") ?: existing.carbs).coerceIn(0.0, 1000.0),
+                            fat = (j.dnum("fat") ?: existing.fat).coerceIn(0.0, 500.0),
+                            fiber = (j.dnum("fiber") ?: existing.fiber).coerceIn(0.0, 300.0),
                             favorite = (j["favorite"] as? JsonPrimitive)?.booleanOrNull ?: existing.favorite
                         )
                         dao.restoreCustom(listOf(c))
@@ -639,9 +672,9 @@ internal suspend fun Coach.applyActions(
                         notes += ctx.getString(R.string.data_coach_favorite_updated, c.name)
                     } else {
                         val c = CustomFood(
-                            name = name, kcal = (j.num("kcal", "calories") ?: 0).coerceIn(0, 5000),
-                            protein = (j.num("protein") ?: 0).coerceIn(0, 500), carbs = (j.num("carbs") ?: 0).coerceIn(0, 1000),
-                            fat = (j.num("fat") ?: 0).coerceIn(0, 500), fiber = (j.num("fiber") ?: 0).coerceIn(0, 300),
+                            name = name, kcal = (j.dnum("kcal", "calories") ?: 0.0).coerceIn(0.0, 5000.0),
+                            protein = (j.dnum("protein") ?: 0.0).coerceIn(0.0, 500.0), carbs = (j.dnum("carbs") ?: 0.0).coerceIn(0.0, 1000.0),
+                            fat = (j.dnum("fat") ?: 0.0).coerceIn(0.0, 500.0), fiber = (j.dnum("fiber") ?: 0.0).coerceIn(0.0, 300.0),
                             favorite = (j["favorite"] as? JsonPrimitive)?.booleanOrNull ?: true
                         )
                         val id = dao.addCustom(c)
@@ -676,9 +709,9 @@ internal suspend fun Coach.applyActions(
                 val entries = arr?.mapNotNull { runCatching { it.jsonObject }.getOrNull() }?.mapNotNull { it0 ->
                     val n = (it0["desc"].str() ?: it0["text"].str() ?: it0["name"].str() ?: "").trim()
                     if (n.isBlank()) null else Food(
-                        date = "", text = n.take(70), kcal = (it0.num("kcal", "calories") ?: 0).coerceIn(0, 5000),
-                        protein = (it0.num("protein") ?: 0).coerceIn(0, 500), carbs = (it0.num("carbs", "carbohydrates") ?: 0).coerceIn(0, 1000),
-                        fat = (it0.num("fat") ?: 0).coerceIn(0, 500), fiber = (it0.num("fiber") ?: 0).coerceIn(0, 300),
+                        date = "", text = n.take(70), kcal = (it0.dnum("kcal", "calories") ?: 0.0).coerceIn(0.0, 5000.0),
+                        protein = (it0.dnum("protein") ?: 0.0).coerceIn(0.0, 500.0), carbs = (it0.dnum("carbs", "carbohydrates") ?: 0.0).coerceIn(0.0, 1000.0),
+                        fat = (it0.dnum("fat") ?: 0.0).coerceIn(0.0, 500.0), fiber = (it0.dnum("fiber") ?: 0.0).coerceIn(0.0, 300.0),
                         grams = (it0.num("grams", "weight") ?: 0).coerceIn(0, 5000), meal = meal
                     )
                 }.orEmpty()
@@ -789,11 +822,11 @@ internal suspend fun Coach.applyActions(
                         val p = old.copy(
                             date = date.toString(), meal = meal, name = name,
                             servingsX100 = (j["servings"]?.dbl()?.coerceIn(0.1, 20.0)?.let { (it * 100).roundToInt() } ?: old.servingsX100),
-                            kcal = (j.num("kcal", "calories") ?: old.kcal).coerceIn(0, 10000),
-                            protein = (j.num("protein") ?: old.protein).coerceIn(0, 1000),
-                            carbs = (j.num("carbs") ?: old.carbs).coerceIn(0, 2000),
-                            fat = (j.num("fat") ?: old.fat).coerceIn(0, 1000),
-                            fiber = (j.num("fiber") ?: old.fiber).coerceIn(0, 300),
+                            kcal = (j.dnum("kcal", "calories") ?: old.kcal).coerceIn(0.0, 10000.0),
+                            protein = (j.dnum("protein") ?: old.protein).coerceIn(0.0, 1000.0),
+                            carbs = (j.dnum("carbs") ?: old.carbs).coerceIn(0.0, 2000.0),
+                            fat = (j.dnum("fat") ?: old.fat).coerceIn(0.0, 1000.0),
+                            fiber = (j.dnum("fiber") ?: old.fiber).coerceIn(0.0, 300.0),
                             grams = (j.num("grams") ?: old.grams).coerceIn(0, 10000)
                         )
                         dao.restorePlan(listOf(p))
@@ -804,9 +837,9 @@ internal suspend fun Coach.applyActions(
                         val p = PlanEntry(
                             date = date.toString(), meal = meal, name = name,
                             servingsX100 = (servings * 100).roundToInt(),
-                            kcal = (j.num("kcal", "calories") ?: 0).coerceIn(0, 10000),
-                            protein = (j.num("protein") ?: 0).coerceIn(0, 1000), carbs = (j.num("carbs") ?: 0).coerceIn(0, 2000),
-                            fat = (j.num("fat") ?: 0).coerceIn(0, 1000), fiber = (j.num("fiber") ?: 0).coerceIn(0, 300),
+                            kcal = (j.dnum("kcal", "calories") ?: 0.0).coerceIn(0.0, 10000.0),
+                            protein = (j.dnum("protein") ?: 0.0).coerceIn(0.0, 1000.0), carbs = (j.dnum("carbs") ?: 0.0).coerceIn(0.0, 2000.0),
+                            fat = (j.dnum("fat") ?: 0.0).coerceIn(0.0, 1000.0), fiber = (j.dnum("fiber") ?: 0.0).coerceIn(0.0, 300.0),
                             grams = (j.num("grams") ?: 0).coerceIn(0, 10000)
                         )
                         val id = dao.addPlan(p)
@@ -936,15 +969,6 @@ internal suspend fun Coach.applyActions(
         }
         reply = reply.replace(m.value, "")
     }
-    fun parseTs(v: JsonElement?): Long? {
-        val p = v as? JsonPrimitive ?: return null
-        p.longOrNull?.takeIf { it > 0 }?.let { return it }
-        val s = p.contentOrNull?.trim().orEmpty()
-        if (s.isEmpty()) return null
-        runCatching { java.time.LocalDateTime.parse(s).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli() }.getOrNull()?.let { return it }
-        runCatching { LocalDate.parse(s).atTime(12, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli() }.getOrNull()?.let { return it }
-        return null
-    }
     for (m in fastTag.findAll(actionRaw)) {
         obj(m.groupValues[1])?.let { j ->
             when (j["action"].str()?.lowercase()) {
@@ -998,27 +1022,38 @@ internal suspend fun Coach.applyActions(
                     val id = j["id"].lng()
                     val old = runCatching { dao.allFasts() }.getOrDefault(emptyList()).firstOrNull { it.id == id && id != 0L }
                     if (old != null) {
-                        val startTs = parseTs(j["start"]) ?: old.startTs
-                        val endTs = when {
-                            j["end"] != null -> parseTs(j["end"])
-                            else -> old.endTs
-                        }
-                        val goalMin = (j.i("goalMin") ?: old.goalMin).coerceIn(600, 1440)
-                        val n = old.copy(startTs = startTs, endTs = endTs, goalMin = goalMin)
-                        dao.restoreFasts(listOf(n))
-                        runCatching {
-                            val active = dao.activeFastNow()
-                            if (active != null) { com.example.healthcoach.notify.FastReminder.cancel(ctx); com.example.healthcoach.notify.FastReminder.schedule(ctx, active) }
-                        }
-                        logAction {
-                            ActionLog.add(tokens, "fast_edited", "fast", buildJsonObject {
-                                put("old", buildJsonObject {
-                                    put("id", old.id); put("startTs", old.startTs); put("goalMin", old.goalMin)
-                                    if (old.endTs != null) put("endTs", old.endTs) else put("endTsSet", false)
+                        val startEl = j["start"]
+                        val startGiven = startEl != null && startEl !is JsonNull
+                        val startTs = if (startGiven) parseTs(startEl) else old.startTs
+                        val endEl = j["end"]
+                        val endGiven = endEl != null && endEl !is JsonNull
+                        val endTs = if (endGiven) parseTs(endEl) else old.endTs
+                        // Only a missing/null end keeps the old state. A present but unreadable end or an end
+                        // before the start must never reopen a finished fast or create a negative duration.
+                        val invalid = (startGiven && startTs == null) || (endGiven && endTs == null) ||
+                            (startTs != null && startTs > System.currentTimeMillis() + 60_000L) ||
+                            (startTs != null && endTs != null && endTs <= startTs) ||
+                            (endTs != null && endTs > System.currentTimeMillis() + 60_000L)
+                        if (invalid || startTs == null) {
+                            notes += ctx.getString(R.string.coach2_fast_invalid)
+                        } else {
+                            val goalMin = (j.i("goalMin") ?: old.goalMin).coerceIn(600, 1440)
+                            val n = old.copy(startTs = startTs, endTs = endTs, goalMin = goalMin)
+                            dao.restoreFasts(listOf(n))
+                            runCatching {
+                                val active = dao.activeFastNow()
+                                if (active != null) { com.example.healthcoach.notify.FastReminder.cancel(ctx); com.example.healthcoach.notify.FastReminder.schedule(ctx, active) }
+                            }
+                            logAction {
+                                ActionLog.add(tokens, "fast_edited", "fast", buildJsonObject {
+                                    put("old", buildJsonObject {
+                                        put("id", old.id); put("startTs", old.startTs); put("goalMin", old.goalMin)
+                                        if (old.endTs != null) put("endTs", old.endTs) else put("endTsSet", false)
+                                    })
                                 })
-                            })
+                            }
+                            notes += ctx.getString(R.string.data_coach_fast_updated)
                         }
-                        notes += ctx.getString(R.string.data_coach_fast_updated)
                     } else notes += ctx.getString(R.string.data_coach_item_not_found)
                 }
             }
@@ -1263,56 +1298,75 @@ internal suspend fun Coach.applyActions(
             val name = (j["name"].str() ?: j["desc"].str() ?: "").trim().take(70)
             if (name.isNotBlank()) {
                 val planned = (j["planned"] as? JsonPrimitive)?.booleanOrNull ?: false
-                val date = j.date(planned)
-                val meal = mealOverride ?: normalizeMeal(j["meal"].str()) ?: suggestedMeal()
-                val ingredients = (j["ingredients"]?.jsonArray)?.mapNotNull { runCatching { it.jsonObject }.getOrNull() }.orEmpty()
-                fun portion(ing: JsonObject, grams: Int, keys: List<String>, per100: List<String>): Int {
-                    ing.num(*keys.toTypedArray())?.coerceIn(0, 1_000_000)?.let { return it }
-                    val p100 = per100.firstNotNullOfOrNull { ing[it]?.dbl() }
-                    return if (p100 != null && grams > 0) (p100 * grams / 100.0).roundToInt().coerceIn(0, 1_000_000) else 0
-                }
-                if (ingredients.isEmpty()) {
-                    val grams = (j.num("grams", "weight") ?: 0).coerceIn(0, 5000)
-                    val kcal = portion(j, grams, listOf("kcal", "calories"), listOf("kcal100"))
-                    if (kcal > 0) {
-                        val fid = Repo.addFood(ctx, Food(
-                            date = date.toString(), text = name, kcal = kcal,
-                            protein = portion(j, grams, listOf("protein"), listOf("protein100")),
-                            carbs = portion(j, grams, listOf("carbs"), listOf("carbs100")),
-                            fat = portion(j, grams, listOf("fat"), listOf("fat100")),
-                            fiber = portion(j, grams, listOf("fiber"), listOf("fiber100")),
-                            sugar = portion(j, grams, listOf("sugar"), listOf("sugar100")),
-                            sodium = portion(j, grams, listOf("sodium"), listOf("sodium100")),
-                            meal = meal, grams = grams, planned = planned
-                        ))
-                        logAction { ActionLog.add(tokens, "food_added", name, ActionUndo.idsJson(listOf(fid))) }
-                        notes += ctx.getString(R.string.data_coach_dish_logged, name, 1)
-                    }
+                if (j.plannedTooFar()) {
+                    notes += ctx.getString(R.string.coach2_future_too_far)
                 } else {
-                    val totalGrams = ingredients.sumOf { (it.num("grams", "weight") ?: 0).coerceIn(0, 5000) }
-                    val dishId = dao.addDish(Dish(date = date.toString(), meal = meal, name = name, grams = totalGrams, createdTs = System.currentTimeMillis()))
-                    val ids = mutableListOf<Long>()
-                    ingredients.forEach { ing ->
-                        val desc = (ing["desc"].str() ?: ing["name"].str() ?: ing["text"].str() ?: "").trim()
-                        if (desc.isBlank()) return@forEach
-                        val grams = (ing.num("grams", "weight") ?: 0).coerceIn(0, 5000)
-                        val kcal = portion(ing, grams, listOf("kcal", "calories"), listOf("kcal100"))
-                        ids += Repo.addFood(ctx, Food(
-                            date = date.toString(), text = desc.take(80), kcal = kcal,
-                            protein = portion(ing, grams, listOf("protein"), listOf("protein100")),
-                            carbs = portion(ing, grams, listOf("carbs"), listOf("carbs100")),
-                            fat = portion(ing, grams, listOf("fat"), listOf("fat100")),
-                            fiber = portion(ing, grams, listOf("fiber"), listOf("fiber100")),
-                            sugar = portion(ing, grams, listOf("sugar"), listOf("sugar100")),
-                            sodium = portion(ing, grams, listOf("sodium"), listOf("sodium100")),
-                            meal = meal, grams = grams, planned = planned, dishId = dishId
-                        ))
+                    val date = j.date(planned)
+                    val meal = mealOverride ?: normalizeMeal(j["meal"].str()) ?: suggestedMeal()
+                    val dishKey = "dish_${dishRun}_${dishSeq++}_${date}_$meal"
+                    val ingredients = (j["ingredients"]?.jsonArray ?: j["items"]?.jsonArray)
+                        ?.mapNotNull { runCatching { it.jsonObject }.getOrNull() }.orEmpty()
+                    fun portion(ing: JsonObject, grams: Int, keys: List<String>, per100: List<String>): Double {
+                        ing.dnum(*keys.toTypedArray())?.coerceIn(0.0, 1_000_000.0)?.let { return it }
+                        val p100 = per100.firstNotNullOfOrNull { ing[it]?.dbl() }
+                        return if (p100 != null && grams > 0) (p100 * grams / 100.0).round1().coerceIn(0.0, 1_000_000.0) else 0.0
                     }
-                    if (ids.isEmpty()) dao.deleteDish(dishId)
-                    else {
-                        logAction { ActionLog.add(tokens, "food_added", name, ActionUndo.idsJson(ids)) }
-                        notes += ctx.getString(R.string.data_coach_dish_logged, name, ids.size)
+                    // Converts a known-value entry into a confirmation item (same pipeline as <dish>/<item>).
+                    // Nothing is written to the diary before the user confirms it in the card.
+                    fun matchFrom(src: JsonObject, displayName: String, grams: Int, inDish: Boolean): FoodMatch? {
+                        val kcal = portion(src, grams, listOf("kcal", "calories", "energy_kcal"), listOf("kcal100"))
+                        val protein = portion(src, grams, listOf("protein", "proteins"), listOf("protein100"))
+                        val carbs = portion(src, grams, listOf("carbs", "carbohydrates", "carbohydrate"), listOf("carbs100"))
+                        val fat = portion(src, grams, listOf("fat", "fats"), listOf("fat100"))
+                        val fiber = portion(src, grams, listOf("fiber", "fibre"), listOf("fiber100"))
+                        val sugar = portion(src, grams, listOf("sugar", "sugars"), listOf("sugar100"))
+                        val sodium = portion(src, grams, listOf("sodium", "sodium_mg"), listOf("sodium100"))
+                        if (!inDish && kcal <= 0.0) return null
+                        fun per100(v: Double): Double = if (grams > 0) (v * 100.0 / grams).round1() else v.round1()
+                        val chosenName = displayName.ifBlank { name }
+                        val chosen = LookupCandidate(
+                            name = chosenName.take(80), source = LOOKUP_SOURCE_ESTIMATE,
+                            sourceLabel = ctx.getString(R.string.lookup_source_estimate),
+                            kcal100 = per100(kcal), protein100 = per100(protein), carbs100 = per100(carbs),
+                            fat100 = per100(fat), fiber100 = per100(fiber), sugar100 = per100(sugar), sodium100 = per100(sodium)
+                        )
+                        val q = LookupQuery(
+                            desc = chosenName.take(80), grams = grams,
+                            estKcal = kcal, estProtein = protein, estCarbs = carbs, estFat = fat
+                        )
+                        return FoodMatch(
+                            query = q, date = date.toString(), meal = meal, planned = planned,
+                            chosen = chosen, alternatives = emptyList(), grams = grams,
+                            kcal = kcal, protein = protein, carbs = carbs, fat = fat,
+                            fiber = fiber, sugar = sugar, sodium = sodium,
+                            dishName = if (inDish) name else "", dishKey = if (inDish) dishKey else ""
+                        )
                     }
+                    val items = mutableListOf<FoodMatch>()
+                    if (ingredients.isEmpty()) {
+                        val grams = (j.num("grams", "weight") ?: 0).coerceIn(0, 5000)
+                        matchFrom(j, name, grams, inDish = false)?.let { items += it }
+                    } else {
+                        ingredients.forEach { ing ->
+                            val desc = (ing["desc"].str() ?: ing["name"].str() ?: ing["text"].str() ?: "").trim()
+                            if (desc.isBlank()) return@forEach
+                            val grams = (ing.num("grams", "weight") ?: 0).coerceIn(0, 5000)
+                            matchFrom(ing, desc, grams, inDish = true)?.let { items += it }
+                        }
+                    }
+                    if (items.isNotEmpty()) {
+                        if (onItems != null) {
+                            onItems(items)
+                            val dishes = items.map { it.dishKey }.filter { it.isNotBlank() }.distinct().size
+                            val ingredientText = ctx.resources.getQuantityString(R.plurals.dish_ingredients_count, items.size, items.size)
+                            notes += if (dishes > 0) ctx.resources.getQuantityString(R.plurals.data_coach_dishes_ready, dishes, dishes, ingredientText)
+                            else ctx.resources.getQuantityString(R.plurals.data_coach_items_ready, items.size, items.size)
+                        } else {
+                            PendingFoodStore.append(tokens, items)
+                            runCatching { PendingFoodNotify.notify(ctx, PendingFoodStore.load(tokens).size) }
+                            notes += ctx.getString(R.string.data_coach_items_waiting)
+                        }
+                    } else notes += ctx.getString(R.string.data_coach_item_not_found)
                 }
             }
         }
@@ -1340,11 +1394,11 @@ internal suspend fun Coach.applyActions(
                 val r = SavedRecipe(
                     name = name,
                     servings = (j["servings"]?.dbl()?.roundToInt() ?: old?.servings ?: 1).coerceIn(1, 50),
-                    kcal = (j.num("kcal", "calories") ?: old?.kcal ?: 0).coerceIn(0, 20000),
-                    protein = (j.num("protein") ?: old?.protein ?: 0).coerceIn(0, 1000),
-                    carbs = (j.num("carbs") ?: old?.carbs ?: 0).coerceIn(0, 2000),
-                    fat = (j.num("fat") ?: old?.fat ?: 0).coerceIn(0, 1000),
-                    fiber = (j.num("fiber") ?: old?.fiber ?: 0).coerceIn(0, 300),
+                    kcal = (j.dnum("kcal", "calories") ?: old?.kcal ?: 0.0).coerceIn(0.0, 20000.0),
+                    protein = (j.dnum("protein") ?: old?.protein ?: 0.0).coerceIn(0.0, 1000.0),
+                    carbs = (j.dnum("carbs") ?: old?.carbs ?: 0.0).coerceIn(0.0, 2000.0),
+                    fat = (j.dnum("fat") ?: old?.fat ?: 0.0).coerceIn(0.0, 1000.0),
+                    fiber = (j.dnum("fiber") ?: old?.fiber ?: 0.0).coerceIn(0.0, 300.0),
                     text = (j["text"].str() ?: old?.text ?: "").take(4000),
                     createdTs = old?.createdTs ?: System.currentTimeMillis()
                 )
@@ -1380,13 +1434,13 @@ internal suspend fun Coach.applyActions(
                     id = old?.id ?: id,
                     phrase = mergedPhrase,
                     name = (j["name"].str()?.trim()?.takeIf { it.isNotBlank() } ?: old?.name ?: "").take(80),
-                    kcal = (j.num("kcal", "calories") ?: old?.kcal ?: 0).coerceIn(0, 10000),
-                    protein = (j.num("protein") ?: old?.protein ?: 0).coerceIn(0, 1000),
-                    carbs = (j.num("carbs") ?: old?.carbs ?: 0).coerceIn(0, 2000),
-                    fat = (j.num("fat") ?: old?.fat ?: 0).coerceIn(0, 1000),
-                    fiber = (j.num("fiber") ?: old?.fiber ?: 0).coerceIn(0, 1000),
-                    sugar = (j.num("sugar") ?: old?.sugar ?: 0).coerceIn(0, 1000),
-                    sodium = (j.num("sodium") ?: old?.sodium ?: 0).coerceIn(0, 30000),
+                    kcal = (j.dnum("kcal", "calories") ?: old?.kcal ?: 0.0).coerceIn(0.0, 10000.0),
+                    protein = (j.dnum("protein") ?: old?.protein ?: 0.0).coerceIn(0.0, 1000.0),
+                    carbs = (j.dnum("carbs") ?: old?.carbs ?: 0.0).coerceIn(0.0, 2000.0),
+                    fat = (j.dnum("fat") ?: old?.fat ?: 0.0).coerceIn(0.0, 1000.0),
+                    fiber = (j.dnum("fiber") ?: old?.fiber ?: 0.0).coerceIn(0.0, 1000.0),
+                    sugar = (j.dnum("sugar") ?: old?.sugar ?: 0.0).coerceIn(0.0, 1000.0),
+                    sodium = (j.dnum("sodium") ?: old?.sodium ?: 0.0).coerceIn(0.0, 30000.0),
                     grams = (j.num("grams", "weight") ?: old?.grams ?: 0).coerceIn(0, 5000),
                     meal = normalizeMeal(j["meal"].str()) ?: old?.meal ?: "snack"
                 )

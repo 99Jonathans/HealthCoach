@@ -82,21 +82,21 @@ class RegressionPolishTest {
     fun multiServingPlanScalesToOnePortionAndShoppingMergesUnits() {
         val entry = PlanEntry(
             id = 7L, date = "2026-12-24", meal = "dinner", name = "Chicken bowl", servingsX100 = 200,
-            kcal = 1040, protein = 84, carbs = 110, fat = 28, fiber = 12, grams = 900, ingredients = "500 g Rice"
+            kcal = 1040.0, protein = 84.0, carbs = 110.0, fat = 28.0, fiber = 12.0, grams = 900, ingredients = "500 g Rice"
         )
         val one = onePortion(entry)
         assertEquals(100, one.servingsX100)
-        assertEquals(520, one.kcal)
-        assertEquals(42, one.protein)
-        assertEquals(55, one.carbs)
-        assertEquals(14, one.fat)
-        assertEquals(6, one.fiber)
+        assertEquals(520.0, one.kcal, 0.001)
+        assertEquals(42.0, one.protein, 0.001)
+        assertEquals(55.0, one.carbs, 0.001)
+        assertEquals(14.0, one.fat, 0.001)
+        assertEquals(6.0, one.fiber, 0.001)
         assertEquals(450, one.grams)
 
         val leftovers = leftoverEntries(entry, 3, "Leftovers")
         assertEquals(2, leftovers.size)
         leftovers.forEach {
-            assertEquals(520, it.kcal)
+            assertEquals(520.0, it.kcal, 0.001)
             assertEquals(100, it.servingsX100)
             assertEquals(450, it.grams)
         }
@@ -133,30 +133,32 @@ class RegressionPolishTest {
 
     @Test
     fun negativeActionNutrientsAreClampedToZero() = runBlocking {
-        val id = dao.addFood(Food(date = today.toString(), text = "Oats", kcal = 200, protein = 10, carbs = 30, fat = 5, meal = "breakfast"))
+        val id = dao.addFood(Food(date = today.toString(), text = "Oats", kcal = 200.0, protein = 10.0, carbs = 30.0, fat = 5.0, meal = "breakfast"))
         coach.applyActions(
             """<edit_food>{"id":$id,"kcal":-500,"protein":-10,"carbs":-20,"fat":-5,"fiber":-3,"sugar":-4,"sodium":-100}</edit_food>""",
             "x", null
         )
         val edited = dao.foodById(id)!!
-        assertEquals(0, edited.kcal)
-        assertEquals(0, edited.protein)
-        assertEquals(0, edited.carbs)
-        assertEquals(0, edited.fat)
-        assertEquals(0, edited.fiber)
-        assertEquals(0, edited.sugar)
-        assertEquals(0, edited.sodium)
+        assertEquals(0.0, edited.kcal, 0.001)
+        assertEquals(0.0, edited.protein, 0.001)
+        assertEquals(0.0, edited.carbs, 0.001)
+        assertEquals(0.0, edited.fat, 0.001)
+        assertEquals(0.0, edited.fiber, 0.001)
+        assertEquals(0.0, edited.sugar, 0.001)
+        assertEquals(0.0, edited.sodium, 0.001)
 
+        // <log_dish> queues the resolved items for confirmation (same pipeline as <dish>).
+        var negativeItems: List<FoodMatch>? = null
         coach.applyActions(
             """<log_dish>{"name":"Neg Bowl","meal":"lunch","ingredients":[{"desc":"Reis","grams":100,"kcal":-200,"protein":-5,"carbs":-10,"fat":-2,"sodium":-50}]}</log_dish>""",
-            "x", null
+            "x", null, onItems = { negativeItems = it }
         )
-        val logged = dao.allFood().single { it.text == "Reis" }
-        assertEquals(0, logged.kcal)
-        assertEquals(0, logged.protein)
-        assertEquals(0, logged.carbs)
-        assertEquals(0, logged.fat)
-        assertEquals(0, logged.sodium)
+        val logged = negativeItems!!.single { it.displayName == "Reis" }
+        assertEquals(0.0, logged.kcal, 0.001)
+        assertEquals(0.0, logged.protein, 0.001)
+        assertEquals(0.0, logged.carbs, 0.001)
+        assertEquals(0.0, logged.fat, 0.001)
+        assertEquals(0.0, logged.sodium, 0.001)
     }
 
     @Test
@@ -168,7 +170,7 @@ class RegressionPolishTest {
             )
             FoodMatch(
                 query = q, date = date, meal = meal, planned = planned, chosen = c, alternatives = emptyList(),
-                grams = q.grams, kcal = 200, protein = 5, carbs = 35, fat = 4
+                grams = q.grams, kcal = 200.0, protein = 5.0, carbs = 35.0, fat = 4.0
             )
         }
         var first: List<FoodMatch>? = null
@@ -184,10 +186,15 @@ class RegressionPolishTest {
 
     @Test
     fun undoRestoresDishIngredientsAndHeader() = runBlocking {
+        // <log_dish> queues the items; confirming them writes the dish and its ingredients (with undo).
+        var bowlItems: List<FoodMatch>? = null
         coach.applyActions(
             """<log_dish>{"name":"Bowl","meal":"lunch","ingredients":[{"desc":"Reis","grams":150,"kcal":195,"protein":4,"carbs":42,"fat":0.5},{"desc":"Hähnchen","grams":120,"kcal":198,"protein":37,"carbs":0,"fat":5}]}</log_dish>""",
-            "x", null
+            "x", null, onItems = { bowlItems = it }
         )
+        assertTrue(dao.allDishes().isEmpty())
+        val bowlIds = Repo.addMatchesWithIds(ctx, bowlItems!!)
+        ActionLog.add(tokens, "food_added", "Bowl", ActionUndo.idsJson(bowlIds))
         val dishId = dao.allDishes().single().id
         val foods = dao.allFood()
         assertEquals(2, foods.size)
@@ -221,21 +228,21 @@ class RegressionPolishTest {
 
     @Test
     fun shortcutUpdateByIdKeepsPhraseAndUsesIdBeforePhrase() = runBlocking {
-        FoodShortcuts.upsert(tokens, FoodShortcut(phrase = "one", name = "First", kcal = 200, protein = 10, carbs = 20, fat = 5, grams = 300, meal = "snack"))
+        FoodShortcuts.upsert(tokens, FoodShortcut(phrase = "one", name = "First", kcal = 200.0, protein = 10.0, carbs = 20.0, fat = 5.0, grams = 300, meal = "snack"))
         val id = FoodShortcuts.load(tokens).single().id
-        FoodShortcuts.upsert(tokens, FoodShortcut(phrase = "two", name = "Second", kcal = 150, protein = 5, carbs = 15, fat = 4, grams = 200, meal = "snack"))
+        FoodShortcuts.upsert(tokens, FoodShortcut(phrase = "two", name = "Second", kcal = 150.0, protein = 5.0, carbs = 15.0, fat = 4.0, grams = 200, meal = "snack"))
         coach.applyActions("""<shortcut>{"id":$id,"kcal":300}</shortcut>""", "x", null)
         val updated = FoodShortcuts.load(tokens).first { it.id == id }
         assertEquals("one", updated.phrase)
         assertEquals("First", updated.name)
-        assertEquals(300, updated.kcal)
+        assertEquals(300.0, updated.kcal, 0.001)
         assertEquals(2, FoodShortcuts.load(tokens).size)
     }
 
     @Test
     fun readDataReturnsLatestRowsAndKeepsEveryAllSectionUnderBudget() = runBlocking {
         val ids = (1..205).map { i ->
-            dao.addFood(Food(date = today.toString(), text = "Food $i", kcal = 100, protein = 5, carbs = 10, fat = 2, meal = "lunch"))
+            dao.addFood(Food(date = today.toString(), text = "Food $i", kcal = 100.0, protein = 5.0, carbs = 10.0, fat = 2.0, meal = "lunch"))
         }
         val limited = coach.readData(Json.parseToJsonElement("""{"what":"food","limit":5}""").jsonObject, today)
         assertTrue(limited.contains("Food 205"))
@@ -246,10 +253,10 @@ class RegressionPolishTest {
 
         // Long food rows must not cut off later sections in an "all" query.
         dao.restoreFood((1..60).map { i ->
-            Food(date = today.toString(), text = "Sehr langer Eintrag $i mit vielen Wörtern für das Budget", kcal = 300, protein = 20, carbs = 30, fat = 10, meal = "lunch", grams = 150)
+            Food(date = today.toString(), text = "Sehr langer Eintrag $i mit vielen Wörtern für das Budget", kcal = 300.0, protein = 20.0, carbs = 30.0, fat = 10.0, meal = "lunch", grams = 150)
         })
         dao.addShopping(ShoppingItem(name = "Haferflocken", amount = "1 kg", createdTs = 1L))
-        dao.addPlan(PlanEntry(date = today.toString(), meal = "dinner", name = "Suppe", kcal = 300, protein = 10, carbs = 30, fat = 8))
+        dao.addPlan(PlanEntry(date = today.toString(), meal = "dinner", name = "Suppe", kcal = 300.0, protein = 10.0, carbs = 30.0, fat = 8.0))
         val all = coach.readData(Json.parseToJsonElement("""{"what":"all","limit":500}""").jsonObject, today)
         assertTrue(all.length <= READ_RESULT_BUDGET_CHARS)
         listOf("FOOD", "SHOPPING", "MEAL_PLAN", "BODY", "COUNTS", "SETTINGS").forEach {
@@ -268,7 +275,7 @@ class RegressionPolishTest {
     @Test
     fun chatPromptCapsBaseFoodRowsAndKeepsContextBudget() = runBlocking {
         dao.restoreFood((1..300).map { i ->
-            Food(date = today.toString(), text = "Nummer $i Testessen", kcal = 300, protein = 20, carbs = 30, fat = 10, meal = "lunch", grams = 150)
+            Food(date = today.toString(), text = "Nummer $i Testessen", kcal = 300.0, protein = 20.0, carbs = 30.0, fat = 10.0, meal = "lunch", grams = 150)
         })
         val prompt = coach.buildSystemPrompt("general", null, actions = true, dataDays = 30, bodyDays = 365)
         assertTrue(prompt.contains("showing latest 150 of 300 individual food rows"))

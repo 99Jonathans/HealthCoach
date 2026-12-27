@@ -11,15 +11,26 @@ import kotlin.math.roundToInt
 
 /** Totals of a dish (sum of its ingredient entries). */
 data class DishTotals(
-    val kcal: Int = 0, val protein: Int = 0, val carbs: Int = 0, val fat: Int = 0,
-    val fiber: Int = 0, val sugar: Int = 0, val sodium: Int = 0, val grams: Int = 0, val count: Int = 0
+    val kcal: Double = 0.0, val protein: Double = 0.0, val carbs: Double = 0.0, val fat: Double = 0.0,
+    val fiber: Double = 0.0, val sugar: Double = 0.0, val sodium: Double = 0.0, val grams: Int = 0, val count: Int = 0
 )
 
 fun dishTotals(items: List<Food>): DishTotals = DishTotals(
-    kcal = items.sumOf { it.kcal }, protein = items.sumOf { it.protein }, carbs = items.sumOf { it.carbs },
-    fat = items.sumOf { it.fat }, fiber = items.sumOf { it.fiber }, sugar = items.sumOf { it.sugar },
-    sodium = items.sumOf { it.sodium }, grams = items.sumOf { it.grams }, count = items.size
+    kcal = items.sumOf { it.kcal }.round1(), protein = items.sumOf { it.protein }.round1(), carbs = items.sumOf { it.carbs }.round1(),
+    fat = items.sumOf { it.fat }.round1(), fiber = items.sumOf { it.fiber }.round1(), sugar = items.sumOf { it.sugar }.round1(),
+    sodium = items.sumOf { it.sodium }.round1(), grams = items.sumOf { it.grams }, count = items.size
 )
+
+/** How far a dish is planned: 0 = eaten, 1 = all planned, 2 = some ingredients planned, some eaten. */
+fun dishPlannedState(items: List<Food>): Int {
+    if (items.isEmpty()) return 0
+    val plannedCount = items.count { it.planned }
+    return when (plannedCount) {
+        0 -> 0
+        items.size -> 1
+        else -> 2
+    }
+}
 
 /** A meal is shown as single entries and grouped dishes (dish header + its ingredients). */
 sealed interface MealGroup {
@@ -48,12 +59,12 @@ fun groupMealEntries(entries: List<Food>, dishes: List<Dish>): List<MealGroup> {
 }
 
 /** Per-100 g values of an entry (null when the eaten grams are unknown). */
-data class Per100(val kcal: Int, val protein: Int, val carbs: Int, val fat: Int)
+data class Per100(val kcal: Double, val protein: Double, val carbs: Double, val fat: Double)
 
 fun per100(f: Food): Per100? {
     if (f.grams <= 0) return null
     val k = 100.0 / f.grams
-    fun r(v: Int) = (v * k).roundToInt().coerceAtLeast(0)
+    fun r(v: Double) = (v * k).round1().coerceAtLeast(0.0)
     return Per100(r(f.kcal), r(f.protein), r(f.carbs), r(f.fat))
 }
 
@@ -62,7 +73,7 @@ fun scaledTo(src: Food, newGrams: Int): Food {
     val g = newGrams.coerceIn(0, 5000)
     if (src.grams <= 0 || g <= 0 || g == src.grams) return src.copy(grams = g)
     val r = g.toDouble() / src.grams
-    fun s(v: Int) = (v * r).roundToInt().coerceAtLeast(0)
+    fun s(v: Double) = (v * r).round1().coerceAtLeast(0.0)
     return src.copy(
         kcal = s(src.kcal), protein = s(src.protein), carbs = s(src.carbs), fat = s(src.fat),
         fiber = s(src.fiber), sugar = s(src.sugar), sodium = s(src.sodium), grams = g
@@ -72,7 +83,7 @@ fun scaledTo(src: Food, newGrams: Int): Food {
 /** Rescales a food entry by [factor] (e.g. 0.5 for half a portion); grams stay unknown when they were 0. */
 fun scaleFood(f: Food, factor: Double): Food {
     if (factor <= 0.0 || factor == 1.0) return f
-    fun s(v: Int) = (v * factor).roundToInt().coerceAtLeast(0)
+    fun s(v: Double) = (v * factor).round1().coerceAtLeast(0.0)
     return f.copy(
         kcal = s(f.kcal), protein = s(f.protein), carbs = s(f.carbs), fat = s(f.fat),
         fiber = s(f.fiber), sugar = s(f.sugar), sodium = s(f.sodium),

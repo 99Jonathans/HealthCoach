@@ -15,6 +15,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.time.LocalDate
@@ -156,6 +157,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val dietProfile = MutableStateFlow(DietProfileStore.load(tokens))
     /** Optional app lock (device PIN/pattern/password/fingerprint); off by default, never part of backups. */
     val appLock = MutableStateFlow(tokens.long("app_lock") == 1L)
+    /** Lock delay after leaving the app in seconds: 0 = immediately, 60 or 300 (only this phone, never in backups). */
+    val appLockDelay = MutableStateFlow(tokens.long("app_lock_delay").toInt().takeIf { it in setOf(0, 60, 300) } ?: 0)
+    /** Increments on "Lock now" in Settings; the root UI locks when it changes. */
+    val lockRequests = MutableStateFlow(0)
+    /** Focus items proposed from the last 7 days (empty when this week's focus is already set). */
+    val focusSuggestion = MutableStateFlow<List<FocusItem>>(emptyList())
 
     // ---- coach ----
     /** "copilot" = may propose and execute actions; "chat" = answers only, never writes data. */
@@ -195,6 +202,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val briefingError = MutableStateFlow<String?>(null)
     val syncStep = MutableStateFlow("")
     internal var sendJob: Job? = null
+    /** Serializes thread creation: openContext (persona switch) and sending can otherwise create two threads at once. */
+    internal val ensureThreadLock = Mutex()
     internal var replyGen = 0
 
     // ---- nutrition helpers ----
@@ -239,6 +248,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     init {
         syncWeeklyFocus()
+        refreshFocusSuggestion()
         refreshConnections(); syncIfStale(); openContext("general")
         loadPendingFromStore()
         refreshDataIssues()
@@ -269,6 +279,31 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun saveAppLock(on: Boolean) {
         tokens.put("app_lock", if (on) 1L else 0L)
         appLock.value = on
+    }
+    fun saveAppLockDelay(seconds: Int) {
+        val v = seconds.takeIf { it in setOf(0, 60, 300) } ?: 0
+        tokens.put("app_lock_delay", v.toLong())
+        appLockDelay.value = v
+    }
+    /** Locks the app immediately on the next frame ("Lock now" in Settings). */
+    fun lockNow() { lockRequests.value++ }
+
+    /** Suggests up to two weekly focus items from the last seven days unless this week's focus is set. */
+    fun refreshFocusSuggestion(today: LocalDate = LocalDate.now()) = viewModelScope.launch {
+        val week = weekStart(today).toString()
+        val cur = weeklyFocus.value
+        if (cur != null && cur.weekStart == week && cur.items.isNotEmpty()) {
+            focusSuggestion.value = emptyList()
+            return@launch
+        }
+        val from = today.minusDays(6).toString()
+        val items = runCatching {
+            proposeWeeklyFocus(
+                today, dao.dailySince(from), dao.allWorkoutsList(), dao.foodSince(from), dao.waterSince(from),
+                readTargets(), waterGoal.value, sleepGoal.value.toLong(), workoutGoal.value, stepGoal.value
+            )
+        }.getOrDefault(emptyList())
+        focusSuggestion.value = if (cur != null && cur.weekStart == week) emptyList() else items.take(2)
     }
     fun rememberMeal(meal: String) {
         val m = normalizeMeal(meal) ?: return
@@ -347,6 +382,23 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         tokens.put("workout_goal", v.toLong()); workoutGoal.value = v
     }
 
+    /** Adds water to [date] and shows one snackbar with an immediate Undo. */
+    fun addWaterUndoable(ml: Int, date: String = LocalDate.now().toString()) = viewModelScope.launch {
+        Repo.addWater(ctx, ml, date)
+        undoBars.tryEmit(UndoBar(ctx.getString(R.string.data_water_added, ml), ctx.getString(R.string.common_undo)) {
+            viewModelScope.launch { Repo.undoWater(ctx, date) }
+        })
+    }
+
+    /** Saves a locally built doctor/dietitian summary as a report in the reports list. */
+    fun saveClinicianReport(text: String, days: Int) = viewModelScope.launch {
+        if (text.isBlank()) return@launch
+        val today = LocalDate.now()
+        val from = today.minusDays((days.coerceIn(1, 365) - 1).toLong()).toString()
+        dao.addReport(Report(weekStart = from, createdTs = System.currentTimeMillis(), text = text, kind = "clinician"))
+        messages.tryEmit(ctx.getString(R.string.t2_doctor_report_saved))
+    }
+
     /** Called from MainActivity.onResume and its minute ticker (new day while the app stayed alive). */
     fun onResumed() {
         refreshToday()
@@ -379,6 +431,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             // The nutrition chat starts fresh every day; a chat left open follows the new day.
             if (coachContext.value == "nutrition") openContext("nutrition")
             refreshDataIssues()
+            refreshFocusSuggestion(now)
         }
         if (selectedDate.value.isAfter(now)) selectedDate.value = now
     }
@@ -402,7 +455,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (syncing.value) return@launch
         syncing.value = true
         try {
-            status.value = SyncManager.syncAll(ctx) { syncStep.value = it }
+            val syncResult = try {
+                SyncManager.syncAll(ctx) { syncStep.value = it }
+            } catch (e: Exception) {
+                val reason = e.message?.take(160) ?: "sync failed"
+                tokens.put("err_hc", reason)
+                ctx.getString(R.string.data_sync_finished_errors, reason)
+            }
+            status.value = syncResult
             lastSyncMs.value = tokens.long("last_sync_ms")
             val detail = status.value.substringAfter("\u2014").trim()
             messages.tryEmit(

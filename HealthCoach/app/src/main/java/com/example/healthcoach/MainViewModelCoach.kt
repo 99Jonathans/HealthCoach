@@ -15,6 +15,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
 
@@ -29,7 +31,10 @@ internal fun MainViewModel.dailyNutritionTitle(day: LocalDate): String =
  * Active thread of a persona. The nutrition chat starts fresh every day: a new thread is created for
  * today (once) and remembered in [NUTRITION_DAY_KEY]; older chats stay in the thread list.
  */
-internal suspend fun MainViewModel.ensureThread(ctxId: String, now: LocalDate = LocalDate.now()): Long {
+internal suspend fun MainViewModel.ensureThread(ctxId: String, now: LocalDate = LocalDate.now()): Long =
+    ensureThreadLock.withLock { ensureThreadLocked(ctxId, now) }
+
+private suspend fun MainViewModel.ensureThreadLocked(ctxId: String, now: LocalDate): Long {
     if (ctxId == "nutrition") {
         val today = now.toString()
         val saved = tokens.str(NUTRITION_DAY_KEY).orEmpty()
@@ -157,7 +162,7 @@ private fun MainViewModel.launchReply(
             if (!prepare(threadId)) return@launch
             prepared = true
             if (clearPending) { clearPending(); clearPendingActions() }
-            val logBefore = ActionLog.list(tokens).lastOrNull { it.undoable }
+            val logBefore = ActionLog.list(tokens)
             coach.reply(
                 threadId, ctxId, meal, styleOf(ctxId),
                 { partial ->
@@ -171,10 +176,17 @@ private fun MainViewModel.launchReply(
                 onSensitive = { actions -> if (gen == replyGen) setPendingActions(actions) }
             )
             if (gen == replyGen) {
+                // Attach the new audit records to the stored assistant message, so every answer shows its
+                // own action receipt with an Undo button (besides the immediate snackbar undo).
+                runCatching {
+                    val newest = dao.recentChat(threadId, 1).firstOrNull()?.takeIf { it.role == "assistant" }
+                    if (newest != null) ActionLog.tagNewRecords(tokens, logBefore, newest.id)
+                }
                 refreshAiState()
                 // Immediate undo right where the change happened: one tap on the snackbar reverses it.
-                val logAfter = ActionLog.list(tokens).lastOrNull { it.undoable }
-                if (logAfter != null && logAfter != logBefore) {
+                val logAfterList = ActionLog.list(tokens)
+                val logAfter = logAfterList.lastOrNull { it.undoable }
+                if (logAfter != null && logAfterList != logBefore) {
                     promptUndo(ctx.getString(R.string.data_ai_undo_ready)) { undoLastAiAction() }
                 }
             }
@@ -210,8 +222,6 @@ internal fun MainViewModel.promptUndo(message: String, action: () -> Unit) {
     undoBars.tryEmit(UndoBar(message, ctx.getString(R.string.common_undo), action))
 }
 
-private const val MAX_CHAT_ATTACHMENTS = 10
-
 /** Sends a chat message with one optional photo ([image]) or file ([file]); kept for existing callers. */
 fun MainViewModel.send(text: String, meal: String? = null, image: Uri? = null, file: Uri? = null, dateOverride: String? = null) =
     sendAttachments(text, meal, listOfNotNull(image), listOfNotNull(file), dateOverride)
@@ -243,7 +253,9 @@ fun MainViewModel.sendAttachments(
             }
             photoPaths += saved
         }
-        for (uri in files.take(MAX_CHAT_ATTACHMENTS)) {
+        // Photos and files share the total limit of [MAX_CHAT_ATTACHMENTS] per message.
+        for (uri in files) {
+            if (photoPaths.size + docPaths.size >= MAX_CHAT_ATTACHMENTS) break
             val name = withContext(Dispatchers.IO) { FileUtil.displayName(ctx, uri) }
             val mime = ctx.contentResolver.getType(uri)
             val ext = name.substringAfterLast('.', "").lowercase()
@@ -299,10 +311,13 @@ fun MainViewModel.retry(meal: String? = null, dateOverride: String? = null) {
     }
 }
 
-/** Edit a user message: later messages (the old answer) are removed and a new answer is generated. */
-fun MainViewModel.editMessage(m: Chat, newText: String) {
+/**
+ * Edit a user message: later messages (the old answer) are removed and a new answer is generated for the
+ * same day and meal the user was viewing ([meal], [dateOverride]) so logging stays on that day.
+ */
+fun MainViewModel.editMessage(m: Chat, newText: String, meal: String? = null, dateOverride: String? = null) {
     if (m.role != "user" || newText.isBlank()) return
-    launchReply(m.context, null, resolveThread = { m.threadId }) {
+    launchReply(m.context, meal, dateOverride = dateOverride, resolveThread = { m.threadId }) {
         dao.setChatText(m.id, newText.trim())
         dao.deleteChatsAfter(m.threadId, m.id)
         ChatImageCleanup.cleanup(ctx)
@@ -311,15 +326,38 @@ fun MainViewModel.editMessage(m: Chat, newText: String) {
     }
 }
 
-/** Regenerate an assistant message: it and everything after it is removed, then the question is answered again. */
-fun MainViewModel.regenerate(m: Chat) {
+/**
+ * Regenerate the newest assistant message (same day and meal as the current view). Older answers cannot be
+ * regenerated because that would silently delete newer messages; anything newer than the last message is
+ * refused in the thread resolver.
+ */
+fun MainViewModel.regenerate(m: Chat, meal: String? = null, dateOverride: String? = null) {
     if (m.role != "assistant") return
-    launchReply(m.context, null, resolveThread = { m.threadId }) {
+    launchReply(m.context, meal, dateOverride = dateOverride, resolveThread = {
+        val newest = runCatching { dao.recentChat(m.threadId, 1).firstOrNull() }.getOrNull()
+        if (newest?.id == m.id && newest.role == "assistant") m.threadId else 0L
+    }) {
         dao.deleteChatsFrom(m.threadId, m.id)
         ChatImageCleanup.cleanup(ctx)
         tokens.put("thread_mem_${m.threadId}", "")
         true
     }
+}
+
+/** Undoes all actions of one assistant message (its receipt), as long as nothing newer changed data. */
+fun MainViewModel.undoAiMessage(messageId: Long) = viewModelScope.launch {
+    val msg = ActionUndo.undoMessage(ctx, tokens, messageId)
+    refreshAiState()
+    messages.tryEmit(msg ?: ctx.getString(R.string.data_undo_nothing))
+}
+
+/** Structured memory of older messages in this thread (bullet lines), shown in the chat menu. */
+fun MainViewModel.threadMemory(threadId: Long): String = tokens.str("thread_mem_$threadId").orEmpty().trim()
+
+/** Forgets the saved thread memory; the next long reply rebuilds it from the remaining history. */
+fun MainViewModel.forgetThreadMemory(threadId: Long) {
+    tokens.put("thread_mem_$threadId", "")
+    messages.tryEmit(ctx.getString(R.string.coach2_memory_forgotten))
 }
 
 fun MainViewModel.deleteMessage(m: Chat) = viewModelScope.launch {

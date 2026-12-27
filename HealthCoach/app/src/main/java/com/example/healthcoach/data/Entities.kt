@@ -49,19 +49,24 @@ data class WorkoutSet(
     /** 0-based order of the set inside the exercise */
     val setIndex: Int,
     val weightKg: Double = 0.0,
-    val reps: Int = 0
+    val reps: Int = 0,
+    /** optional perceived exertion of this set (6..10, 0.5 steps), null = not set */
+    val rpe: Double? = null,
+    /** warm-up sets are stored and shown but do not count for volume, PRs or muscle balance */
+    val warmup: Boolean = false
 )
 
 @Entity(tableName = "food", indices = [Index("date"), Index("dishId")])
 data class Food(
     @PrimaryKey(autoGenerate = true) val id: Long = 0, val date: String, val text: String,
-    val kcal: Int, val protein: Int, val carbs: Int, val fat: Int,
+    /** tracked with one decimal place (0.1 kcal / 0.1 g / 0.1 mg) */
+    val kcal: Double, val protein: Double, val carbs: Double, val fat: Double,
     /** breakfast | lunch | dinner | snack */
     val meal: String = "snack",
-    val fiber: Int = 0,
+    val fiber: Double = 0.0,
     /** optional secondary nutrients: sugar in g, sodium in mg */
-    val sugar: Int = 0,
-    val sodium: Int = 0,
+    val sugar: Double = 0.0,
+    val sodium: Double = 0.0,
     /** id of the NutritionRecord written to Health Connect (export), null if not exported */
     val hcId: String? = null,
     /** eaten amount in grams (0 = unknown); shown in the diary and used for suggestions */
@@ -124,7 +129,7 @@ data class Routine(
 @Entity(tableName = "custom_food")
 data class CustomFood(
     @PrimaryKey(autoGenerate = true) val id: Long = 0, val name: String,
-    val kcal: Int, val protein: Int, val carbs: Int, val fat: Int, val fiber: Int = 0, val favorite: Boolean = true
+    val kcal: Double, val protein: Double, val carbs: Double, val fat: Double, val fiber: Double = 0.0, val favorite: Boolean = true
 )
 
 /** Quick-log meal template ("usual breakfast"); [items] = lines "name|kcal|protein|carbs|fat|fiber". */
@@ -150,7 +155,7 @@ data class PlanEntry(
     val date: String, val meal: String, val name: String,
     /** servings x 100 (100 = 1 portion, 50 = ½ portion) */
     val servingsX100: Int = 100,
-    val kcal: Int, val protein: Int, val carbs: Int, val fat: Int, val fiber: Int = 0,
+    val kcal: Double, val protein: Double, val carbs: Double, val fat: Double, val fiber: Double = 0.0,
     val grams: Int = 0,
     /** saved recipe this entry came from, "" for other foods */
     val recipe: String = "",

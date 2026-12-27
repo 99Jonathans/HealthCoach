@@ -15,7 +15,7 @@ class WeeklyReviewTest {
     private fun d(daysAgo: Int): LocalDate = today.minusDays(daysAgo.toLong())
 
     private fun foodEntry(date: LocalDate, kcal: Int, protein: Int, planned: Boolean = false) = Food(
-        date = date.toString(), text = "Meal", kcal = kcal, protein = protein, carbs = 0, fat = 0, planned = planned
+        date = date.toString(), text = "Meal", kcal = kcal.toDouble(), protein = protein.toDouble(), carbs = 0.0, fat = 0.0, planned = planned
     )
 
     private fun workoutEntry(date: LocalDate, minutes: Int = 45) = Workout(

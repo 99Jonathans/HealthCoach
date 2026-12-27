@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="coach2_memory_menu">Memory</string>
+    <string name="coach2_memory_title">Memory of this chat</string>
+    <string name="coach2_memory_empty">No memory saved yet.</string>
+    <string name="coach2_memory_hint">Older messages are summarized here and sent to the coach as context.</string>
+    <string name="coach2_memory_forget">Forget</string>
+    <string name="coach2_memory_forgotten">Memory cleared.</string>
+    <string name="coach2_receipt_title">Changes in this reply</string>
+    <string name="coach2_receipt_undo_all">Undo all</string>
+    <string name="coach2_attach_count">%1$d of %2$d attachments</string>
+    <string name="coach2_attach_budget">Document text up to %1$s characters in total</string>
+    <string name="coach2_attach_limit">You can add up to %1$d attachments per message.</string>
+    <string name="coach2_future_too_far">Not saved: planned food can be at most 30 days ahead.</string>
+    <string name="coach2_fast_invalid">Fast not changed: the end must be after the start.</string>
+</resources>

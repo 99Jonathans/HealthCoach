@@ -38,7 +38,7 @@ class SafetySnapshotTest {
 
     @Test
     fun snapshotIsEncryptedSeparateFromAutoBackupsAndRestorable() = runBlocking {
-        dao.addFood(Food(date = "2026-12-20", text = "Oats", kcal = 300, protein = 10, carbs = 54, fat = 6, meal = "breakfast"))
+        dao.addFood(Food(date = "2026-12-20", text = "Oats", kcal = 300.0, protein = 10.0, carbs = 54.0, fat = 6.0, meal = "breakfast"))
         val file = AutoBackup.snapshotBeforeRestore(ctx)
         val dir = AutoBackup.folder(ctx).canonicalFile
         assertEquals(dir, file.parentFile!!.canonicalFile)
@@ -67,7 +67,7 @@ class SafetySnapshotTest {
 
     @Test
     fun snapshotKeepsOnlyTheNewestThree() = runBlocking {
-        dao.addFood(Food(date = "2026-12-20", text = "Oats", kcal = 300, protein = 10, carbs = 54, fat = 6, meal = "snack"))
+        dao.addFood(Food(date = "2026-12-20", text = "Oats", kcal = 300.0, protein = 10.0, carbs = 54.0, fat = 6.0, meal = "snack"))
         val made = (1..5).map { AutoBackup.snapshotBeforeRestore(ctx) }
         val listed = AutoBackup.listSafety(ctx)
         assertEquals(AutoBackup.SAFETY_KEEP, listed.size)
@@ -82,7 +82,7 @@ class SafetySnapshotTest {
     @Test
     fun snapshotUsesUserBackupPasswordWhenSet() = runBlocking {
         Tokens(ctx).put("backup_pw", "pw-123")
-        dao.addFood(Food(date = "2026-12-20", text = "Quark", kcal = 140, protein = 24, carbs = 8, fat = 1, meal = "snack"))
+        dao.addFood(Food(date = "2026-12-20", text = "Quark", kcal = 140.0, protein = 24.0, carbs = 8.0, fat = 1.0, meal = "snack"))
         val file = AutoBackup.snapshotBeforeRestore(ctx)
         val text = file.readText()
         assertTrue(BackupCrypto.isEncrypted(text))
@@ -107,7 +107,7 @@ class SafetySnapshotTest {
         }
         val threadId = dao.addThread(ChatThread(title = "Chat", createdTs = 1L, context = "general"))
         dao.addChat(Chat(role = "user", content = "Lunch", ts = 2L, context = "general", threadId = threadId, imagePath = photo.absolutePath))
-        dao.addFood(Food(date = "2026-12-20", text = "Oats", kcal = 300, protein = 10, carbs = 54, fat = 6, meal = "breakfast"))
+        dao.addFood(Food(date = "2026-12-20", text = "Oats", kcal = 300.0, protein = 10.0, carbs = 54.0, fat = 6.0, meal = "breakfast"))
         val file = AutoBackup.snapshotBeforeRestore(ctx)
 
         // Simulate replace-restore wiping the database and chat photo files.
@@ -125,9 +125,9 @@ class SafetySnapshotTest {
 
     @Test
     fun selectedSafetyCopyIsNotDeletedDuringSnapshotRotation() = runBlocking {
-        dao.addFood(Food(date = "2026-12-20", text = "First", kcal = 300, protein = 10, carbs = 54, fat = 6, meal = "breakfast"))
+        dao.addFood(Food(date = "2026-12-20", text = "First", kcal = 300.0, protein = 10.0, carbs = 54.0, fat = 6.0, meal = "breakfast"))
         val oldest = AutoBackup.snapshotBeforeRestore(ctx)
-        dao.addFood(Food(date = "2026-12-21", text = "Second", kcal = 200, protein = 10, carbs = 20, fat = 5, meal = "snack"))
+        dao.addFood(Food(date = "2026-12-21", text = "Second", kcal = 200.0, protein = 10.0, carbs = 20.0, fat = 5.0, meal = "snack"))
         repeat(2) { AutoBackup.snapshotBeforeRestore(ctx) }
         assertEquals(AutoBackup.SAFETY_KEEP, AutoBackup.listSafety(ctx).size)
 

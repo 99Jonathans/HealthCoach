@@ -73,17 +73,17 @@ class CoachAccessTest {
         tokens.put("profile", "Vegetarisch, 34 Jahre, 180 cm, Bürojob")
         tokens.put("coach_facts", "Mag keine Pilze; trainiert Push/Pull/Legs")
         tokens.put("height_cm", 180L)
-        dao.addCustom(CustomFood(name = "Eiweißbrei", kcal = 320, protein = 28, carbs = 35, fat = 8, fiber = 5))
-        tokens.put("recipes_json", recipesPut(listOf(SavedRecipe("Chili", 4, 420, 35, 40, 12, 9, "Hack, Bohnen, Tomaten", 1L))))
-        FoodShortcuts.upsert(tokens, FoodShortcut(phrase = "mein shake", name = "Protein Shake", kcal = 260, protein = 30, carbs = 20, fat = 6, grams = 400, meal = "snack"))
+        dao.addCustom(CustomFood(name = "Eiweißbrei", kcal = 320.0, protein = 28.0, carbs = 35.0, fat = 8.0, fiber = 5.0))
+        tokens.put("recipes_json", recipesPut(listOf(SavedRecipe("Chili", 4, 420.0, 35.0, 40.0, 12.0, 9.0, "Hack, Bohnen, Tomaten", 1L))))
+        FoodShortcuts.upsert(tokens, FoodShortcut(phrase = "mein shake", name = "Protein Shake", kcal = 260.0, protein = 30.0, carbs = 20.0, fat = 6.0, grams = 400, meal = "snack"))
         dao.addPortion(Portion(foodKey = "haferflocken", label = "Schüssel", grams = 60))
         dao.addCachedProduct(CachedProduct(name = "Skyr Natur", brand = "Migros", source = "web", kcal100 = 63.0, protein100 = 11.0, carbs100 = 4.0, fat100 = 0.2, fiber100 = 0.0, sugar100 = 4.0, sodium100 = 40.0))
-        dao.addTemplate(MealTemplate(name = "Frühstück Standard", meal = "breakfast", items = encodeItems(listOf(Food(date = "", text = "Oats", kcal = 220, protein = 8, carbs = 38, fat = 4, fiber = 6, grams = 60)))))
+        dao.addTemplate(MealTemplate(name = "Frühstück Standard", meal = "breakfast", items = encodeItems(listOf(Food(date = "", text = "Oats", kcal = 220.0, protein = 8.0, carbs = 38.0, fat = 4.0, fiber = 6.0, grams = 60)))))
         dao.addRoutine(Routine(name = "Push Tag", createdTs = 1L, items = "Bench Press: 80x8, 80x8\nTrizeps: 30x12"))
         dao.addMeasurement(Measurement(date = today.minusDays(2).toString(), ts = ts(2), waistCm = 82.5, hipCm = 95.0, armCm = 34.0))
         dao.addWater(WaterEntry(date = today.minusDays(10).toString(), amountMl = 450, ts = ts(10)))
         dao.addFast(Fast(startTs = ts(5), endTs = ts(5) + 16 * 3600_000L, goalMin = 960))
-        dao.addPlan(PlanEntry(date = today.minusDays(20).toString(), meal = "dinner", name = "Alter Plan Linsensuppe", kcal = 420, protein = 24, carbs = 55, fat = 10))
+        dao.addPlan(PlanEntry(date = today.minusDays(20).toString(), meal = "dinner", name = "Alter Plan Linsensuppe", kcal = 420.0, protein = 24.0, carbs = 55.0, fat = 10.0))
         dao.addShopping(ShoppingItem(name = "Linsen", amount = "500 g", done = true, createdTs = 1L))
         dao.addReport(Report(weekStart = today.minusDays(14).toString(), createdTs = 5L, text = "Alter Wochenbericht Inhalt", kind = "weekly"))
         TrainingFlags.add(tokens, TrainingFlag(id = "pain-bench-1", date = today.minusDays(3).toString(), exercise = "Bankdrücken", kind = "pain", note = "Schulter zieht", createdTs = 1L))
@@ -126,7 +126,7 @@ class CoachAccessTest {
     @Test
     fun readDataCoversOldRowsAndEverySection() = runBlocking {
         seedEverything()
-        val oldFoodId = dao.addFood(Food(date = "2020-01-02", text = "Uraltes Müsli", kcal = 350, protein = 12, carbs = 55, fat = 8, meal = "breakfast", fiber = 7, sugar = 10, sodium = 90))
+        val oldFoodId = dao.addFood(Food(date = "2020-01-02", text = "Uraltes Müsli", kcal = 350.0, protein = 12.0, carbs = 55.0, fat = 8.0, meal = "breakfast", fiber = 7.0, sugar = 10.0, sodium = 90.0))
         Repo.addWorkout(ctx, Workout(id = 77L, date = "2020-01-03", startTs = ts(1), name = "Old Push", type = "WeightTraining", durationMin = 50, distanceKm = 0.0, kcal = 250.0, avgHr = 120.0, description = "Bench Press: 80x8", source = "manual"), listOf(WorkoutExercise("Bench Press", listOf(SetEntry(80.0, 8)))))
         val foodRead = coach.readData(Json.parseToJsonElement("""{"what":"food","from":"2020-01-01","to":"2020-01-31"}""").jsonObject, today)
         assertTrue(foodRead.contains("Uraltes Müsli"))
@@ -162,7 +162,7 @@ class CoachAccessTest {
     @Test
     fun replyRunsReadToolLoopAndUpdatesData() = runBlocking {
         seedEverything()
-        dao.addFood(Food(date = "2020-01-02", text = "Uraltes Müsli", kcal = 350, protein = 12, carbs = 55, fat = 8, meal = "breakfast"))
+        dao.addFood(Food(date = "2020-01-02", text = "Uraltes Müsli", kcal = 350.0, protein = 12.0, carbs = 55.0, fat = 8.0, meal = "breakfast"))
         val threadId = dao.addThread(ChatThread(title = "Test", createdTs = 1L, context = "general"))
         dao.addChat(Chat(role = "user", content = "Was habe ich am 2. Januar 2020 gegessen?", ts = 1L, context = "general", threadId = threadId))
         val captures = mutableListOf<JsonObject>()
@@ -205,7 +205,7 @@ class CoachAccessTest {
     @Test
     fun replyReadToolWorksInAnswersOnlyMode() = runBlocking {
         seedEverything()
-        dao.addFood(Food(date = "2020-01-02", text = "Altes Brot", kcal = 200, protein = 6, carbs = 40, fat = 2, meal = "breakfast"))
+        dao.addFood(Food(date = "2020-01-02", text = "Altes Brot", kcal = 200.0, protein = 6.0, carbs = 40.0, fat = 2.0, meal = "breakfast"))
         val threadId = dao.addThread(ChatThread(title = "Chat", createdTs = 1L, context = "general"))
         dao.addChat(Chat(role = "user", content = "Was war am 2.1.2020?", ts = 1L, context = "general", threadId = threadId))
         var calls = 0
@@ -299,9 +299,9 @@ class CoachAccessTest {
         coach.applyActions("""<favorite>{"name":"Shake","kcal":250,"protein":30,"carbs":20,"fat":5}</favorite>""", "x", null)
         val fav = dao.allCustom().single()
         coach.applyActions("""<favorite>{"id":${fav.id},"name":"Shake","kcal":280,"protein":35}</favorite>""", "x", null)
-        assertEquals(280, dao.allCustom().single().kcal); assertEquals(35, dao.allCustom().single().protein); assertEquals(20, dao.allCustom().single().carbs)
+        assertEquals(280.0, dao.allCustom().single().kcal, 0.001); assertEquals(35.0, dao.allCustom().single().protein, 0.001); assertEquals(20.0, dao.allCustom().single().carbs, 0.001)
         assertNotNull(ActionUndo.undoLast(ctx, tokens))
-        assertEquals(250, dao.allCustom().single().kcal)
+        assertEquals(250.0, dao.allCustom().single().kcal, 0.001)
 
         // Template update
         coach.applyActions("""<template>{"name":"T","meal":"breakfast","items":[{"desc":"Oats","kcal":200,"protein":8,"carbs":30,"fat":4}]}</template>""", "x", null)
@@ -380,11 +380,11 @@ class CoachAccessTest {
     @Test
     fun loggingSavedItemsAndCompanionWritesWork() = runBlocking {
         dao.addTemplate(MealTemplate(name = "Frühstück", meal = "breakfast", items = encodeItems(listOf(
-            Food(date = "", text = "Oats", kcal = 220, protein = 8, carbs = 38, fat = 4, fiber = 6, grams = 60),
-            Food(date = "", text = "Skyr", kcal = 120, protein = 20, carbs = 8, fat = 0, grams = 180)
+            Food(date = "", text = "Oats", kcal = 220.0, protein = 8.0, carbs = 38.0, fat = 4.0, fiber = 6.0, grams = 60),
+            Food(date = "", text = "Skyr", kcal = 120.0, protein = 20.0, carbs = 8.0, fat = 0.0, grams = 180)
         ))))
-        FoodShortcuts.upsert(tokens, FoodShortcut(phrase = "mein shake", name = "Protein Shake", kcal = 260, protein = 30, carbs = 20, fat = 6, grams = 400, meal = "snack"))
-        tokens.put("recipes_json", recipesPut(listOf(SavedRecipe("Chili", 4, 420, 35, 40, 12, 9, "Rezepttext", 1L))))
+        FoodShortcuts.upsert(tokens, FoodShortcut(phrase = "mein shake", name = "Protein Shake", kcal = 260.0, protein = 30.0, carbs = 20.0, fat = 6.0, grams = 400, meal = "snack"))
+        tokens.put("recipes_json", recipesPut(listOf(SavedRecipe("Chili", 4, 420.0, 35.0, 40.0, 12.0, 9.0, "Rezepttext", 1L))))
         val tplId = dao.allTemplates().single().id
         val out1 = coach.applyActions(
             """<log_template>{"id":$tplId}</log_template><log_shortcut>{"phrase":"mein shake"}</log_shortcut><log_recipe>{"name":"Chili","servings":2}</log_recipe>""",
@@ -392,15 +392,20 @@ class CoachAccessTest {
         )
         val foods = dao.allFood()
         assertEquals(4, foods.size)
-        assertEquals(220, foods.first { it.text == "Oats" }.kcal)
-        assertEquals(260, foods.first { it.text == "Protein Shake" }.kcal)
-        assertEquals(840, foods.first { it.text == "Chili" }.kcal)
+        assertEquals(220.0, foods.first { it.text == "Oats" }.kcal, 0.001)
+        assertEquals(260.0, foods.first { it.text == "Protein Shake" }.kcal, 0.001)
+        assertEquals(840.0, foods.first { it.text == "Chili" }.kcal, 0.001)
         assertFalse(out1.contains("<log_"))
         assertNotNull(ActionUndo.undoLast(ctx, tokens))
         assertEquals(3, dao.allFood().size)
 
-        // log_dish direct with ingredients and per-portion values
-        coach.applyActions("""<log_dish>{"name":"Hausgemachte Bowl","meal":"lunch","ingredients":[{"desc":"Reis","grams":150,"kcal":195,"protein":4,"carbs":42,"fat":0.5},{"desc":"Hähnchen","grams":120,"kcal":198,"protein":37,"carbs":0,"fat":5}]}</log_dish>""", "x", null)
+        // <log_dish> now goes through the confirmation queue like <dish>: nothing is saved before the user confirms.
+        var bowlItems: List<FoodMatch>? = null
+        coach.applyActions("""<log_dish>{"name":"Hausgemachte Bowl","meal":"lunch","ingredients":[{"desc":"Reis","grams":150,"kcal":195,"protein":4,"carbs":42,"fat":0.5},{"desc":"Hähnchen","grams":120,"kcal":198,"protein":37,"carbs":0,"fat":5}]}</log_dish>""", "x", null, onItems = { bowlItems = it })
+        assertEquals(0, dao.allFood().count { it.dishId > 0 })
+        assertEquals(2, bowlItems!!.size)
+        val bowlIds = Repo.addMatchesWithIds(ctx, bowlItems!!)
+        ActionLog.add(tokens, "food_added", "Hausgemachte Bowl", ActionUndo.idsJson(bowlIds))
         assertEquals(2, dao.allFood().count { it.dishId > 0 })
         assertEquals("Hausgemachte Bowl", dao.allDishes().single().name)
         assertNotNull(ActionUndo.undoLast(ctx, tokens))
@@ -427,9 +432,9 @@ class CoachAccessTest {
         coach.applyActions("""<recipe>{"name":"Neues Rezept","servings":2,"kcal":500,"protein":30,"carbs":50,"fat":18,"fiber":7,"text":"Text"}</recipe>""", "x", null)
         assertTrue(recipesGet(tokens.str("recipes_json")).any { it.name == "Neues Rezept" })
         coach.applyActions("""<recipe>{"name":"Neues Rezept","kcal":520}</recipe>""", "x", null)
-        assertEquals(520, recipesGet(tokens.str("recipes_json")).first { it.name == "Neues Rezept" }.kcal)
+        assertEquals(520.0, recipesGet(tokens.str("recipes_json")).first { it.name == "Neues Rezept" }.kcal, 0.001)
         assertNotNull(ActionUndo.undoLast(ctx, tokens))
-        assertEquals(500, recipesGet(tokens.str("recipes_json")).first { it.name == "Neues Rezept" }.kcal)
+        assertEquals(500.0, recipesGet(tokens.str("recipes_json")).first { it.name == "Neues Rezept" }.kcal, 0.001)
         coach.applyActions("""<recipe>{"delete":true,"name":"Neues Rezept"}</recipe>""", "x", null, confirmSensitive = true)
         assertFalse(recipesGet(tokens.str("recipes_json")).any { it.name == "Neues Rezept" })
         assertNotNull(ActionUndo.undoLast(ctx, tokens))
@@ -439,9 +444,9 @@ class CoachAccessTest {
         coach.applyActions("""<shortcut>{"phrase":"mein quark","name":"Quark","kcal":120,"protein":20,"carbs":8,"fat":1,"grams":200,"meal":"snack"}</shortcut>""", "x", null)
         assertTrue(FoodShortcuts.load(tokens).any { it.phrase == "mein quark" })
         coach.applyActions("""<shortcut>{"phrase":"mein quark","kcal":150}</shortcut>""", "x", null)
-        assertEquals(150, FoodShortcuts.load(tokens).first { it.phrase == "mein quark" }.kcal)
+        assertEquals(150.0, FoodShortcuts.load(tokens).first { it.phrase == "mein quark" }.kcal, 0.001)
         assertNotNull(ActionUndo.undoLast(ctx, tokens))
-        assertEquals(120, FoodShortcuts.load(tokens).first { it.phrase == "mein quark" }.kcal)
+        assertEquals(120.0, FoodShortcuts.load(tokens).first { it.phrase == "mein quark" }.kcal, 0.001)
         coach.applyActions("""<shortcut>{"delete":true,"phrase":"mein quark"}</shortcut>""", "x", null, confirmSensitive = true)
         assertFalse(FoodShortcuts.load(tokens).any { it.phrase == "mein quark" })
         assertNotNull(ActionUndo.undoLast(ctx, tokens))
@@ -484,7 +489,7 @@ class CoachAccessTest {
         dao.addCachedProduct(CachedProduct(name = "Haferdrink", source = "web", kcal100 = 45.0, protein100 = 1.0, carbs100 = 7.0, fat100 = 1.5, fiber100 = 0.8, sugar100 = 4.0, sodium100 = 40.0))
         val q = LookupQuery("Porridge", grams = 250, estPer100 = Per100Estimate(100.0, 4.0, 16.0, 2.5))
         val chosen = FoodLookup.estimateCandidate(q, "Estimate")!!
-        val zero = FoodMatch(query = q, date = today.toString(), meal = "breakfast", planned = false, chosen = chosen, alternatives = emptyList(), grams = 250, kcal = 0, protein = 0, carbs = 0, fat = 0)
+        val zero = FoodMatch(query = q, date = today.toString(), meal = "breakfast", planned = false, chosen = chosen, alternatives = emptyList(), grams = 250, kcal = 0.0, protein = 0.0, carbs = 0.0, fat = 0.0)
         val match = FoodLookup.recalc(zero, 250, chosen)
         var userPrompt = ""
         val out = coach.refineEstimates(listOf(match), "Porridge mit Haferdrink") { payload ->
@@ -498,9 +503,10 @@ class CoachAccessTest {
         assertTrue(userPrompt.contains("Confirmed products per 100 g"))
         assertTrue(userPrompt.contains("sodium"))
         assertFalse(userPrompt.contains("Banane"))
-        assertEquals(5, out[0].fiber)
-        assertEquals(11, out[0].sugar)
-        assertEquals(113, out[0].sodium)
+        // One-decimal tracking: 1.8 g fiber, 4.2 g sugar and 45 mg sodium per 100 g at 250 g.
+        assertEquals(4.5, out[0].fiber, 0.001)
+        assertEquals(10.5, out[0].sugar, 0.001)
+        assertEquals(112.5, out[0].sodium, 0.001)
         val clamped = NutritionEstimate.sanitizePer100(100.0, 1.0, 10.0, 1.0, sugar = 40.0)!!
         assertTrue(clamped.sugar <= clamped.carbs)
     }
@@ -511,7 +517,7 @@ class CoachAccessTest {
             Food(
                 date = today.minusDays((i % 20).toLong()).toString(),
                 text = "Sehr langes Testessen Nummer $i mit vielen Zusatzwoertern fuer den Budgettest",
-                kcal = 300, protein = 20, carbs = 30, fat = 10, meal = "lunch", grams = 150
+                kcal = 300.0, protein = 20.0, carbs = 30.0, fat = 10.0, meal = "lunch", grams = 150
             )
         }
         dao.restoreFood(foods)

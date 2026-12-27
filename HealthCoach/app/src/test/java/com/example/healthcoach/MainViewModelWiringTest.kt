@@ -141,7 +141,7 @@ class MainViewModelWiringTest {
     @Test
     fun pendingAiActionsLoadOnStartAndOnlyApplyAfterConfirm() {
         val foodId = runBlocking {
-            dao.addFood(Food(date = today.toString(), text = "Banana", kcal = 100, protein = 1, carbs = 23, fat = 0, meal = "snack"))
+            dao.addFood(Food(date = today.toString(), text = "Banana", kcal = 100.0, protein = 1.0, carbs = 23.0, fat = 0.0, meal = "snack"))
         }
         val tag = "<delete_food>{\"id\":$foodId}</delete_food>"
         PendingAiActionStore.save(Tokens(ctx), listOf(PendingAiAction(tag, "Delete food: Banana")))
@@ -171,7 +171,7 @@ class MainViewModelWiringTest {
     @Test
     fun localAutoBackupRestoresThroughViewModelWithoutPassword() {
         runBlocking {
-            dao.addFood(Food(date = "2026-12-20", text = "Oats", kcal = 300, protein = 10, carbs = 54, fat = 6, meal = "breakfast"))
+            dao.addFood(Food(date = "2026-12-20", text = "Oats", kcal = 300.0, protein = 10.0, carbs = 54.0, fat = 6.0, meal = "breakfast"))
             AutoBackup.run(ctx)
             withContext(Dispatchers.IO) { AppDb.get(ctx).clearAllTables() }
         }

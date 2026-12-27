@@ -33,6 +33,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.ZoneId
 import java.util.concurrent.TimeUnit
 
 /**
@@ -49,13 +50,15 @@ object ProactiveNotify {
     const val EXTRA_ML = "ml"
     private val ORDER = listOf("readiness", "water", "gap", "sleep", "weekly")
 
-    /** Test seams: notification delivery, permission check and clock. */
+    /** Test seams: notification delivery, permission check, channel check and clock. */
     internal var deliver: (Context, ProactiveSuggestion) -> Unit = { c, s -> show(c, s) }
     internal var permissionCheck: (Context) -> Boolean = { canNotify(it) }
+    internal var deliverCheck: (Context) -> Boolean = { canDeliver(it) }
     internal var now: () -> LocalDateTime = { LocalDateTime.now() }
     internal fun resetHooks() {
         deliver = { c, s -> show(c, s) }
         permissionCheck = { canNotify(it) }
+        deliverCheck = { canDeliver(it) }
         now = { LocalDateTime.now() }
     }
 
@@ -76,6 +79,14 @@ object ProactiveNotify {
     private fun canNotify(ctx: Context): Boolean =
         Build.VERSION.SDK_INT < 33 ||
             ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+
+    /** True when notifications are enabled and the proactive channel is not blocked by the user. */
+    private fun canDeliver(ctx: Context): Boolean {
+        val nm = ctx.getSystemService(NotificationManager::class.java) ?: return false
+        if (!nm.areNotificationsEnabled()) return false
+        val channel = nm.getNotificationChannel(CHANNEL)
+        return channel == null || channel.importance != NotificationManager.IMPORTANCE_NONE
+    }
 
     /** Builds today's local suggestions from Room and the user's settings (pure local heuristics). */
     internal suspend fun buildSuggestions(ctx: Context, at: LocalDateTime): List<ProactiveSuggestion> {
@@ -113,7 +124,12 @@ object ProactiveNotify {
      */
     internal suspend fun run(ctx: Context, at: LocalDateTime = now()): ProactiveSuggestion? {
         if (!permissionCheck(ctx)) return null
+        // Proactive hints share pause, quiet hours and the daily cap with the regular reminders.
+        val zoneNow = at.atZone(ZoneId.systemDefault())
         val tokens = Tokens(ctx)
+        if (!ReminderControls.allowProactive(tokens, zoneNow)) return null
+        // A blocked channel or disabled notifications must never be recorded as "sent".
+        if (!deliverCheck(ctx)) return null
         val day = at.toLocalDate()
         val suggestions = buildSuggestions(ctx, at)
         if (suggestions.isEmpty()) return null
@@ -122,13 +138,16 @@ object ProactiveNotify {
         deliver(ctx, pick)
         sent += pick.id
         saveNotified(tokens, day, sent)
+        ReminderControls.record(tokens, zoneNow)
         return pick
     }
 
     internal fun notificationId(id: String): Int = 90 + ORDER.indexOf(id).coerceAtLeast(0)
 
     private fun show(ctx: Context, s: ProactiveSuggestion) {
+        if (!canNotify(ctx)) return
         val nm = ctx.getSystemService(NotificationManager::class.java) ?: return
+        if (!canDeliver(ctx)) return
         nm.createNotificationChannel(
             NotificationChannel(CHANNEL, ctx.getString(R.string.notify_channel_proactive), NotificationManager.IMPORTANCE_DEFAULT)
         )
@@ -179,6 +198,7 @@ class ProactiveActionReceiver : BroadcastReceiver() {
         CoroutineScope(Dispatchers.IO).launch {
             try {
                 Repo.addWater(c, ml, LocalDate.now().toString())
+                com.example.healthcoach.tile.WaterTileService.requestUpdate(c)
                 c.getSystemService(NotificationManager::class.java)?.cancel(ProactiveNotify.notificationId("water"))
             } catch (e: CancellationException) {
                 throw e

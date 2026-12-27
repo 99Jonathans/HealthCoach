@@ -85,13 +85,13 @@ class MainViewModelExtrasTest {
     }
 
     private fun food(name: String, kcal: Int, date: String = today.toString(), meal: String = "lunch") =
-        Food(date = date, text = name, kcal = kcal, protein = 10, carbs = 20, fat = 5, meal = meal)
+        Food(date = date, text = name, kcal = kcal.toDouble(), protein = 10.0, carbs = 20.0, fat = 5.0, meal = meal)
 
     @Test
     fun savedShortcutLogsExactPortionFromQuickCommand() {
         val vm = MainViewModel(app)
         waitFor { vm.activeThread.value > 0L }
-        vm.saveFoodShortcut("  My   Shake! ", Food(date = today.toString(), text = "Oats + Milk", kcal = 420, protein = 24, carbs = 50, fat = 12, meal = "breakfast", fiber = 7, grams = 350))
+        vm.saveFoodShortcut("  My   Shake! ", Food(date = today.toString(), text = "Oats + Milk", kcal = 420.0, protein = 24.0, carbs = 50.0, fat = 12.0, meal = "breakfast", fiber = 7.0, grams = 350))
         waitFor { vm.foodShortcuts.value.size == 1 }
         assertEquals("my shake", vm.foodShortcuts.value.single().phrase)
 
@@ -99,7 +99,7 @@ class MainViewModelExtrasTest {
         waitFor { runBlocking { dao.allFood().isNotEmpty() } }
         val logged = runBlocking { dao.allFood().single() }
         assertEquals("Oats + Milk", logged.text)
-        assertEquals(420, logged.kcal)
+        assertEquals(420.0, logged.kcal, 0.001)
         assertEquals("breakfast", logged.meal)
         assertEquals(350, logged.grams)
         assertEquals(today.toString(), logged.date)
@@ -172,8 +172,8 @@ class MainViewModelExtrasTest {
         val vm = MainViewModel(app)
         waitFor { vm.activeThread.value > 0L }
         val p = PlanEntry(
-            date = today.toString(), meal = "lunch", name = "Chili", kcal = 500, protein = 30, carbs = 50,
-            fat = 15, fiber = 8, grams = 400, ingredients = "200 g Rice\n1 can Beans"
+            date = today.toString(), meal = "lunch", name = "Chili", kcal = 500.0, protein = 30.0, carbs = 50.0,
+            fat = 15.0, fiber = 8.0, grams = 400, ingredients = "200 g Rice\n1 can Beans"
         )
         val planId = runBlocking { dao.addPlan(p) }
         runBlocking {

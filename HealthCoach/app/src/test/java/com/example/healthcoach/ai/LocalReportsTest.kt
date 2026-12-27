@@ -51,12 +51,12 @@ class LocalReportsTest {
             workout(1, 1, 30), workout(2, 5, 40), workout(3, 7, 25), workout(4, 14, 99)
         ),
         food = listOf(
-            Food(date = date(0), text = "Current A", kcal = 2000, protein = 150, carbs = 200, fat = 60, meal = "lunch"),
-            Food(date = date(1), text = "Current B", kcal = 1800, protein = 120, carbs = 180, fat = 55, meal = "lunch"),
-            Food(date = date(3), text = "Planned", kcal = 999, protein = 0, carbs = 0, fat = 0, meal = "dinner", planned = true),
-            Food(date = date(6), text = "Current boundary", kcal = 0, protein = 0, carbs = 0, fat = 0, meal = "snack"),
-            Food(date = date(7), text = "Previous", kcal = 1600, protein = 100, carbs = 160, fat = 50, meal = "lunch"),
-            Food(date = date(14), text = "Too old", kcal = 999, protein = 999, carbs = 0, fat = 0, meal = "snack")
+            Food(date = date(0), text = "Current A", kcal = 2000.0, protein = 150.0, carbs = 200.0, fat = 60.0, meal = "lunch"),
+            Food(date = date(1), text = "Current B", kcal = 1800.0, protein = 120.0, carbs = 180.0, fat = 55.0, meal = "lunch"),
+            Food(date = date(3), text = "Planned", kcal = 999.0, protein = 0.0, carbs = 0.0, fat = 0.0, meal = "dinner", planned = true),
+            Food(date = date(6), text = "Current boundary", kcal = 0.0, protein = 0.0, carbs = 0.0, fat = 0.0, meal = "snack"),
+            Food(date = date(7), text = "Previous", kcal = 1600.0, protein = 100.0, carbs = 160.0, fat = 50.0, meal = "lunch"),
+            Food(date = date(14), text = "Too old", kcal = 999.0, protein = 999.0, carbs = 0.0, fat = 0.0, meal = "snack")
         ),
         water = listOf(
             WaterEntry(date = date(0), amountMl = 2000, ts = ts(0)),
@@ -171,8 +171,8 @@ class LocalReportsTest {
                 workout(5, 0, 5)     // current period last day
             ),
             food = listOf(
-                Food(date = date(30), text = "Prev boundary", kcal = 100, protein = 10, carbs = 0, fat = 0, meal = "lunch"),
-                Food(date = date(29), text = "Cur boundary", kcal = 200, protein = 20, carbs = 0, fat = 0, meal = "lunch")
+                Food(date = date(30), text = "Prev boundary", kcal = 100.0, protein = 10.0, carbs = 0.0, fat = 0.0, meal = "lunch"),
+                Food(date = date(29), text = "Cur boundary", kcal = 200.0, protein = 20.0, carbs = 0.0, fat = 0.0, meal = "lunch")
             ),
             water = emptyList(),
             body = listOf(Body(ts(89), 90.0, null, null), Body(ts(90), 99.0, null, null)),

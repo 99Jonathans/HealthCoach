@@ -32,7 +32,7 @@ const val LOOKUP_SOURCE_ESTIMATE = "estimate"
 /** Food item the AI wants to log (no final macros — they come from the lookup). */
 data class LookupQuery(
     val desc: String, val brand: String = "", val store: String = "", val grams: Int = 0,
-    val estKcal: Int = 0, val estProtein: Int = 0, val estCarbs: Int = 0, val estFat: Int = 0,
+    val estKcal: Double = 0.0, val estProtein: Double = 0.0, val estCarbs: Double = 0.0, val estFat: Double = 0.0,
     /** checked per-100 g estimate from the AI; preferred over the portion values above when present */
     val estPer100: Per100Estimate? = null
 )
@@ -60,8 +60,8 @@ data class LookupCandidate(
 data class FoodMatch(
     val query: LookupQuery, val date: String, val meal: String, val planned: Boolean,
     val chosen: LookupCandidate, val alternatives: List<LookupCandidate>,
-    val grams: Int, val kcal: Int, val protein: Int, val carbs: Int, val fat: Int,
-    val fiber: Int = 0, val sugar: Int = 0, val sodium: Int = 0,
+    val grams: Int, val kcal: Double, val protein: Double, val carbs: Double, val fat: Double,
+    val fiber: Double = 0.0, val sugar: Double = 0.0, val sodium: Double = 0.0,
     /** name of the dish this ingredient belongs to ("" for a standalone product) */
     val dishName: String = "",
     /** shared key of all ingredients of the same dish inside one AI reply ("" for standalone products) */
@@ -381,7 +381,7 @@ object FoodLookup {
     fun recalc(m: FoodMatch, grams: Int, chosen: LookupCandidate): FoodMatch {
         val g = grams.coerceIn(1, 5000)
         val f = g / 100.0
-        fun s(v: Double) = (v * f).roundToInt().coerceAtLeast(0)
+        fun s(v: Double) = (v * f).round1().coerceAtLeast(0.0)
         return m.copy(
             chosen = chosen, grams = g, kcal = s(chosen.kcal100), protein = s(chosen.protein100),
             carbs = s(chosen.carbs100), fat = s(chosen.fat100), fiber = s(chosen.fiber100),
@@ -610,7 +610,7 @@ object FoodLookup {
         val grams = q.grams.takeIf { it > 0 } ?: chosen.servingG.takeIf { it > 0 } ?: 100
         val base = FoodMatch(
             query = q, date = date, meal = meal, planned = planned, chosen = chosen, alternatives = ranked.drop(1),
-            grams = grams, kcal = 0, protein = 0, carbs = 0, fat = 0
+            grams = grams, kcal = 0.0, protein = 0.0, carbs = 0.0, fat = 0.0
         )
         return recalc(base, grams, chosen)
     }

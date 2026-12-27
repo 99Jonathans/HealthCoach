@@ -33,6 +33,8 @@ object FoodCsvImporter {
 
     private class Columns(
         val headerRow: Int,
+        /** Optional "id" column from our own export: re-importing updates the same rows. */
+        val id: Int?,
         val date: Int,
         val name: Int?,
         val meal: Int?,
@@ -64,6 +66,9 @@ object FoodCsvImporter {
             if (raw.size < 2) continue
             val h = raw.map { norm(it) }
             val taken = mutableSetOf<Int>()
+            // Our own export carries the row id as the last column; match only the exact header name.
+            val id = h.indices.firstOrNull { it !in taken && (h[it] == "id" || h[it] == "entry id" || h[it] == "row id") }
+                ?.also { taken += it }
             fun find(keys: List<String>, reject: (String) -> Boolean = { false }, containsOk: (String) -> Boolean = { true }): Int? {
                 for (k in keys) h.indices.firstOrNull { it !in taken && h[it] == k }?.let { taken += it; return it }
                 for (k in keys) h.indices.firstOrNull {
@@ -114,7 +119,7 @@ object FoodCsvImporter {
             // Food table: needs a date and either nutrition columns or an explicit food-name column.
             if (date == null || (nutrition == 0 && !explicitFood)) continue
             val cols = Columns(
-                headerRow = i, date = date, name = name, meal = meal, kcal = kcal, protein = protein,
+                headerRow = i, id = id, date = date, name = name, meal = meal, kcal = kcal, protein = protein,
                 carbs = carbs, fat = fat, fiber = fiber, sugar = sugar, sodium = sodium, grams = grams,
                 planned = planned, cronometer = h.any { it == "energy kcal" || it == "completed" }, normalized = h,
                 nutritionCount = nutrition
@@ -200,18 +205,22 @@ object FoodCsvImporter {
                 cols.name == null && mealRaw.isNotBlank() -> mealRaw
                 else -> run { skipped++; null } ?: continue
             }.take(120)
-            fun int(c: Int?, scale: Double = 1.0): Int =
-                (CsvImporter.num(cell(r, c)) * scale).roundToInt().coerceAtLeast(0)
+            // Nutrition values keep one decimal place; grams stay whole numbers.
+            fun dec(c: Int?, scale: Double = 1.0): Double =
+                (CsvImporter.num(cell(r, c)) * scale).coerceAtLeast(0.0).round1()
+            fun int(c: Int?, scale: Double = 1.0): Int = dec(c, scale).roundToInt()
             val plannedRaw = cell(r, cols.planned).lowercase()
             val planned = plannedRaw == "true" || plannedRaw == "1" || plannedRaw == "yes" || plannedRaw == "ja"
             val key = "$date|$meal|$name"
             val occ = occurrences.getOrPut(key) { 0 }
             occurrences[key] = occ + 1
+            // An explicit id column from our own export wins so a re-import updates that row instead of adding one.
+            val explicitId = cell(r, cols.id).toLongOrNull()?.takeIf { it > 0L }
             out += Food(
-                id = idFor(date, meal, name, occ), date = date, text = name,
-                kcal = int(cols.kcal), protein = int(cols.protein), carbs = int(cols.carbs), fat = int(cols.fat),
-                meal = meal, fiber = int(cols.fiber), sugar = int(cols.sugar),
-                sodium = int(cols.sodium, if (sodiumToMg) 1000.0 else 1.0),
+                id = explicitId ?: idFor(date, meal, name, occ), date = date, text = name,
+                kcal = dec(cols.kcal), protein = dec(cols.protein), carbs = dec(cols.carbs), fat = dec(cols.fat),
+                meal = meal, fiber = dec(cols.fiber), sugar = dec(cols.sugar),
+                sodium = dec(cols.sodium, if (sodiumToMg) 1000.0 else 1.0),
                 grams = int(cols.grams), planned = planned
             )
         }

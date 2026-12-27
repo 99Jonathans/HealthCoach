@@ -69,6 +69,8 @@ fun BackupCard(vm: MainViewModel) {
     var restorePw by remember { mutableStateOf("") }
     var showPwDialog by remember { mutableStateOf(false) }
     var pwWrong by remember { mutableStateOf(false) }
+    // New password waiting for the "old backups keep the old password" confirmation; "" = remove password.
+    var pendingPw by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(previewState) {
         val p = previewState
         if (p is RestorePreviewState.NeedsPassword) {
@@ -120,6 +122,9 @@ fun BackupCard(vm: MainViewModel) {
             TextButton(onClick = { vm.clearBackupFolder() }) { Text(stringResource(R.string.set_backup_folder_remove)) }
         }
         Text(stringResource(R.string.set_backup_folder_note), color = Muted, fontSize = 11.sp)
+        if (folderLabel != null && !pwSet) {
+            Text(stringResource(R.string.backup2_cloud_no_pw_warning), color = Orange, fontSize = 11.sp)
+        }
 
         HorizontalDivider()
 
@@ -136,11 +141,17 @@ fun BackupCard(vm: MainViewModel) {
                 visualTransformation = PasswordVisualTransformation(),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password)
             )
-            TextButton(onClick = { vm.saveBackupPassword(pwInput); pwInput = "" }, enabled = pwInput.isNotBlank()) {
+            TextButton(
+                onClick = {
+                    if (pwSet) { pendingPw = pwInput; pwInput = "" } else { vm.saveBackupPassword(pwInput); pwInput = "" }
+                },
+                enabled = pwInput.isNotBlank()
+            ) {
                 Text(stringResource(R.string.common_save))
             }
         }
-        if (pwSet) TextButton(onClick = { vm.saveBackupPassword("") }) { Text(stringResource(R.string.set_backup_pw_remove)) }
+        if (pwSet) TextButton(onClick = { pendingPw = "" }) { Text(stringResource(R.string.set_backup_pw_remove)) }
+        if (pwSet) Text(stringResource(R.string.backup2_pw_existing_note), color = Orange, fontSize = 11.sp)
         Text(stringResource(R.string.set_backup_pw_note), color = Muted, fontSize = 11.sp)
 
         HorizontalDivider()
@@ -235,6 +246,8 @@ fun BackupCard(vm: MainViewModel) {
             val pv = p.preview
             val whenText = if (pv.exportedAt > 0L) DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm")
                 .withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(pv.exportedAt)) else "?"
+            // Merge keeps the current settings unless the user opts in explicitly.
+            var mergeSettings by remember(p.uri) { mutableStateOf(false) }
             AlertDialog(
                 onDismissRequest = { vm.clearRestorePreview() },
                 title = { Text(stringResource(R.string.x_restore_preview_title)) },
@@ -256,9 +269,32 @@ fun BackupCard(vm: MainViewModel) {
                         Text(stringResource(R.string.x_restore_preview_shopping, pv.shopping))
                         Text(stringResource(R.string.x_restore_preview_chats, pv.chats))
                         if (pv.photos > 0) Text(stringResource(R.string.x_restore_preview_photos, pv.photos))
+                        Spacer(Modifier.height(4.dp))
+                        if (pv.changedSettings.isNotEmpty()) {
+                            Text(stringResource(R.string.imp2_changed_title), fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                            pv.changedSettings.take(4).forEach { ch ->
+                                Text(
+                                    stringResource(
+                                        R.string.imp2_change_line, settingLabel(ch.key),
+                                        ch.current.ifBlank { "\u2014" }, ch.backup.ifBlank { "\u2014" }
+                                    ),
+                                    fontSize = 11.5.sp
+                                )
+                            }
+                            if (pv.changedSettings.size > 4) {
+                                Text(stringResource(R.string.imp2_changed_more, pv.changedSettings.size - 4), color = Muted, fontSize = 11.5.sp)
+                            }
+                        } else {
+                            Text(stringResource(R.string.imp2_changed_none), color = Muted, fontSize = 11.5.sp)
+                        }
                         Spacer(Modifier.height(6.dp))
                         Text(stringResource(R.string.x_restore_preview_safety_note), color = Muted, fontSize = 12.sp)
                         Text(stringResource(R.string.x_restore_preview_replace_warn), color = Warn, fontSize = 12.sp)
+                        Text(stringResource(R.string.backup2_merge_note), color = Muted, fontSize = 12.sp)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(checked = mergeSettings, onCheckedChange = { mergeSettings = it })
+                            Text(stringResource(R.string.backup2_merge_settings), fontSize = 12.sp)
+                        }
                     }
                 },
                 confirmButton = {
@@ -269,7 +305,7 @@ fun BackupCard(vm: MainViewModel) {
                 dismissButton = {
                     Row {
                         TextButton(onClick = { vm.clearRestorePreview() }) { Text(stringResource(R.string.common_cancel)) }
-                        TextButton(onClick = { vm.restoreBackup(p.uri, replace = false) }) {
+                        TextButton(onClick = { vm.restoreBackup(p.uri, replace = false, includeSettings = mergeSettings) }) {
                             Text(stringResource(R.string.x_restore_preview_merge))
                         }
                     }
@@ -282,13 +318,39 @@ fun BackupCard(vm: MainViewModel) {
             text = { Text(stringResource(R.string.x_restore_loading)) },
             confirmButton = { TextButton(onClick = { vm.clearRestorePreview() }) { Text(stringResource(R.string.x_restore_cancel)) } }
         )
-        is RestorePreviewState.Error -> AlertDialog(
-            onDismissRequest = { vm.clearRestorePreview() },
-            title = { Text(stringResource(R.string.x_restore_preview_title)) },
-            text = { Text(stringResource(R.string.x_restore_failed, p.message)) },
-            confirmButton = { TextButton(onClick = { vm.clearRestorePreview() }) { Text(stringResource(R.string.x_restore_cancel)) } }
-        )
+        is RestorePreviewState.Error -> {
+            // A failed restore leaves the data untouched and the pre-restore safety copy on the phone.
+            val snapName = remember(p.message, p.uri) { runCatching { vm.safetySnapshots().firstOrNull()?.name }.getOrNull() }
+            AlertDialog(
+                onDismissRequest = { vm.clearRestorePreview() },
+                title = { Text(stringResource(R.string.x_restore_preview_title)) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(stringResource(R.string.x_restore_failed, p.message))
+                        if (snapName != null) {
+                            Text(stringResource(R.string.backup2_restore_error_snapshot, snapName), color = Muted, fontSize = 12.sp)
+                        }
+                    }
+                },
+                confirmButton = { TextButton(onClick = { vm.clearRestorePreview() }) { Text(stringResource(R.string.x_restore_cancel)) } }
+            )
+        }
         else -> Unit
+    }
+    pendingPw?.let { newPw ->
+        AlertDialog(
+            onDismissRequest = { pendingPw = null },
+            title = { Text(stringResource(R.string.backup2_pw_change_title)) },
+            text = { Text(stringResource(R.string.backup2_pw_change_warning)) },
+            confirmButton = {
+                TextButton(onClick = { vm.saveBackupPassword(newPw); pendingPw = null }) {
+                    Text(stringResource(R.string.common_ok))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingPw = null }) { Text(stringResource(R.string.common_cancel)) }
+            }
+        )
     }
     if (showPwDialog) {
         AlertDialog(
@@ -327,6 +389,35 @@ fun BackupCard(vm: MainViewModel) {
             }
         )
     }
+}
+
+/** Human readable label for a settings key shown in the restore preview. */
+@Composable
+private fun settingLabel(key: String): String = when {
+    key == "profile" -> stringResource(R.string.imp2_set_profile)
+    key == "t_kcal" -> stringResource(R.string.imp2_set_kcal)
+    key == "t_protein" -> stringResource(R.string.imp2_set_protein)
+    key == "t_carbs" -> stringResource(R.string.imp2_set_carbs)
+    key == "t_fat" -> stringResource(R.string.imp2_set_fat)
+    key == "t_fiber" -> stringResource(R.string.imp2_set_fiber)
+    key == "t_sugar" -> stringResource(R.string.imp2_set_sugar)
+    key == "t_sodium" -> stringResource(R.string.imp2_set_sodium)
+    key == "water_goal" -> stringResource(R.string.imp2_set_water)
+    key == "step_goal" -> stringResource(R.string.imp2_set_steps)
+    key == "sleep_goal" -> stringResource(R.string.imp2_set_sleep)
+    key == "workout_goal" -> stringResource(R.string.imp2_set_workouts)
+    key == "fast_goal" -> stringResource(R.string.imp2_set_fast)
+    key == "weight_goal" -> stringResource(R.string.imp2_set_weight)
+    key == "height_cm" -> stringResource(R.string.imp2_set_height)
+    key == "birth_year" -> stringResource(R.string.imp2_set_birth)
+    key == "activity_level" -> stringResource(R.string.imp2_set_activity)
+    key == "energy_goal" -> stringResource(R.string.imp2_set_energy)
+    key.contains("quiet") -> stringResource(R.string.imp2_set_quiet)
+    key.startsWith("rem_") -> stringResource(R.string.imp2_set_reminders)
+    key.startsWith("auto_backup") -> stringResource(R.string.imp2_set_backup)
+    key.startsWith("style_") || key.startsWith("coach_") -> stringResource(R.string.imp2_set_coach)
+    key.startsWith("diet_") -> stringResource(R.string.imp2_set_diet)
+    else -> key.replace('_', ' ')
 }
 
 /** Destructive action: delete all local data and settings after a confirmation dialog. */

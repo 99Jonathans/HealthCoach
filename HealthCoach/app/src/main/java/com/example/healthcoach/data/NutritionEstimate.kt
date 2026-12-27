@@ -58,10 +58,10 @@ object NutritionEstimate {
 
     /** Converts portion estimates (e.g. from an AI tag) to per-100 g and repairs them. */
     fun fromPortion(
-        grams: Int, kcal: Int, protein: Int, carbs: Int, fat: Int,
-        fiber: Int = 0, sugar: Int = 0, sodium: Int = 0
+        grams: Int, kcal: Double, protein: Double, carbs: Double, fat: Double,
+        fiber: Double = 0.0, sugar: Double = 0.0, sodium: Double = 0.0
     ): Per100Estimate? {
-        if (kcal <= 0 && protein <= 0 && carbs <= 0 && fat <= 0) return null
+        if (kcal <= 0.0 && protein <= 0.0 && carbs <= 0.0 && fat <= 0.0) return null
         val g = (grams.takeIf { it > 0 } ?: 100).toDouble()
         val k = 100.0 / g
         return sanitizePer100(
@@ -90,19 +90,19 @@ object NutritionEstimate {
         return sanitizePer100(primary.kcal, p, c, f, fib, sug, sod)
     }
 
-    /** Kcal for [grams] from per-100 g energy. */
-    fun portionKcal(kcal100: Double, grams: Int): Int = (kcal100 * grams / 100.0).roundToInt().coerceAtLeast(0)
+    /** Kcal for [grams] from per-100 g energy (one decimal, never negative). */
+    fun portionKcal(kcal100: Double, grams: Int): Double = (kcal100 * grams / 100.0).round1().coerceAtLeast(0.0)
 
     /** Repairs per-serving recipe values: the calorie value must match the macros when they are present. */
-    fun fixKcal(kcal: Int, protein: Int, carbs: Int, fat: Int): Int {
-        val k = kcal.coerceAtLeast(0)
-        val p = protein.coerceAtLeast(0)
-        val c = carbs.coerceAtLeast(0)
-        val f = fat.coerceAtLeast(0)
-        if (p + c + f <= 0) return k
-        val calc = atwaterKcal(p.toDouble(), c.toDouble(), f.toDouble())
+    fun fixKcal(kcal: Double, protein: Double, carbs: Double, fat: Double): Double {
+        val k = kcal.coerceAtLeast(0.0)
+        val p = protein.coerceAtLeast(0.0)
+        val c = carbs.coerceAtLeast(0.0)
+        val f = fat.coerceAtLeast(0.0)
+        if (p + c + f <= 0.0) return k
+        val calc = atwaterKcal(p, c, f)
         val mass = p + c + f
-        val tooHigh = k > calc * 2.2 && mass >= 5
-        return if (k <= 0 || k < calc * 0.75 || tooHigh) calc.roundToInt() else k
+        val tooHigh = k > calc * 2.2 && mass >= 5.0
+        return if (k <= 0.0 || k < calc * 0.75 || tooHigh) round1(calc) else k
     }
 }

@@ -31,13 +31,16 @@ import com.example.healthcoach.data.Dish
 import com.example.healthcoach.data.Food
 import com.example.healthcoach.data.FoodShortcuts
 import com.example.healthcoach.data.MEALS
+import com.example.healthcoach.data.dishPlannedState
 import com.example.healthcoach.data.dishTotals
+import com.example.healthcoach.data.fmt1
 import com.example.healthcoach.data.mealLabel
 import com.example.healthcoach.data.normalizeMeal
 import com.example.healthcoach.data.per100
 import com.example.healthcoach.data.portionScales
 import com.example.healthcoach.data.scaledTo
 import java.time.LocalDate
+import kotlin.math.roundToInt
 
 @Composable
 internal fun MacroTile(label: String, value: String, accent: Color, modifier: Modifier = Modifier) {
@@ -98,19 +101,19 @@ fun FoodDetailDialog(
         }
         SectionTitle(stringResource(R.string.food_detail_macros))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            MacroTile(stringResource(R.string.nut_kcal), "${current.kcal}", Pink, Modifier.weight(1f))
-            MacroTile(stringResource(R.string.nut_protein), "${current.protein} g", Blue, Modifier.weight(1f))
-            MacroTile(stringResource(R.string.nut_carbs), "${current.carbs} g", Orange, Modifier.weight(1f))
+            MacroTile(stringResource(R.string.nut_kcal), current.kcal.fmt1(), Pink, Modifier.weight(1f))
+            MacroTile(stringResource(R.string.nut_protein), "${current.protein.fmt1()} g", Blue, Modifier.weight(1f))
+            MacroTile(stringResource(R.string.nut_carbs), "${current.carbs.fmt1()} g", Orange, Modifier.weight(1f))
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            MacroTile(stringResource(R.string.nut_fat), "${current.fat} g", Purple, Modifier.weight(1f))
-            MacroTile(stringResource(R.string.nut_fiber), "${current.fiber} g", Green, Modifier.weight(1f))
-            MacroTile(stringResource(R.string.nut_sugar), "${current.sugar} g", Orange, Modifier.weight(1f))
-            MacroTile(stringResource(R.string.nut_sodium), "${current.sodium} mg", Blue, Modifier.weight(1f))
+            MacroTile(stringResource(R.string.nut_fat), "${current.fat.fmt1()} g", Purple, Modifier.weight(1f))
+            MacroTile(stringResource(R.string.nut_fiber), "${current.fiber.fmt1()} g", Green, Modifier.weight(1f))
+            MacroTile(stringResource(R.string.nut_sugar), "${current.sugar.fmt1()} g", Orange, Modifier.weight(1f))
+            MacroTile(stringResource(R.string.nut_sodium), "${current.sodium.fmt1()} mg", Blue, Modifier.weight(1f))
         }
         val p100 = per100(current)
         Text(
-            if (p100 != null) stringResource(R.string.food_detail_per100, p100.kcal, p100.protein, p100.carbs, p100.fat)
+            if (p100 != null) stringResource(R.string.n2_food_detail_per100, p100.kcal.fmt1(), p100.protein.fmt1(), p100.carbs.fmt1(), p100.fat.fmt1())
             else stringResource(R.string.food_detail_per100_unknown),
             color = Muted, fontSize = 11.5.sp
         )
@@ -177,7 +180,9 @@ fun DishDetailDialog(
 ) {
     val ctx = LocalContext.current
     val t = remember(items) { dishTotals(items) }
-    val planned = items.isNotEmpty() && items.all { it.planned }
+    val plannedState = remember(items) { dishPlannedState(items) }
+    val planned = plannedState == 1
+    val anyPlanned = plannedState != 0
     val today = LocalDate.now()
     var confirmDelete by remember { mutableStateOf(false) }
     var againOpen by remember { mutableStateOf(false) }
@@ -216,30 +221,31 @@ fun DishDetailDialog(
                             color = Muted, fontSize = 12.sp
                         )
                     }
-                    if (planned) Surface(shape = RoundedCornerShape(6.dp), color = Blue.copy(alpha = 0.16f)) {
+                    if (planned || plannedState == 2) Surface(shape = RoundedCornerShape(6.dp), color = Blue.copy(alpha = 0.16f)) {
                         Text(
-                            stringResource(R.string.nut_planned_badge), color = Blue, fontSize = 9.5.sp,
+                            stringResource(if (planned) R.string.nut_planned_badge else R.string.n2_dish_partly_planned),
+                            color = Blue, fontSize = 9.5.sp,
                             fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                         )
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    MacroTile(stringResource(R.string.nut_kcal), "${t.kcal}", Pink, Modifier.weight(1f))
-                    MacroTile(stringResource(R.string.nut_protein), "${t.protein} g", Blue, Modifier.weight(1f))
-                    MacroTile(stringResource(R.string.nut_carbs), "${t.carbs} g", Orange, Modifier.weight(1f))
-                    MacroTile(stringResource(R.string.nut_fat), "${t.fat} g", Purple, Modifier.weight(1f))
+                    MacroTile(stringResource(R.string.nut_kcal), t.kcal.fmt1(), Pink, Modifier.weight(1f))
+                    MacroTile(stringResource(R.string.nut_protein), "${t.protein.fmt1()} g", Blue, Modifier.weight(1f))
+                    MacroTile(stringResource(R.string.nut_carbs), "${t.carbs.fmt1()} g", Orange, Modifier.weight(1f))
+                    MacroTile(stringResource(R.string.nut_fat), "${t.fat.fmt1()} g", Purple, Modifier.weight(1f))
                 }
                 val detailParts = buildList {
                     if (t.grams > 0) add("${t.grams} g")
-                    if (t.fiber > 0) add(ctx.getString(R.string.nut_fiber_suffix, t.fiber).trimStart(' ', '·'))
-                    if (t.sugar > 0) add(ctx.getString(R.string.nut_sugar_suffix, t.sugar).trimStart(' ', '·'))
-                    if (t.sodium > 0) add(ctx.getString(R.string.nut_sodium_suffix, t.sodium).trimStart(' ', '·'))
+                    if (t.fiber > 0) add("${ctx.getString(R.string.nut_fiber)} ${t.fiber.fmt1()} g")
+                    if (t.sugar > 0) add("${ctx.getString(R.string.nut_sugar)} ${t.sugar.fmt1()} g")
+                    if (t.sodium > 0) add("${ctx.getString(R.string.nut_sodium)} ${t.sodium.fmt1()} mg")
                 }
                 if (detailParts.isNotEmpty()) Text(detailParts.joinToString(" · "), color = Muted, fontSize = 11.5.sp)
                 HorizontalDivider(color = Line.copy(alpha = 0.6f))
                 SectionTitle(stringResource(R.string.dish_ingredients_title) + " (${t.count})")
                 items.forEach { f ->
-                    val share = if (t.kcal > 0) f.kcal * 100 / t.kcal else 0
+                    val share = if (t.kcal > 0) f.kcal * 100.0 / t.kcal else 0.0
                     Column(
                         Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { onIngredient(f) }.padding(vertical = 4.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -250,23 +256,23 @@ fun DishDetailDialog(
                                 maxLines = 1, overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                if (f.grams > 0) "${f.grams} g · ${f.kcal} kcal" else "${f.kcal} kcal",
+                                if (f.grams > 0) "${f.grams} g · ${f.kcal.fmt1()} kcal" else "${f.kcal.fmt1()} kcal",
                                 color = TextPrimary, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold
                             )
                         }
                         Text(
-                            stringResource(R.string.nut_macros_short, f.protein, f.carbs, f.fat) + " · " +
-                                stringResource(R.string.dish_ingredient_share, share),
+                            stringResource(R.string.n2_macros_short, f.protein.fmt1(), f.carbs.fmt1(), f.fat.fmt1()) + " · " +
+                                stringResource(R.string.dish_ingredient_share, share.roundToInt()),
                             color = Muted, fontSize = 11.sp
                         )
                         LinearProgressIndicator(
-                            progress = { (share / 100f).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth().height(4.dp),
+                            progress = { (share / 100.0).toFloat().coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth().height(4.dp),
                             color = Gold, trackColor = Gold.copy(alpha = 0.14f), strokeCap = StrokeCap.Round, drawStopIndicator = {}
                         )
                     }
                 }
                 Text(stringResource(R.string.dish_ingredient_edit_hint), color = Muted, fontSize = 10.5.sp)
-                if (planned) FilledTonalButton(
+                if (anyPlanned) FilledTonalButton(
                     onClick = onEaten, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
                 ) { Text(stringResource(R.string.dish_eaten_action), fontSize = 12.sp) }
                 if (againOpen) {

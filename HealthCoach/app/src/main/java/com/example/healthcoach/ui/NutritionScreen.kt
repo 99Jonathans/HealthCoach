@@ -88,6 +88,12 @@ import com.example.healthcoach.deleteFood
 import com.example.healthcoach.deletePortion
 import com.example.healthcoach.deleteRecipe
 import com.example.healthcoach.deleteTemplate
+import com.example.healthcoach.deleteWaterEntry
+import com.example.healthcoach.editRecipe
+import com.example.healthcoach.restoreRecipe
+import com.example.healthcoach.restoreWaterEntry
+import com.example.healthcoach.updateFast
+import com.example.healthcoach.updateWaterEntry
 import com.example.healthcoach.dismissScan
 import com.example.healthcoach.endFast
 import com.example.healthcoach.estimateFoodEntry
@@ -182,6 +188,7 @@ fun NutritionScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: 
     var showLibrary by remember { mutableStateOf(false) }
     var showSearch by remember { mutableStateOf(false) }
     var showRecipe by remember { mutableStateOf(false) }
+    var editRecipe by remember { mutableStateOf<SavedRecipe?>(null) }
     var showRecipeAi by remember { mutableStateOf(false) }
     var aiLogOpen by remember { mutableStateOf(false) }
     var aiLogPrefill by remember { mutableStateOf("") }
@@ -291,9 +298,9 @@ fun NutritionScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: 
     val usual = remember(statsFood, lastMeal, date, diet) { habitFoods(statsFood, lastMeal, date.minusDays(29).toString(), 4, diet = diet) }
     // Planned entries do not count as logged food (day dots, copy-previous-day chip).
     val kcalByDay = remember(statsFood) {
-        statsFood.filter { !it.planned }.groupBy { it.date }.mapValues { e -> e.value.sumOf { it.kcal } }
+        statsFood.filter { !it.planned }.groupBy { it.date }.mapValues { e -> e.value.sumOf { it.kcal }.round1() }
     }
-    val prevDayKcal = kcalByDay[date.minusDays(1).toString()] ?: 0
+    val prevDayKcal = kcalByDay[date.minusDays(1).toString()] ?: 0.0
 
     fun delete(f: Food) {
         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -390,8 +397,10 @@ fun NutritionScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: 
                     onLog = { s ->
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         vm.addFood(
-                            s.name, s.kcal, s.protein, s.carbs, s.fat, lastMeal, date = date,
-                            fiber = s.fiber, sugar = s.sugar, sodium = s.sodium, grams = s.grams
+                            s.name, s.kcal.toDouble().round1(), s.protein.toDouble().round1(),
+                            s.carbs.toDouble().round1(), s.fat.toDouble().round1(), lastMeal, date = date,
+                            fiber = s.fiber.toDouble().round1(), sugar = s.sugar.toDouble().round1(),
+                            sodium = s.sodium.toDouble().round1(), grams = s.grams
                         )
                         savedHint()
                     },
@@ -480,7 +489,7 @@ fun NutritionScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: 
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         usual.forEach { f ->
                             QuickAddTile(
-                                f.text, f.kcal, stringResource(R.string.nut_macros_short, f.protein, f.carbs, f.fat),
+                                f.text, f.kcal, stringResource(R.string.n2_macros_short, f.protein.fmt1(), f.carbs.fmt1(), f.fat.fmt1()),
                                 Blue, favorite = false, grams = f.grams
                             ) {
                                 vm.addFood(f.text, f.kcal, f.protein, f.carbs, f.fat, lastMeal, fiber = f.fiber, sugar = f.sugar, sodium = f.sodium, grams = f.grams)
@@ -501,13 +510,13 @@ fun NutritionScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: 
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         custom.take(4).forEach { c ->
                             QuickAddTile(
-                                c.name, c.kcal, stringResource(R.string.nut_macros_short, c.protein, c.carbs, c.fat),
+                                c.name, c.kcal, stringResource(R.string.n2_macros_short, c.protein.fmt1(), c.carbs.fmt1(), c.fat.fmt1()),
                                 Orange, favorite = true
                             ) { vm.logCustom(c, lastMeal); savedHint() }
                         }
                         recent.take(6).forEach { f ->
                             QuickAddTile(
-                                f.text, f.kcal, stringResource(R.string.nut_macros_short, f.protein, f.carbs, f.fat),
+                                f.text, f.kcal, stringResource(R.string.n2_macros_short, f.protein.fmt1(), f.carbs.fmt1(), f.fat.fmt1()),
                                 Green, favorite = false, grams = f.grams
                             ) {
                                 vm.addFood(f.text, f.kcal, f.protein, f.carbs, f.fat, lastMeal, fiber = f.fiber, sugar = f.sugar, sodium = f.sodium, grams = f.grams)
@@ -520,7 +529,11 @@ fun NutritionScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: 
             item {
                 WaterCard(
                     water, waterGoal, { vm.addWater(it) }, { vm.undoWater() },
-                    onSetGoal = { ml -> vm.saveWaterGoal(ml) }
+                    onSetGoal = { ml -> vm.saveWaterGoal(ml) },
+                    entries = statsWater.filter { it.date == date.toString() }.sortedByDescending { it.ts },
+                    onEditEntry = { w -> vm.updateWaterEntry(w) },
+                    onDeleteEntry = { w -> vm.deleteWaterEntry(w) },
+                    onRestoreEntry = { w -> vm.restoreWaterEntry(w) }
                 )
             }
             item {
@@ -534,7 +547,8 @@ fun NutritionScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: 
                             vm.startFast()
                         },
                         onEnd = { vm.endFast() },
-                        onGoal = { vm.setFastGoal(it) }, onDelete = { vm.deleteFast(it) }
+                        onGoal = { vm.setFastGoal(it) }, onDelete = { vm.deleteFast(it) },
+                        onEdit = { f, start, end -> vm.updateFast(f, start, end) }
                     )
                 } else {
                     AppCard(stringResource(R.string.nut_fast_title), Purple, trailing = {
@@ -634,7 +648,11 @@ fun NutritionScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: 
             onDismiss = { vm.dismissScan() }
         ) { n, g, k, pr, c, f, fib, sug, sod, m ->
             vm.rememberGrams(key, g)
-            vm.addFood(n, k, pr, c, f, m, date = date, fiber = fib, sugar = sug, sodium = sod, grams = g)
+            vm.addFood(
+                n, k, pr, c, f, m,
+                date = date, fiber = fib, sugar = sug,
+                sodium = sod, grams = g
+            )
             lastMeal = m; savedHint()
         }
     }
@@ -656,15 +674,21 @@ fun NutritionScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: 
         onAiDescribe = { q -> showSearch = false; aiLogPrefill = q; aiLogOpen = true },
         onDismiss = { showSearch = false }
     )
-    if (showRecipe) RecipeDialog(onDismiss = { showRecipe = false }) { n, srv, k, p, c, f, fib, text ->
-        vm.saveRecipeFull(n, srv, k, p, c, f, fib, input = text)
+    if (showRecipe || editRecipe != null) {
+        val editing = editRecipe
+        RecipeDialog(initial = editing, onDismiss = { showRecipe = false; editRecipe = null }) { n, srv, k, p, c, f, fib, text ->
+            if (editing != null) vm.editRecipe(editing.name, n, srv, k, p, c, f, fib, text)
+            else vm.saveRecipeFull(n, srv, k, p, c, f, fib, input = text)
+        }
     }
     if (showRecipeAi) RecipeAiDialog(vm, onDismiss = { showRecipeAi = false })
     if (showLibrary) MyFoodsDialog(
         custom, templates, recipes,
         onLogRecipe = { r, p -> vm.logRecipe(r, p, lastMeal); savedHint() },
         onDeleteRecipe = { r -> vm.deleteRecipe(r) },
-        onNewRecipe = { showLibrary = false; showRecipe = true },
+        onEditRecipe = { r -> showLibrary = false; editRecipe = r },
+        onRestoreRecipe = { r -> vm.restoreRecipe(r) },
+        onNewRecipe = { showLibrary = false; editRecipe = null; showRecipe = true },
         onNewRecipeAi = { showLibrary = false; showRecipeAi = true },
         onToggleFavorite = { c -> vm.setCustomFavorite(c, !c.favorite) },
         onLogCustom = { vm.logCustom(it, lastMeal); savedHint() },
@@ -726,9 +750,11 @@ fun NutritionScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: 
                     Text(stringResource(R.string.nut_copy_count, entries.size), color = Muted, fontSize = 13.sp)
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         MEALS.forEach { m ->
-                            FilterChip(selected = false, onClick = {
-                                vm.copyMeal(entries, m); lastMeal = m; copying = null; savedHint()
-                            }, label = { Text(mealLabel(ctx, m)) })
+                            FilterChip(
+                                selected = false, enabled = m != source,
+                                onClick = { vm.copyMeal(entries, m); lastMeal = m; copying = null; savedHint() },
+                                label = { Text(mealLabel(ctx, m)) }
+                            )
                         }
                     }
                 }
@@ -803,7 +829,7 @@ private fun SheetActionTile(item: SheetAction, modifier: Modifier = Modifier, on
 }
 
 @Composable
-private fun QuickAddTile(name: String, kcal: Int, macros: String, accent: Color, favorite: Boolean, grams: Int = 0, onClick: () -> Unit) {
+private fun QuickAddTile(name: String, kcal: Double, macros: String, accent: Color, favorite: Boolean, grams: Int = 0, onClick: () -> Unit) {
     val haptic = LocalHapticFeedback.current
     Surface(
         onClick = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); onClick() },
@@ -818,7 +844,7 @@ private fun QuickAddTile(name: String, kcal: Int, macros: String, accent: Color,
                     Icon(Icons.Filled.Add, null, tint = accent, modifier = Modifier.size(13.dp))
                 }
             }
-            Text(if (grams > 0) stringResource(R.string.nut_quick_kcal_grams, grams, kcal) else "$kcal kcal", color = accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            Text(if (grams > 0) stringResource(R.string.n2_quick_kcal_grams, grams, kcal.fmt1()) else "${kcal.fmt1()} kcal", color = accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
             Text(macros, color = Muted, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
@@ -826,7 +852,7 @@ private fun QuickAddTile(name: String, kcal: Int, macros: String, accent: Color,
 
 /** Cronometer-style week strip: tap a day to jump, dots mark days with logged food. */
 @Composable
-private fun WeekStrip(selected: LocalDate, today: LocalDate, kcalByDay: Map<String, Int>, onSelect: (LocalDate) -> Unit) {
+private fun WeekStrip(selected: LocalDate, today: LocalDate, kcalByDay: Map<String, Double>, onSelect: (LocalDate) -> Unit) {
     val weekStart = selected.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
     val locale = Locale.getDefault()
     val days = remember(weekStart) { (0L..6L).map { weekStart.plusDays(it) } }
@@ -834,7 +860,7 @@ private fun WeekStrip(selected: LocalDate, today: LocalDate, kcalByDay: Map<Stri
         days.forEach { d ->
             val future = d.isAfter(today)
             val sel = d == selected
-            val kcal = kcalByDay[d.toString()] ?: 0
+            val kcal = kcalByDay[d.toString()] ?: 0.0
             val dayLabel = remember(d, locale) { d.dayOfWeek.getDisplayName(TextStyle.SHORT, locale).take(3).trimEnd('.') }
             Column(
                 Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).clickable(enabled = !future) { onSelect(d) }.padding(vertical = 5.dp),
@@ -856,7 +882,7 @@ private fun WeekStrip(selected: LocalDate, today: LocalDate, kcalByDay: Map<Stri
                         fontSize = 13.sp, fontWeight = if (sel || d == today) FontWeight.Bold else FontWeight.Medium
                     )
                 }
-                Box(Modifier.size(4.dp).background(if (kcal > 0) (if (sel) Green else Pink) else Color.Transparent, CircleShape))
+                Box(Modifier.size(4.dp).background(if (kcal > 0.0) (if (sel) Green else Pink) else Color.Transparent, CircleShape))
             }
         }
     }
@@ -882,20 +908,20 @@ private fun DateBar(date: LocalDate, today: LocalDate, onPrev: () -> Unit, onNex
 
 @Composable
 private fun DailySummaryCard(
-    kcal: Int, p: Int, c: Int, f: Int, fiber: Int, sugar: Int, sodium: Int, t: Targets,
-    plannedKcal: Int = 0, trainingBonus: Int = 0,
+    kcal: Double, p: Double, c: Double, f: Double, fiber: Double, sugar: Double, sodium: Double, t: Targets,
+    plannedKcal: Double = 0.0, trainingBonus: Int = 0,
     onSetTargets: () -> Unit, onShowStats: () -> Unit
 ) {
-    fun frac(v: Int, target: Int) = if (target > 0) v.toFloat() / target else 0f
+    fun frac(v: Double, target: Int) = if (target > 0) v.toFloat() / target else 0f
     val over = t.kcal > 0 && kcal > t.kcal
     AppCard(stringResource(R.string.nut_summary_title), Pink) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             Ring(
                 frac(kcal, t.kcal), if (over) Warn else Pink, Modifier.size(132.dp), 12.dp,
-                contentDescription = if (t.kcal > 0) stringResource(R.string.a11y_kcal_of_target, kcal, t.kcal) else null
+                contentDescription = if (t.kcal > 0) stringResource(R.string.a11y_kcal_of_target, kcal.roundToInt(), t.kcal) else null
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("%,d".format(kcal), fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                    Text(kcal.fmt1(), fontSize = 24.sp, fontWeight = FontWeight.Bold)
                     Text(
                         if (t.kcal > 0) stringResource(R.string.nut_of_target, "%,d".format(t.kcal)) else stringResource(R.string.nut_kcal),
                         color = Muted, fontSize = 11.sp
@@ -906,15 +932,15 @@ private fun DailySummaryCard(
                 Text(
                     when {
                         t.kcal == 0 -> stringResource(R.string.nut_set_targets_hint)
-                        over -> stringResource(R.string.nut_kcal_over_line, "%,d".format(abs(t.kcal - kcal)))
-                        else -> stringResource(R.string.nut_kcal_left_line, "%,d".format(t.kcal - kcal))
+                        over -> stringResource(R.string.nut_kcal_over_line, abs(t.kcal - kcal).fmt1())
+                        else -> stringResource(R.string.nut_kcal_left_line, (t.kcal - kcal).fmt1())
                     },
                     color = if (over) Warn else Green, fontSize = 15.sp, fontWeight = FontWeight.SemiBold
                 )
                 if (plannedKcal > 0) Text(
                     stringResource(
                         R.string.nut_planned_free,
-                        "%,d".format(plannedKcal), "%,d".format((t.kcal - kcal - plannedKcal).coerceAtLeast(0))
+                        plannedKcal.fmt1(), (t.kcal - kcal - plannedKcal).coerceAtLeast(0.0).fmt1()
                     ),
                     color = Blue, fontSize = 11.5.sp
                 )
@@ -928,20 +954,20 @@ private fun DailySummaryCard(
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            NutrientCell(stringResource(R.string.nut_fiber), "$fiber / ${t.fiber} g", frac(fiber, t.fiber), Green, Modifier.weight(1f))
+            NutrientCell(stringResource(R.string.nut_fiber), "${fiber.fmt1()} / ${t.fiber} g", frac(fiber, t.fiber), Green, Modifier.weight(1f))
             NutrientCell(
-                stringResource(R.string.nut_sugar), "$sugar / ${t.sugar} g", frac(sugar, t.sugar),
+                stringResource(R.string.nut_sugar), "${sugar.fmt1()} / ${t.sugar} g", frac(sugar, t.sugar),
                 if (t.sugar > 0 && sugar > t.sugar) Warn else Orange, Modifier.weight(1f)
             )
             NutrientCell(
-                stringResource(R.string.nut_sodium), "%,d / %,d mg".format(sodium, t.sodium), frac(sodium, t.sodium),
+                stringResource(R.string.nut_sodium), "${sodium.fmt1()} / ${t.sodium} mg", frac(sodium, t.sodium),
                 if (t.sodium > 0 && sodium > t.sodium) Warn else Blue, Modifier.weight(1f)
             )
         }
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(stringResource(R.string.nut_macro_split), color = Muted, style = MaterialTheme.typography.labelSmall)
             Spacer(Modifier.height(4.dp))
-            MacroSplitBar(p, c, f)
+            MacroSplitBar(p.roundToInt(), c.roundToInt(), f.roundToInt())
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(
@@ -965,11 +991,11 @@ private fun DailySummaryCard(
 }
 
 @Composable
-private fun SummaryMacro(label: String, value: Int, target: Int, color: Color) {
+private fun SummaryMacro(label: String, value: Double, target: Int, color: Color) {
     Column {
         Row {
             Text(label, color = Muted, fontSize = 12.sp, modifier = Modifier.weight(1f))
-            Text(if (target > 0) "$value / $target g" else "$value g", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            Text(if (target > 0) "${value.fmt1()} / $target g" else "${value.fmt1()} g", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
         }
         Spacer(Modifier.height(4.dp))
         LinearProgressIndicator(
@@ -1027,9 +1053,9 @@ private fun MealCard(
                 Text(mealLabel(ctx, meal), fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                 Text(
                     if (entries.isEmpty()) stringResource(R.string.nut_meal_empty)
-                    else "$kcal kcal \u00B7 " + stringResource(
-                        R.string.nut_macros_short, eaten.sumOf { it.protein }, eaten.sumOf { it.carbs }, eaten.sumOf { it.fat }
-                    ) + if (plannedKcal > 0) stringResource(R.string.nut_planned_suffix, "%,d".format(plannedKcal)) else "",
+                    else "${kcal.fmt1()} kcal \u00B7 " + stringResource(
+                        R.string.n2_macros_short, eaten.sumOf { it.protein }.fmt1(), eaten.sumOf { it.carbs }.fmt1(), eaten.sumOf { it.fat }.fmt1()
+                    ) + if (plannedKcal > 0) stringResource(R.string.nut_planned_suffix, plannedKcal.fmt1()) else "",
                     color = Muted, fontSize = 12.sp, maxLines = 1
                 )
             }
@@ -1117,14 +1143,14 @@ private fun DishEntryRow(g: MealGroup.DishGroup, onOpen: () -> Unit, onIngredien
                 val gramsText = if (t.grams > 0) stringResource(R.string.nut_grams, t.grams.toString()) + " \u00B7 " else ""
                 Text(
                     pluralStringResource(R.plurals.dish_ingredients_count, t.count, t.count) + " \u00B7 " + gramsText +
-                        stringResource(R.string.nut_macros_short, t.protein, t.carbs, t.fat),
+                        stringResource(R.string.n2_macros_short, t.protein.fmt1(), t.carbs.fmt1(), t.fat.fmt1()),
                     color = Muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
                 )
             }
             Surface(shape = RoundedCornerShape(10.dp), color = Surf2.copy(alpha = 0.55f)) {
                 Text(
                     buildAnnotatedString {
-                        append("${t.kcal}")
+                        append(t.kcal.fmt1())
                         withStyle(SpanStyle(color = Muted, fontSize = 10.sp, fontWeight = FontWeight.Normal)) { append(" kcal") }
                     },
                     fontWeight = FontWeight.SemiBold, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
@@ -1147,7 +1173,7 @@ private fun DishEntryRow(g: MealGroup.DishGroup, onOpen: () -> Unit, onIngredien
                     ) {
                         Text(f.text, Modifier.weight(1f), fontSize = 12.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(
-                            (if (f.grams > 0) "${f.grams} g \u00B7 " else "") + "${f.kcal} kcal",
+                            (if (f.grams > 0) "${f.grams} g \u00B7 " else "") + "${f.kcal.fmt1()} kcal",
                             color = Muted, fontSize = 11.5.sp
                         )
                     }
@@ -1186,10 +1212,10 @@ private fun FoodEntryRow(f: Food, onTap: () -> Unit, onEdit: () -> Unit, onDelet
             verticalAlignment = Alignment.CenterVertically
         ) {
             val gramsText = if (f.grams > 0) stringResource(R.string.nut_grams, f.grams.toString()) + " \u00B7 " else ""
-            val macroText = stringResource(R.string.nut_macros_short, f.protein, f.carbs, f.fat)
-            val fiberText = if (f.fiber > 0) stringResource(R.string.nut_fiber_suffix, f.fiber) else ""
-            val sugarText = if (f.sugar > 0) stringResource(R.string.nut_sugar_suffix, f.sugar) else ""
-            val sodiumText = if (f.sodium > 0) stringResource(R.string.nut_sodium_suffix, f.sodium) else ""
+            val macroText = stringResource(R.string.n2_macros_short, f.protein.fmt1(), f.carbs.fmt1(), f.fat.fmt1())
+            val fiberText = if (f.fiber > 0) " \u00B7 " + stringResource(R.string.nut_fiber) + " " + f.fiber.fmt1() + " g" else ""
+            val sugarText = if (f.sugar > 0) " \u00B7 " + stringResource(R.string.nut_sugar) + " " + f.sugar.fmt1() + " g" else ""
+            val sodiumText = if (f.sodium > 0) " \u00B7 " + stringResource(R.string.nut_sodium) + " " + f.sodium.fmt1() + " mg" else ""
             Column(Modifier.weight(1f).padding(end = 8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
@@ -1217,7 +1243,7 @@ private fun FoodEntryRow(f: Food, onTap: () -> Unit, onEdit: () -> Unit, onDelet
             Surface(shape = RoundedCornerShape(10.dp), color = Surf2.copy(alpha = 0.55f)) {
                 Text(
                     buildAnnotatedString {
-                        append("${f.kcal}")
+                        append(f.kcal.fmt1())
                         withStyle(SpanStyle(color = Muted, fontSize = 10.sp, fontWeight = FontWeight.Normal)) { append(" kcal") }
                     },
                     fontWeight = FontWeight.SemiBold, fontSize = 13.sp,
@@ -1231,18 +1257,18 @@ private fun FoodEntryRow(f: Food, onTap: () -> Unit, onEdit: () -> Unit, onDelet
 @Composable
 private fun FoodEditorDialog(
     vm: MainViewModel, initial: Food?, defaultMeal: String, onDismiss: () -> Unit,
-    onSave: (String, Int, Int, Int, Int, Int, Int, Int, Int, String, Boolean, Boolean) -> Unit,
+    onSave: (String, Double, Double, Double, Double, Double, Double, Double, Int, String, Boolean, Boolean) -> Unit,
     onDelete: (() -> Unit)? = null
 ) {
     var name by remember { mutableStateOf(initial?.text ?: "") }
     var grams by remember { mutableStateOf(initial?.grams?.takeIf { it > 0 }?.toString() ?: "") }
-    var kcal by remember { mutableStateOf(initial?.kcal?.toString() ?: "") }
-    var protein by remember { mutableStateOf(initial?.protein?.toString() ?: "") }
-    var carbs by remember { mutableStateOf(initial?.carbs?.toString() ?: "") }
-    var fat by remember { mutableStateOf(initial?.fat?.toString() ?: "") }
-    var fiber by remember { mutableStateOf(initial?.fiber?.takeIf { it > 0 }?.toString() ?: "") }
-    var sugar by remember { mutableStateOf(initial?.sugar?.takeIf { it > 0 }?.toString() ?: "") }
-    var sodium by remember { mutableStateOf(initial?.sodium?.takeIf { it > 0 }?.toString() ?: "") }
+    var kcal by remember { mutableStateOf(initial?.kcal?.input1() ?: "") }
+    var protein by remember { mutableStateOf(initial?.protein?.input1() ?: "") }
+    var carbs by remember { mutableStateOf(initial?.carbs?.input1() ?: "") }
+    var fat by remember { mutableStateOf(initial?.fat?.input1() ?: "") }
+    var fiber by remember { mutableStateOf(initial?.fiber?.takeIf { it > 0 }?.input1() ?: "") }
+    var sugar by remember { mutableStateOf(initial?.sugar?.takeIf { it > 0 }?.input1() ?: "") }
+    var sodium by remember { mutableStateOf(initial?.sodium?.takeIf { it > 0 }?.input1() ?: "") }
     var meal by remember { mutableStateOf(normalizeMeal(initial?.meal) ?: defaultMeal) }
     var planned by remember { mutableStateOf(initial?.planned ?: false) }
     var fav by remember { mutableStateOf(false) }
@@ -1259,9 +1285,14 @@ private fun FoodEditorDialog(
         confirmEnabled = name.isNotBlank() && kcal.isNotEmpty(),
         onConfirm = {
             onSave(
-                name.trim(), kcal.toIntOrNull() ?: 0, protein.toIntOrNull() ?: 0,
-                carbs.toIntOrNull() ?: 0, fat.toIntOrNull() ?: 0, fiber.toIntOrNull() ?: 0,
-                sugar.toIntOrNull() ?: 0, sodium.toIntOrNull() ?: 0, grams.toIntOrNull() ?: 0, meal, planned, fav
+                name.trim(), (parseDecimal(kcal) ?: 0.0).round1().coerceAtLeast(0.0),
+                (parseDecimal(protein) ?: 0.0).round1().coerceAtLeast(0.0),
+                (parseDecimal(carbs) ?: 0.0).round1().coerceAtLeast(0.0),
+                (parseDecimal(fat) ?: 0.0).round1().coerceAtLeast(0.0),
+                (parseDecimal(fiber) ?: 0.0).round1().coerceAtLeast(0.0),
+                (parseDecimal(sugar) ?: 0.0).round1().coerceAtLeast(0.0),
+                (parseDecimal(sodium) ?: 0.0).round1().coerceAtLeast(0.0),
+                (grams.toIntOrNull() ?: 0).coerceIn(0, 5000), meal, planned, fav
             )
         }
     ) {
@@ -1277,14 +1308,14 @@ private fun FoodEditorDialog(
             if (base != null && newG > 0 && newG != base.first) {
                 val ratio = newG.toDouble() / base.first
                 val e = base.second
-                fun s(v: Int) = (v * ratio).roundToInt().toString()
+                fun s(v: Double) = (v * ratio).round1().input1()
                 kcal = s(e.kcal); protein = s(e.protein); carbs = s(e.carbs); fat = s(e.fat)
                 fiber = if (e.fiber > 0) s(e.fiber) else ""
                 sugar = if (e.sugar > 0) s(e.sugar) else ""
                 sodium = if (e.sodium > 0) s(e.sodium) else ""
             } else if (o != null && o.grams > 0 && newG > 0 && newG != o.grams) {
                 val ratio = newG.toDouble() / o.grams
-                fun s(v: Int) = (v * ratio).roundToInt().toString()
+                fun s(v: Double) = (v * ratio).round1().input1()
                 kcal = s(o.kcal); protein = s(o.protein); carbs = s(o.carbs); fat = s(o.fat)
                 fiber = if (o.fiber > 0) s(o.fiber) else ""
                 sugar = if (o.sugar > 0) s(o.sugar) else ""
@@ -1301,10 +1332,10 @@ private fun FoodEditorDialog(
                         val e = vm.estimateFoodEntry(name.trim(), g)
                         aiBase = g to e
                         if (grams.isBlank()) grams = g.toString()
-                        kcal = e.kcal.toString(); protein = e.protein.toString(); carbs = e.carbs.toString(); fat = e.fat.toString()
-                        fiber = e.fiber.takeIf { it > 0 }?.toString() ?: ""
-                        sugar = e.sugar.takeIf { it > 0 }?.toString() ?: ""
-                        sodium = e.sodium.takeIf { it > 0 }?.toString() ?: ""
+                        kcal = e.kcal.input1(); protein = e.protein.input1(); carbs = e.carbs.input1(); fat = e.fat.input1()
+                        fiber = e.fiber.takeIf { it > 0 }?.input1() ?: ""
+                        sugar = e.sugar.takeIf { it > 0 }?.input1() ?: ""
+                        sodium = e.sodium.takeIf { it > 0 }?.input1() ?: ""
                         vm.say(ctx.getString(R.string.nut_ai_estimate_done))
                     } catch (e: kotlinx.coroutines.CancellationException) {
                         throw e
@@ -1326,16 +1357,16 @@ private fun FoodEditorDialog(
             Spacer(Modifier.width(8.dp))
             Text(stringResource(if (aiLoading) R.string.nut_ai_estimate_loading else R.string.nut_ai_estimate_button))
         }
-        NumField(stringResource(R.string.nut_calories_kcal), kcal, Modifier.fillMaxWidth()) { kcal = it }
+        DecimalField(stringResource(R.string.nut_calories_kcal), kcal, Modifier.fillMaxWidth()) { kcal = it }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            NumField(stringResource(R.string.nut_protein_g), protein, Modifier.weight(1f)) { protein = it }
-            NumField(stringResource(R.string.nut_carbs_g), carbs, Modifier.weight(1f)) { carbs = it }
-            NumField(stringResource(R.string.nut_fat_g), fat, Modifier.weight(1f)) { fat = it }
+            DecimalField(stringResource(R.string.nut_protein_g), protein, Modifier.weight(1f)) { protein = it }
+            DecimalField(stringResource(R.string.nut_carbs_g), carbs, Modifier.weight(1f)) { carbs = it }
+            DecimalField(stringResource(R.string.nut_fat_g), fat, Modifier.weight(1f)) { fat = it }
         }
-        NumField(stringResource(R.string.nut_fiber_g_optional), fiber, Modifier.fillMaxWidth()) { fiber = it }
+        DecimalField(stringResource(R.string.nut_fiber_g_optional), fiber, Modifier.fillMaxWidth()) { fiber = it }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            NumField(stringResource(R.string.nut_sugar_g_optional), sugar, Modifier.weight(1f)) { sugar = it }
-            NumField(stringResource(R.string.nut_sodium_mg_optional), sodium, Modifier.weight(1f)) { sodium = it }
+            DecimalField(stringResource(R.string.nut_sugar_g_optional), sugar, Modifier.weight(1f)) { sugar = it }
+            DecimalField(stringResource(R.string.nut_sodium_mg_optional), sodium, Modifier.weight(1f)) { sodium = it }
         }
         Row(
             Modifier.fillMaxWidth().toggleable(value = planned, role = Role.Checkbox) { planned = it },

@@ -220,18 +220,23 @@ suspend fun Coach.recipeFromText(input: String): RecipeDraft {
         for (k in keys) j[k]?.dbl()?.let { return it.roundToInt() }
         return 0
     }
+    fun d(vararg keys: String): Double {
+        for (k in keys) j[k]?.dbl()?.let { return it.round1().coerceAtLeast(0.0) }
+        return 0.0
+    }
     val name = j["name"].str()?.trim()?.takeIf { it.isNotBlank() } ?: error("The AI returned no recipe name")
-    val protein = i("protein", "protein_g", "proteins").coerceIn(0, 300)
-    val carbs = i("carbs", "carbohydrates", "carbohydrate", "carbs_g").coerceIn(0, 500)
-    val fat = i("fat", "fat_g", "fats").coerceIn(0, 300)
+    val protein = d("protein", "protein_g", "proteins").coerceIn(0.0, 300.0).round1()
+    val carbs = d("carbs", "carbohydrates", "carbohydrate", "carbs_g").coerceIn(0.0, 500.0).round1()
+    val fat = d("fat", "fat_g", "fats").coerceIn(0.0, 300.0).round1()
+    val kcal = NutritionEstimate.fixKcal(d("kcal", "calories", "energy_kcal").coerceIn(0.0, 5000.0), protein, carbs, fat).coerceIn(0.0, 5000.0)
     return RecipeDraft(
         name = name.take(60),
         servings = i("servings", "servings_count", "portionen").coerceIn(1, 50).takeIf { it > 0 } ?: 1,
-        kcal = NutritionEstimate.fixKcal(i("kcal", "calories", "energy_kcal").coerceIn(0, 5000), protein, carbs, fat).coerceIn(0, 5000),
+        kcal = kcal.round1(),
         protein = protein,
         carbs = carbs,
         fat = fat,
-        fiber = i("fiber", "fibre", "fiber_g").coerceIn(0, 100)
+        fiber = d("fiber", "fibre", "fiber_g").coerceIn(0.0, 100.0).round1()
     )
 }
 

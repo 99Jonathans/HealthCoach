@@ -25,7 +25,7 @@ class LocalQueryTest {
     }
 
     private fun food(id: Long, date: String, text: String, kcal: Int, protein: Int, planned: Boolean = false) =
-        Food(id = id, date = date, text = text, kcal = kcal, protein = protein, carbs = 20, fat = 10, meal = "lunch", planned = planned)
+        Food(id = id, date = date, text = text, kcal = kcal.toDouble(), protein = protein.toDouble(), carbs = 20.0, fat = 10.0, meal = "lunch", planned = planned)
 
     private fun workout(id: Long, date: String, desc: String) = Workout(
         id = id, date = date, startTs = LocalDate.parse(date).toEpochDay(), name = "Gym", type = "Strength",

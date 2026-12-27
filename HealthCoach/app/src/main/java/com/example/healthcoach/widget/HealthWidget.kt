@@ -37,7 +37,13 @@ import com.example.healthcoach.data.Food
 import com.example.healthcoach.data.FoodShortcuts
 import com.example.healthcoach.data.Repo
 import com.example.healthcoach.data.Tokens
+import com.example.healthcoach.data.fastGoalText
 import com.example.healthcoach.data.forTrainingDay
+import com.example.healthcoach.notify.Reminders
+import com.example.healthcoach.data.sleepGoalMinutes
+import com.example.healthcoach.tile.WaterTileService
+import com.example.healthcoach.ui.hm
+import com.example.healthcoach.ui.readiness
 import com.example.healthcoach.data.habitFoods
 import com.example.healthcoach.data.suggestedMeal
 import com.example.healthcoach.data.waterGoalMl
@@ -45,8 +51,11 @@ import com.example.healthcoach.readTargets
 import com.example.healthcoach.ui.MainActivity
 import android.content.Intent
 import java.time.LocalDate
+import java.time.LocalDateTime
+import java.util.Locale
 import java.util.concurrent.TimeUnit
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 private class Snap(
     val kcal: Int, val kcalT: Int, val protein: Int, val proteinT: Int, val water: Int, val waterGoal: Int,
@@ -63,9 +72,10 @@ class HealthWidget : GlanceAppWidget() {
         // Same protein rule as the app: a logged workout today raises the protein target.
         val trainingToday = runCatching { dao.allWorkoutsList().any { it.date == today } }.getOrDefault(false)
         val proteinTarget = t.readTargets().forTrainingDay(trainingToday).protein
+        // The widget text resources use %d; Snap keeps whole numbers (the app itself tracks one decimal).
         val s = Snap(
-            eaten.sumOf { it.kcal }, t.long("t_kcal").toInt(), eaten.sumOf { it.protein }, proteinTarget,
-            dao.waterTotalNow(today), waterGoalMl(context), food.filter { it.planned }.sumOf { it.kcal }
+            eaten.sumOf { it.kcal }.roundToInt(), t.long("t_kcal").toInt(), eaten.sumOf { it.protein }.roundToInt(), proteinTarget,
+            dao.waterTotalNow(today), waterGoalMl(context), food.filter { it.planned }.sumOf { it.kcal }.roundToInt()
         )
         val over = s.kcalT > 0 && s.kcal > s.kcalT
         val ring = ringBitmap(if (s.kcalT > 0) s.kcal.toFloat() / s.kcalT else 0f, if (over) 0xFFE67575.toInt() else 0xFFE38FA8.toInt())
@@ -91,10 +101,29 @@ class HealthWidget : GlanceAppWidget() {
         val quickBtn = if (shortcut != null) context.getString(R.string.x_shortcut_widget_btn) else usualBtn
         val plannedLine = if (s.plannedKcal > 0) context.getString(R.string.widget_planned, s.plannedKcal) else null
         val waterLine = context.getString(R.string.widget_water_line, s.water, s.waterGoal)
+        val waterRing = ringBitmap(if (s.waterGoal > 0) s.water.toFloat() / s.waterGoal else 0f, 0xFF82B8F0.toInt(), 120)
+        // Readiness only when a fresh night exists, otherwise the next enabled reminder time.
+        val readinessLine = runCatching {
+            val daily = dao.dailySince(LocalDate.now().minusDays(14).toString())
+            val workouts = dao.allWorkoutsList().filter { it.date >= LocalDate.now().minusDays(1).toString() }
+            if (daily.any { it.sleepMin > 0 }) {
+                readiness(context, daily, workouts, sleepGoalMinutes(context).toLong())?.let {
+                    context.getString(R.string.h2_widget_ready, it.score)
+                }
+            } else null
+        }.getOrNull()
+        val statusLine = readinessLine ?: nextReminderLabel(context)
+        val fastingLine = runCatching {
+            dao.activeFastNow()?.let { f ->
+                val elapsed = ((System.currentTimeMillis() - f.startTs) / 60_000L).coerceAtLeast(0L)
+                context.getString(R.string.h2_widget_fasting, hm(elapsed), fastGoalText(f.goalMin))
+            }
+        }.getOrNull()
         provideContent {
             WidgetContent(
                 s, ring, kcalLine, targetLine, plannedLine, proteinLine, logFoodLabel, addWaterLabel,
-                quickLine, quickBtn, waterLine, photoIntent = openPhotoIntent(context), shortcutMode = shortcut != null
+                quickLine, quickBtn, waterLine, photoIntent = openFoodIntent(context), shortcutMode = shortcut != null,
+                waterRing = waterRing, statusLine = statusLine, fastingLine = fastingLine
             )
         }
     }
@@ -127,7 +156,8 @@ private fun ringBitmap(progress: Float, color: Int, size: Int = 240): Bitmap {
 @Composable
 private fun WidgetContent(
     s: Snap, ring: Bitmap, kcalLine: String, targetLine: String, plannedLine: String?, proteinLine: String, logFoodLabel: String,
-    addWaterLabel: String, usualLine: String?, usualBtn: String, waterLine: String, photoIntent: Intent, shortcutMode: Boolean = false
+    addWaterLabel: String, usualLine: String?, usualBtn: String, waterLine: String, photoIntent: Intent, shortcutMode: Boolean = false,
+    waterRing: Bitmap? = null, statusLine: String? = null, fastingLine: String? = null
 ) {
     // Colors come from resources so the widget follows the system light/dark theme (values vs. values-night).
     val text = ColorProvider(R.color.widget_text)
@@ -147,6 +177,12 @@ private fun WidgetContent(
                         plannedLine,
                         style = TextStyle(color = ColorProvider(R.color.widget_planned), fontSize = 10.sp)
                     )
+                }
+                if (statusLine != null) {
+                    Text(statusLine, style = TextStyle(color = muted, fontSize = 10.sp), maxLines = 1)
+                }
+                if (fastingLine != null) {
+                    Text(fastingLine, style = TextStyle(color = ColorProvider(Color(0xFFB48CF2)), fontSize = 10.sp), maxLines = 1)
                 }
                 Spacer(GlanceModifier.height(6.dp))
                 Text(
@@ -173,6 +209,10 @@ private fun WidgetContent(
         }
         Spacer(GlanceModifier.height(10.dp))
         Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            if (waterRing != null) {
+                Image(ImageProvider(waterRing), null, GlanceModifier.size(22.dp))
+                Spacer(GlanceModifier.width(6.dp))
+            }
             Text(
                 waterLine, modifier = GlanceModifier.defaultWeight(),
                 style = TextStyle(color = text, fontSize = 13.sp)
@@ -203,6 +243,7 @@ private fun WidgetContent(
 class AddWaterAction : ActionCallback {
     override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
         Repo.addWater(context, 250) // also refreshes the widget and exports to Health Connect
+        WaterTileService.requestUpdate(context)
     }
 }
 
@@ -232,12 +273,25 @@ class LogShortcutAction : ActionCallback {
     }
 }
 
-/** Intent for the widget "Log food" button: opens the Nutrition tab and the meal photo chooser. */
-private fun openPhotoIntent(context: Context): Intent = Intent(context, MainActivity::class.java)
+/** Intent for the widget "Log food" button: opens the Nutrition tab so the user can pick a food. */
+private fun openFoodIntent(context: Context): Intent = Intent(context, MainActivity::class.java)
     .setAction(Intent.ACTION_VIEW)
     .putExtra("tab", 1)
-    .putExtra("open_photo", true)
     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+
+/** Formatted time of the next enabled reminder, or null when no reminder is on. */
+private fun nextReminderLabel(context: Context): String? {
+    val t = Tokens(context)
+    var best: Long? = null
+    for (slot in Reminders.SLOTS) {
+        if (!Reminders.isEnabled(t, slot)) continue
+        val d = runCatching { Reminders.nextDelay(t, slot) }.getOrNull() ?: continue
+        if (best == null || d < best) best = d
+    }
+    val delay = best ?: return null
+    val at = LocalDateTime.now().plusNanos(delay * 1_000_000L)
+    return context.getString(R.string.h2_widget_next, String.format(Locale.getDefault(), "%02d:%02d", at.hour, at.minute))
+}
 
 class HealthWidgetReceiver : GlanceAppWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = HealthWidget()

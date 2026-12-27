@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="t2_step_of">Step %1$d of %2$d</string>
+    <string name="t2_next">Next</string>
+    <string name="t2_back">Back</string>
+    <string name="t2_finish">Start HealthCoach</string>
+    <string name="t2_ai_key_label">AI key (optional)</string>
+    <string name="t2_ai_save">Save key</string>
+    <string name="t2_ai_saved">Key saved.</string>
+    <string name="t2_ai_testing">Testing…</string>
+    <string name="t2_ai_missing_note">Without a key, Coach, briefing, reports and photo estimates are not available. You can also use the app without a key.</string>
+    <string name="t2_goals_title">Your goals</string>
+    <string name="t2_goals_note">You can change every goal later in Settings.</string>
+    <string name="t2_sleep_goal">Sleep per night (minutes)</string>
+    <string name="t2_steps_goal">Steps per day</string>
+    <string name="t2_workouts_goal">Workouts per week</string>
+    <string name="t2_profile_saved">Profile saved.</string>
+    <string name="t2_invalid_range">Enter a value from %1$d to %2$d.</string>
+    <string name="t2_diag_backup_last">Last auto backup: %1$s</string>
+    <string name="t2_diag_backup_never">Last auto backup: never</string>
+    <string name="t2_diag_backup_error">Last backup error: %1$s</string>
+    <string name="t2_diag_backup_key">Cloud backup device key: ready</string>
+    <string name="t2_diag_backup_key_none">Cloud backup device key: not created yet</string>
+    <string name="t2_lock_now">Lock now</string>
+    <string name="t2_lock_delay">Lock after leaving the app</string>
+    <string name="t2_lock_immediate">Immediately</string>
+    <string name="t2_lock_1min">After 1 min</string>
+    <string name="t2_lock_5min">After 5 min</string>
+    <string name="t2_proactive_hide">Not again today</string>
+    <string name="t2_focus_suggested">Suggested from your last 7 days</string>
+    <string name="t2_focus_adopt">Use suggestion</string>
+    <string name="t2_doctor_save_report">Save as report</string>
+    <string name="t2_doctor_report_saved">Doctor summary saved as a report.</string>
+    <string name="t2_report_doctor_title">Doctor summary</string>
+</resources>

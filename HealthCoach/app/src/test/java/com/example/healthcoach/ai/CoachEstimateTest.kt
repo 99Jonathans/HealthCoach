@@ -48,7 +48,7 @@ class CoachEstimateTest {
     private fun estimateMatch(text: String, grams: Int): FoodMatch {
         val q = LookupQuery(text, grams = grams, estPer100 = Per100Estimate(52.0, 0.3, 14.0, 0.2))
         val chosen = FoodLookup.estimateCandidate(q, "Estimate")!!
-        val zero = FoodMatch(query = q, date = today, meal = "snack", planned = false, chosen = chosen, alternatives = emptyList(), grams = grams, kcal = 0, protein = 0, carbs = 0, fat = 0)
+        val zero = FoodMatch(query = q, date = today, meal = "snack", planned = false, chosen = chosen, alternatives = emptyList(), grams = grams, kcal = 0.0, protein = 0.0, carbs = 0.0, fat = 0.0)
         return FoodLookup.recalc(zero, grams, chosen)
     }
 
@@ -57,7 +57,7 @@ class CoachEstimateTest {
             name = text, source = LOOKUP_SOURCE_OFF, kcal100 = 89.0, protein100 = 1.1, carbs100 = 23.0, fat100 = 0.3
         )
         val q = LookupQuery(text, grams = grams)
-        val zero = FoodMatch(query = q, date = today, meal = "snack", planned = false, chosen = chosen, alternatives = emptyList(), grams = grams, kcal = 0, protein = 0, carbs = 0, fat = 0)
+        val zero = FoodMatch(query = q, date = today, meal = "snack", planned = false, chosen = chosen, alternatives = emptyList(), grams = grams, kcal = 0.0, protein = 0.0, carbs = 0.0, fat = 0.0)
         return FoodLookup.recalc(zero, grams, chosen)
     }
 
@@ -65,7 +65,7 @@ class CoachEstimateTest {
     fun estimatePassRefinesEstimateItemsOnly() = runBlocking {
         val est = estimateMatch("Apfel", 150)
         assertEquals(LOOKUP_SOURCE_ESTIMATE, est.chosen.source)
-        assertEquals(78, est.kcal)
+        assertEquals(78.0, est.kcal, 0.001)
         val real = realMatch("Banane", 120)
         var payloadSeen: JsonObject? = null
         val out = coach.refineEstimates(listOf(est, real), "Ich hatte einen Apfel") { payload ->
@@ -84,11 +84,12 @@ class CoachEstimateTest {
         assertTrue(user.contains("\"grams\":150"))
         assertTrue(!user.contains("Banane"))
         // The estimate item is replaced by the refined per-100 g values scaled to its portion: 54 * 1.5 = 81 kcal.
-        assertEquals(81, out[0].kcal)
+        assertEquals(81.0, out[0].kcal, 0.001)
         assertEquals(150, out[0].grams)
         assertEquals(LOOKUP_SOURCE_ESTIMATE, out[0].chosen.source)
         assertEquals(54.0, out[0].chosen.kcal100, 0.01)
-        assertEquals(21, out[0].carbs)
+        // Tracked with one decimal: 13.8 g * 1.5 = 20.7 g carbs.
+        assertEquals(20.7, out[0].carbs, 0.001)
         // Real product matches are never touched by the estimate pass.
         assertEquals(real, out[1])
     }
@@ -101,8 +102,8 @@ class CoachEstimateTest {
         val partial = coach.refineEstimates(listOf(a, b), "Obst") {
             """{"items":[{"id":0,"kcal100":54,"protein100":0.3,"carbs100":13.8,"fat100":0.2}]}"""
         }
-        assertEquals(81, partial[0].kcal)
-        assertEquals(b.kcal, partial[1].kcal)
+        assertEquals(81.0, partial[0].kcal, 0.001)
+        assertEquals(b.kcal, partial[1].kcal, 0.001)
         // A failed call keeps both old estimates.
         val failed = coach.refineEstimates(listOf(a, b), "Obst") { throw IOException("HTTP 500: boom") }
         assertEquals(a, failed[0])

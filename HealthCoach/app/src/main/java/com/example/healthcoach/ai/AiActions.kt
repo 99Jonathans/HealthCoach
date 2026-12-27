@@ -147,13 +147,13 @@ object AiActions {
     fun estimateFromTag(j: JsonObject, grams: Int): Per100Estimate? {
         val portion = NutritionEstimate.fromPortion(
             grams,
-            j.num("estKcal", "kcal", "calories")?.roundToInt() ?: 0,
-            j.num("estProtein", "protein", "proteins")?.roundToInt() ?: 0,
-            j.num("estCarbs", "carbs", "carbohydrates", "carbohydrate")?.roundToInt() ?: 0,
-            j.num("estFat", "fat", "fats")?.roundToInt() ?: 0,
-            j.num("estFiber", "fiber", "fibre")?.roundToInt() ?: 0,
-            j.num("estSugar", "sugar")?.roundToInt() ?: 0,
-            j.num("estSodium", "sodium")?.roundToInt() ?: 0
+            j.num("estKcal", "kcal", "calories") ?: 0.0,
+            j.num("estProtein", "protein", "proteins") ?: 0.0,
+            j.num("estCarbs", "carbs", "carbohydrates", "carbohydrate") ?: 0.0,
+            j.num("estFat", "fat", "fats") ?: 0.0,
+            j.num("estFiber", "fiber", "fibre") ?: 0.0,
+            j.num("estSugar", "sugar") ?: 0.0,
+            j.num("estSodium", "sodium") ?: 0.0
         )
         return NutritionEstimate.combine(j.declaredPer100(), portion)
     }

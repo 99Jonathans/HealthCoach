@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Backup preview: settings that would change -->
+    <string name="imp2_changed_title">Settings that change</string>
+    <string name="imp2_changed_none">Targets, profile and settings are identical.</string>
+    <string name="imp2_changed_more">+%1$d more</string>
+    <string name="imp2_change_line">%1$s: %2$s → %3$s</string>
+    <string name="imp2_set_profile">Profile</string>
+    <string name="imp2_set_kcal">Calorie target</string>
+    <string name="imp2_set_protein">Protein target</string>
+    <string name="imp2_set_carbs">Carbs target</string>
+    <string name="imp2_set_fat">Fat target</string>
+    <string name="imp2_set_fiber">Fiber target</string>
+    <string name="imp2_set_sugar">Sugar limit</string>
+    <string name="imp2_set_sodium">Sodium limit</string>
+    <string name="imp2_set_water">Water goal</string>
+    <string name="imp2_set_steps">Step goal</string>
+    <string name="imp2_set_sleep">Sleep goal</string>
+    <string name="imp2_set_workouts">Workouts per week</string>
+    <string name="imp2_set_fast">Fasting goal</string>
+    <string name="imp2_set_weight">Weight goal</string>
+    <string name="imp2_set_height">Height</string>
+    <string name="imp2_set_reminders">Reminders</string>
+    <string name="imp2_set_quiet">Quiet hours</string>
+    <string name="imp2_set_backup">Backup and automation</string>
+    <string name="imp2_set_coach">Coach settings</string>
+    <string name="imp2_set_diet">Diet profile</string>
+    <string name="imp2_set_birth">Birth year</string>
+    <string name="imp2_set_activity">Activity level</string>
+    <string name="imp2_set_energy">Energy goal</string>
+
+    <!-- CSV column mapping for unknown tables -->
+    <string name="imp2_unmapped_title">Assign columns</string>
+    <string name="imp2_unmapped_note">%1$s: unknown table – assign the columns</string>
+    <string name="imp2_unmapped_button">Assign columns</string>
+    <string name="imp2_mapping_title">Assign columns: %1$s</string>
+    <string name="imp2_mapping_hint">Choose what each column means. The table is imported as food and needs a date, a name or meal, and at least one calorie or macro column.</string>
+    <string name="imp2_mapping_rows">%1$d rows · %2$d columns</string>
+    <string name="imp2_mapping_incomplete">Assign a date column, a name or meal column and at least one calorie or macro column.</string>
+    <string name="imp2_mapping_import">Import table</string>
+    <string name="imp2_field_ignore">Ignore</string>
+    <string name="imp2_field_date">Date</string>
+    <string name="imp2_field_name">Food / name</string>
+    <string name="imp2_field_meal">Meal</string>
+    <string name="imp2_field_kcal">Calories (kcal)</string>
+    <string name="imp2_field_protein">Protein (g)</string>
+    <string name="imp2_field_carbs">Carbs (g)</string>
+    <string name="imp2_field_fat">Fat (g)</string>
+    <string name="imp2_field_fiber">Fiber (g)</string>
+    <string name="imp2_field_sugar">Sugar (g)</string>
+    <string name="imp2_field_sodium">Sodium (mg)</string>
+    <string name="imp2_field_grams">Grams</string>
+    <string name="imp2_field_planned">Planned</string>
+
+    <!-- Import history -->
+    <string name="imp2_history_title">Import history</string>
+    <string name="imp2_history_empty">No imports yet.</string>
+    <string name="imp2_history_clear">Clear</string>
+    <string name="imp2_kind_food">Food</string>
+    <string name="imp2_kind_workout">Workout</string>
+    <string name="imp2_kind_mixed">Food and workout</string>
+    <string name="imp2_history_line">%1$s · %2$d entries</string>
+    <string name="imp2_history_detail">%1$d new, %2$d updated, %3$d skipped</string>
+</resources>

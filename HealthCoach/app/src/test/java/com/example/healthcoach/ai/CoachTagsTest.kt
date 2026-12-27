@@ -63,8 +63,8 @@ class CoachTagsTest {
         assertEquals("Oats", item.query.desc)
         assertEquals("Oats", item.displayName)
         assertEquals("breakfast", item.meal)
-        assertEquals(300, item.kcal)
-        assertEquals(10, item.protein)
+        assertEquals(300.0, item.kcal, 0.001)
+        assertEquals(10.0, item.protein, 0.001)
         assertEquals(100, item.grams)
         assertEquals(today, item.date)
     }
@@ -91,10 +91,10 @@ class CoachTagsTest {
         val m = got!!.single()
         assertEquals("Magerquark", m.displayName)
         assertEquals(250, m.grams)
-        assertEquals(160, m.kcal)
-        assertEquals(30, m.protein)
-        assertEquals(11, m.carbs)
-        assertEquals(1, m.fat)
+        assertEquals(160.0, m.kcal, 0.001)
+        assertEquals(30.0, m.protein, 0.001)
+        assertEquals(11.0, m.carbs, 0.001)
+        assertEquals(1.0, m.fat, 0.001)
         assertTrue(dao.allFood().isEmpty())
     }
 
@@ -106,21 +106,21 @@ class CoachTagsTest {
         val m = got!!.single()
         assertEquals("H\u00E4hnchenbrust", m.query.desc)
         assertEquals(200, m.grams)
-        assertEquals(46, m.protein)
-        assertEquals(2, m.fat)
-        assertEquals(0, m.carbs)
+        assertEquals(46.0, m.protein, 0.001)
+        assertEquals(2.0, m.fat, 0.001)
+        assertEquals(0.0, m.carbs, 0.001)
         assertTrue(dao.allFood().isEmpty())
     }
 
     @Test
     fun editFoodTagUpdatesGramsWithAliases() = runBlocking {
-        val id = dao.addFood(Food(date = today, text = "Reis", kcal = 260, protein = 5, carbs = 56, fat = 1, meal = "lunch", grams = 200))
+        val id = dao.addFood(Food(date = today, text = "Reis", kcal = 260.0, protein = 5.0, carbs = 56.0, fat = 1.0, meal = "lunch", grams = 200))
         val raw = "<edit_food>{\"id\":$id,\"weight\":150,\"carbohydrates\":42,\"fats\":1}</edit_food>"
         coach.applyActions(raw, "weniger Reis", null)
         val f = dao.foodById(id)!!
         assertEquals(150, f.grams)
-        assertEquals(42, f.carbs)
-        assertEquals(1, f.fat)
+        assertEquals(42.0, f.carbs, 0.001)
+        assertEquals(1.0, f.fat, 0.001)
     }
 
     @Test
@@ -148,15 +148,15 @@ class CoachTagsTest {
 
     @Test
     fun editFoodTagUpdatesExistingEntry() = runBlocking {
-        val id = dao.addFood(Food(date = today, text = "Old oats", kcal = 250, protein = 8, carbs = 40, fat = 4, meal = "breakfast"))
+        val id = dao.addFood(Food(date = today, text = "Old oats", kcal = 250.0, protein = 8.0, carbs = 40.0, fat = 4.0, meal = "breakfast"))
         val raw = "Updated.\n<edit_food>{\"id\":$id,\"desc\":\"New oats\",\"kcal\":310,\"protein\":12}</edit_food>"
         val out = coach.applyActions(raw, "fix it", null)
         assertFalse(out.contains("<edit_food>"))
         val f = dao.foodById(id)!!
         assertEquals("New oats", f.text)
-        assertEquals(310, f.kcal)
-        assertEquals(12, f.protein)
-        assertEquals(40, f.carbs)
+        assertEquals(310.0, f.kcal, 0.001)
+        assertEquals(12.0, f.protein, 0.001)
+        assertEquals(40.0, f.carbs, 0.001)
         assertEquals("breakfast", f.meal)
         assertTrue(out.contains("New oats"))
     }
@@ -172,7 +172,7 @@ class CoachTagsTest {
 
     @Test
     fun deleteFoodTagRemovesEntry() = runBlocking {
-        val id = dao.addFood(Food(date = today, text = "Banana", kcal = 100, protein = 1, carbs = 23, fat = 0, meal = "snack"))
+        val id = dao.addFood(Food(date = today, text = "Banana", kcal = 100.0, protein = 1.0, carbs = 23.0, fat = 0.0, meal = "snack"))
         val raw = "Done.\n<delete_food>{\"id\":$id}</delete_food>"
         val out = coach.applyActions(raw, "remove banana", null, confirmSensitive = true)
         assertFalse(out.contains("<delete_food>"))
@@ -258,8 +258,8 @@ class CoachTagsTest {
         val m = got!!.single()
         assertEquals(yesterday, m.date)
         assertEquals("Haferflocken", m.displayName)
-        assertEquals(350, m.kcal)
-        assertEquals(12, m.protein)
+        assertEquals(350.0, m.kcal, 0.001)
+        assertEquals(12.0, m.protein, 0.001)
         assertTrue(dao.allFood().isEmpty())
     }
 
@@ -284,14 +284,14 @@ class CoachTagsTest {
     @Test
     fun editFoodTagCanChangeDateAndMeal() = runBlocking {
         val yesterday = LocalDate.now().minusDays(1).toString()
-        val id = dao.addFood(Food(date = today, text = "Toast", kcal = 150, protein = 5, carbs = 20, fat = 2, meal = "breakfast"))
+        val id = dao.addFood(Food(date = today, text = "Toast", kcal = 150.0, protein = 5.0, carbs = 20.0, fat = 2.0, meal = "breakfast"))
         val raw = "<edit_food>{\"id\":$id,\"date\":\"$yesterday\",\"meal\":\"snack\",\"kcal\":180}</edit_food>"
         val out = coach.applyActions(raw, "der Toast war gestern", null)
         val f = dao.foodById(id)!!
         assertEquals(yesterday, f.date)
         assertEquals("snack", f.meal)
-        assertEquals(180, f.kcal)
-        assertEquals(20, f.carbs)
+        assertEquals(180.0, f.kcal, 0.001)
+        assertEquals(20.0, f.carbs, 0.001)
         assertTrue(out.contains(yesterday))
     }
 
@@ -375,12 +375,12 @@ class CoachTagsTest {
 
     @Test
     fun editFoodTagPlannedFalseMarksEntryAsEaten() = runBlocking {
-        val id = dao.addFood(Food(date = today, text = "Quark", kcal = 140, protein = 24, carbs = 8, fat = 1, meal = "snack", planned = true))
+        val id = dao.addFood(Food(date = today, text = "Quark", kcal = 140.0, protein = 24.0, carbs = 8.0, fat = 1.0, meal = "snack", planned = true))
         val raw = "<edit_food>{\"id\":$id,\"planned\":false}</edit_food>"
         val out = coach.applyActions(raw, "habe den Quark gegessen", null)
         assertFalse(out.contains("<edit_food>"))
         assertFalse(dao.foodById(id)!!.planned)
-        assertEquals(140, dao.foodById(id)!!.kcal)
+        assertEquals(140.0, dao.foodById(id)!!.kcal, 0.001)
     }
 
     @Test
@@ -415,10 +415,10 @@ class CoachTagsTest {
         val dish = fallback!!.single()
         assertEquals("Suppe", dish.dishName)
         assertEquals(300, dish.grams)
-        assertEquals(180, dish.kcal)
-        assertEquals(12, dish.protein)
-        assertEquals(20, dish.carbs)
-        assertEquals(5, dish.fat)
+        assertEquals(180.0, dish.kcal, 0.001)
+        assertEquals(12.0, dish.protein, 0.001)
+        assertEquals(20.1, dish.carbs, 0.001)
+        assertEquals(5.1, dish.fat, 0.001)
     }
 
     @Test

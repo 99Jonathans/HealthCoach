@@ -127,7 +127,7 @@ class MainViewModelQuickCommandTest {
     @Test
     fun undoQuickCommandRemovesLastAiFoodAction() = runBlocking {
         val id = Repo.addFood(
-            ctx, Food(date = today.toString(), text = "Oats", kcal = 300, protein = 10, carbs = 54, fat = 6, meal = "breakfast")
+            ctx, Food(date = today.toString(), text = "Oats", kcal = 300.0, protein = 10.0, carbs = 54.0, fat = 6.0, meal = "breakfast")
         )
         ActionLog.add(Tokens(ctx), "food_added", "Oats", ActionUndo.idsJson(listOf(id)))
         val vm = MainViewModel(app)

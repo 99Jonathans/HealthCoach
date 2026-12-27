@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -109,6 +110,7 @@ fun DietProfileCard(vm: MainViewModel) {
 fun AppLockCard(vm: MainViewModel) {
     val ctx = LocalContext.current
     val enabled by vm.appLock.collectAsStateWithLifecycle()
+    val delay by vm.appLockDelay.collectAsStateWithLifecycle()
     val secure = remember {
         runCatching {
             (ctx.getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager).isDeviceSecure
@@ -123,6 +125,26 @@ fun AppLockCard(vm: MainViewModel) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(R.string.app_lock_toggle), Modifier.weight(1f), fontSize = 13.sp)
                 Switch(checked = enabled, onCheckedChange = { vm.saveAppLock(it) })
+            }
+            if (enabled) {
+                Text(stringResource(R.string.t2_lock_delay), fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(
+                        0 to R.string.t2_lock_immediate,
+                        60 to R.string.t2_lock_1min,
+                        300 to R.string.t2_lock_5min
+                    ).forEach { (seconds, label) ->
+                        FilterChip(
+                            selected = delay == seconds,
+                            onClick = { vm.saveAppLockDelay(seconds) },
+                            label = { Text(stringResource(label), fontSize = 11.sp, maxLines = 1) },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+                OutlinedButton(onClick = { vm.lockNow() }, Modifier.fillMaxWidth()) {
+                    Text(stringResource(R.string.t2_lock_now))
+                }
             }
         }
     }

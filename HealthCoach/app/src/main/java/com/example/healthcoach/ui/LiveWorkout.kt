@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.healthcoach.MainViewModel
 import com.example.healthcoach.R
 import com.example.healthcoach.logWorkout
@@ -49,23 +50,63 @@ import kotlinx.coroutines.delay
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import kotlin.math.ceil
+import kotlin.math.roundToInt
 
-/** Editable set text fields; converted to [LiveSet] on the fly. */
-private data class SetInput(val weight: String, val reps: String, val done: Boolean = false) {
-    fun toLiveSet(): LiveSet = LiveSet(
-        weightKg = weight.trim().replace(',', '.').toDoubleOrNull()?.coerceIn(0.0, 500.0) ?: 0.0,
-        reps = reps.toIntOrNull()?.coerceIn(0, 1000) ?: 0,
-        done = done
-    )
+private const val LB_PER_KG = 2.20462262
+private const val KG_PER_LB = 0.45359237
+
+/** Editable set text fields; converted to [LiveSet] on the fly. Weights are in the shown unit. */
+private data class SetInput(
+    val weight: String, val reps: String, val done: Boolean = false,
+    val rpe: String = "", val warmup: Boolean = false
+) {
+    fun toLiveSet(unit: String): LiveSet {
+        val raw = weight.trim().replace(',', '.').toDoubleOrNull()?.coerceIn(0.0, if (unit == "lb") 1100.0 else 500.0) ?: 0.0
+        val kg = if (unit == "lb") raw * KG_PER_LB else raw
+        return LiveSet(
+            weightKg = kg.coerceIn(0.0, 500.0),
+            reps = reps.toIntOrNull()?.coerceIn(0, 1000) ?: 0,
+            done = done,
+            rpe = rpe.trim().replace(',', '.').toDoubleOrNull()?.takeIf { it in 1.0..10.0 },
+            warmup = warmup
+        )
+    }
     val filled: Boolean get() = (reps.toIntOrNull() ?: 0) > 0
 }
 
 private data class ExerciseInput(val name: String, val sets: List<SetInput>) {
-    fun toLiveExercise(): LiveExercise = LiveExercise(name.trim(), sets.map { it.toLiveSet() })
+    fun toLiveExercise(unit: String): LiveExercise = LiveExercise(name.trim(), sets.map { it.toLiveSet(unit) })
     val hasSet: Boolean get() = name.isNotBlank() && sets.any { it.filled }
 }
 
 private fun fmtElapsed(sec: Int): String = "%d:%02d".format(sec / 60, sec % 60)
+
+/** Weight text for the chosen display unit from a stored kg value. */
+private fun weightText(kg: Double, unit: String): String =
+    if (unit == "lb") formatWeight((kg * LB_PER_KG * 10).roundToInt() / 10.0) else formatWeight(kg)
+
+private fun convertWeightText(text: String, from: String, to: String): String {
+    if (from == to) return text
+    val raw = text.trim().replace(',', '.').toDoubleOrNull() ?: return text
+    if (raw <= 0.0) return text
+    val kg = if (from == "lb") raw * KG_PER_LB else raw
+    val out = if (to == "lb") kg * LB_PER_KG else kg
+    return formatWeight((out * 10).roundToInt() / 10.0)
+}
+
+/** Plates per side for the standard 20 kg bar (largest first) plus the unused remainder per side. */
+private fun platesPerSide(targetKg: Double, barKg: Double = 20.0): Pair<List<Double>, Double> {
+    if (targetKg <= barKg) return emptyList<Double>() to 0.0
+    var rem = (targetKg - barKg) / 2.0
+    val out = mutableListOf<Double>()
+    for (p in listOf(25.0, 20.0, 15.0, 10.0, 5.0, 2.5, 1.25)) {
+        while (rem >= p - 1e-6) {
+            out += p
+            rem -= p
+        }
+    }
+    return out to rem.coerceAtLeast(0.0)
+}
 
 @Composable
 private fun libraryGroupLabel(key: String): String = stringResource(
@@ -96,26 +137,34 @@ fun LiveWorkoutDialog(
     val haptic = LocalHapticFeedback.current
     val prefs = remember { ctx.getSharedPreferences("live_workout", android.content.Context.MODE_PRIVATE) }
     val saved = remember { decodeLiveSnapshot(prefs.getString("state", null))?.takeIf { it.exercises.isNotEmpty() } }
+    // A saved session from routine A must not silently replace a freshly tapped routine B.
+    val hasConflict = saved != null && saved.hasContent && prefillName.isNotBlank() && saved.name.trim() != prefillName.trim()
+    var showConflict by remember { mutableStateOf(hasConflict) }
+    var unit by remember { mutableStateOf(saved?.unit ?: prefs.getString("unit", "kg").takeIf { it == "kg" || it == "lb" } ?: "kg") }
     val exercises = remember {
         mutableStateListOf<ExerciseInput>().also { list ->
             if (saved != null) {
                 saved.exercises.forEach { e ->
                     val sets = e.sets.map { st ->
-                        SetInput(formatWeight(st.weightKg), if (st.reps > 0) st.reps.toString() else "", st.done)
+                        SetInput(
+                            weightText(st.weightKg, saved.unit),
+                            if (st.reps > 0) st.reps.toString() else "", st.done,
+                            st.rpe?.let { formatWeight(it) } ?: "", st.warmup
+                        )
                     }
                     list.add(ExerciseInput(e.name, sets.ifEmpty { listOf(SetInput("", "")) }))
                 }
             } else if (prefillItems.isNotBlank()) {
                 routineToLiveExercises(prefillItems).forEach { e ->
                     val sets = e.sets.map { st ->
-                        SetInput(formatWeight(st.weightKg), if (st.reps > 0) st.reps.toString() else "")
+                        SetInput(weightText(st.weightKg, unit), if (st.reps > 0) st.reps.toString() else "")
                     }
                     list.add(ExerciseInput(e.name, sets.ifEmpty { listOf(SetInput("", "")) }))
                 }
             }
         }
     }
-    val restored = saved != null
+    var restored by remember { mutableStateOf(saved != null) }
     val defaultName = stringResource(R.string.live_default_name)
     var name by remember { mutableStateOf(saved?.name?.takeIf { it.isNotBlank() } ?: prefillName.ifBlank { defaultName }) }
     var kcal by remember { mutableStateOf(saved?.kcal ?: "") }
@@ -125,14 +174,18 @@ fun LiveWorkoutDialog(
     }
     var libGroup by remember { mutableStateOf(0) }
     var confirmDiscard by remember { mutableStateOf(false) }
-    val startMs = remember { saved?.startMs?.takeIf { it > 0 } ?: System.currentTimeMillis() }
+    var confirmDrop by remember { mutableStateOf(false) }
+    var plateTarget by remember { mutableStateOf("") }
+    var startMs by remember { mutableStateOf(saved?.startMs?.takeIf { it > 0 } ?: System.currentTimeMillis()) }
     var now by remember { mutableStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
+        RestTimer.restore(ctx)
         while (true) {
             delay(1000)
             now = System.currentTimeMillis()
         }
     }
+    val rest by RestTimer.state.collectAsStateWithLifecycle()
     val elapsedSec = ((now - startMs) / 1000).toInt().coerceAtLeast(0)
 
     fun updateExercise(idx: Int, f: (ExerciseInput) -> ExerciseInput) {
@@ -146,24 +199,47 @@ fun LiveWorkoutDialog(
         exercises.add(ExerciseInput(clean, listOf(SetInput("", ""))))
         newName = ""
     }
-    val live = exercises.map { it.toLiveExercise() }
+    fun changeUnit(next: String) {
+        if (next == unit) return
+        for (ei in exercises.indices) {
+            updateExercise(ei) { e ->
+                e.copy(sets = e.sets.map { it.copy(weight = convertWeightText(it.weight, unit, next)) })
+            }
+        }
+        unit = next
+        prefs.edit().putString("unit", next).apply()
+    }
+    val live = exercises.map { it.toLiveExercise(unit) }
     val hasContent = live.any { it.name.isNotBlank() && it.sets.any { s -> s.reps > 0 } }
+    // In an exercise with at least one ticked set, filled but unticked sets would be dropped on save.
+    val wouldDrop = live.sumOf { e ->
+        if (e.sets.any { it.done && it.reps > 0 }) e.sets.count { it.reps > 0 && !it.done } else 0
+    }
 
     fun clearSaved() {
-        prefs.edit().remove("state").putInt("rest", restSec).apply()
+        prefs.edit().remove("state").putInt("rest", restSec).putString("unit", unit).apply()
+    }
+    fun finish() {
+        val minutes = ceil((System.currentTimeMillis() - startMs) / 60_000.0).toInt().coerceAtLeast(1)
+        val finalName = name.trim().ifBlank { ctx.getString(R.string.live_default_name) }
+        clearSaved()
+        RestTimer.reset(ctx)
+        vm.logWorkout(finalName, minutes, kcal.toIntOrNull() ?: 0, liveDescription(live), 0, exercises = liveToExercises(live))
+        onDismiss()
     }
 
     // Persist the active session on every change so rotation or a process kill never loses it.
-    val snapshotKey = exercises.toList() to Triple(name, kcal, restSec)
+    val snapshotKey = Triple(exercises.toList(), Triple(name, kcal, restSec), unit)
     LaunchedEffect(snapshotKey) {
         prefs.edit()
-            .putString("state", encodeLiveSnapshot(LiveWorkoutSnapshot(name, kcal, restSec, startMs, live)))
+            .putString("state", encodeLiveSnapshot(LiveWorkoutSnapshot(name, kcal, restSec, startMs, live, unit)))
             .putInt("rest", restSec)
+            .putString("unit", unit)
             .apply()
     }
 
     fun requestClose() {
-        if (hasContent) confirmDiscard = true else { clearSaved(); onDismiss() }
+        if (hasContent) confirmDiscard = true else { clearSaved(); RestTimer.reset(ctx); onDismiss() }
     }
 
     Dialog(
@@ -201,6 +277,31 @@ fun LiveWorkoutDialog(
                             )
                         }
                     }
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(stringResource(R.string.t2_live_unit), color = Muted, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                        FilterChip(selected = unit == "kg", onClick = { changeUnit("kg") }, label = { Text("kg", fontSize = 11.sp) })
+                        FilterChip(selected = unit == "lb", onClick = { changeUnit("lb") }, label = { Text("lb", fontSize = 11.sp) })
+                    }
+                }
+
+                // Rest countdown directly inside the live dialog (the notification alone is easy to miss).
+                val r = rest
+                if (r != null && r.remainingSec > 0) {
+                    AppCard(stringResource(R.string.t2_live_rest_running), Orange) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text(
+                                fmtElapsed(r.remainingSec), fontSize = 26.sp, fontWeight = FontWeight.Bold,
+                                color = if (r.running) Orange else Muted
+                            )
+                            if (r.running) {
+                                FilledTonalButton(onClick = { RestTimer.pause(ctx) }) { Text(stringResource(R.string.train_pause), fontSize = 12.sp) }
+                            } else {
+                                FilledTonalButton(onClick = { RestTimer.resume(ctx) }) { Text(stringResource(R.string.train_resume), fontSize = 12.sp) }
+                            }
+                            Spacer(Modifier.weight(1f))
+                            TextButton(onClick = { RestTimer.reset(ctx) }) { Text(stringResource(R.string.train_reset), fontSize = 12.sp) }
+                        }
+                    }
                 }
 
                 if (restored && hasContent) {
@@ -236,7 +337,7 @@ fun LiveWorkoutDialog(
                                     onClick = {
                                         updateExercise(ei) {
                                             it.copy(sets = hint.last.sets.map { st ->
-                                                SetInput(formatWeight(st.weight), st.reps.toString())
+                                                SetInput(weightText(st.weight, unit), st.reps.toString())
                                             })
                                         }
                                     },
@@ -246,60 +347,76 @@ fun LiveWorkoutDialog(
                             Text(ExerciseStats.suggest(ctx, hint), color = Green, fontSize = 11.sp)
                         }
                         ex.sets.forEachIndexed { si, s ->
-                            Row(
-                                Modifier.fillMaxWidth().background(
-                                    if (s.done) Green.copy(alpha = 0.09f) else Color.Transparent,
-                                    MaterialTheme.shapes.small
-                                ).padding(vertical = 2.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                OutlinedTextField(
-                                    s.weight,
-                                    { v ->
-                                        updateSet(ei, si) {
-                                            it.copy(weight = v.filter { c -> c.isDigit() || c == '.' || c == ',' }.take(6))
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Row(
+                                    Modifier.fillMaxWidth().background(
+                                        if (s.done) Green.copy(alpha = 0.09f) else Color.Transparent,
+                                        MaterialTheme.shapes.small
+                                    ).padding(vertical = 2.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    OutlinedTextField(
+                                        s.weight,
+                                        { v ->
+                                            updateSet(ei, si) {
+                                                it.copy(weight = v.filter { c -> c.isDigit() || c == '.' || c == ',' }.take(6))
+                                            }
+                                        },
+                                        Modifier.weight(1f), singleLine = true,
+                                        label = { Text(unit, fontSize = 11.sp, maxLines = 1) },
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
+                                    )
+                                    Text("\u00D7", color = Muted, fontSize = 13.sp)
+                                    OutlinedTextField(
+                                        s.reps,
+                                        { v -> updateSet(ei, si) { it.copy(reps = v.filter(Char::isDigit).take(4)) } },
+                                        Modifier.weight(1f), singleLine = true,
+                                        label = { Text(stringResource(R.string.live_reps), fontSize = 11.sp, maxLines = 1) },
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                                    )
+                                    if (ex.sets.size > 1) {
+                                        IconButton(
+                                            onClick = { updateExercise(ei) { it.copy(sets = it.sets.filterIndexed { i, _ -> i != si }) } },
+                                            modifier = Modifier.size(36.dp)
+                                        ) {
+                                            Icon(Icons.Filled.Close, stringResource(R.string.live_remove_set), tint = Muted, modifier = Modifier.size(18.dp))
                                         }
-                                    },
-                                    Modifier.weight(1f), singleLine = true,
-                                    label = { Text(stringResource(R.string.live_weight_kg), fontSize = 11.sp, maxLines = 1) },
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
-                                )
-                                Text("\u00D7", color = Muted, fontSize = 13.sp)
-                                OutlinedTextField(
-                                    s.reps,
-                                    { v -> updateSet(ei, si) { it.copy(reps = v.filter(Char::isDigit).take(4)) } },
-                                    Modifier.weight(1f), singleLine = true,
-                                    label = { Text(stringResource(R.string.live_reps), fontSize = 11.sp, maxLines = 1) },
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
-                                )
-                                if (ex.sets.size > 1) {
+                                    }
                                     IconButton(
-                                        onClick = { updateExercise(ei) { it.copy(sets = it.sets.filterIndexed { i, _ -> i != si }) } },
-                                        modifier = Modifier.size(36.dp)
+                                        onClick = {
+                                            val nextDone = !s.done
+                                            updateSet(ei, si) { it.copy(done = nextDone) }
+                                            if (nextDone) {
+                                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                if (s.filled) onRest(restSec)
+                                            } else {
+                                                // Un-ticking a done set cancels the rest timer it started.
+                                                RestTimer.reset(ctx)
+                                            }
+                                        },
+                                        modifier = Modifier.size(48.dp)
                                     ) {
-                                        Icon(Icons.Filled.Close, stringResource(R.string.live_remove_set), tint = Muted, modifier = Modifier.size(18.dp))
+                                        Icon(
+                                            if (s.done) Icons.Filled.CheckCircle else Icons.Filled.RadioButtonUnchecked,
+                                            stringResource(R.string.live_done),
+                                            tint = if (s.done) Green else Muted,
+                                            modifier = Modifier.size(26.dp)
+                                        )
                                     }
                                 }
-                                IconButton(
-                                    onClick = {
-                                        val nextDone = !s.done
-                                        updateSet(ei, si) { it.copy(done = nextDone) }
-                                        if (nextDone) {
-                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                            if (s.filled) onRest(restSec)
-                                        } else {
-                                            // Un-ticking a done set cancels the rest timer it started.
-                                            RestTimer.reset(ctx)
-                                        }
-                                    },
-                                    modifier = Modifier.size(48.dp)
-                                ) {
-                                    Icon(
-                                        if (s.done) Icons.Filled.CheckCircle else Icons.Filled.RadioButtonUnchecked,
-                                        stringResource(R.string.live_done),
-                                        tint = if (s.done) Green else Muted,
-                                        modifier = Modifier.size(26.dp)
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    OutlinedTextField(
+                                        s.rpe,
+                                        { v -> updateSet(ei, si) { it.copy(rpe = v.filter { c -> c.isDigit() || c == '.' || c == ',' }.take(4)) } },
+                                        Modifier.width(92.dp), singleLine = true,
+                                        label = { Text(stringResource(R.string.t2_set_rpe), fontSize = 10.sp, maxLines = 1) },
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
+                                    )
+                                    FilterChip(
+                                        selected = s.warmup,
+                                        onClick = { updateSet(ei, si) { it.copy(warmup = !it.warmup) } },
+                                        label = { Text(stringResource(R.string.t2_set_warmup), fontSize = 11.sp) }
                                     )
                                 }
                             }
@@ -313,6 +430,34 @@ fun LiveWorkoutDialog(
                             Text(stringResource(R.string.live_add_set), fontSize = 13.sp)
                         }
                     }
+                }
+
+                // Small plate calculator for a 20 kg bar.
+                AppCard(stringResource(R.string.t2_plate_title), Purple) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            plateTarget,
+                            { v -> plateTarget = v.filter { c -> c.isDigit() || c == '.' || c == ',' }.take(6) },
+                            Modifier.weight(1f), singleLine = true,
+                            label = { Text(stringResource(R.string.t2_plate_target), maxLines = 1, fontSize = 12.sp) },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
+                        )
+                    }
+                    val target = plateTarget.trim().replace(',', '.').toDoubleOrNull()
+                    if (target != null && target > 0.0) {
+                        val (plates, left) = platesPerSide(target)
+                        val text = when {
+                            target <= 20.0 -> stringResource(R.string.t2_plate_bar_only)
+                            plates.isEmpty() -> stringResource(R.string.t2_plate_none)
+                            else -> {
+                                val list = plates.joinToString(" + ") { formatWeight(it) }
+                                if (left > 0.01) stringResource(R.string.t2_plate_result_left, list, formatWeight((left * 100).roundToInt() / 100.0))
+                                else stringResource(R.string.t2_plate_result, list)
+                            }
+                        }
+                        Text(text, color = Muted, fontSize = 12.sp)
+                    }
+                    Text(stringResource(R.string.t2_plate_note), color = Muted, fontSize = 10.5.sp)
                 }
 
                 AppCard(stringResource(R.string.live_add_exercise), Purple) {
@@ -374,12 +519,7 @@ fun LiveWorkoutDialog(
                     Button(
                         enabled = hasContent,
                         onClick = {
-                            val minutes = ceil((System.currentTimeMillis() - startMs) / 60_000.0).toInt().coerceAtLeast(1)
-                            val finalName = name.trim().ifBlank { ctx.getString(R.string.live_default_name) }
-                            clearSaved()
-                            RestTimer.reset(ctx)
-                            vm.logWorkout(finalName, minutes, kcal.toIntOrNull() ?: 0, liveDescription(live), 0, exercises = liveToExercises(live))
-                            onDismiss()
+                            if (wouldDrop > 0) confirmDrop = true else finish()
                         },
                         modifier = Modifier.weight(1f)
                     ) {
@@ -391,13 +531,56 @@ fun LiveWorkoutDialog(
         }
     }
 
+    if (showConflict) {
+        AlertDialog(
+            onDismissRequest = { },
+            title = { Text(stringResource(R.string.t2_live_conflict_title)) },
+            text = { Text(stringResource(R.string.t2_live_conflict_note, saved?.name.orEmpty(), prefillName)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    // Continue the saved session.
+                    showConflict = false
+                }) { Text(stringResource(R.string.t2_live_conflict_continue)) }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    // Start the chosen routine fresh: replace the saved exercises in place.
+                    exercises.clear()
+                    routineToLiveExercises(prefillItems).forEach { e ->
+                        val sets = e.sets.map { st -> SetInput(weightText(st.weightKg, unit), st.reps.toString()) }
+                        exercises.add(ExerciseInput(e.name, sets.ifEmpty { listOf(SetInput("", "")) }))
+                    }
+                    name = prefillName.ifBlank { defaultName }
+                    kcal = ""
+                    startMs = System.currentTimeMillis()
+                    restored = false
+                    showConflict = false
+                }) { Text(stringResource(R.string.t2_live_conflict_new)) }
+            }
+        )
+    }
+
+    if (confirmDrop) {
+        AlertDialog(
+            onDismissRequest = { confirmDrop = false },
+            title = { Text(stringResource(R.string.t2_live_unchecked_title)) },
+            text = { Text(stringResource(R.string.t2_live_unchecked_note, wouldDrop)) },
+            confirmButton = {
+                TextButton(onClick = { confirmDrop = false; finish() }) { Text(stringResource(R.string.t2_live_unchecked_save)) }
+            },
+            dismissButton = { TextButton(onClick = { confirmDrop = false }) { Text(stringResource(R.string.t2_live_unchecked_back)) } }
+        )
+    }
+
     if (confirmDiscard) {
         AlertDialog(
             onDismissRequest = { confirmDiscard = false },
             title = { Text(stringResource(R.string.live_discard_title)) },
             text = { Text(stringResource(R.string.live_discard_note)) },
             confirmButton = {
-                TextButton(onClick = { confirmDiscard = false; clearSaved(); onDismiss() }) { Text(stringResource(R.string.live_discard_yes)) }
+                TextButton(onClick = {
+                    confirmDiscard = false; clearSaved(); RestTimer.reset(ctx); onDismiss()
+                }) { Text(stringResource(R.string.live_discard_yes)) }
             },
             dismissButton = { TextButton(onClick = { confirmDiscard = false }) { Text(stringResource(R.string.common_cancel)) } }
         )

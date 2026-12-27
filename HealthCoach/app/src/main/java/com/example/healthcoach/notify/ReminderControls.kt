@@ -120,6 +120,18 @@ object ReminderControls {
         return true
     }
 
+    /**
+     * Gate for proactive co-pilot notifications. They use the same pause, quiet hours and daily cap
+     * as the regular reminders, even though they are not a reminder slot.
+     */
+    fun allowProactive(t: Tokens, now: ZonedDateTime = ZonedDateTime.now()): Boolean {
+        if (isPaused(t, now.toInstant().toEpochMilli())) return false
+        if (inQuietHours(t, now)) return false
+        val cap = dailyCap(t)
+        if (cap > 0 && sentToday(t, now) >= cap) return false
+        return true
+    }
+
     /** Records one attempted reminder notification and resets the counter when the date changed. */
     fun record(t: Tokens, now: ZonedDateTime = ZonedDateTime.now()) {
         val date = now.toLocalDate().toString()

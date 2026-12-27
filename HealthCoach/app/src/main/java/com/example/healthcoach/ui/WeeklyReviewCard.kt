@@ -42,7 +42,10 @@ private fun actionLabel(type: ReviewActionType): Int = when (type) {
  * one-tap follow-up actions. Rendered on the Today tab between the recap and the AI reports.
  */
 @Composable
-fun WeeklyReviewCard(review: WeeklyReview, onAction: (ReviewActionType) -> Unit, modifier: Modifier = Modifier) {
+fun WeeklyReviewCard(
+    review: WeeklyReview, onAction: (ReviewActionType) -> Unit, modifier: Modifier = Modifier,
+    suggestedFocus: List<String> = emptyList(), onAdoptFocus: (() -> Unit)? = null
+) {
     AppCard(title = stringResource(R.string.review_title), accent = Gold, modifier = modifier) {
         if (!review.hasData) {
             Text(
@@ -108,6 +111,21 @@ fun WeeklyReviewCard(review: WeeklyReview, onAction: (ReviewActionType) -> Unit,
                     } ?: "—",
                     Gold, Modifier.weight(1f)
                 )
+            }
+        }
+
+        // Auto-suggested weekly focus from the last seven days (shown while no focus is set for this week).
+        if (suggestedFocus.isNotEmpty()) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(stringResource(R.string.t2_focus_suggested), color = Muted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                suggestedFocus.forEach { label -> Text("• $label", fontSize = 13.sp) }
+                if (onAdoptFocus != null) {
+                    OutlinedButton(
+                        onClick = onAdoptFocus,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(Radius.s)
+                    ) { Text(stringResource(R.string.t2_focus_adopt), fontWeight = FontWeight.Medium) }
+                }
             }
         }
 

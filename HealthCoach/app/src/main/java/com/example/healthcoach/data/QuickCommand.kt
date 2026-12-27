@@ -41,6 +41,13 @@ object QuickCommand {
     private val fastEnds = setOf(
         "fast end", "end fast", "end fasting", "fasten ende", "fasten beenden", "fasten enden"
     )
+    // Only these exact short commands are turned into a fixed planning prompt (no greedy prefix match).
+    private val planDayCommands = setOf(
+        "plan", "plan day", "plan my day", "plan today", "plane", "plane meinen tag", "plane heute", "plan meinen tag", "plane tag"
+    )
+    private val planTomorrowCommands = setOf(
+        "plan tomorrow", "plan for tomorrow", "plan my day tomorrow", "plane morgen", "plan morgen", "plane fuer morgen", "plane für morgen"
+    )
 
     // Offline questions about the user's own data; LocalQuery answers them without a network call.
     private val localQuestions = listOf(
@@ -74,11 +81,13 @@ object QuickCommand {
         // Offline answers from local data (last food, exercise trend, water, workouts, yesterday).
         if (localQuestions.any { it.matches(low) }) return ParsedQuickCommand("local_query", raw)
 
-        // "plan tomorrow" / "plan my day" -> explicit coach intent.
-        if (Regex("""^(plan|plane)\b.*""").matches(low)) {
-            val prompt = if (low.contains("tomorrow") || low.contains("morgen")) "Plan my meals and workout for tomorrow (${today.plusDays(1)})."
-            else "Plan my day: meals for my remaining macros, water and today's workout."
-            return ParsedQuickCommand("coach", prompt)
+        // Only exact short commands are rewritten; sentences like "Plan my week" or "Plan a high-protein
+        // dinner" stay with the coach as written so their real intent is answered instead of a fixed prompt.
+        if (low in planTomorrowCommands) {
+            return ParsedQuickCommand("coach", "Plan my meals and workout for tomorrow (${today.plusDays(1)}).")
+        }
+        if (low in planDayCommands) {
+            return ParsedQuickCommand("coach", "Plan my day: meals for my remaining macros, water and today's workout.")
         }
         // "bench 80x8" or "squat 100x5, 100x5" -> coach log parser.
         if (Regex("""^[a-zäöüßA-ZÄÖÜ][\w äöüß\-]{2,}\s+\d{1,3}\s*[x×]\s*\d{1,2}.*""").containsMatchIn(raw)) {
@@ -97,8 +106,9 @@ object QuickCommand {
             val isExplicitWater = m.groupValues[2].isNotBlank() || m.groupValues[3].isNotBlank()
             val ml = m.groupValues[1].toIntOrNull()
             if (ml != null && isExplicitWater && ml in 10..5000) return ParsedQuickCommand("water", amount = ml)
-            // A bare integer 50..5000 is treated as water (common quick entry: "250").
-            if (ml != null && !isExplicitWater && raw.length <= 4 && !raw.contains('.') && !raw.contains(',') && ml in 50..5000) {
+            // A bare integer 100..5000 is treated as water (common quick entry: "250"). Smaller bare
+            // numbers like "82" are ambiguous (82 ml or 82 kg?), so they go to the coach as typed.
+            if (ml != null && !isExplicitWater && raw.length <= 4 && !raw.contains('.') && !raw.contains(',') && ml in 100..5000) {
                 return ParsedQuickCommand("water", amount = ml)
             }
         }

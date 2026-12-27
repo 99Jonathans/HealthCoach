@@ -132,6 +132,33 @@ fun ExerciseDialog(h: ExerciseHistory, unit: String, onDismiss: () -> Unit) {
                         format = { ctx.getString(R.string.ex_reps, it.roundToInt()) }, zeroBased = false, height = 110.dp
                     )
                 }
+                // Long-term progress across all logged sessions (not only the last 12).
+                if (h.sessions.size > 12) {
+                    val long = h.sessions
+                    val step = (long.size / 6).coerceAtLeast(1)
+                    val monthFmt = DateTimeFormatter.ofPattern("MMM yy")
+                    val longLabels = long.map { LocalDate.parse(it.date).format(monthFmt) }
+                    val longAxis = long.mapIndexed { i, s ->
+                        if (i % step == 0 || i == long.lastIndex) LocalDate.parse(s.date).format(DateTimeFormatter.ofPattern("MM/yy")) else ""
+                    }
+                    SectionTitle(stringResource(R.string.t2_long_trend, long.size))
+                    if (long.any { it.e1rm > 0 }) {
+                        LineChart(
+                            long.map { it.e1rm.toFloat().takeIf { v -> v > 0f } }, longLabels, longAxis, Green,
+                            format = { "${fmtW(it.toDouble())} $unit" }, zeroBased = false, height = 110.dp
+                        )
+                    } else if (long.any { it.volume > 0 }) {
+                        BarChart(
+                            long.map { it.volume.toFloat() }, longLabels, longAxis, Purple,
+                            { "%,d $unit".format(it.roundToInt()) }, height = 110.dp
+                        )
+                    } else if (long.any { it.bestReps > 0 }) {
+                        LineChart(
+                            long.map { it.bestReps.toFloat() }, longLabels, longAxis, Orange,
+                            format = { ctx.getString(R.string.ex_reps, it.roundToInt()) }, zeroBased = false, height = 110.dp
+                        )
+                    }
+                }
                 HorizontalDivider()
                 SectionTitle(stringResource(R.string.ex_recent))
                 recent.asReversed().forEach { s ->

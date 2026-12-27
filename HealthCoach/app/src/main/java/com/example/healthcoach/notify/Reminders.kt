@@ -39,6 +39,7 @@ import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZonedDateTime
 import java.util.concurrent.TimeUnit
+import kotlin.math.roundToInt
 
 /** Positive int setting (minutes / hours), [def] if unset. */
 fun Tokens.intOr(key: String, def: Int): Int = long(key).takeIf { it > 0 }?.toInt() ?: def
@@ -54,6 +55,8 @@ fun Tokens.intOr(key: String, def: Int): Int = long(key).takeIf { it > 0 }?.toIn
 object Reminders {
     private const val CH = "reminders"
     const val ACTION_LOG_SNACK = "com.example.healthcoach.LOG_SNACK"
+    const val ACTION_WATER_250 = "com.example.healthcoach.REMINDER_WATER_250"
+    const val WATER_ACTION_ML = 250
     const val ACTION_SNOOZE_EVENING = "com.example.healthcoach.SNOOZE_EVENING"
     const val ACTION_SNOOZE = "com.example.healthcoach.REMINDER_SNOOZE"
     const val ACTION_SKIP_TODAY = "com.example.healthcoach.REMINDER_SKIP_TODAY"
@@ -80,22 +83,42 @@ object Reminders {
         else -> false
     }
 
+    /** Minutes after midnight of the regular time of [slot]. */
+    private fun slotMinutes(t: Tokens, slot: String): Int = when (SLOT_KINDS[slot]) {
+        "water" -> t.intOr("rem_ws", 540)
+        "evening" -> t.intOr("rem_et", 1230)
+        "planned" -> t.intOr("rem_pt", 1020)
+        "workout" -> t.intOr("rem_wt", 1020)
+        else -> t.intOr(slot, if (slot == "rem_m1") 720 else 1080)
+    }.coerceIn(0, 1439)
+
+    /** True when the user has skipped [slot] for today (stored device-local as yyyy-MM-dd). */
+    fun isSkippedToday(t: Tokens, slot: String): Boolean = t.str(skipKey(slot)) == LocalDate.now().toString()
+
     /** Delay to the next regular occurrence of [slot] (water follows the fixed interval grid). */
-    internal fun nextDelay(t: Tokens, slot: String): Long = when (SLOT_KINDS[slot]) {
-        "water" -> nextWaterDelay(t)
-        "evening" -> delayTo(t.intOr("rem_et", 1230))
-        "planned" -> delayTo(t.intOr("rem_pt", 1020))
-        "workout" -> delayTo(t.intOr("rem_wt", 1020))
-        else -> delayTo(t.intOr(slot, if (slot == "rem_m1") 720 else 1080))
+    internal fun nextDelay(t: Tokens, slot: String): Long {
+        // A permanent skip survives every reschedule (app start, boot, switch toggle) until tomorrow.
+        if (isSkippedToday(t, slot)) return tomorrowDelay(slotMinutes(t, slot))
+        return when (SLOT_KINDS[slot]) {
+            "water" -> nextWaterDelay(t)
+            else -> delayTo(slotMinutes(t, slot))
+        }
     }
 
-    /** True when the regular alarm of [slot] is registered with AlarmManager right now. */
+    /**
+     * True when the regular alarm of [slot] is registered with AlarmManager right now AND the stored
+     * next fire time is not overdue. A pending intent alone can survive a fired alarm, so the stored
+     * time detects a broken reminder chain.
+     */
     fun isArmed(ctx: Context, slot: String): Boolean {
         val kind = SLOT_KINDS[slot] ?: return false
-        return PendingIntent.getBroadcast(
+        val pi = PendingIntent.getBroadcast(
             ctx, regularCode(slot), alarmIntent(ctx, kind, slot, false),
             PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
-        ) != null
+        ) ?: return false
+        val nextAt = Tokens(ctx).long(nextKey(slot))
+        if (nextAt <= 0L) return false
+        return nextAt >= System.currentTimeMillis() - OVERDUE_GRACE_MS
     }
 
     /**
@@ -123,6 +146,11 @@ object Reminders {
     private fun snoozeCode(slot: String) = regularCode(slot) + 40000
     /** Device-local deadline of a pending snooze (not exported in backups). */
     private fun snoozeKey(slot: String) = "rem_snooze_until_$slot"
+    /** Device-local date (yyyy-MM-dd) on which [slot] was skipped with "skip today". */
+    private fun skipKey(slot: String) = "rem_skip_$slot"
+    /** Device-local epoch ms of the next regular fire time of [slot]. */
+    private fun nextKey(slot: String) = "rem_next_$slot"
+    private const val OVERDUE_GRACE_MS = 5 * 60_000L
 
     private fun alarmIntent(ctx: Context, kind: String, slot: String, snooze: Boolean): Intent =
         Intent(ctx, ReminderAlarmReceiver::class.java).setAction(ACTION_ALARM)
@@ -162,9 +190,14 @@ object Reminders {
             val kind = SLOT_KINDS[slot] ?: return@forEach
             if (!isEnabled(t, slot)) {
                 if (t.long(snoozeKey(slot)) != 0L) t.remove(snoozeKey(slot))
+                t.remove(nextKey(slot))
+                t.remove(skipKey(slot))
                 return@forEach
             }
             any = true
+            // Old skip markers are cleared on a new day; a skip for today stays active.
+            val skipped = t.str(skipKey(slot))
+            if (skipped != null && skipped != LocalDate.now().toString()) t.remove(skipKey(slot))
             schedule(ctx, slot, kind, nextDelay(t, slot))
             // Restore a pending snooze after reboot/app restart instead of silently dropping it.
             val until = t.long(snoozeKey(slot))
@@ -180,7 +213,9 @@ object Reminders {
     /** Schedules the next regular occurrence of [slot] after [delayMs]. */
     fun schedule(ctx: Context, slot: String, kind: String, delayMs: Long) {
         cancelAlarm(ctx, regularCode(slot), alarmIntent(ctx, kind, slot, false))
-        setAlarm(ctx, regularCode(slot), System.currentTimeMillis() + delayMs, alarmIntent(ctx, kind, slot, false))
+        val at = System.currentTimeMillis() + delayMs.coerceAtLeast(100L)
+        setAlarm(ctx, regularCode(slot), at, alarmIntent(ctx, kind, slot, false))
+        Tokens(ctx).put(nextKey(slot), at)
     }
 
     /** Schedules a one-off snooze notification [delayMs] from now without touching the regular occurrence. */
@@ -201,13 +236,9 @@ object Reminders {
     fun skipToday(ctx: Context, slot: String, kind: String, t: Tokens = Tokens(ctx)) {
         cancelAlarm(ctx, snoozeCode(slot), alarmIntent(ctx, kind, slot, true))
         t.remove(snoozeKey(slot))
-        val minutes = when (kind) {
-            "water" -> t.intOr("rem_ws", 540)
-            "evening" -> t.intOr("rem_et", 1230)
-            "planned" -> t.intOr("rem_pt", 1020)
-            "workout" -> t.intOr("rem_wt", 1020)
-            else -> t.intOr(slot, if (slot == "rem_m1") 720 else 1080)
-        }.coerceIn(0, 1439)
+        // Remember the skip so a reschedule (app start, boot, settings change) never brings today back.
+        t.put(skipKey(slot), LocalDate.now().toString())
+        val minutes = slotMinutes(t, slot)
         schedule(ctx, slot, kind, tomorrowDelay(minutes))
     }
 
@@ -297,12 +328,18 @@ object Reminders {
             ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
 
     /** Posts a reminder notification. Returns true only when it was actually delivered. */
-    fun show(ctx: Context, id: Int, title: String, text: String, tab: Int = 1, kind: String = "", slot: String = ""): Boolean {
+    fun show(ctx: Context, id: Int, title: String, text: String, tab: Int = 1, kind: String = "", slot: String = "", waterMl: Int = 0): Boolean {
         if (!canNotify(ctx)) return false
         ensureChannel(ctx)
         val nm = ctx.getSystemService(NotificationManager::class.java) ?: return false
         val b = NotificationCompat.Builder(ctx, CH).setSmallIcon(R.drawable.ic_tile_water)
             .setContentTitle(title).setContentText(text).setContentIntent(openIntent(ctx, tab)).setAutoCancel(true)
+        if (waterMl in 1..2000 && kind.isNotEmpty() && slot.isNotEmpty()) {
+            b.addAction(
+                0, ctx.getString(R.string.notify_log_water, waterMl),
+                actionIntent(ctx, ACTION_WATER_250, actionCode(ACTION_WATER_250, slot), kind, slot)
+            )
+        }
         if (kind.isNotEmpty() && slot.isNotEmpty()) {
             b.addAction(0, ctx.getString(R.string.notify_snooze_10), actionIntent(ctx, ACTION_SNOOZE, actionCode(ACTION_SNOOZE, slot), kind, slot))
             b.addAction(0, ctx.getString(R.string.notify_skip_today), actionIntent(ctx, ACTION_SKIP_TODAY, actionCode(ACTION_SKIP_TODAY, slot), kind, slot))
@@ -339,6 +376,11 @@ object Reminders {
         val k = SLOT_KINDS[slot] ?: return
         if (!isEnabled(t, slot)) return
         if (snooze) t.remove(snoozeKey(slot))
+        // A skipped day stays silent, but the reminder chain is still continued for tomorrow.
+        if (!snooze && isSkippedToday(t, slot)) {
+            runCatching { schedule(c, slot, k, nextDelay(t, slot)) }
+            return
+        }
         // Self-healing: arm the next regular occurrence BEFORE the notification work. An error while reading
         // data or showing the notification can then never stop the reminder chain until the app is opened.
         // Pause, quiet hours and the daily cap only suppress the notification, never the alarm chain.
@@ -358,7 +400,10 @@ object Reminders {
                     val ml = AppDb.get(c).dao().waterTotalNow(LocalDate.now().toString())
                     val goal = waterGoalMl(c)
                     if (inWindow && ml < goal) {
-                        shown = show(c, 77, c.getString(R.string.notify_water_title), c.getString(R.string.notify_water_text, ml, goal), 1, k, slot)
+                        shown = show(
+                            c, 77, c.getString(R.string.notify_water_title), c.getString(R.string.notify_water_text, ml, goal),
+                            1, k, slot, waterMl = WATER_ACTION_ML
+                        )
                     }
                 }
                 "evening" -> {
@@ -375,12 +420,13 @@ object Reminders {
                     val ideaLabel = idea?.let { if (it.grams > 0) "${it.name} (${it.grams} g)" else it.name }
                     val text = if (targetKcal != null) {
                         val remKcal = targetKcal - kcal
-                        val remProtein = (targetP - protein).coerceAtLeast(0)
+                        val remProtein = (targetP - protein).coerceAtLeast(0.0)
                         if (remKcal > 0) {
-                            if (idea != null) c.getString(R.string.notify_evening_text, remKcal, remProtein, ideaLabel.orEmpty())
-                            else c.getString(R.string.notify_evening_no_idea, remKcal, remProtein)
-                        } else c.getString(R.string.notify_evening_over, -remKcal)
-                    } else c.getString(R.string.notify_evening_no_target, kcal, protein)
+                            // The notification strings use whole numbers (%d); round only for the shown text.
+                            if (idea != null) c.getString(R.string.notify_evening_text, remKcal.roundToInt(), remProtein.roundToInt(), ideaLabel.orEmpty())
+                            else c.getString(R.string.notify_evening_no_idea, remKcal.roundToInt(), remProtein.roundToInt())
+                        } else c.getString(R.string.notify_evening_over, (-remKcal).roundToInt())
+                    } else c.getString(R.string.notify_evening_no_target, kcal.roundToInt(), protein.roundToInt())
                     shown = showEvening(c, c.getString(R.string.notify_evening_title), text, ideaLabel)
                 }
                 "planned" -> {
@@ -389,14 +435,19 @@ object Reminders {
                     if (planned.isNotEmpty()) {
                         shown = show(
                             c, 79, c.getString(R.string.notify_planned_title),
-                            c.getString(R.string.notify_planned_text, "%,d".format(planned.sumOf { it.kcal }), planned.size), 1, k, slot
+                            c.getString(R.string.notify_planned_text, "%,d".format(planned.sumOf { it.kcal }.roundToInt()), planned.size), 1, k, slot
                         )
                     }
                 }
                 "workout" -> {
                     val mask = if (!t.has("rem_wd")) 0x1F else t.long("rem_wd").toInt()
-                    val bit = weekdayBit(LocalDate.now().dayOfWeek.value)
-                    if (mask and bit != 0) {
+                    val today = LocalDate.now()
+                    val bit = weekdayBit(today.dayOfWeek.value)
+                    // No training nudge when a workout is already logged for today.
+                    val doneToday = runCatching {
+                        AppDb.get(c).dao().workoutsSince(today.toString()).any { it.date == today.toString() }
+                    }.getOrDefault(false)
+                    if (mask and bit != 0 && !doneToday) {
                         shown = show(c, 80, c.getString(R.string.notify_workout_title), c.getString(R.string.notify_workout_text), 2, k, slot)
                     }
                 }
@@ -488,6 +539,11 @@ class ReminderActionReceiver : BroadcastReceiver() {
                 val kind = intent.getStringExtra(Reminders.EXTRA_KIND).orEmpty()
                 val slot = intent.getStringExtra(Reminders.EXTRA_SLOT).orEmpty()
                 when (intent.action) {
+                    Reminders.ACTION_WATER_250 -> {
+                        nm?.cancel(Reminders.notificationId("water", "rem_water"))
+                        Repo.addWater(c, Reminders.WATER_ACTION_ML, LocalDate.now().toString())
+                        com.example.healthcoach.tile.WaterTileService.requestUpdate(c)
+                    }
                     Reminders.ACTION_LOG_SNACK -> {
                         nm?.cancel(Reminders.EVENING_ID)
                         Reminders.cancelSnooze(c, "rem_evening", "evening")
@@ -495,9 +551,9 @@ class ReminderActionReceiver : BroadcastReceiver() {
                         Repo.addFood(
                             c,
                             Food(
-                                date = LocalDate.now().toString(), text = s.name, kcal = s.kcal, protein = s.protein,
-                                carbs = s.carbs, fat = s.fat, meal = "snack", fiber = s.fiber, sugar = s.sugar,
-                                sodium = s.sodium, grams = s.grams, planned = false
+                                date = LocalDate.now().toString(), text = s.name, kcal = s.kcal.toDouble(), protein = s.protein.toDouble(),
+                                carbs = s.carbs.toDouble(), fat = s.fat.toDouble(), meal = "snack", fiber = s.fiber.toDouble(), sugar = s.sugar.toDouble(),
+                                sodium = s.sodium.toDouble(), grams = s.grams, planned = false
                             )
                         )
                     }
@@ -541,8 +597,8 @@ internal suspend fun eveningSuggestion(c: Context): Suggestion? {
         dao.customFoodsNow(), todayFood.sortedByDescending { it.id }, history, com.example.healthcoach.data.DietProfileStore.load(t)
     )
     return suggestFoods(
-        options, remKcal, (targetP - todayFood.sumOf { it.protein }).coerceAtLeast(0),
-        (tg.fiber - todayFood.sumOf { it.fiber }).coerceAtLeast(0), snackMode = true, max = 1
+        options, remKcal, (targetP - todayFood.sumOf { it.protein }).coerceAtLeast(0.0),
+        (tg.fiber - todayFood.sumOf { it.fiber }).coerceAtLeast(0.0), snackMode = true, max = 1
     ).firstOrNull()
 }
 

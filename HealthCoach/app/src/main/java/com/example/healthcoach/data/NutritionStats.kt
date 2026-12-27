@@ -43,11 +43,11 @@ fun nutritionStats(
         .mapValues { (_, list) -> list.sumOf { it.amountMl } }
         .filterValues { it > 0 }
 
-    val high = kcalByDay.maxByOrNull { it.value }?.let { DayValue(it.key, it.value) }
-    val low = kcalByDay.minByOrNull { it.value }?.let { DayValue(it.key, it.value) }
+    val high = kcalByDay.maxByOrNull { it.value }?.let { DayValue(it.key, it.value.roundToInt()) }
+    val low = kcalByDay.minByOrNull { it.value }?.let { DayValue(it.key, it.value.roundToInt()) }
 
     val topMeal = inFood.groupBy { normalizeMeal(it.meal) ?: "snack" }
-        .map { (meal, list) -> MealValue(meal, list.sumOf { it.kcal }, list.size) }
+        .map { (meal, list) -> MealValue(meal, list.sumOf { it.kcal }.roundToInt(), list.size) }
         .maxByOrNull { it.kcal }
 
     // Longest run of consecutive logged food days inside the window.
@@ -65,9 +65,9 @@ fun nutritionStats(
         days = days,
         loggedDays = byDay.size,
         avgKcal = if (kcalByDay.isEmpty()) null else kcalByDay.values.average().roundToInt(),
-        avgProtein = if (byDay.isEmpty()) null else byDay.values.sumOf { list -> list.sumOf { it.protein } }.toDouble().div(byDay.size).roundToInt(),
-        avgCarbs = if (byDay.isEmpty()) null else byDay.values.sumOf { list -> list.sumOf { it.carbs } }.toDouble().div(byDay.size).roundToInt(),
-        avgFat = if (byDay.isEmpty()) null else byDay.values.sumOf { list -> list.sumOf { it.fat } }.toDouble().div(byDay.size).roundToInt(),
+        avgProtein = if (byDay.isEmpty()) null else byDay.values.sumOf { list -> list.sumOf { it.protein } }.div(byDay.size).roundToInt(),
+        avgCarbs = if (byDay.isEmpty()) null else byDay.values.sumOf { list -> list.sumOf { it.carbs } }.div(byDay.size).roundToInt(),
+        avgFat = if (byDay.isEmpty()) null else byDay.values.sumOf { list -> list.sumOf { it.fat } }.div(byDay.size).roundToInt(),
         avgWaterMl = if (waterByDay.isEmpty()) null else waterByDay.values.average().roundToInt(),
         proteinTargetSet = proteinTarget > 0,
         proteinHitDays = if (proteinTarget > 0) byDay.values.count { list -> list.sumOf { it.protein } >= proteinTarget } else 0,

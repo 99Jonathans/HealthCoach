@@ -223,12 +223,12 @@
     <string name="nut_saved_portions">Saved portions</string>
     <string name="nut_usual_for">Usual for %1$s</string>
     <string name="sug_fit_title">WHAT FITS STILL?</string>
-    <string name="sug_fit_sub">Open: %1$s kcal · %2$d g protein · %3$d g fiber</string>
+    <string name="sug_fit_sub">Open: %1$s kcal · %2$s g protein · %3$s g fiber</string>
     <string name="sug_snack_title">EVENING SNACK</string>
-    <string name="sug_snack_sub">From your history · open: %1$s kcal · %2$d g protein</string>
+    <string name="sug_snack_sub">From your history · open: %1$s kcal · %2$s g protein</string>
     <string name="sug_ask_ai">Get a recipe idea from the AI</string>
     <string name="sug_add">Log suggestion</string>
-    <string name="sug_sub">%1$s · %2$s kcal · P %3$d g · C %4$d g · F %5$d g</string>
+    <string name="sug_sub">%1$s · %2$s kcal · P %3$s g · C %4$s g · F %5$s g</string>
     <string name="sug_half">½ portion</string>
     <string name="sug_one">1 portion</string>
     <string name="sug_two">2 portions</string>
@@ -240,7 +240,7 @@
     <string name="nut_recipe_ai_run">Read with AI</string>
     <string name="nut_recipe_ai_loading">Reading recipe…</string>
     <string name="nut_recipe_ai_result">RESULT PER SERVING</string>
-    <string name="nut_recipe_ai_macros">%1$s kcal · P %2$d g · C %3$d g · F %4$d g · fiber %5$d g · %6$d servings</string>
+    <string name="nut_recipe_ai_macros">%1$s kcal · P %2$s g · C %3$s g · F %4$s g · fiber %5$s g · %6$d servings</string>
     <string name="nut_recipe_ai_error">⚠ %1$s</string>
     <string name="nut_stats_macro_chart">Macros per day (grams)</string>
     <string name="nut_stats_balance">NUTRIENT BALANCE</string>

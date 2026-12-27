@@ -56,12 +56,16 @@ import com.example.healthcoach.runQuickCommand
 import com.example.healthcoach.send
 import com.example.healthcoach.setCoachContext
 import com.example.healthcoach.stopReply
+import com.example.healthcoach.undoAiMessage
 import com.example.healthcoach.ai.Attachments
+import com.example.healthcoach.data.ActionRecord
 import com.example.healthcoach.data.Chat
 import com.example.healthcoach.data.FileUtil
+import com.example.healthcoach.data.splitImagePaths
 import com.example.healthcoach.data.forTrainingDay
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
+import kotlin.math.roundToInt
 
 private const val INLINE_WARN = "\u26A0\uFE0F"
 
@@ -117,6 +121,7 @@ fun InlineCoach(
     val allMsgs by vm.chat.collectAsStateWithLifecycle()
     val thinking by vm.thinking.collectAsStateWithLifecycle()
     val streaming by vm.streaming.collectAsStateWithLifecycle()
+    val aiActions by vm.aiActions.collectAsStateWithLifecycle()
     val msgs = if (ctxId == context) allMsgs else emptyList()
     val busy = thinking && ctxId == context
     val baseTargets by vm.targets.collectAsStateWithLifecycle()
@@ -133,8 +138,10 @@ fun InlineCoach(
     val scroll = rememberScrollState()
     val last = msgs.lastOrNull()
     val lastId = last?.id
-    val lastAssistantId = msgs.lastOrNull { it.role == "assistant" }?.id
-    val canRetry = last != null && last.role == "assistant" && last.content.startsWith(INLINE_WARN) && !busy
+    val lastUndoable = aiActions.lastOrNull { it.undoable }
+    // Retry works for a failed answer and for the last user message that never got an answer.
+    val canRetry = last != null && !busy &&
+        ((last.role == "assistant" && last.content.startsWith(INLINE_WARN)) || last.role == "user")
 
     fun activate() { if (vm.coachContext.value != context) vm.setCoachContext(context) }
     fun send(text: String) {
@@ -227,10 +234,11 @@ fun InlineCoach(
             // Same targets as the Nutrition tab and the AI prompt: training days add a protein bonus for the viewed day.
             val gapDay = dateOverride?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: LocalDate.now()
             val gapTargets = baseTargets.forTrainingDay(allWorkouts.any { it.date == gapDay.toString() })
+            // NutritionGapCard (NutritionGap.kt) takes whole numbers until it is migrated to Double.
             NutritionGapCard(
-                kcal = eatenFood.sumOf { it.kcal }, protein = eatenFood.sumOf { it.protein },
-                carbs = eatenFood.sumOf { it.carbs }, fat = eatenFood.sumOf { it.fat },
-                fiber = eatenFood.sumOf { it.fiber }, sodium = eatenFood.sumOf { it.sodium },
+                kcal = eatenFood.sumOf { it.kcal }.roundToInt(), protein = eatenFood.sumOf { it.protein }.roundToInt(),
+                carbs = eatenFood.sumOf { it.carbs }.roundToInt(), fat = eatenFood.sumOf { it.fat }.roundToInt(),
+                fiber = eatenFood.sumOf { it.fiber }.roundToInt(), sodium = eatenFood.sumOf { it.sodium }.roundToInt(),
                 targets = gapTargets,
                 water = nutritionWater, waterGoal = waterGoal, dateLabel = dateLabel
             )
@@ -250,7 +258,9 @@ fun InlineCoach(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 msgs.takeLast(10).forEach { m ->
-                    val retry = if (m.id == lastId && m.role == "assistant" && m.content.startsWith(INLINE_WARN) && !busy) ({ vm.retry(null, dateOverride) }) else null
+                    val error = m.role == "assistant" && m.content.startsWith(INLINE_WARN)
+                    val retry = if (m.id == lastId && !busy && ((m.role == "assistant" && error) || m.role == "user")) ({ vm.retry(null, dateOverride) }) else null
+                    val receipts = if (m.role == "assistant") aiActions.filter { it.messageId == m.id && it.undoable } else emptyList()
                     Bubble(
                         m, busy = busy, onRetry = retry, onEdit = null,
                         onDelete = { vm.deleteMessage(m) },
@@ -258,7 +268,9 @@ fun InlineCoach(
                             val copy = if (m.role == "assistant") m.content.removePrefix(INLINE_WARN).trimStart() else m.content
                             clipboard.setText(AnnotatedString(copy)); vm.say(ctx.getString(R.string.chat_copied))
                         },
-                        onRegenerate = if (m.role == "assistant" && m.id == lastAssistantId && !busy) ({ vm.regenerate(m) }) else null
+                        onRegenerate = if (m.role == "assistant" && m.id == lastId && !error && !busy) ({ vm.regenerate(m, null, dateOverride) }) else null,
+                        receipts = receipts,
+                        onUndoReceipts = if (receipts.isNotEmpty() && receipts.lastOrNull() == lastUndoable) ({ vm.undoAiMessage(m.id) }) else null
                     )
                 }
                 if (busy) {
@@ -375,10 +387,18 @@ private fun InlinePreview(m: Chat, vm: MainViewModel) {
         m.role == "assistant" -> if (error) m.content.removePrefix(INLINE_WARN).trim() else Attachments.caption(m.content)
         else -> Attachments.caption(m.content).ifBlank { name ?: m.content }
     }
+    // A message can carry several attachments: show every photo and document (not only a single joined path).
+    val paths = remember(m.imagePath) { splitImagePaths(m.imagePath) }
+    val docNames = Attachments.names(m.content)
     Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            if (m.imagePath != null && FileUtil.isImagePath(m.imagePath)) {
-                ImageThumb(m.imagePath)
+            var docIndex = 0
+            paths.forEach { p ->
+                if (FileUtil.isImagePath(p)) ImageThumb(p)
+                else {
+                    FileChip(docNames.getOrNull(docIndex) ?: p.substringAfterLast('/').ifBlank { stringResource(R.string.chat_document) })
+                    docIndex++
+                }
             }
             if (error) Text(text, color = Warn, fontSize = 13.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
             else if (text.isNotBlank()) Text(formatMarkdown(text), fontSize = 14.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)

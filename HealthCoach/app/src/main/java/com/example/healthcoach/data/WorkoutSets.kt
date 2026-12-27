@@ -19,7 +19,7 @@ fun exercisesFromRows(rows: List<WorkoutSet>): List<WorkoutExercise> =
     rows.groupBy { it.exerciseIndex }.toSortedMap().values
         .map { l ->
             val ordered = l.sortedBy { it.setIndex }
-            WorkoutExercise(ordered.first().exercise, ordered.map { SetEntry(it.weightKg, it.reps) })
+            WorkoutExercise(ordered.first().exercise, ordered.map { SetEntry(it.weightKg, it.reps, it.rpe, it.warmup) })
         }
         .filter { it.name.isNotBlank() && it.sets.any { s -> s.reps > 0 } }
 
@@ -30,7 +30,8 @@ fun rowsFor(workoutId: Long, exercises: List<WorkoutExercise>): List<WorkoutSet>
         e.sets.mapIndexed { si, s ->
             WorkoutSet(
                 workoutId = workoutId, exercise = name, exerciseIndex = ei, setIndex = si,
-                weightKg = s.weight.coerceIn(0.0, 1000.0), reps = s.reps.coerceIn(0, 1000)
+                weightKg = s.weight.coerceIn(0.0, 1000.0), reps = s.reps.coerceIn(0, 1000),
+                rpe = s.rpe?.takeIf { it in 1.0..10.0 }, warmup = s.warmup
             )
         }
     }
@@ -47,9 +48,9 @@ fun exercisesToDescription(exercises: List<WorkoutExercise>): String =
         if (name.isBlank() || sets.isEmpty()) null else name + ": " + sets.joinToString(", ") { formatSet(it) }
     }.joinToString("\n")
 
-/** Volume in kg of the given exercises (weight x reps, rounded). */
+/** Volume in kg of the given exercises (working sets only, warm-up sets are skipped, rounded). */
 fun exercisesVolume(exercises: List<WorkoutExercise>): Int =
-    exercises.sumOf { e -> e.sets.sumOf { it.weight * it.reps } }.roundToInt()
+    exercises.sumOf { e -> e.sets.filter { !it.warmup }.sumOf { it.weight * it.reps } }.roundToInt()
 
 /**
  * Display model for a workout. Uses the structured rows when present, otherwise parses the description.
@@ -74,7 +75,7 @@ fun parsedWorkout(w: Workout, rows: List<WorkoutSet>): ParsedWorkout {
 fun liveToExercises(exercises: List<LiveExercise>): List<WorkoutExercise> =
     exercises.mapNotNull { e ->
         val name = e.name.replace(';', ',').replace(':', '\u00B7').replace('\n', ' ').trim().take(60)
-        val sets = liveSetsToUse(e).filter { it.reps > 0 }.map { SetEntry(it.weightKg, it.reps) }
+        val sets = liveSetsToUse(e).filter { it.reps > 0 }.map { SetEntry(it.weightKg, it.reps, it.rpe, it.warmup) }
         if (name.isBlank() || sets.isEmpty()) null else WorkoutExercise(name, sets)
     }
 

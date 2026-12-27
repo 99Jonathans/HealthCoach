@@ -88,7 +88,7 @@ class CsvImportTest {
             val f = dao.allFood().single()
             assertEquals("Kräuterquark", f.text)
             assertEquals("breakfast", f.meal)
-            assertEquals(20, f.protein)
+            assertEquals(20.0, f.protein, 0.001)
             file.delete()
         }
     }

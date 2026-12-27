@@ -26,7 +26,8 @@ android {
         // CI builds pass HC_VERSION_CODE (1000 + workflow run number), so every published APK has a
         // higher versionCode than local builds and than earlier CI builds (in-app update check).
         versionCode = System.getenv("HC_VERSION_CODE")?.trim()?.toIntOrNull() ?: 6
-        versionName = "1.5"
+        // CI builds pass HC_VERSION_NAME (e.g. 1.5.<run>), so the in-app updater can show real version names.
+        versionName = System.getenv("HC_VERSION_NAME")?.trim()?.takeIf { it.isNotBlank() } ?: "1.5"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "AI_API_KEY", "\"${p("AI_API_KEY")}\"")
         buildConfigField("String", "AI_BASE_URL", "\"${p("AI_BASE_URL", "https://generativelanguage.googleapis.com/v1beta/openai")}\"")

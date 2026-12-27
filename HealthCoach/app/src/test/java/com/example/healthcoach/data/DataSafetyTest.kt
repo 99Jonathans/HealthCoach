@@ -140,14 +140,14 @@ class DataSafetyTest {
     @Test
     fun plannedFoodIsExcludedFromRecentFoodsAndStreakDays() = runBlocking {
         val today = java.time.LocalDate.now().toString()
-        dao.addFood(Food(date = today, text = "Planned pizza", kcal = 900, protein = 30, carbs = 90, fat = 40, meal = "dinner", planned = true))
-        dao.addFood(Food(date = today, text = "Eaten oats", kcal = 300, protein = 10, carbs = 50, fat = 5, meal = "breakfast"))
+        dao.addFood(Food(date = today, text = "Planned pizza", kcal = 900.0, protein = 30.0, carbs = 90.0, fat = 40.0, meal = "dinner", planned = true))
+        dao.addFood(Food(date = today, text = "Eaten oats", kcal = 300.0, protein = 10.0, carbs = 50.0, fat = 5.0, meal = "breakfast"))
         val recent = dao.recentFoods().first()
         assertEquals(listOf("Eaten oats"), recent.map { it.text })
         val days = dao.foodDays(java.time.LocalDate.now().minusDays(30).toString()).first()
         assertEquals(listOf(today), days)
         val yesterday = java.time.LocalDate.now().minusDays(1).toString()
-        dao.addFood(Food(date = yesterday, text = "Planned only", kcal = 500, protein = 20, carbs = 50, fat = 20, meal = "lunch", planned = true))
+        dao.addFood(Food(date = yesterday, text = "Planned only", kcal = 500.0, protein = 20.0, carbs = 50.0, fat = 20.0, meal = "lunch", planned = true))
         val days2 = dao.foodDays(java.time.LocalDate.now().minusDays(30).toString()).first()
         assertEquals(listOf(today), days2)
     }

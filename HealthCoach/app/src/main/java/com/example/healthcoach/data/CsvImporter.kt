@@ -119,8 +119,11 @@ object CsvImporter {
         return (1L shl 40) + (key.hashCode().toLong() and 0xFFFFFFFFL)
     }
 
-    private fun mk(dt: LocalDateTime, name: String, dur: Int, kcal: Double, desc: String, occurrence: Int = 0) = Workout(
-        id = idFor(dt, name, occurrence), date = dt.toLocalDate().toString(),
+    private fun mk(
+        dt: LocalDateTime, name: String, dur: Int, kcal: Double, desc: String, occurrence: Int = 0,
+        explicitId: Long? = null
+    ) = Workout(
+        id = explicitId ?: idFor(dt, name, occurrence), date = dt.toLocalDate().toString(),
         startTs = dt.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli(),
         name = name.take(80), type = "WeightTraining", durationMin = dur.coerceIn(0, 600), distanceKm = 0.0,
         kcal = kcal, avgHr = 0.0, description = desc.take(2000), source = "csv"
@@ -157,6 +160,9 @@ object CsvImporter {
 
         // ---- column mapping: exact header, then partial header, then content ----
         val taken = mutableSetOf<Int>()
+        // Exact "id" column from our own export: keeps the workout id stable over a CSV round-trip.
+        val idCol = header.indices.firstOrNull { it !in taken && (header[it] == "id" || header[it] == "workout id") }
+            ?.also { taken += it }
         fun find(vararg keys: String): Int? {
             for (k in keys) header.indices.firstOrNull { it !in taken && header[it] == k }?.let { taken += it; return it }
             for (k in keys) header.indices.firstOrNull { it !in taken && header[it].contains(k) }?.let { taken += it; return it }
@@ -176,6 +182,8 @@ object CsvImporter {
 
         val durCol = find("duration", "dauer", "elapsed", "total time", "length", "minutes", "mins", "time spent")
         val descCol0 = find("description", "notes", "note", "notiz", "notizen", "comments", "comment", "details", "summary", "beschreibung")
+        // Structured sets exported as text ("Bench Press: 80x8, 82.5x6") for a complete CSV round-trip.
+        val setsCol = find("structured sets", "sets")
         val kcalCol = find("calories", "kcal", "kalorien", "energy", "energie")
         val repsCol = find("reps", "repetitions")
         val weightCol = find("weight", "load", "kg", "lbs")
@@ -203,9 +211,12 @@ object CsvImporter {
                 val key = "${dt.toLocalDate()}|${dt.toLocalTime()}|$name"
                 val occ = occurrences.getOrPut(key) { 0 }
                 occurrences[key] = occ + 1
+                val setsText = cell(r, setsCol)
+                val desc = if (setsText.isNotBlank()) setsText else cell(r, descCol)
+                val explicitId = cell(r, idCol).toLongOrNull()?.takeIf { it > 0L }
                 out += mk(
                     dt, name, minutes(cell(r, durCol), durHdr),
-                    num(cell(r, kcalCol)), cell(r, descCol), occ
+                    num(cell(r, kcalCol)), desc, occ, explicitId
                 )
             }
         } else {

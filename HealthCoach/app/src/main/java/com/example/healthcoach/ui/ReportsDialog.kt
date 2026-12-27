@@ -128,6 +128,12 @@ fun ReportsDialog(vm: MainViewModel, reports: List<Report>, onDelete: (Long) -> 
                                 enabled = summary != null && !summaryLoading
                             ) { Text(stringResource(R.string.x_doctor_share), fontSize = 12.sp) }
                         }
+                        // The local summary can also be stored in the reports list (works without AI).
+                        TextButton(
+                            onClick = { summary?.let { vm.saveClinicianReport(it, doctorDays) } },
+                            enabled = summary != null && !summaryLoading,
+                            contentPadding = PaddingValues(0.dp)
+                        ) { Text(stringResource(R.string.t2_doctor_save_report), fontSize = 12.sp) }
                         if (summaryLoading) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                         summaryError?.let { Text(stringResource(R.string.x_doctor_failed, it), color = Warn, fontSize = 12.sp) }
                         summary?.let { Text(it, fontSize = 11.sp) }
@@ -139,7 +145,8 @@ fun ReportsDialog(vm: MainViewModel, reports: List<Report>, onDelete: (Long) -> 
                         null to R.string.report_filter_all,
                         "daily" to R.string.report_filter_daily,
                         "weekly" to R.string.report_filter_weekly,
-                        "monthly" to R.string.report_filter_monthly
+                        "monthly" to R.string.report_filter_monthly,
+                        "clinician" to R.string.t2_report_doctor_title
                     ).forEach { (k, label) ->
                         FilterChip(selected = kind == k, onClick = { kind = k }, label = { Text(stringResource(label)) })
                     }
@@ -157,6 +164,7 @@ fun ReportsDialog(vm: MainViewModel, reports: List<Report>, onDelete: (Long) -> 
                     val reportTitle = when (r.kind) {
                         "daily" -> stringResource(R.string.report_daily_title, runCatching { LocalDate.parse(r.weekStart).format(fmt) }.getOrDefault(r.weekStart))
                         "monthly" -> stringResource(R.string.report_monthly_title, runCatching { LocalDate.parse(r.weekStart).format(DateTimeFormatter.ofPattern("MMMM yyyy")) }.getOrDefault(r.weekStart))
+                        "clinician" -> stringResource(R.string.t2_report_doctor_title)
                         else -> stringResource(R.string.report_weekly_title, runCatching { LocalDate.parse(r.weekStart).format(fmt) }.getOrDefault(r.weekStart))
                     }
                     Column {

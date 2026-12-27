@@ -31,6 +31,7 @@ import com.example.healthcoach.data.DietProfile
 import com.example.healthcoach.data.Food
 import com.example.healthcoach.data.Suggestion
 import com.example.healthcoach.data.buildFoodOptions
+import com.example.healthcoach.data.fmt1
 import com.example.healthcoach.data.suggestFoods
 
 /** Rows of suggestions with portion, macros and a one-tap add button. */
@@ -53,7 +54,7 @@ fun SuggestionList(suggestions: List<Suggestion>, accent: Color, onLog: (Suggest
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(s.name, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(
-                            stringResource(R.string.sug_sub, portion, s.kcal.toString(), s.protein, s.carbs, s.fat),
+                            stringResource(R.string.sug_sub, portion, s.kcal.fmt1(), s.protein.fmt1(), s.carbs.fmt1(), s.fat.fmt1()),
                             color = Muted, fontSize = 11.sp, maxLines = 2
                         )
                     }
@@ -76,15 +77,15 @@ fun SuggestionList(suggestions: List<Suggestion>, accent: Color, onLog: (Suggest
 @Composable
 fun NutritionFitCard(
     recent: List<Food>, favorites: List<CustomFood>, history: List<Food>,
-    eatenKcal: Int, eatenProtein: Int, eatenFiber: Int,
-    plannedKcal: Int, plannedProtein: Int, plannedFiber: Int,
+    eatenKcal: Double, eatenProtein: Double, eatenFiber: Double,
+    plannedKcal: Double, plannedProtein: Double, plannedFiber: Double,
     targets: Targets, accent: Color = Green, onLog: (Suggestion) -> Unit, onAsk: () -> Unit,
     diet: DietProfile = DietProfile()
 ) {
     if (targets.kcal <= 0) return
     val remKcal = targets.kcal - eatenKcal - plannedKcal
-    val remProtein = (targets.protein - eatenProtein - plannedProtein).coerceAtLeast(0)
-    val remFiber = (targets.fiber - eatenFiber - plannedFiber).coerceAtLeast(0)
+    val remProtein = (targets.protein - eatenProtein - plannedProtein).coerceAtLeast(0.0)
+    val remFiber = (targets.fiber - eatenFiber - plannedFiber).coerceAtLeast(0.0)
     val suggestions = remember(recent, favorites, history, remKcal, remProtein, remFiber, diet) {
         suggestFoods(buildFoodOptions(favorites, recent, history, diet), remKcal, remProtein, remFiber, snackMode = false, max = 5)
     }
@@ -92,7 +93,7 @@ fun NutritionFitCard(
     if (suggestions.isEmpty()) return
     val current = suggestions[index % suggestions.size]
     AppCard(title = stringResource(R.string.sug_fit_title), accent = accent) {
-        Text(stringResource(R.string.sug_fit_sub, "%,d".format(remKcal), remProtein, remFiber), color = Muted, fontSize = 12.sp)
+        Text(stringResource(R.string.sug_fit_sub, remKcal.fmt1(), remProtein.fmt1(), remFiber.fmt1()), color = Muted, fontSize = 12.sp)
         SuggestionList(listOf(current), accent, onLog)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             if (suggestions.size > 1) TextButton(
@@ -111,7 +112,7 @@ fun NutritionFitCard(
 @Composable
 fun EveningSnackCard(
     recent: List<Food>, favorites: List<CustomFood>, history: List<Food>,
-    remKcal: Int, remProtein: Int, remFiber: Int,
+    remKcal: Double, remProtein: Double, remFiber: Double,
     accent: Color = Purple, onLog: (Suggestion) -> Unit, onAsk: () -> Unit,
     diet: DietProfile = DietProfile()
 ) {
@@ -122,7 +123,7 @@ fun EveningSnackCard(
     if (suggestions.isEmpty()) return
     val current = suggestions[index % suggestions.size]
     AppCard(title = stringResource(R.string.sug_snack_title), accent = accent) {
-        Text(stringResource(R.string.sug_snack_sub, "%,d".format(remKcal), remProtein), color = Muted, fontSize = 12.sp)
+        Text(stringResource(R.string.sug_snack_sub, remKcal.fmt1(), remProtein.fmt1()), color = Muted, fontSize = 12.sp)
         SuggestionList(listOf(current), accent, onLog)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             if (suggestions.size > 1) TextButton(

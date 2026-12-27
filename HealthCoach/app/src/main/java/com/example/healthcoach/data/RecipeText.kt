@@ -13,7 +13,7 @@ import okhttp3.Request
 /** Recipe values per serving, filled by the AI from a link or pasted recipe text. */
 data class RecipeDraft(
     val name: String, val servings: Int = 1,
-    val kcal: Int, val protein: Int, val carbs: Int, val fat: Int, val fiber: Int = 0
+    val kcal: Double, val protein: Double, val carbs: Double, val fat: Double, val fiber: Double = 0.0
 )
 
 /** Removes HTML tags, scripts, styles and comments and collapses whitespace to plain text (max [maxChars]). */

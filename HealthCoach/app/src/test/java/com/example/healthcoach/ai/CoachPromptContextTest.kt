@@ -53,7 +53,7 @@ class CoachPromptContextTest {
     }
 
     private fun food(date: LocalDate, text: String, kcal: Int, protein: Int, carbs: Int, fat: Int, fiber: Int = 0, planned: Boolean = false) =
-        Food(date = date.toString(), text = text, kcal = kcal, protein = protein, carbs = carbs, fat = fat, fiber = fiber, meal = "lunch", planned = planned)
+        Food(date = date.toString(), text = text, kcal = kcal.toDouble(), protein = protein.toDouble(), carbs = carbs.toDouble(), fat = fat.toDouble(), fiber = fiber.toDouble(), meal = "lunch", planned = planned)
 
     @Test
     fun viewedPastDayHasItsOwnNumbersAndTrainingBonusMatchesTheUi() = runBlocking {

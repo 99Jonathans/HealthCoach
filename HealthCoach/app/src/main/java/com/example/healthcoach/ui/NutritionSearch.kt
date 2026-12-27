@@ -20,6 +20,7 @@ import com.example.healthcoach.R
 import com.example.healthcoach.data.CustomFood
 import com.example.healthcoach.data.Food
 import com.example.healthcoach.data.Product
+import com.example.healthcoach.data.fmt1
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
@@ -70,7 +71,7 @@ fun FoodSearchDialog(
                 if (own.isNotEmpty()) {
                     SectionTitle(stringResource(R.string.nut_my_foods))
                     own.forEach { c ->
-                        ResultRow(c.name, stringResource(R.string.nut_macros_full, c.kcal.toString(), c.protein, c.carbs, c.fat), onClick = { onLogCustom(c) })
+                        ResultRow(c.name, stringResource(R.string.n2_macros_full, c.kcal.fmt1(), c.protein.fmt1(), c.carbs.fmt1(), c.fat.fmt1()), onClick = { onLogCustom(c) })
                     }
                 }
                 if (rec.isNotEmpty()) {
@@ -78,7 +79,7 @@ fun FoodSearchDialog(
                     rec.forEach { f ->
                         val isFav = custom.any { it.name.equals(f.text, ignoreCase = true) }
                         ResultRow(
-                            f.text, stringResource(R.string.nut_macros_full, f.kcal.toString(), f.protein, f.carbs, f.fat),
+                            f.text, stringResource(R.string.n2_macros_full, f.kcal.fmt1(), f.protein.fmt1(), f.carbs.fmt1(), f.fat.fmt1()),
                             onClick = { onLogRecent(f) }
                         ) {
                             IconButton(onClick = { onFavoriteRecent(f) }) {
@@ -101,8 +102,8 @@ fun FoodSearchDialog(
                         ResultRow(
                             p.name,
                             stringResource(
-                                R.string.nut_macros_full,
-                                p.kcal100.roundToInt().toString(), p.protein100.roundToInt(), p.carbs100.roundToInt(), p.fat100.roundToInt()
+                                R.string.n2_macros_full,
+                                p.kcal100.fmt1(), p.protein100.fmt1(), p.carbs100.fmt1(), p.fat100.fmt1()
                             ),
                             onClick = { onPickProduct(p) }
                         )

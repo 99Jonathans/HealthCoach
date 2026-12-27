@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
@@ -94,11 +95,19 @@ fun MuscleBalanceCard(
                         drawStopIndicator = {}
                     )
                     Text(
-                        pluralStringResource(R.plurals.muscle_sets, g.sets, g.sets),
+                        stringResource(R.string.t2_muscle_sets_target, g.sets, g.target),
                         fontSize = 12.sp,
                         color = if (g.sets == 0) Orange else Muted,
                         textAlign = TextAlign.End,
-                        modifier = Modifier.width(58.dp)
+                        modifier = Modifier.width(64.dp)
+                    )
+                }
+                // Which logged exercises were counted for this group (transparency for the mapping).
+                if (g.exercises.isNotEmpty()) {
+                    Text(
+                        stringResource(R.string.t2_muscle_counted, g.exercises.joinToString(", ")),
+                        color = Muted, fontSize = 10.5.sp,
+                        modifier = Modifier.padding(start = 94.dp)
                     )
                 }
             }
@@ -127,6 +136,7 @@ fun MuscleBalanceCard(
         } else {
             Text(stringResource(R.string.muscle_hint_balanced), color = Green, fontSize = 12.sp)
         }
+        Text(stringResource(R.string.t2_muscle_sets_legend), color = Muted, fontSize = 10.5.sp)
         Text(stringResource(R.string.muscle_hint_note), color = Muted, fontSize = 10.5.sp)
     }
 }

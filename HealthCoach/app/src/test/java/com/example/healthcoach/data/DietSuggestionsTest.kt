@@ -7,13 +7,13 @@ import org.junit.Test
 
 class DietSuggestionsTest {
     private fun food(name: String, kcal: Int = 300, meal: String = "lunch", grams: Int = 0) =
-        Food(date = "2026-12-20", text = name, kcal = kcal, protein = 20, carbs = 30, fat = 10, meal = meal, grams = grams)
+        Food(date = "2026-12-20", text = name, kcal = kcal.toDouble(), protein = 20.0, carbs = 30.0, fat = 10.0, meal = meal, grams = grams)
 
     @Test
     fun allergiesAndDislikesFilterSuggestions() {
         val favs = listOf(
-            CustomFood(name = "Erdnussbutter", kcal = 200, protein = 8, carbs = 6, fat = 16),
-            CustomFood(name = "Skyr", kcal = 120, protein = 20, carbs = 5, fat = 1)
+            CustomFood(name = "Erdnussbutter", kcal = 200.0, protein = 8.0, carbs = 6.0, fat = 16.0),
+            CustomFood(name = "Skyr", kcal = 120.0, protein = 20.0, carbs = 5.0, fat = 1.0)
         )
         val diet = DietProfile(allergies = listOf("Erdnuss"), dislikes = listOf("Pilze"))
         val options = buildFoodOptions(

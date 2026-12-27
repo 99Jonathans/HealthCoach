@@ -38,7 +38,7 @@ class FoodLookupTest {
 
     @Test
     fun rankingPrefersGoodProductMatchesOverEstimate() {
-        val q = LookupQuery("Bio Joghurt Natur", brand = "Migros", grams = 150, estKcal = 110, estProtein = 7, estCarbs = 8, estFat = 4)
+        val q = LookupQuery("Bio Joghurt Natur", brand = "Migros", grams = 150, estKcal = 110.0, estProtein = 7.0, estCarbs = 8.0, estFat = 4.0)
         val history = candidate("Bio Joghurt Natur", source = LOOKUP_SOURCE_HISTORY, kcal = 63.0, protein = 4.0, carbs = 5.0, fat = 3.5)
         val offOther = candidate("Joghurt Natur", brand = "Andere Marke", kcal = 60.0)
         val offMigros = candidate("Bio Joghurt Natur 3.5%", brand = "Migros", store = "Migros", kcal = 64.0)
@@ -239,7 +239,7 @@ class FoodLookupTest {
 
     @Test
     fun estimateIsOnlyReturnedWhenNothingRealExists() {
-        val q = LookupQuery("Mystery Bar", grams = 50, estKcal = 200, estProtein = 10, estCarbs = 20, estFat = 8)
+        val q = LookupQuery("Mystery Bar", grams = 50, estKcal = 200.0, estProtein = 10.0, estCarbs = 20.0, estFat = 8.0)
         val ranked = FoodLookup.rankCandidates(q, listOf(FoodLookup.estimateCandidate(q, "Estimate")!!))
         assertEquals(1, ranked.size)
         assertEquals(LOOKUP_SOURCE_ESTIMATE, ranked.first().source)
@@ -248,7 +248,7 @@ class FoodLookupTest {
 
     @Test
     fun historyConvertsToPer100g() {
-        val f = Food(date = "2026-12-20", text = "Oats", kcal = 150, protein = 5, carbs = 27, fat = 3, grams = 50)
+        val f = Food(date = "2026-12-20", text = "Oats", kcal = 150.0, protein = 5.0, carbs = 27.0, fat = 3.0, grams = 50)
         val c = FoodLookup.fromHistory(f, "History")!!
         assertEquals(300.0, c.kcal100, 0.01)
         assertEquals(10.0, c.protein100, 0.01)
@@ -264,25 +264,25 @@ class FoodLookupTest {
         val a = candidate("A", kcal = 200.0, protein = 20.0, carbs = 10.0, fat = 8.0)
         val b = candidate("B", brand = "Coop")
         val q = LookupQuery("A", grams = 100)
-        val base = FoodMatch(query = q, date = "2026-12-20", meal = "lunch", planned = false, chosen = a, alternatives = listOf(b), grams = 150, kcal = 0, protein = 0, carbs = 0, fat = 0)
+        val base = FoodMatch(query = q, date = "2026-12-20", meal = "lunch", planned = false, chosen = a, alternatives = listOf(b), grams = 150, kcal = 0.0, protein = 0.0, carbs = 0.0, fat = 0.0)
         assertEquals(0, base.chosenIndex)
         assertEquals(2, base.all.size)
         // Switch to the alternative: it becomes the chosen product, the old one moves to the alternatives.
         val m = FoodLookup.select(base, b)
         assertEquals(150, m.grams)
         assertEquals("B (Coop)", m.displayName)
-        assertEquals(150, m.kcal)
-        assertEquals(15, m.protein)
+        assertEquals(150.0, m.kcal, 0.001)
+        assertEquals(15.0, m.protein, 0.001)
         assertEquals(0, m.chosenIndex)
         assertEquals(2, m.all.size)
         // Switching back works and keeps both products selectable.
         val back = FoodLookup.select(m, a)
         assertEquals("A", back.displayName)
-        assertEquals(300, back.kcal)
+        assertEquals(300.0, back.kcal, 0.001)
         assertEquals(2, back.all.size)
         // With three candidates "other product" reaches every one (estimate, history, web ...).
         val third = candidate("C", kcal = 50.0)
-        var cur = FoodMatch(query = q, date = "2026-12-20", meal = "lunch", planned = false, chosen = a, alternatives = listOf(b, third), grams = 100, kcal = 0, protein = 0, carbs = 0, fat = 0)
+        var cur = FoodMatch(query = q, date = "2026-12-20", meal = "lunch", planned = false, chosen = a, alternatives = listOf(b, third), grams = 100, kcal = 0.0, protein = 0.0, carbs = 0.0, fat = 0.0)
         val seen = mutableListOf(cur.chosen.name)
         repeat(2) {
             cur = FoodLookup.select(cur, cur.all[(cur.chosenIndex + 1) % cur.all.size])
@@ -338,10 +338,10 @@ class FoodLookupTest {
         assertEquals(52.0, c.kcal100, 0.01)
         assertEquals(14.0, c.carbs100, 0.01)
         val ranked = FoodLookup.rankCandidates(q, listOf(c))
-        val base = FoodMatch(query = q, date = "2026-12-20", meal = "snack", planned = false, chosen = ranked.first(), alternatives = emptyList(), grams = 150, kcal = 0, protein = 0, carbs = 0, fat = 0)
+        val base = FoodMatch(query = q, date = "2026-12-20", meal = "snack", planned = false, chosen = ranked.first(), alternatives = emptyList(), grams = 150, kcal = 0.0, protein = 0.0, carbs = 0.0, fat = 0.0)
         val scaled = FoodLookup.recalc(base, 150, base.chosen)
-        assertEquals(78, scaled.kcal)
-        assertEquals(21, scaled.carbs)
+        assertEquals(78.0, scaled.kcal, 0.001)
+        assertEquals(21.0, scaled.carbs, 0.001)
         // Broken energy (0 kcal) is repaired from the macros.
         val broken = LookupQuery("Test", grams = 100, estPer100 = Per100Estimate(0.0, 10.0, 20.0, 5.0))
         val fixed = FoodLookup.estimateCandidate(broken, "Estimate")!!
@@ -350,15 +350,15 @@ class FoodLookupTest {
 
     @Test
     fun withEstimateReplacesValuesAndRescalesToPortion() {
-        val q = LookupQuery("Hähnchenbrust", grams = 150, estKcal = 200, estProtein = 20, estCarbs = 0, estFat = 5)
+        val q = LookupQuery("Hähnchenbrust", grams = 150, estKcal = 200.0, estProtein = 20.0, estCarbs = 0.0, estFat = 5.0)
         val chosen = FoodLookup.estimateCandidate(q, "Estimate")!!
-        val m = FoodMatch(query = q, date = "2026-12-20", meal = "dinner", planned = false, chosen = chosen, alternatives = emptyList(), grams = 150, kcal = 0, protein = 0, carbs = 0, fat = 0)
+        val m = FoodMatch(query = q, date = "2026-12-20", meal = "dinner", planned = false, chosen = chosen, alternatives = emptyList(), grams = 150, kcal = 0.0, protein = 0.0, carbs = 0.0, fat = 0.0)
         val refined = FoodLookup.withEstimate(m, Per100Estimate(165.0, 31.0, 0.0, 3.6))
         assertEquals(LOOKUP_SOURCE_ESTIMATE, refined.chosen.source)
-        assertEquals(248, refined.kcal)
-        assertEquals(47, refined.protein)
-        assertEquals(0, refined.carbs)
-        assertEquals(5, refined.fat)
+        assertEquals(247.5, refined.kcal, 0.001)
+        assertEquals(46.5, refined.protein, 0.001)
+        assertEquals(0.0, refined.carbs, 0.001)
+        assertEquals(5.4, refined.fat, 0.001)
         assertEquals(165.0, refined.chosen.kcal100, 0.01)
     }
 

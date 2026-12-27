@@ -75,8 +75,8 @@ class QuickCommandTest {
     @Test
     fun shortcutPhrasesRouteLocallyWithIdAndName() {
         val shortcuts = listOf(
-            FoodShortcut(id = 7, phrase = "My Shake", name = "Protein Shake", kcal = 320, protein = 30, grams = 450, meal = "breakfast"),
-            FoodShortcut(id = 8, phrase = "usual breakfast", name = "Oats", kcal = 350, protein = 15)
+            FoodShortcut(id = 7, phrase = "My Shake", name = "Protein Shake", kcal = 320.0, protein = 30.0, grams = 450, meal = "breakfast"),
+            FoodShortcut(id = 8, phrase = "usual breakfast", name = "Oats", kcal = 350.0, protein = 15.0)
         )
         val a = QuickCommand.parse("my shake", shortcuts = shortcuts)
         assertEquals("shortcut", a.route)

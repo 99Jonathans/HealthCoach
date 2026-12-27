@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="h3_source_title">Data source</string>
+    <string name="h3_source_all">All sources</string>
+    <string name="h3_source_note">Pick one source (for example watch or phone) if data is counted twice.</string>
+    <string name="h3_sleep_regular_title">Sleep rhythm (bedtime)</string>
+    <string name="h3_sleep_regular_none">No bedtime data yet. It comes from sleep sessions synced from Health Connect.</string>
+    <string name="h3_sleep_bedtime_avg">Bedtime</string>
+    <string name="h3_sleep_wake_avg">Wake-up</string>
+    <string name="h3_sleep_spread">Spread</string>
+    <string name="h3_minutes_plus_minus">± %1$d min</string>
+    <string name="h3_sleep_regular_score">Regularity %1$d / 100</string>
+    <string name="h3_sleep_regular">Regular</string>
+    <string name="h3_sleep_varies">Varies</string>
+    <string name="h3_sleep_irregular">Irregular</string>
+    <string name="h3_sleep_regular_basis">Based on %1$d nights with sleep data.</string>
+    <string name="h3_sleep_bedtime_chart">Bedtime per night</string>
+    <string name="h3_sleep_bedtime_a11y">Bedtime per night chart</string>
+</resources>

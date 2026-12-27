@@ -1,6 +1,8 @@
 package com.example.healthcoach
 
 import android.app.Application
+import android.content.Context
+import android.content.res.Configuration
 import com.example.healthcoach.data.Tokens
 import com.example.healthcoach.data.WatchFolder
 import com.example.healthcoach.data.WorkoutSetBackfill
@@ -11,8 +13,60 @@ import com.example.healthcoach.widget.HealthWidget
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import java.util.Locale
+
+/**
+ * In-app language switch (English/German) for every Android version.
+ * The choice lives in Tokens key 'app_lang' ("system" | "en" | "de", default "system").
+ * It is applied by wrapping the base context in the Application and the Activity, so resources,
+ * Compose strings and number formatting follow the chosen language right after the activity recreates.
+ */
+object AppLanguage {
+    const val KEY = "app_lang"
+    private val CHOICES = setOf("system", "en", "de")
+
+    fun normalized(raw: String?): String = raw?.takeIf { it in CHOICES } ?: "system"
+
+    /** Saved choice; falls back to "system" when nothing is stored or the store is not readable yet. */
+    fun current(ctx: Context): String = normalized(
+        runCatching { Tokens(ctx.applicationContext ?: ctx).str(KEY) }.getOrNull()
+    )
+
+    /** Persists the choice in Tokens so it also travels with encrypted backups. */
+    fun save(ctx: Context, choice: String) {
+        val v = normalized(choice)
+        runCatching { Tokens(ctx.applicationContext ?: ctx).put(KEY, v) }
+    }
+
+    /** Locale for a choice, or null for "follow the phone language". */
+    fun localeFor(choice: String): Locale? = when (choice) {
+        "en" -> Locale.forLanguageTag("en")
+        "de" -> Locale.forLanguageTag("de")
+        else -> null
+    }
+
+    /** Wraps [base] so its resources and formatting use the chosen app language. */
+    fun wrap(base: Context): Context {
+        val locale = localeFor(current(base))
+        if (locale == null) {
+            // Back to the phone language (or the Android 13+ per-app language set in the system):
+            // undo a default locale that was set earlier in this process.
+            val system = runCatching { base.resources.configuration.locales[0] }.getOrNull()
+            if (system != null) runCatching { Locale.setDefault(system) }
+            return base
+        }
+        Locale.setDefault(locale)
+        val config = Configuration(base.resources.configuration)
+        config.setLocale(locale)
+        return runCatching { base.createConfigurationContext(config) }.getOrDefault(base)
+    }
+}
 
 class HealthApp : Application() {
+    override fun attachBaseContext(base: Context) {
+        super.attachBaseContext(runCatching { AppLanguage.wrap(base) }.getOrDefault(base))
+    }
+
     override fun onCreate() {
         super.onCreate()
         SyncManager.schedule(this)   // hourly Health Connect sync

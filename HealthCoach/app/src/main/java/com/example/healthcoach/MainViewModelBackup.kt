@@ -46,8 +46,15 @@ fun MainViewModel.clearBackupFolder() {
 }
 fun MainViewModel.saveBackupPassword(pw: String) {
     val p = pw.trim()
+    val old = tokens.str("backup_pw")?.trim().orEmpty()
     tokens.put("backup_pw", p)
     backupPasswordSet.value = p.isNotEmpty()
+    // Existing backup files keep the password they were written with; the user must know that.
+    if (old.isNotEmpty() && old != p) {
+        val msg = if (p.isEmpty()) ctx.getString(R.string.backup2_pw_removed_warning)
+        else ctx.getString(R.string.backup2_pw_changed_warning)
+        messages.tryEmit(msg)
+    }
 }
 /** Reads the picked backup and shows its contents before anything is restored. */
 fun MainViewModel.previewRestore(uri: Uri, password: String? = null) {
@@ -57,10 +64,13 @@ fun MainViewModel.previewRestore(uri: Uri, password: String? = null) {
         val typed = password?.takeIf { it.isNotBlank() }
         val stored = tokens.str("backup_pw")?.takeIf { it.isNotBlank() }
         val local = runCatching { AutoBackup.isLocal(ctx, uri) }.getOrDefault(false)
+        // Cloud archives without a user password are encrypted with the device key; try it so they open without typing.
+        val deviceKey = runCatching { AutoBackup.storedLocalKey(ctx) }.getOrNull()
+            ?: if (local) runCatching { AutoBackup.localKey(ctx) }.getOrNull() else null
         val keys = buildList {
             if (typed != null) add(typed)
             if (stored != null) add(stored)
-            if (local) add(AutoBackup.localKey(ctx))
+            if (deviceKey != null) add(deviceKey)
         }.distinct()
         try {
             var preview: BackupPreview? = null
@@ -132,60 +142,97 @@ fun MainViewModel.exportRecipes(uri: Uri) = viewModelScope.launch {
 fun MainViewModel.importRecipes(uri: Uri) = viewModelScope.launch {
     messages.tryEmit(try { Backup.importRecipesJson(ctx, uri) } catch (e: Exception) { ctx.getString(R.string.data_recipe_import_failed, e.message?.take(100).orEmpty()) })
 }
-fun MainViewModel.restoreBackup(uri: Uri, replace: Boolean = false, password: String? = null) = viewModelScope.launch {
+private class SnapshotFailed(message: String) : Exception(message)
+
+/**
+ * Restores a backup. The safety snapshot is only written after the file was decoded and the password
+ * check passed (inside [Backup.restoreAny]); a wrong password never creates or rotates safety copies.
+ * For a merge restore [includeSettings] = false keeps the current settings, targets and profile.
+ */
+fun MainViewModel.restoreBackup(
+    uri: Uri, replace: Boolean = false, password: String? = null, includeSettings: Boolean = true
+) = viewModelScope.launch {
     // Capture the password that opened the preview before the dialog state is cleared.
     val previewKey = previewRestorePassword?.takeIf { it.isNotBlank() }
     val userPw = password?.takeIf { it.isNotBlank() } ?: previewKey ?: tokens.str("backup_pw")?.takeIf { it.isNotBlank() }
     val localAuto = runCatching { AutoBackup.isLocal(ctx, uri) }.getOrDefault(false)
     val sourceFile = AutoBackup.localFile(ctx, uri)
+    // Device-key encrypted backups (auto backups without a user password) open without typing that key.
+    val deviceKey = runCatching { AutoBackup.storedLocalKey(ctx) }.getOrNull()
+        ?: if (localAuto) runCatching { AutoBackup.localKey(ctx) }.getOrNull() else null
     restorePreviewJob?.cancel()
     restorePreviewJob = null
     restorePreview.value = null
     previewRestorePassword = null
-    // A protected archive (data plus chat photos) is written before any restore changes the database.
-    // Never delete the file currently selected for restore during safety-copy rotation.
-    try {
-        AutoBackup.snapshotBeforeRestore(ctx, protect = sourceFile)
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: Exception) {
-        messages.tryEmit(ctx.getString(R.string.x_restore_snapshot_failed, e.message?.take(100).orEmpty()))
+    val keys = listOfNotNull(userPw, deviceKey).distinct()
+    val attempts: List<String?> = if (keys.isEmpty()) listOf(null) else keys
+    var result: String? = null
+    var snapshotError: String? = null
+    var hadWrong = false
+    var hadRequired = false
+    var otherError: Exception? = null
+    for (key in attempts) {
+        try {
+            result = Backup.restoreAny(ctx, uri, replace, key, includeSettings) {
+                // A protected archive (data plus chat photos) is written before any restore changes the database.
+                // Never delete the file currently selected for restore during safety-copy rotation.
+                try {
+                    AutoBackup.snapshotBeforeRestore(ctx, protect = sourceFile)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    throw SnapshotFailed(e.message?.take(100).orEmpty())
+                }
+            }
+            break
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: SnapshotFailed) {
+            snapshotError = e.message.orEmpty()
+            break
+        } catch (e: BackupPasswordRequired) {
+            hadRequired = true
+        } catch (e: BackupWrongPassword) {
+            hadWrong = true
+        } catch (e: Exception) {
+            otherError = e
+            break
+        }
+    }
+    if (snapshotError != null) {
+        messages.tryEmit(ctx.getString(R.string.x_restore_snapshot_failed, snapshotError))
         return@launch
     }
-    try {
-        val result = try {
-            Backup.restoreAny(ctx, uri, replace, userPw ?: if (localAuto) AutoBackup.localKey(ctx) else null)
-        } catch (e: BackupWrongPassword) {
-            if (localAuto && userPw != null) Backup.restoreAny(ctx, uri, replace, AutoBackup.localKey(ctx)) else throw e
+    val restored = result
+    if (restored == null) {
+        val err = otherError
+        restorePreview.value = when {
+            err != null -> RestorePreviewState.Error(uri, err.message?.take(160).orEmpty())
+            hadWrong -> RestorePreviewState.NeedsPassword(uri, wrong = true)
+            hadRequired -> RestorePreviewState.NeedsPassword(uri, wrong = false)
+            else -> RestorePreviewState.NeedsPassword(uri, wrong = false)
         }
-        runCatching { WorkoutSetBackfill.ensure(ctx, force = true) }
-        reloadFromTokens()
-        refreshDataIssues()
-        if (replace) {
-            activeThread.value = 0
-            selectThread(ensureThread(coachContext.value))
-        }
-        // Keep background jobs, notifications and the widget in sync with the restored settings.
-        // Scheduling problems must never turn a successful restore into an error.
-        clearPending(); clearPendingActions()
-        runCatching { Reminders.reschedule(ctx) }
-        runCatching { ProactiveNotify.schedule(ctx) }
-        runCatching { AutoBackup.schedule(ctx) }
-        runCatching { if (!tokens.str("watch_folder").isNullOrBlank()) WatchFolder.schedule(ctx) else WatchFolder.cancel(ctx) }
-        runCatching { Repo.refreshWidget(ctx) }
-        runCatching { dao.activeFastNow()?.let { FastReminder.schedule(ctx, it) } ?: FastReminder.cancel(ctx) }
-        runCatching { ChatImageCleanup.cleanup(ctx) }
-        dataEpoch.value += 1
-        messages.tryEmit(result)
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: BackupPasswordRequired) {
-        restorePreview.value = RestorePreviewState.NeedsPassword(uri, wrong = false)
-    } catch (e: BackupWrongPassword) {
-        restorePreview.value = RestorePreviewState.NeedsPassword(uri, wrong = true)
-    } catch (e: Exception) {
-        restorePreview.value = RestorePreviewState.Error(uri, e.message?.take(160).orEmpty())
+        return@launch
     }
+    runCatching { WorkoutSetBackfill.ensure(ctx, force = true) }
+    reloadFromTokens()
+    refreshDataIssues()
+    if (replace) {
+        activeThread.value = 0
+        selectThread(ensureThread(coachContext.value))
+    }
+    // Keep background jobs, notifications and the widget in sync with the restored settings.
+    // Scheduling problems must never turn a successful restore into an error.
+    clearPending(); clearPendingActions()
+    runCatching { Reminders.reschedule(ctx) }
+    runCatching { ProactiveNotify.schedule(ctx) }
+    runCatching { AutoBackup.schedule(ctx) }
+    runCatching { if (!tokens.str("watch_folder").isNullOrBlank()) WatchFolder.schedule(ctx) else WatchFolder.cancel(ctx) }
+    runCatching { Repo.refreshWidget(ctx) }
+    runCatching { dao.activeFastNow()?.let { FastReminder.schedule(ctx, it) } ?: FastReminder.cancel(ctx) }
+    runCatching { ChatImageCleanup.cleanup(ctx) }
+    dataEpoch.value += 1
+    messages.tryEmit(restored)
 }
 
 /** Deletes every table, setting and local file and shows the onboarding again. */

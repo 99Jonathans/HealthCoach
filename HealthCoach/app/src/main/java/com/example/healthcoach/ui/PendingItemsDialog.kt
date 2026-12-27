@@ -105,7 +105,7 @@ fun PendingItemsDialog(vm: MainViewModel) {
 }
 
 @Composable
-private fun PendingDishHeader(name: String, count: Int, kcal: Int) {
+private fun PendingDishHeader(name: String, count: Int, kcal: Double) {
     Row(
         Modifier.fillMaxWidth().padding(top = 4.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -113,7 +113,7 @@ private fun PendingDishHeader(name: String, count: Int, kcal: Int) {
         Icon(Icons.Filled.LunchDining, null, tint = Gold, modifier = Modifier.size(18.dp))
         Column(Modifier.weight(1f)) {
             Text(name, fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 2)
-            Text(pluralStringResource(R.plurals.pending_dish_header, count, count, kcal), color = Muted, fontSize = 11.sp)
+            Text(pluralStringResource(R.plurals.pending_dish_header, count, count, kcal.roundToInt()), color = Muted, fontSize = 11.sp)
         }
     }
 }
@@ -166,8 +166,9 @@ private fun PendingItemRow(
                 color = Muted, fontSize = 11.sp, maxLines = 1
             )
         }
+        // items_macros uses %d in the string resources; round only for this line.
         Text(
-            stringResource(R.string.items_macros, m.kcal, m.protein, m.carbs, m.fat),
+            stringResource(R.string.items_macros, m.kcal.roundToInt(), m.protein.roundToInt(), m.carbs.roundToInt(), m.fat.roundToInt()),
             color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium
         )
         Text(

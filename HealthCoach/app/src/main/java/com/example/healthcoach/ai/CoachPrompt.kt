@@ -53,18 +53,18 @@ suspend fun Coach.buildSystemPrompt(
         val k = rows.sumOf { it.kcal }; val p = rows.sumOf { it.protein }; val c = rows.sumOf { it.carbs }; val f = rows.sumOf { it.fat }
         val fib = rows.sumOf { it.fiber }; val sug = rows.sumOf { it.sugar }; val sod = rows.sumOf { it.sodium }
         val eatenText = if (rows.isEmpty()) "nothing logged yet" else
-            "$k kcal, P $p C $c F $f, fiber ${fib} g, sugar ${sug} g, sodium ${sod} mg"
+            "${k.pnum()} kcal, P ${p.pnum()} C ${c.pnum()} F ${f.pnum()}, fiber ${fib.pnum()} g, sugar ${sug.pnum()} g, sodium ${sod.pnum()} mg"
         val remaining = if (t.kcal > 0) {
             // Only targets that are really set appear here, so a missing macro target never shows as a negative value.
             val macroParts = listOfNotNull(
-                if (t.protein > 0) "P ${t.protein - p}" else null,
-                if (t.carbs > 0) "C ${t.carbs - c}" else null,
-                if (t.fat > 0) "F ${t.fat - f}" else null
+                if (t.protein > 0) "P ${(t.protein - p).pnum()}" else null,
+                if (t.carbs > 0) "C ${(t.carbs - c).pnum()}" else null,
+                if (t.fat > 0) "F ${(t.fat - f).pnum()}" else null
             )
             val parts = ArrayList<String>()
-            parts += "${t.kcal - k} kcal"
+            parts += "${(t.kcal - k).pnum()} kcal"
             if (macroParts.isNotEmpty()) parts += macroParts.joinToString(" ")
-            if (t.fiber > 0) parts += "fiber ${t.fiber - fib} g"
+            if (t.fiber > 0) parts += "fiber ${(t.fiber - fib).pnum()} g"
             val targetParts = ArrayList<String>()
             targetParts += "${t.kcal} kcal"
             if (t.protein > 0) targetParts += "P ${t.protein}"
@@ -99,7 +99,7 @@ suspend fun Coach.buildSystemPrompt(
         val w = workouts.filter { it.date in fromD..toD }
         val f = food.filter { it.date in fromD..toD && !it.planned }
         val byDay = f.groupBy { it.date }
-        val kcalAvg = if (byDay.isEmpty()) "-" else byDay.values.sumOf { l -> l.sumOf { it.kcal } }.div(byDay.size).toString()
+        val kcalAvg = if (byDay.isEmpty()) "-" else (byDay.values.sumOf { l -> l.sumOf { it.kcal } } / byDay.size).pnum()
         val waterDays = water.filterKeys { it in fromD..toD }
         val waterAvg = if (waterDays.isEmpty()) "-" else waterDays.values.sum().div(waterDays.size).toString()
         return "$label ($fromD..$toD): avg sleep $sleepAvg, workouts ${w.size} (${w.sumOf { it.durationMin }} min), " +
@@ -161,7 +161,7 @@ Never explain or show the tag syntax to the user; describe the change in plain w
 18) Body measurements in cm: <measurement>{"date":"YYYY-MM-DD","waist":82,"hip":95,"chest":100,"neck":38,"arm":34}</measurement>
 MULTI-STEP PLANS: for requests like "plan my day", "fill my remaining macros", "fix yesterday" or "adjust my targets for cutting", emit ALL needed tags together in one reply (e.g. meal_plan + workout + water + set_targets/reminders). The app shows the result and lists every change; the user can undo the last action in Settings.
 $mealRule
-Tag rules: only use tags when the user clearly asks, reports or corrects something; never for hypotheticals or questions. All portion values (grams, ml, kcal of a portion) are integers; per-100 g values may have one decimal place. Several tags in one reply are fine. Never use a future date for eaten food, water, workouts, weight, measurements, edits or targets; only planned food (<item> or <dish> with "planned":true) and meal plan entries (<meal_plan>) may use a future date up to 30 days ahead. If an id is unclear, ask instead of guessing. If an existing entry is not in the data, say so; never invent ids. Never output <food> tags: new food always goes through <dish> (composed meals) or <item> (single products).
+Tag rules: only use tags when the user clearly asks, reports or corrects something; never for hypotheticals or questions. Grams and milliliters are integers; nutrient values (kcal, protein, carbs, fat, fiber, sugar, sodium) may have one decimal place. Several tags in one reply are fine. Never use a future date for eaten food, water, workouts, weight, measurements, edits or targets; only planned food (<item> or <dish> with "planned":true) and meal plan entries (<meal_plan>) may use a future date up to 30 days ahead. If an id is unclear, ask instead of guessing. If an existing entry is not in the data, say so; never invent ids. Never output <food> tags: new food always goes through <dish> (composed meals) or <item> (single products).
 """.trimIndent() else
         "No data-changing actions exist in this reply: never output any action tags of any kind (such as <dish>, <item>, <food>, <edit_food>, <delete_food>, <set_targets>, <water>, <workout>, <edit_workout>, <delete_workout>, <weight>, <set_goals>, <favorite>, <template>, <routine>, <meal_plan>, <shopping>, <reminder>, <fasting>, <measurement> or any other action <tag>)."
 
@@ -169,7 +169,7 @@ Tag rules: only use tags when the user clearly asks, reports or corrects somethi
 EXTENDED DATA ACCESS - read access to the whole app (works in every chat mode, including answers-only):
 A budgeted overview is included at the end of this prompt. Use <read> for anything missing, older or in full detail. You may inspect ANY data before answering, especially older entries, specific ingredients/products, saved recipes/portions/products, training history, measurements, fasting, reports, action log and settings. To read data, emit one or more tags on their own and NOTHING else in that reply:
 <read>{"what":"food","from":"YYYY-MM-DD","to":"YYYY-MM-DD","search":"optional text","id":0,"limit":200}</read>
-"what" is one of: all, food, workouts, water, body (or weight), measurements, daily, meal_plan, shopping, fasting, reports, custom, templates, routines, recipes, portions, shortcuts, flags, focus, min_day, dishes, action_log, data_check, settings (also profile/memory), chats, counts. Optional fields: "from"/"to" (ISO dates, inclusive; default is all data up to 30 days ahead), "search" (case-insensitive text filter), "id" (exact row id; for body the ts timestamp, for chats the thread id, for recipes the 1-based list number), "limit" (1-500, default 200).
+"what" is one of: all, food, workouts, water, body (or weight), measurements, daily, meal_plan, shopping, fasting, reports, custom, templates, routines, recipes, portions, shortcuts, flags, focus, min_day, dishes, action_log, data_check, settings (also profile/memory), chats, attachment (document text of a chat message: "id" = chat message id from chats; searches earlier attachments), counts. Optional fields: "from"/"to" (ISO dates, inclusive; default is all data up to 30 days ahead), "search" (case-insensitive text filter), "id" (exact row id; for body the ts timestamp, for chats the thread id, for recipes the 1-based list number), "limit" (1-500, default 200).
 - Emit only <read> tags when you need data; never mix them with a final answer or action tags in the same reply. You immediately receive a DATA ACCESS RESULT and then answer. Maximum 3 read rounds per reply; each result and the total read data are size-limited, so request narrow ranges.
 - Use <read> instead of saying "I cannot see that": read old days, exact food rows, structured workout sets, water entries, body/measurement history, all meal plan days, all shopping items, fasting sessions, saved recipes/templates/routines/portions/shortcuts, reports, training flags, weekly focus, minimum-day plan, settings/reminders, data-check issues and past chats when they matter.
 - The result is the source of truth. Never invent rows, ids, values or history. Use #id from the data or read result for edits/deletes. If a result is shortened, request a narrower date range/search. Never mention <read>, DATA ACCESS RESULT or tag syntax to the user; just use the data.
@@ -180,7 +180,7 @@ Food logging with full context and exact nutrition:
 - Log a saved template directly: <log_template>{"id":2,"date":"YYYY-MM-DD","meal":"breakfast","planned":false}</log_template>
 - Log a saved shortcut: <log_shortcut>{"id":1,"date":"YYYY-MM-DD","meal":"snack","planned":false}</log_shortcut> (or by "phrase")
 - Log a saved recipe: <log_recipe>{"name":"Chili","servings":1,"date":"YYYY-MM-DD","meal":"lunch","planned":false}</log_recipe> (servings may be 0.5, 1, 1.5 ...; values scale per serving)
-- Log a dish directly from known values without lookup: <log_dish>{"name":"My breakfast","date":"YYYY-MM-DD","meal":"breakfast","ingredients":[{"desc":"Oats","grams":60,"kcal":220,"protein":8,"carbs":38,"fat":4,"fiber":6}]}</log_dish> (each ingredient accepts kcal/protein/carbs/fat/fiber/sugar/sodium for its portion and grams)
+- Propose a dish with known values (the app shows it for confirmation before anything is saved, just like <dish>): <log_dish>{"name":"My breakfast","date":"YYYY-MM-DD","meal":"breakfast","ingredients":[{"desc":"Oats","grams":60,"kcal":220,"protein":8,"carbs":38,"fat":4,"fiber":6}]}</log_dish> (each ingredient accepts kcal/protein/carbs/fat/fiber/sugar/sodium for its portion and grams)
 Water, weight, measurements, workouts, reports:
 - Edit/delete water by #id: <edit_water>{"id":5,"ml":300,"date":"YYYY-MM-DD"}</edit_water>, <delete_water>{"id":5}</delete_water>
 - Weight also accepts "muscle" (kg) and optional "date": <weight>{"kg":82.5,"fat":18.0,"muscle":36.0,"date":"YYYY-MM-DD"}</weight>
@@ -213,7 +213,7 @@ Safety: never change AI connection settings/api key/base URL and never restore o
 EXTENDED DATA ACCESS - read access to the whole app (answers-only mode: never change data):
 A budgeted overview is included at the end of this prompt. Use <read> for anything missing, older or in full detail. You may inspect ANY data before answering, especially older entries, saved items, training history, measurements, fasting, reports and settings. To read data, emit one or more tags on their own and NOTHING else in that reply:
 <read>{"what":"food","from":"YYYY-MM-DD","to":"YYYY-MM-DD","search":"optional text","id":0,"limit":200}</read>
-"what" is one of: all, food, workouts, water, body (or weight), measurements, daily, meal_plan, shopping, fasting, reports, custom, templates, routines, recipes, portions, shortcuts, flags, focus, min_day, dishes, action_log, data_check, settings (also profile/memory), chats, counts. Optional: "from"/"to" (ISO dates, inclusive; default all data), "search" (case-insensitive), "id" (exact row id; for body the ts timestamp, for chats the thread id, for recipes the 1-based list number), "limit" (1-500, default 200).
+"what" is one of: all, food, workouts, water, body (or weight), measurements, daily, meal_plan, shopping, fasting, reports, custom, templates, routines, recipes, portions, shortcuts, flags, focus, min_day, dishes, action_log, data_check, settings (also profile/memory), chats, attachment (document text of a chat message: "id" = chat message id from chats; searches earlier attachments), counts. Optional: "from"/"to" (ISO dates, inclusive; default all data), "search" (case-insensitive), "id" (exact row id; for body the ts timestamp, for chats the thread id, for recipes the 1-based list number), "limit" (1-500, default 200).
 - Emit only <read> tags when you need data; never mix them with a final answer. You immediately receive a DATA ACCESS RESULT and then answer. Maximum 3 read rounds per reply; each result and the total read data are size-limited, so request narrow ranges.
 - Use <read> instead of saying "I cannot see that". The result is the source of truth: never invent rows, ids or numbers. If a result is shortened, request a narrower date range or search. Never mention <read>, DATA ACCESS RESULT or tag syntax to the user.
 """.trimIndent() else ""
@@ -320,7 +320,7 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
     if (foodIdRows != null) sb.append("(showing latest ${foodIdRows.size} of ${detailFood.size} individual food rows; use <read> what=food for older rows)\n")
     food.groupBy { it.date }.forEach { (d, l) ->
         val eaten = l.filter { !it.planned }
-        sb.append("$d total: ${eaten.sumOf { it.kcal }} kcal, P ${eaten.sumOf { it.protein }} C ${eaten.sumOf { it.carbs }} F ${eaten.sumOf { it.fat }}\n")
+        sb.append("$d total: ${eaten.sumOf { it.kcal }.pnum()} kcal, P ${eaten.sumOf { it.protein }.pnum()} C ${eaten.sumOf { it.carbs }.pnum()} F ${eaten.sumOf { it.fat }.pnum()}\n")
         if (d >= foodDetailFrom) l.forEach {
             if (foodIdRows != null && it.id !in foodIdRows) return@forEach
             val dishInfo = if (it.dishId > 0) " {dish: ${dishNames[it.dishId] ?: "dish"}}" else ""
