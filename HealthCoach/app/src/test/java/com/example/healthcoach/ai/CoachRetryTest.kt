@@ -89,13 +89,29 @@ class CoachRetryTest {
         Coach.resetHooks()
     }
 
-    private fun ok(text: String): () -> JsonElement = {
+    private fun ok(text: String, finish: String? = "stop"): () -> JsonElement = {
         buildJsonObject {
             put("choices", buildJsonArray {
-                add(buildJsonObject { put("message", buildJsonObject { put("content", text) }) })
+                add(buildJsonObject {
+                    put("message", buildJsonObject { put("content", text) })
+                    if (finish != null) put("finish_reason", finish)
+                })
             })
         }
     }
+
+    private fun webSourceLookup(): suspend (Context, HealthDao, com.example.healthcoach.data.LookupQuery, String, String, Boolean) -> FoodMatch =
+        { _, _, q, date, meal, planned ->
+            val c = LookupCandidate(
+                name = q.desc, source = com.example.healthcoach.data.LOOKUP_SOURCE_WEB, sourceLabel = "web",
+                kcal100 = 100.0, protein100 = 10.0, carbs100 = 10.0, fat100 = 1.0
+            )
+            val base = FoodMatch(
+                query = q, date = date, meal = meal, planned = planned, chosen = c, alternatives = emptyList(),
+                grams = q.grams.coerceAtLeast(1), kcal = 0.0, protein = 0.0, carbs = 0.0, fat = 0.0
+            )
+            FoodLookup.recalc(base, base.grams, c)
+        }
 
     private fun fail(e: Exception): () -> JsonElement = { throw e }
 
@@ -240,6 +256,138 @@ class CoachRetryTest {
         responses += ok("Just an answer")
         assertEquals("Just an answer", reply())
         assertEquals(0, calls.get())
+    }
+
+    @Test
+    fun truncatedDishReplyIsRetriedWithMoreTokensAndShowsCard() = runBlocking {
+        val bodies = mutableListOf<String>()
+        Coach.httpCall = { req ->
+            httpCalls.incrementAndGet()
+            val b = okio.Buffer()
+            req.body?.writeTo(b)
+            bodies += b.readUtf8()
+            (responses.removeFirstOrNull() ?: error("unexpected HTTP call")).invoke()
+        }
+        Coach.lookupCall = webSourceLookup()
+        val cut = "Hier ist deine Mahlzeit.\n<dish>{\"name\":\"Bowl\",\"meal\":\"lunch\",\"ingredients\":[" +
+            "{\"desc\":\"Reis\",\"grams\":150,\"kcal100\":130,\"protein100\":3,\"carbs100\":28,\"fat100\":0.3}," +
+            "{\"desc\":\"H\u00E4hnchen"
+        val good = "Hier ist deine Mahlzeit.\n<dish>{\"name\":\"Bowl\",\"meal\":\"lunch\",\"ingredients\":[" +
+            "{\"desc\":\"Reis\",\"grams\":150,\"kcal100\":130,\"protein100\":3,\"carbs100\":28,\"fat100\":0.3}," +
+            "{\"desc\":\"H\u00E4hnchen\",\"grams\":120,\"kcal100\":165,\"protein100\":31,\"carbs100\":0,\"fat100\":3.6}]}</dish>"
+        responses += ok(cut, finish = "length")
+        responses += ok(good)
+        var got: List<FoodMatch>? = null
+        val out = coach.reply(threadId, "nutrition", null, "normal", onItems = { got = it })
+        assertEquals(2, httpCalls.get())
+        val items = got!!
+        assertEquals(listOf("Reis", "H\u00E4hnchen"), items.map { it.displayName })
+        assertTrue(items.all { it.dishName == "Bowl" && it.dishKey.isNotBlank() })
+        assertTrue(out!!.contains("ready for confirmation"))
+        assertFalse(out.contains("<dish>"))
+        // First call had the normal budget; the retry asks for more tokens and for complete tags.
+        assertTrue(bodies[0].contains("\"max_tokens\":2000"))
+        assertTrue(bodies[1].contains("\"max_tokens\":3200"))
+        assertTrue(bodies[1].contains("cut off"))
+    }
+
+    @Test
+    fun unreadableFoodTagAfterRetryShowsWarningInsteadOfSilence() = runBlocking {
+        responses += ok("Ich trage es ein.\n<item>{kaputt}</item>")
+        responses += ok("Ich trage es ein.\n<item>{kaputt}</item>")
+        var got: List<FoodMatch>? = null
+        val out = coach.reply(threadId, "nutrition", null, "normal", onItems = { got = it })
+        assertNull(got)
+        assertEquals(2, httpCalls.get())
+        assertTrue(out!!.contains(ctx.getString(R.string.data_coach_food_tag_unreadable)))
+        assertFalse(out.contains("<item>"))
+    }
+
+    @Test
+    fun legacyFoodTagIsRetriedAsItemTag() = runBlocking {
+        Coach.lookupCall = webSourceLookup()
+        responses += ok("Fr\u00FChst\u00FCck.\n<food>{\"desc\":\"Oats\",\"grams\":80,\"kcal100\":380,\"protein100\":13,\"carbs100\":67,\"fat100\":7}</food>")
+        responses += ok("Fr\u00FChst\u00FCck.\n```json\n<item>{\"desc\":\"Oats\",\"grams\":80,\"kcal100\":380,\"protein100\":13,\"carbs100\":67,\"fat100\":7,}</item>\n```")
+        var got: List<FoodMatch>? = null
+        val out = coach.reply(threadId, "nutrition", null, "normal", onItems = { got = it })
+        assertEquals(2, httpCalls.get())
+        assertEquals("Oats", got!!.single().displayName)
+        assertEquals(80, got!!.single().grams)
+        assertFalse(out!!.contains("<food>"))
+        assertFalse(out.contains("<item>"))
+    }
+
+    @Test
+    fun codeFenceAndTrailingCommaFoodTagNeedsNoRetry() = runBlocking {
+        Coach.lookupCall = webSourceLookup()
+        val raw = "Fertig.\n```json\n<item>{\"desc\":\"Apfel\",\"grams\":150,\"kcal100\":52,\"protein100\":0.3,\"carbs100\":14,\"fat100\":0.2,}</item>\n```"
+        responses += ok(raw)
+        var got: List<FoodMatch>? = null
+        coach.reply(threadId, "nutrition", null, "normal", onItems = { got = it })
+        assertEquals(1, httpCalls.get())
+        assertEquals("Apfel", got!!.single().displayName)
+        assertEquals(150, got!!.single().grams)
+    }
+
+    @Test
+    fun streamedTruncatedFoodTagIsRetried() = runBlocking {
+        var calls = 0
+        Coach.streamOverride = { _, onDelta ->
+            calls++
+            if (calls == 1) "Klar.\n<item>{\"desc\":\"Apfel\",\"grams\":150" else {
+                val full = "Klar.\n<item>{\"desc\":\"Apfel\",\"grams\":150,\"kcal100\":52,\"protein100\":0.3,\"carbs100\":14,\"fat100\":0.2}</item>"
+                onDelta(full)
+                full
+            }
+        }
+        Coach.lookupCall = webSourceLookup()
+        var got: List<FoodMatch>? = null
+        val out = coach.reply(threadId, "nutrition", null, "normal", onDelta = { }, onItems = { got = it })
+        assertEquals(2, calls)
+        assertEquals(0, httpCalls.get())
+        assertEquals("Apfel", got!!.single().displayName)
+        assertTrue(out!!.contains("confirm it in the card"))
+    }
+
+    @Test
+    fun gemini25FlashOnGoogleDisablesThinkingAndOtherModelsDoNot() {
+        val google = "https://generativelanguage.googleapis.com/v1beta/openai"
+        val payload = buildJsonObject { put("model", "gemini-2.5-flash") }
+        val flash = Coach(ctx, AiSettings("k", google, "gemini-2.5-flash")).tunedPayload(payload)
+        assertEquals("none", flash["reasoning_effort"].toString().trim('"'))
+        val lite = Coach(ctx, AiSettings("k", google, "gemini-2.5-flash-lite")).tunedPayload(payload)
+        assertEquals("none", lite["reasoning_effort"].toString().trim('"'))
+        assertNull(Coach(ctx, AiSettings("k", google, "gemini-2.5-pro")).tunedPayload(payload)["reasoning_effort"])
+        assertNull(Coach(ctx, AiSettings("k", google, "gemini-3-flash")).tunedPayload(payload)["reasoning_effort"])
+        assertNull(Coach(ctx, AiSettings("k", "https://api.openai.com/v1", "gemini-2.5-flash")).tunedPayload(payload)["reasoning_effort"])
+        // An explicit setting from a caller is never overwritten.
+        val explicit = buildJsonObject { put("reasoning_effort", "low") }
+        assertEquals("low", Coach(ctx, AiSettings("k", google, "gemini-2.5-flash")).tunedPayload(explicit)["reasoning_effort"].toString().trim('"'))
+    }
+
+    @Test
+    fun gemini25FlashRequestBodySendsNoThinking() = runBlocking {
+        val bodies = mutableListOf<String>()
+        Coach.httpCall = { req ->
+            httpCalls.incrementAndGet()
+            val b = okio.Buffer()
+            req.body?.writeTo(b)
+            bodies += b.readUtf8()
+            (responses.removeFirstOrNull() ?: error("unexpected HTTP call")).invoke()
+        }
+        val g = Coach(ctx, AiSettings("test-key", "https://generativelanguage.googleapis.com/v1beta/openai", "gemini-2.5-flash"))
+        responses += ok("Hallo")
+        assertEquals("Hallo", g.reply(threadId, "general", null, "normal"))
+        assertTrue(bodies.single().contains("\"reasoning_effort\":\"none\""))
+        assertTrue(bodies.single().contains("\"max_tokens\":2000"))
+    }
+
+    @Test
+    fun finishReasonLengthWithoutFoodRetriesOnce() = runBlocking {
+        responses += ok("Ein halber Satz", finish = "length")
+        responses += ok("Ein ganzer Satz.")
+        assertEquals("Ein ganzer Satz.", reply())
+        assertEquals(2, httpCalls.get())
     }
 
     /** Minimal estimate match for fake lookups (same math as FoodLookup.recalc). */

@@ -190,6 +190,7 @@
     <string name="data_undo_log_failed">Warnung: Die Aktion wurde gespeichert, aber der Undo-Eintrag konnte nicht gespeichert werden.</string>
     <string name="data_coach_items_waiting">Einige Lebensmittel vom KI-Coach warten auf deine Bestätigung.</string>
     <string name="data_coach_legacy_food_ignored">⚠️ Essen im alten Format wurde nicht gespeichert. Bitte sende die Nachricht erneut.</string>
+    <string name="data_coach_food_tag_unreadable">⚠️ Der Essens-Eintrag war unvollständig und wurde nicht gespeichert. Bitte beschreibe ihn noch einmal.</string>
     <string name="data_proactive_title">Co-Pilot-Vorschläge</string>
     <string name="data_proactive_readiness_title">Erholungs-Check</string>
     <string name="data_proactive_readiness_text">Die Bereitschaft liegt bei %1$d/100 und "%2$s" ist heute geplant. Eine leichtere Einheit oder Pause passt vielleicht besser.</string>

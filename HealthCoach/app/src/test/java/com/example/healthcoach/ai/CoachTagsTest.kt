@@ -568,4 +568,40 @@ class CoachTagsTest {
         val raw = "Hello <water>{\"ml\":250}</water> world <weight>{\"kg\":82.5}</weight>"
         assertEquals(raw, dedupeActionTags(raw))
     }
+
+    @Test
+    fun dishWithObjectOrStringIngredientsStillShowsCard() = runBlocking {
+        var got: List<FoodMatch>? = null
+        val one = "<dish>{\"name\":\"Bowl\",\"meal\":\"lunch\",\"ingredients\":{\"desc\":\"Reis\",\"grams\":150,\"kcal100\":130,\"protein100\":3,\"carbs100\":28,\"fat100\":0.3}}</dish>"
+        coach.applyActions(one, "Bowl", null, onItems = { got = it })
+        assertEquals("Reis", got!!.single().displayName)
+        assertEquals("Bowl", got!!.single().dishName)
+        var second: List<FoodMatch>? = null
+        val str = "<dish>{\"name\":\"Teller\",\"meal\":\"dinner\",\"ingredients\":\"[{\\\"desc\\\":\\\"Reis\\\",\\\"grams\\\":120,\\\"kcal100\\\":130,\\\"protein100\\\":3,\\\"carbs100\\\":28,\\\"fat100\\\":0.3},{\\\"desc\\\":\\\"H\u00E4hnchen\\\",\\\"grams\\\":100,\\\"kcal100\\\":165,\\\"protein100\\\":31,\\\"carbs100\\\":0,\\\"fat100\\\":3.6}]\"}</dish>"
+        coach.applyActions(str, "Teller", null, onItems = { second = it })
+        assertEquals(listOf("Reis", "H\u00E4hnchen"), second!!.map { it.displayName })
+        assertEquals(1, second!!.map { it.dishKey }.distinct().size)
+    }
+
+    @Test
+    fun dishItemAndLogDishInOneReplyArriveTogetherInOneCard() = runBlocking {
+        var calls = 0
+        var got: List<FoodMatch>? = null
+        val raw = "<dish>{\"name\":\"Bowl\",\"meal\":\"lunch\",\"ingredients\":[{\"desc\":\"Reis\",\"grams\":150,\"kcal100\":130,\"protein100\":3,\"carbs100\":28,\"fat100\":0.3}]}</dish>\n" +
+            "<item>{\"desc\":\"Apfel\",\"meal\":\"snack\",\"grams\":150,\"kcal100\":52,\"protein100\":0.3,\"carbs100\":14,\"fat100\":0.2}</item>\n" +
+            "<log_dish>{\"name\":\"Salat\",\"meal\":\"dinner\",\"ingredients\":[{\"desc\":\"Gurke\",\"grams\":100,\"kcal\":15,\"protein\":0.7,\"carbs\":3.6,\"fat\":0.1}]}</log_dish>"
+        val out = coach.applyActions(raw, "Bowl, Apfel und Salat", null, onItems = { calls++; got = it })
+        assertEquals(1, calls)
+        assertEquals(listOf("Reis", "Apfel", "Gurke"), got!!.map { it.displayName })
+        assertFalse(out.contains("<dish>") || out.contains("<item>") || out.contains("<log_dish>"))
+    }
+
+    @Test
+    fun unreadableFoodTagJsonAddsWarningInsteadOfSilence() = runBlocking {
+        var got: List<FoodMatch>? = null
+        val out = coach.applyActions("Versucht.\n<item>{kaputt}</item>", "Apfel", null, onItems = { got = it })
+        assertNull(got)
+        assertTrue(out.contains(ctx.getString(R.string.data_coach_food_tag_unreadable)))
+        assertFalse(out.contains("<item>"))
+    }
 }

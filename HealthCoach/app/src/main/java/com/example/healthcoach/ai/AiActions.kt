@@ -8,8 +8,10 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.put
 import java.security.MessageDigest
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -226,6 +228,102 @@ object AiActions {
         }
         return out
     }
+
+    // ---- tolerant food tag reading (a cut-off or slightly invalid tag must not lose the card) ----
+
+    /** End index of the bracket that opens at [start] (string-aware), or null when it is not closed. */
+    private fun balancedEnd(s: String, start: Int): Int? {
+        val open = s[start]
+        val close = when (open) { '{' -> '}'; '[' -> ']'; else -> return null }
+        var depth = 0
+        var inString = false
+        var escaped = false
+        for (i in start until s.length) {
+            val ch = s[i]
+            if (inString) {
+                if (escaped) escaped = false
+                else if (ch == '\\') escaped = true
+                else if (ch == '"') inString = false
+                continue
+            }
+            when (ch) {
+                '"' -> inString = true
+                open -> depth++
+                close -> { depth--; if (depth == 0) return i }
+            }
+        }
+        return null
+    }
+
+    /**
+     * Reads the JSON value of an action tag body. Tolerates markdown code fences, text around the JSON
+     * and trailing commas (models sometimes add them), so a nearly valid food tag still works.
+     */
+    fun parseTagJson(body: String): JsonElement? {
+        val text = body.trim()
+        if (text.isEmpty()) return null
+        fun tryParse(s: String): JsonElement? = runCatching { Json.parseToJsonElement(s) }.getOrNull()
+        tryParse(text)?.let { return it }
+        val cleaned = text.replace(Regex("^```[a-zA-Z]*\\s*"), "").replace(Regex("\\s*```\\s*$"), "").trim()
+        tryParse(cleaned)?.let { return it }
+        val start = cleaned.indexOfFirst { it == '{' || it == '[' }
+        if (start < 0) return null
+        val end = balancedEnd(cleaned, start) ?: cleaned.lastIndexOfAny(charArrayOf('}', ']')).takeIf { it > start }
+        if (end == null || end <= start) return null
+        val slice = cleaned.substring(start, end + 1)
+        tryParse(slice)?.let { return it }
+        return tryParse(slice.replace(Regex(",(\\s*[}\\]])"), "\$1"))
+    }
+
+    /** Parses the JSON object of an action tag; null when the tag body is unusable. */
+    fun parseTagObject(body: String): JsonObject? = parseTagJson(body) as? JsonObject
+
+    /**
+     * Ingredient list of a dish tag. Accepts a JSON array (objects or plain text), one object, a JSON
+     * string and the aliases "ingredients", "items", "components" and "foods".
+     */
+    fun foodIngredients(j: JsonObject): List<JsonObject> {
+        val el = j["ingredients"] ?: j["items"] ?: j["components"] ?: j["foods"] ?: return emptyList()
+        fun from(e: JsonElement): List<JsonObject> = when (e) {
+            is JsonObject -> listOf(e)
+            is JsonArray -> e.flatMap { from(it) }
+            is JsonPrimitive -> {
+                val s = e.contentOrNull?.trim().orEmpty()
+                if (s.isEmpty()) emptyList()
+                else if (s.startsWith("{") || s.startsWith("[")) {
+                    val parsed = parseTagJson(s)
+                    if (parsed != null && parsed !is JsonPrimitive) from(parsed)
+                    else listOf(buildJsonObject { put("desc", s) })
+                } else listOf(buildJsonObject { put("desc", s) })
+            }
+            else -> emptyList()
+        }
+        return from(el)
+    }
+
+    /**
+     * True when [raw] contains a food tag that the card cannot use: the legacy `<food>` tag, an unclosed
+     * `<dish>`/`<item>`/`<log_dish>` (cut-off reply) or a closed tag whose JSON cannot be read.
+     */
+    fun foodTagNeedsRetry(raw: String): Boolean {
+        if (Regex("<food(\\s[^>]*)?>", RegexOption.IGNORE_CASE).containsMatchIn(raw)) return true
+        val closed = Regex("<(dish|item|log_dish)>(.*?)</\\1>", RegexOption.DOT_MATCHES_ALL)
+        for (m in closed.findAll(raw)) if (parseTagObject(m.groupValues[2]) == null) return true
+        val rest = closed.replace(raw, "")
+        return Regex("<(dish|item|log_dish)(\\s[^>]*)?>", RegexOption.IGNORE_CASE).containsMatchIn(rest)
+    }
+
+    /** Instruction for the one corrective retry when a food tag was cut off or unreadable. */
+    const val FOOD_TAG_RETRY_PROMPT: String =
+        "Your previous reply was cut off or contained an incomplete or invalid food tag. " +
+            "Write the reply again in the same language and keep the text short. " +
+            "Every food must end with a complete, valid JSON tag: <dish>...</dish> for a composed meal or " +
+            "<item>...</item> for one product. Never use <food>. Close every tag. Do not mention this instruction."
+
+    /** Instruction for the one corrective retry when an answer was cut off by the output limit. */
+    const val TRUNCATED_RETRY_PROMPT: String =
+        "Your previous reply was cut off. Write the complete answer again in the same language and keep it " +
+            "short. Close every tag and do not mention this instruction."
 }
 
 /** Attachment prefix stored in the first line of a chat message: "📎 file.pdf" (+ optional caption on line 2). */

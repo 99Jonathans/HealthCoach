@@ -3,6 +3,7 @@ package com.example.healthcoach.ai
 import com.example.healthcoach.R
 import com.example.healthcoach.data.*
 import com.example.healthcoach.notify.PendingFoodNotify
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -76,7 +77,7 @@ internal suspend fun Coach.refineEstimates(
             })
         })
     }
-    val raw = runCatching { complete(payload) }.getOrNull() ?: return items
+    val raw = try { complete(payload) } catch (e: CancellationException) { throw e } catch (e: Exception) { return items }
     val estimates = AiActions.parseEstimateResponse(raw, idx.size)
     if (estimates.all { it == null }) return items
     val out = items.toMutableList()
@@ -104,7 +105,7 @@ internal suspend fun Coach.applyActions(
     fun logAction(block: () -> Unit) {
         try { block() } catch (e: Exception) { logFailed = true }
     }
-    fun obj(s: String) = runCatching { Json.parseToJsonElement(s).jsonObject }.getOrNull()
+    fun obj(s: String) = AiActions.parseTagObject(s)
     fun JsonObject.i(k: String): Int? = this[k].dbl()?.roundToInt()
     fun JsonObject.num(vararg keys: String): Int? {
         for (k in keys) {
@@ -290,10 +291,14 @@ internal suspend fun Coach.applyActions(
         val tasks: List<LookupTask>, val fallback: LookupTask?
     )
     val groups = mutableListOf<FoodGroup>()
+    // All food items of this reply (dish ingredients, single items, <log_dish>): one card, one queue write.
+    val confirmFood = mutableListOf<FoodMatch>()
+    var badFoodTags = 0
+    var skippedFoodTags = 0
     suspend fun resolveItem(j: JsonObject, dishName: String = "", dishKey: String = ""): FoodMatch? {
         val planned = (j["planned"] as? JsonPrimitive)?.booleanOrNull ?: false
         val date = j.date(planned)
-        val rawName = (j["desc"].str() ?: j["text"].str() ?: j["name"].str() ?: "").trim()
+        val rawName = (j["desc"].str() ?: j["text"].str() ?: j["name"].str() ?: j["food"].str() ?: j["description"].str() ?: j["title"].str() ?: "").trim()
         if (rawName.isBlank()) return null
         val taggedGrams = j.num("grams", "weight", "weight_g", "amount_g", "portion_g", "quantity_g") ?: 0
         val fromName = if (taggedGrams <= 0) weightEnd(rawName) else null
@@ -316,17 +321,18 @@ internal suspend fun Coach.applyActions(
     // Unique per reply so queued dishes from different replies never merge into one dish.
     val dishRun = java.util.UUID.randomUUID().toString().take(8)
     for (m in dishTag.findAll(actionRaw)) {
-        obj(m.groupValues[1])?.let { j ->
-            if (j.plannedTooFar()) {
-                notes += ctx.getString(R.string.coach2_future_too_far)
-                return@let
-            }
-            val name = (j["name"].str() ?: j["desc"].str() ?: j["title"].str() ?: "").trim().take(70)
+        val j = obj(m.groupValues[1])
+        if (j == null) {
+            badFoodTags++
+        } else if (j.plannedTooFar()) {
+            skippedFoodTags++
+            notes += ctx.getString(R.string.coach2_future_too_far)
+        } else {
+            val name = (j["name"].str() ?: j["desc"].str() ?: j["title"].str() ?: j["food"].str() ?: "").trim().take(70)
             val meal = mealOverride ?: normalizeMeal(j["meal"].str()) ?: suggestedMeal()
             val planned = (j["planned"] as? JsonPrimitive)?.booleanOrNull ?: false
             val date = j.date(planned)
-            val ingredients = (j["ingredients"]?.jsonArray ?: j["items"]?.jsonArray)
-                ?.mapNotNull { runCatching { it.jsonObject }.getOrNull() }.orEmpty()
+            val ingredients = AiActions.foodIngredients(j)
             val declaredTotal = j.num("grams", "weight", "totalGrams", "total_grams", "amount_g") ?: 0
             val key = "dish_${dishRun}_${dishSeq++}_${date}_$meal"
             val dishName = name.ifBlank { ctx.getString(R.string.dish_label) }
@@ -342,7 +348,7 @@ internal suspend fun Coach.applyActions(
             // A dish without usable ingredients is looked up by its own name as one product.
             // All other fields (weight, macro names and aliases, per-100 g values) are kept.
             val fallback = if (name.isNotBlank()) LookupTask(buildJsonObject {
-                j.forEach { (k, v) -> if (k != "ingredients" && k != "items") put(k, v) }
+                j.forEach { (k, v) -> if (k !in setOf("ingredients", "items", "components", "foods")) put(k, v) }
                 put("desc", name)
                 put("date", date.toString()); put("meal", meal); put("planned", planned)
             }, name, key) else null
@@ -351,9 +357,14 @@ internal suspend fun Coach.applyActions(
         reply = reply.replace(m.value, "")
     }
     for (m in itemTag.findAll(actionRaw)) {
-        obj(m.groupValues[1])?.let { j ->
-            if (j.plannedTooFar()) notes += ctx.getString(R.string.coach2_future_too_far)
-            else groups += FoodGroup("", "", 0, listOf(LookupTask(j, "", "")), null)
+        val j = obj(m.groupValues[1])
+        if (j == null) {
+            badFoodTags++
+        } else if (j.plannedTooFar()) {
+            skippedFoodTags++
+            notes += ctx.getString(R.string.coach2_future_too_far)
+        } else {
+            groups += FoodGroup("", "", 0, listOf(LookupTask(j, "", "")), null)
         }
         reply = reply.replace(m.value, "")
     }
@@ -387,19 +398,16 @@ internal suspend fun Coach.applyActions(
         if (resolvedItems.isNotEmpty()) {
             // Items without a real product match get a second, focused estimate pass before the user sees them.
             val finalItems = refineEstimates(resolvedItems, userText)
+            confirmFood += finalItems
             if (onItems != null) {
-                onItems(finalItems)
                 val dishes = finalItems.map { it.dishKey }.filter { it.isNotBlank() }.distinct().size
                 val ingredients = ctx.resources.getQuantityString(R.plurals.dish_ingredients_count, finalItems.size, finalItems.size)
                 notes += if (dishes > 0) ctx.resources.getQuantityString(R.plurals.data_coach_dishes_ready, dishes, dishes, ingredients)
                 else ctx.resources.getQuantityString(R.plurals.data_coach_items_ready, finalItems.size, finalItems.size)
-            } else {
-                // No confirmation UI attached (e.g. a background job): queue the items durably. Nothing is
-                // written to the diary until the user confirms them in the card on the next app open.
-                PendingFoodStore.append(tokens, finalItems)
-                runCatching { PendingFoodNotify.notify(ctx, PendingFoodStore.load(tokens).size) }
-                notes += ctx.getString(R.string.data_coach_items_waiting)
             }
+        } else if (badFoodTags == 0 && skippedFoodTags == 0) {
+            // Usable JSON but no resolvable food (e.g. empty objects): tell the user instead of staying silent.
+            notes += ctx.getString(R.string.data_coach_food_tag_unreadable)
         }
     }
     for (m in editTag.findAll(actionRaw)) {
@@ -1294,8 +1302,11 @@ internal suspend fun Coach.applyActions(
         reply = reply.replace(m.value, "")
     }
     for (m in logDishTag.findAll(actionRaw)) {
-        obj(m.groupValues[1])?.let { j ->
-            val name = (j["name"].str() ?: j["desc"].str() ?: "").trim().take(70)
+        val j = obj(m.groupValues[1])
+        if (j == null) {
+            badFoodTags++
+        } else {
+            val name = (j["name"].str() ?: j["desc"].str() ?: j["title"].str() ?: "").trim().take(70)
             if (name.isNotBlank()) {
                 val planned = (j["planned"] as? JsonPrimitive)?.booleanOrNull ?: false
                 if (j.plannedTooFar()) {
@@ -1304,8 +1315,7 @@ internal suspend fun Coach.applyActions(
                     val date = j.date(planned)
                     val meal = mealOverride ?: normalizeMeal(j["meal"].str()) ?: suggestedMeal()
                     val dishKey = "dish_${dishRun}_${dishSeq++}_${date}_$meal"
-                    val ingredients = (j["ingredients"]?.jsonArray ?: j["items"]?.jsonArray)
-                        ?.mapNotNull { runCatching { it.jsonObject }.getOrNull() }.orEmpty()
+                    val ingredients = AiActions.foodIngredients(j)
                     fun portion(ing: JsonObject, grams: Int, keys: List<String>, per100: List<String>): Double {
                         ing.dnum(*keys.toTypedArray())?.coerceIn(0.0, 1_000_000.0)?.let { return it }
                         val p100 = per100.firstNotNullOfOrNull { ing[it]?.dbl() }
@@ -1355,16 +1365,12 @@ internal suspend fun Coach.applyActions(
                         }
                     }
                     if (items.isNotEmpty()) {
+                        confirmFood += items
                         if (onItems != null) {
-                            onItems(items)
                             val dishes = items.map { it.dishKey }.filter { it.isNotBlank() }.distinct().size
                             val ingredientText = ctx.resources.getQuantityString(R.plurals.dish_ingredients_count, items.size, items.size)
                             notes += if (dishes > 0) ctx.resources.getQuantityString(R.plurals.data_coach_dishes_ready, dishes, dishes, ingredientText)
                             else ctx.resources.getQuantityString(R.plurals.data_coach_items_ready, items.size, items.size)
-                        } else {
-                            PendingFoodStore.append(tokens, items)
-                            runCatching { PendingFoodNotify.notify(ctx, PendingFoodStore.load(tokens).size) }
-                            notes += ctx.getString(R.string.data_coach_items_waiting)
                         }
                     } else notes += ctx.getString(R.string.data_coach_item_not_found)
                 }
@@ -1704,6 +1710,19 @@ internal suspend fun Coach.applyActions(
     }
     }
     applyFullAccess()
+    if (confirmFood.isNotEmpty()) {
+        if (onItems != null) {
+            // One card for every food tag of this reply (dish, items and <log_dish> together).
+            onItems(confirmFood)
+        } else {
+            // No confirmation UI attached (e.g. a background job): queue the items durably. Nothing is
+            // written to the diary until the user confirms them in the card on the next app open.
+            PendingFoodStore.append(tokens, confirmFood)
+            runCatching { PendingFoodNotify.notify(ctx, PendingFoodStore.load(tokens).size) }
+            notes += ctx.getString(R.string.data_coach_items_waiting)
+        }
+    }
+    if (badFoodTags > 0) notes += ctx.getString(R.string.data_coach_food_tag_unreadable)
     if (pendingSensitive.isNotEmpty()) {
         if (onSensitive != null) onSensitive(pendingSensitive)
         else PendingAiActionStore.append(tokens, pendingSensitive)
@@ -1749,9 +1768,7 @@ internal fun dedupeActionTags(raw: String): String {
     return actionTagBlock.replace(raw) { m ->
         val tag = m.groupValues[1]
         val body = m.groupValues[2]
-        val normalized = runCatching {
-            canonicalJson(Json.parseToJsonElement(body)).toString()
-        }.getOrDefault(body.trim())
+        val normalized = AiActions.parseTagObject(body)?.let { canonicalJson(it).toString() } ?: body.trim()
         if (seen.add("$tag|$normalized")) m.value else ""
     }
 }

@@ -28,6 +28,10 @@ import java.time.format.DateTimeFormatter
  * The model answers in the app language, understands questions vs. log requests, and changes app data
  * (also for past days) through tags at the end of its reply. All data changes go through [Repo].
  */
+
+/** Text of a model answer plus its finish_reason ("length" means it was cut off by the output limit). */
+internal data class CompletionResult(val text: String, val finishReason: String?)
+
 class Coach(internal val ctx: Context, private val settingsOverride: AiSettings? = null) {
     companion object {
         const val MAX_ATTEMPTS = 3
@@ -147,25 +151,41 @@ class Coach(internal val ctx: Context, private val settingsOverride: AiSettings?
         return maxOf(backoff, retryAfter).coerceAtMost(capMs)
     }
 
-    private suspend fun completeOnce(payload: JsonObject, timeoutMs: Long = TIMEOUT_CHAT_MS): String {
+    /**
+     * Gemini 2.5 Flash on Google's OpenAI-compatible endpoint thinks by default, and its thinking tokens
+     * count against max_tokens. Replies were cut off in the middle of an action tag, so the food
+     * confirmation card never appeared. Google documents reasoning_effort "none" to switch thinking off
+     * for 2.5 models (2.5 Pro cannot switch it off and stays unchanged).
+     */
+    internal fun tunedPayload(payload: JsonObject): JsonObject {
+        val s = cfg()
+        val google = s.baseUrl.contains("generativelanguage.googleapis.com", ignoreCase = true)
+        val model = s.model.trim().lowercase().substringAfterLast('/')
+        if (!google || !model.startsWith("gemini-2.5-flash") || payload.containsKey("reasoning_effort")) return payload
+        return JsonObject(payload + ("reasoning_effort" to JsonPrimitive("none")))
+    }
+
+    private suspend fun completeOnceResult(payload: JsonObject, timeoutMs: Long = TIMEOUT_CHAT_MS): CompletionResult {
         if (!onlineCheck(ctx)) throw UnknownHostException("offline")
+        val body = tunedPayload(payload)
         val req = Request.Builder().url(cfg().baseUrl.trimEnd('/') + "/chat/completions")
             .header("Authorization", "Bearer ${cfg().apiKey}")
             .tag(CallTimeout::class.java, CallTimeout(timeoutMs))
-            .post(payload.toString().toRequestBody("application/json".toMediaType())).build()
+            .post(body.toString().toRequestBody("application/json".toMediaType())).build()
         val res = httpCall(req).jsonObject
         val choice = res["choices"]?.jsonArray?.firstOrNull()?.jsonObject ?: error("The AI returned no answer")
         val text = choice["message"]?.jsonObject?.get("content").str().orEmpty()
-        if (text.isBlank()) error("The AI returned an empty answer (${choice["finish_reason"].str() ?: "no reason"}). Tap Retry.")
-        return text
+        val finish = choice["finish_reason"].str()
+        if (text.isBlank()) error("The AI returned an empty answer (${finish ?: "no reason"}). Tap Retry.")
+        return CompletionResult(text, finish)
     }
 
-    /** Non-streaming request with up to [MAX_ATTEMPTS] tries on HTTP 429 and 5xx. Other errors fail at once. */
-    internal suspend fun completion(payload: JsonObject, timeoutMs: Long = TIMEOUT_CHAT_MS): String {
+    /** Non-streaming request with up to [MAX_ATTEMPTS] tries on HTTP 429 and 5xx; also returns finish_reason. */
+    internal suspend fun completionResult(payload: JsonObject, timeoutMs: Long = TIMEOUT_CHAT_MS): CompletionResult {
         var attempt = 0
         while (true) {
             try {
-                return completeOnce(payload, timeoutMs)
+                return completeOnceResult(payload, timeoutMs)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -176,6 +196,10 @@ class Coach(internal val ctx: Context, private val settingsOverride: AiSettings?
             }
         }
     }
+
+    /** Non-streaming request with up to [MAX_ATTEMPTS] tries on HTTP 429 and 5xx. Other errors fail at once. */
+    internal suspend fun completion(payload: JsonObject, timeoutMs: Long = TIMEOUT_CHAT_MS): String =
+        completionResult(payload, timeoutMs).text
 
     /** Friendly, actionable text for a failed AI call (HTTP 429, bad key, offline, ...). */
     fun friendly(e: Exception): String {
@@ -236,9 +260,12 @@ class Coach(internal val ctx: Context, private val settingsOverride: AiSettings?
      * SSE streaming (OpenAI-compatible `stream: true`). [onDelta] receives the text so far.
      * Throws IOException when the endpoint does not stream, so the caller can fall back to [completion].
      */
-    private suspend fun completionStream(payload: JsonObject, onDelta: (String) -> Unit): String {
+    private suspend fun completionStream(
+        payload: JsonObject, onDelta: (String) -> Unit, onFinish: (String?) -> Unit = {}
+    ): String {
         if (!onlineCheck(ctx)) throw UnknownHostException("offline")
-        val body = buildJsonObject { payload.forEach { (k, v) -> put(k, v) }; put("stream", true) }
+        val tuned = tunedPayload(payload)
+        val body = buildJsonObject { tuned.forEach { (k, v) -> put(k, v) }; put("stream", true) }
         val req = Request.Builder().url(cfg().baseUrl.trimEnd('/') + "/chat/completions")
             .header("Authorization", "Bearer ${cfg().apiKey}")
             .header("Accept", "text/event-stream")
@@ -261,10 +288,11 @@ class Coach(internal val ctx: Context, private val settingsOverride: AiSettings?
                             if (!line.startsWith("data:")) continue
                             val data = line.removePrefix("data:").trim()
                             if (data == "[DONE]") break
-                            val delta = runCatching {
-                                Json.parseToJsonElement(data).jsonObject["choices"]?.jsonArray?.firstOrNull()
-                                    ?.jsonObject?.get("delta")?.jsonObject?.get("content").str()
+                            val choice = runCatching {
+                                Json.parseToJsonElement(data).jsonObject["choices"]?.jsonArray?.firstOrNull()?.jsonObject
                             }.getOrNull()
+                            choice?.get("finish_reason").str()?.takeIf { it.isNotBlank() }?.let { onFinish(it) }
+                            val delta = runCatching { choice?.get("delta")?.jsonObject?.get("content").str() }.getOrNull()
                             if (!delta.isNullOrEmpty()) { sb.append(delta); onDelta(sb.toString()) }
                         }
                         if (sb.isBlank()) throw IOException("empty stream")
@@ -408,18 +436,24 @@ class Coach(internal val ctx: Context, private val settingsOverride: AiSettings?
                         })
                     }
                 }
-            fun payloadFor(msgs: JsonArray): JsonObject = buildJsonObject {
+            fun payloadFor(msgs: JsonArray, maxTokens: Int? = null): JsonObject = buildJsonObject {
                 put("model", cfg().model)
                 put("temperature", 0.4)
-                put("max_tokens", when (style) { "short" -> 500; "detailed" -> 2200; else -> 1200 })
+                // More room for action tags: a reply cut off by the output limit loses the food card.
+                put("max_tokens", maxTokens ?: when (style) { "short" -> 800; "detailed" -> 3000; else -> 2000 })
                 put("messages", msgs)
             }
-            suspend fun callModel(msgs: JsonArray, stream: Boolean): String {
-                val p = payloadFor(msgs)
-                if (!stream || onDelta == null) return completion(p, TIMEOUT_CHAT_MS)
+            var lastFinish: String? = null
+            suspend fun callModel(msgs: JsonArray, stream: Boolean, maxTokens: Int? = null): String {
+                val p = payloadFor(msgs, maxTokens)
+                if (!stream || onDelta == null) {
+                    val r = completionResult(p, TIMEOUT_CHAT_MS)
+                    lastFinish = r.finishReason
+                    return r.text
+                }
                 var streamed = false
                 return try {
-                    completionStream(p) { s -> streamed = true; onDelta(s) }
+                    completionStream(p, { s -> streamed = true; onDelta(s) }, { finish -> lastFinish = finish })
                 } catch (e: IOException) {
                     currentCoroutineContext().ensureActive() // Stop pressed: do not fall back
                     val code = (e as? HttpError)?.code
@@ -429,7 +463,9 @@ class Coach(internal val ctx: Context, private val settingsOverride: AiSettings?
                     if (code == 401 || code == 403 || streamed || msg.startsWith("HTTP 401") || msg.startsWith("HTTP 403") ||
                         e is java.net.SocketTimeoutException || e is java.io.InterruptedIOException
                     ) throw e
-                    completion(p, TIMEOUT_CHAT_MS)
+                    val r = completionResult(p, TIMEOUT_CHAT_MS)
+                    lastFinish = r.finishReason
+                    r.text
                 }
             }
             val defaultDate = runCatching { LocalDate.parse(overrideDate.orEmpty()) }.getOrNull() ?: LocalDate.now()
@@ -487,6 +523,19 @@ class Coach(internal val ctx: Context, private val settingsOverride: AiSettings?
                     }
                     raw = callModel(msgs, stream = onDelta != null)
                 }
+            }
+            // A reply cut off by the output limit or with an unreadable food tag would silently lose the
+            // confirmation card. Retry once with a larger budget before any action runs; nothing was saved yet.
+            val foodRetry = actionsAllowed && AiActions.foodTagNeedsRetry(raw)
+            if (lastFinish == "length" || foodRetry) {
+                val retryTokens = when (style) { "short" -> 1600; "detailed" -> 4000; else -> 3200 }
+                val instruction = if (foodRetry) AiActions.FOOD_TAG_RETRY_PROMPT else AiActions.TRUNCATED_RETRY_PROMPT
+                val retryMsgs = buildJsonArray {
+                    baseMessages.forEach { add(it) }
+                    add(buildJsonObject { put("role", "assistant"); put("content", raw.take(6000)) })
+                    add(buildJsonObject { put("role", "user"); put("content", instruction) })
+                }
+                raw = callModel(retryMsgs, stream = onDelta != null, maxTokens = retryTokens)
             }
             val text = applyActions(
                 raw, last?.content.orEmpty(), meal, defaultDate = defaultDate, onItems = onItems,

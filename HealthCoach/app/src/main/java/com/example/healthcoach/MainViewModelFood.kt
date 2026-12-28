@@ -300,11 +300,14 @@ fun MainViewModel.logPhoto(uri: Uri, meal: String? = null) = viewModelScope.laun
             onSensitive = { actions -> setPendingActions(actions) }
         )
         val logged = reply?.lines()?.filter { it.startsWith("\u2705") }.orEmpty()
+        // A warning note (e.g. unreadable food tag) must reach the user instead of a harmless "done".
+        val warning = reply?.lines()?.map { it.trim() }?.firstOrNull { it.startsWith("\u26A0") }
         val pending = pendingItems.value
         messages.tryEmit(
             when {
                 pending != null && pending.isNotEmpty() -> pendingReadyText(pending)
                 logged.isNotEmpty() -> logged.joinToString(" \u00B7 ")
+                warning != null -> warning
                 reply != null -> ctx.getString(R.string.data_photo_analysed_see_chat)
                 else -> ctx.getString(R.string.data_photo_analysis_failed)
             }
@@ -651,11 +654,14 @@ fun MainViewModel.aiLogText(text: String, meal: String? = null, date: LocalDate 
             onSensitive = { actions -> setPendingActions(actions) }
         )
         val logged = reply?.lines()?.filter { it.startsWith("\u2705") }.orEmpty()
+        // A warning note (e.g. unreadable food tag) must reach the user instead of a harmless "done".
+        val warning = reply?.lines()?.map { it.trim() }?.firstOrNull { it.startsWith("\u26A0") }
         val pending = pendingItems.value
         messages.tryEmit(
             when {
                 pending != null && pending.isNotEmpty() -> pendingReadyText(pending)
                 logged.isNotEmpty() -> logged.joinToString(" \u00B7 ")
+                warning != null -> warning
                 reply != null -> ctx.getString(R.string.data_ai_log_see_chat)
                 else -> ctx.getString(R.string.data_voice_ai_unreachable)
             }
