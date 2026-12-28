@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased — Training 2.0 und Ordner-Import nur auf Knopfdruck (28.12.2026)
+
+### Ordner-Import nur auf Knopfdruck
+- **Kein Hintergrundjob mehr:** Der periodische WorkManager-Job für den LiftOff-Ordner ist entfernt (alter Job `liftoff_watch` wird beim Start einmalig gecancelt). Der Ordner wird nur gelesen, wenn du in Einstellungen → LiftOff-Integration auf **„Ordner jetzt prüfen“** tippst; die Karte zeigt Importmeldung, „Keine neuen Dateien“ oder einen Fehler. Ordnerauswahl speichert nur die Zugriffsberechtigung.
+- **Texte:** LiftOff-Hinweis, Ordner-Hinweis und „Ordner entfernen“ angepasst (EN/DE); `wf_last` speichert weiterhin nur echte Importmeldungen für die Diagnose.
+
+### Training 2.0
+- **Wochen-Hero:** Fortschrittsring (Einheiten / Wochenziel), Volumen, Sätze und Wochen-Serie plus drei Aktionen: **Live starten**, **KI-Plan**, **KI-Analyse**. Darunter die Karte **Heute geplant** für Routinen aus dem Wochenplan.
+- **Routinen immer sichtbar:** nicht mehr hinter „Tools“ versteckt; alle bisherigen Aktionen (Planen, Live-Start, Vorlage, Bearbeiten, Kopieren, Löschen mit Undo) bleiben.
+- **Gewohnheiten:** 8-Wochen-Raster (ein Punkt pro Tag), Wochen-Serie, Ø Einheiten/Woche (4 Wochen), bester Wochentag und Wochen mit erreichtem Ziel.
+- **Muskel-Erholung:** grobe 48-Stunden-Regel je Muskelgruppe (frisch trainiert < 24 h, erholt sich 24–48 h, bereit ab 48 h oder nie trainiert) aus den Arbeitssätzen. Keine medizinische Beratung.
+- **Übungsziele:** im Übungsdialog Ziel (Sätze × Wdh. @ kg; 0 kg = Körpergewicht) setzen, bearbeiten oder entfernen; Fortschrittsbalken aus bestem geschätztem 1RM (bzw. Wiederholungen bei Körpergewicht), Ziellinie in der Übungsliste, Ziel-Chip im Live-Workout. Gespeichert in Token `exercise_goals` und im Backup enthalten.
+- **Aufwärm-Sätze im Live-Workout:** Ein Tipp fügt 40 % × 8, 60 % × 5 und 80 % × 3 (unter 60 kg: 50 % × 8, 75 % × 5) des schwersten eingegebenen Arbeitssatzes als Aufwärm-Sätze ein (gerundet auf 2,5 kg / 5 lb, nichts bei ≤ 20 kg).
+- **KI-Trainingsplan:** Dialog mit Ziel, Trainingstagen pro Woche (2–6), Aufteilung (Ganzkörper / Push-Pull-Legs / Ober-Unterkörper), Ausrüstung und Hinweisen. Ein KI-Aufruf erzeugt Routinen in festem Format (`ROUTINE: Name | Mo, Do` + `Übung: Sätze x Wdh. @ kg`); Vorschau vor dem Speichern; Speichern legt Routinen an und plant die Wochentage im Wochenplan. Toleranter Parser versteht auch Überschriften, englische/ausgeschriebene Wochentage und eine separate `Tage:`-Zeile.
+- **KI-Trainingsanalyse:** ein KI-Aufruf mit lokalen Fakten (28 Tage, letzte Einheiten, Gewohnheiten, Muskelbalance, Erholung, beste Lifts, Stalls, Übungsziele) liefert kurze, konkrete Empfehlungen; „Coach fragen“ öffnet den Chat. Beide KI-Aufrufe erzeugen keine Chat-Nachrichten; ohne KI-Schlüssel erscheint ein Hinweis.
+- **KI-Kontext:** Chat-Coach sieht jetzt `EXERCISE GOALS` und `TRAINING HABITS`.
+- **Tests:** `:app:testDebugUnitTest` grün, **696 Tests, 102 Klassen, 0 Fehler/übersprungen** (neu `TrainingProTest` mit 10 Tests, `BackupTest` +1 auf 25, `StringParityTest` über je 41 EN/DE-Dateien inkl. `strings_training4.xml`); `:app:assembleDebug` grün. Ein erster voller Lauf auf der frisch aufgebauten VM hatte 2 Zeitüberschreitungen (10-s-`waitFor`) in `MainViewModelReworkTest` und `MainViewModelWiringTest`; beide Klassen liefen allein und im zweiten vollen Lauf grün. Release-Tests und Gerätetests nicht neu gelaufen.
+
 ## Unreleased — LiftOff-Brücke, Darstellung 2.0, Alltag & Arzt-PDF (28.12.2026)
 
 ### LiftOff in beide Richtungen (Datei-Brücke)

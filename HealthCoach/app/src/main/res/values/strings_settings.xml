@@ -36,7 +36,7 @@
     <string name="set_from">From</string>
     <string name="set_until">Until</string>
     <string name="set_liftoff_title">LIFTOFF INTEGRATION</string>
-    <string name="set_liftoff_note">LiftOff has no public API and no Health Connect support, so a direct sync is not possible. Two file routes work: (1) LiftOff exports go into the watched folder below (or are shared to Health Coach) and are imported every 15 minutes. (2) Health Coach writes a Strong CSV after every workout; import that file once in LiftOff (Settings → Import). LiftOff accepts Strong and Hevy CSV files.</string>
+    <string name="set_liftoff_note">LiftOff has no public API and no Health Connect support, so a direct sync is not possible. Two file routes work: (1) Put LiftOff exports into the folder below and tap "Check folder now" (or share the file to Health Coach). Nothing runs in the background. (2) Health Coach writes a Strong CSV after every workout; import that file in LiftOff (Settings → Import). LiftOff accepts Strong and Hevy CSV files.</string>
     <string name="set_liftoff_in_title">FROM LIFTOFF TO HEALTH COACH</string>
     <string name="set_liftoff_out_title">FROM HEALTH COACH TO LIFTOFF</string>
     <string name="set_liftoff_out_note">LiftOff imports Strong or Hevy CSV files. Export your workouts here, then pick the file in LiftOff under Settings → Import.</string>
@@ -51,9 +51,13 @@
     <string name="set_liftoff_export_failed">Export failed. Check storage access and try again.</string>
     <string name="set_choose_folder">Choose watched folder (e.g. Downloads/LiftOff)</string>
     <string name="set_folder_set">✓ Watched folder is set</string>
-    <string name="set_folder_watching">Watching folder — new CSV/JSON/TXT exports are imported automatically (about every 15 min).</string>
+    <string name="set_folder_manual">Folder selected. Health Coach reads it only when you tap "Check folder now".</string>
+    <string name="set_folder_check">Check folder now</string>
+    <string name="set_folder_checking">Checking folder…</string>
+    <string name="set_folder_check_none">No new files found in the folder.</string>
+    <string name="set_folder_check_failed">Could not read the folder. Pick the folder again and allow access.</string>
     <string name="set_change_folder">Change folder</string>
-    <string name="set_stop_watching">Stop watching</string>
+    <string name="set_stop_watching">Remove folder</string>
     <string name="set_sync_now">Sync now</string>
     <string name="set_profile_title">About you (sent to the Coach with every message)</string>
     <string name="set_profile_placeholder">e.g. 31M, 182 cm, goal: lean bulk, lifts 4x/week (PPL), vegetarian, target 150 g protein</string>

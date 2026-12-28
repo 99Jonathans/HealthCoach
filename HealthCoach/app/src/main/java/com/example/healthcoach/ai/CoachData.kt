@@ -256,6 +256,26 @@ internal suspend fun Coach.completeChatContext(today: LocalDate, maxChars: Int =
     if (visibleIssues.isNotEmpty()) issueLines += "Open issues: ${visibleIssues.size}"
     add("DATA CHECK ISSUES (view/hide via <data_check>; delete the food/workout/weight with its own action)", issueLines)
     add("TRAINING SAFETY FLAGS (add/delete via <training_flag>)", flags.takeLast(20).map { CoachData.flagLine(it) })
+    val exGoals = runCatching { ExerciseGoals.load(tokens) }.getOrDefault(emptyMap())
+    add(
+        "EXERCISE GOALS (set by the user in Training > Exercises; kg; the user can change them there)",
+        exGoals.values.sortedBy { it.exercise.lowercase(Locale.ROOT) }.take(30).map { g ->
+            "- ${g.exercise}: ${g.sets} x ${g.reps}" +
+                (if (g.weightKg > 0) " @ ${formatWeight(g.weightKg)} kg (target e1RM ${CoachData.fmt1(g.targetE1rmKg)} kg)" else " (bodyweight)")
+        }
+    )
+    val habitWorkouts = runCatching { dao.allWorkoutsList() }.getOrDefault(emptyList())
+    val habitSets = runCatching { dao.allSets().groupBy { it.workoutId } }.getOrDefault(emptyMap())
+    val habitGoal = runCatching { workoutGoalSessions(ctx) }.getOrDefault(3)
+    val habits = runCatching { trainingHabits(habitWorkouts, habitSets, today, habitGoal) }.getOrNull()
+    add(
+        "TRAINING HABITS (local calculation from logged workouts)",
+        if (habits == null) emptyList() else listOf(
+            "this week: ${habits.weekSessions}/${habits.weekGoal} sessions, ${habits.weekSets} working sets, ${habits.weekVolumeKg} kg volume",
+            "streak: ${habits.streakWeeks} week(s) with a session, longest ${habits.longestStreakWeeks}; average ${CoachData.fmt1(habits.avgPerWeek4)} sessions/week over 4 weeks",
+            "weekly goal met in ${habits.weeksGoalMet}/${habits.weeksInGrid} weeks; best weekday ${habits.bestWeekday?.name?.lowercase(Locale.ROOT) ?: "none yet"}; last session ${habits.lastTrainedDaysAgo?.let { "$it day(s) ago" } ?: "never"}"
+        )
+    )
     add("BODY MEASUREMENTS (cm; editable via <edit_measurement>/<delete_measurement>)", measurements.takeLast(30).map { CoachData.measurementLine(it) })
     add(
         "WATER ENTRIES (editable via <edit_water>/<delete_water>; newest first, up to 30; use <read> for older)",

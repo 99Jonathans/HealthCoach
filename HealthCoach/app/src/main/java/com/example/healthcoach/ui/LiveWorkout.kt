@@ -32,6 +32,8 @@ import com.example.healthcoach.MainViewModel
 import com.example.healthcoach.R
 import com.example.healthcoach.logWorkout
 import com.example.healthcoach.data.EXERCISE_LIBRARY
+import com.example.healthcoach.data.ExerciseGoal
+import com.example.healthcoach.data.ExerciseGoals
 import com.example.healthcoach.data.ExerciseHistory
 import com.example.healthcoach.data.ExerciseStats
 import com.example.healthcoach.data.LiveExercise
@@ -45,6 +47,7 @@ import com.example.healthcoach.data.liveSetCount
 import com.example.healthcoach.data.liveToExercises
 import com.example.healthcoach.data.liveVolume
 import com.example.healthcoach.data.routineToLiveExercises
+import com.example.healthcoach.data.warmupSets
 import com.example.healthcoach.notify.RestTimer
 import kotlinx.coroutines.delay
 import java.time.LocalDate
@@ -131,7 +134,7 @@ private fun libraryGroupLabel(key: String): String = stringResource(
 fun LiveWorkoutDialog(
     vm: MainViewModel, onDismiss: () -> Unit,
     prefillName: String = "", prefillItems: String = "", knownExercises: List<String> = emptyList(),
-    progress: List<ExerciseHistory> = emptyList(), onRest: (Int) -> Unit
+    progress: List<ExerciseHistory> = emptyList(), goals: Map<String, ExerciseGoal> = emptyMap(), onRest: (Int) -> Unit
 ) {
     val ctx = LocalContext.current
     val haptic = LocalHapticFeedback.current
@@ -346,6 +349,12 @@ fun LiveWorkoutDialog(
                             }
                             Text(ExerciseStats.suggest(ctx, hint), color = Green, fontSize = 11.sp)
                         }
+                        goals[ExerciseGoals.keyOf(ex.name)]?.let { g ->
+                            Text(
+                                stringResource(R.string.tp_goal_live, ExerciseGoals.summary(g, unit)),
+                                color = Blue, fontSize = 11.sp, fontWeight = FontWeight.Medium
+                            )
+                        }
                         ex.sets.forEachIndexed { si, s ->
                             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Row(
@@ -419,6 +428,25 @@ fun LiveWorkoutDialog(
                                         label = { Text(stringResource(R.string.t2_set_warmup), fontSize = 11.sp) }
                                     )
                                 }
+                            }
+                        }
+                        // Warm-up ramp from the heaviest typed working set (40% x 8, 60% x 5, 80% x 3).
+                        run {
+                            val topWorking = ex.sets.map { it.toLiveSet(unit) }
+                                .filter { !it.warmup && it.reps > 0 }.maxOfOrNull { it.weightKg } ?: 0.0
+                            if (topWorking > 20.0 && ex.sets.none { it.warmup }) {
+                                TextButton(
+                                    onClick = {
+                                        val warmups = warmupSets(topWorking, unit)
+                                        if (warmups.isNotEmpty()) {
+                                            val newSets = warmups.map { w ->
+                                                SetInput(weightText(w.weightKg, unit), w.reps.toString(), warmup = true)
+                                            } + ex.sets
+                                            updateExercise(ei) { it.copy(sets = newSets) }
+                                        }
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 4.dp)
+                                ) { Text(stringResource(R.string.tp_warmup_add), fontSize = 12.sp) }
                             }
                         }
                         TextButton(

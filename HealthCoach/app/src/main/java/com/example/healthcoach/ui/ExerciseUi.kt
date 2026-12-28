@@ -14,6 +14,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.healthcoach.R
+import com.example.healthcoach.data.ExerciseGoal
+import com.example.healthcoach.data.ExerciseGoals
 import com.example.healthcoach.data.ExerciseHistory
 import com.example.healthcoach.data.ExerciseStats
 import com.example.healthcoach.data.Progress
@@ -27,7 +29,7 @@ private val LONG = DateTimeFormatter.ofPattern("EEE d MMM")
 
 /** "Last time" per exercise, PR badge and a progressive-overload suggestion. */
 @Composable
-fun ExerciseCard(progress: Progress, unit: String, onOpen: (ExerciseHistory) -> Unit) {
+fun ExerciseCard(progress: Progress, unit: String, goals: Map<String, ExerciseGoal> = emptyMap(), onOpen: (ExerciseHistory) -> Unit) {
     val ctx = LocalContext.current
     var all by remember { mutableStateOf(false) }
     val list = if (all) progress.exercises else progress.exercises.take(5)
@@ -49,6 +51,12 @@ fun ExerciseCard(progress: Progress, unit: String, onOpen: (ExerciseHistory) -> 
                     color = Muted, fontSize = 12.sp, maxLines = 1
                 )
                 Text(ExerciseStats.suggest(ctx, h, unit), color = Green, fontSize = 12.sp)
+                goals[ExerciseGoals.keyOf(h.name)]?.let { g ->
+                    Text(
+                        stringResource(R.string.tp_goal_line, ExerciseGoals.summary(g, unit), (ExerciseGoals.progress(g, h) * 100).toInt()),
+                        color = Orange, fontSize = 11.sp, maxLines = 1
+                    )
+                }
             }
         }
         if (progress.exercises.size > 5) {
@@ -92,7 +100,10 @@ fun RecordsCard(progress: Progress, unit: String, onOpen: (ExerciseHistory) -> U
 }
 
 @Composable
-fun ExerciseDialog(h: ExerciseHistory, unit: String, onDismiss: () -> Unit) {
+fun ExerciseDialog(
+    h: ExerciseHistory, unit: String, goal: ExerciseGoal? = null,
+    onSaveGoal: ((ExerciseGoal?) -> Unit)? = null, onDismiss: () -> Unit
+) {
     val ctx = LocalContext.current
     val recent = h.sessions.takeLast(12)
     val axis = recent.map { LocalDate.parse(it.date).format(DateTimeFormatter.ofPattern("d/M")) }
@@ -111,6 +122,7 @@ fun ExerciseDialog(h: ExerciseHistory, unit: String, onDismiss: () -> Unit) {
                 if (h.bestReps > 0) Text(ctx.getString(R.string.ex_best_reps, h.bestReps), color = Muted, fontSize = 12.sp)
                 if (h.bestVolume > 0) Text(ctx.getString(R.string.ex_best_volume, h.bestVolume, unit), color = Muted, fontSize = 12.sp)
                 Text(ExerciseStats.suggest(ctx, h, unit), color = Green, fontSize = 13.sp)
+                if (onSaveGoal != null) ExerciseGoalSection(h.name, goal, h, unit, onSaveGoal)
                 if (recent.size >= 2 && recent.any { it.e1rm > 0 }) {
                     SectionTitle(stringResource(R.string.ex_trend))
                     LineChart(

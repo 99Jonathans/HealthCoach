@@ -4,13 +4,6 @@ import android.content.ContentResolver
 import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
-import androidx.work.Constraints
-import androidx.work.CoroutineWorker
-import androidx.work.ExistingPeriodicWorkPolicy
-import androidx.work.NetworkType
-import androidx.work.PeriodicWorkRequestBuilder
-import androidx.work.WorkManager
-import androidx.work.WorkerParameters
 import com.example.healthcoach.R
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -28,7 +21,6 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
-import java.util.concurrent.TimeUnit
 
 /**
  * Best-effort LiftOff import from a shared text/JSON/CSV file or a watched folder.
@@ -224,21 +216,11 @@ object SharedImport {
     }
 }
 
-/** Imports new CSV/JSON/text export files dropped into a user-chosen SAF folder (e.g. Downloads/LiftOff). */
+/**
+ * Imports new CSV/JSON/text export files from a user-chosen SAF folder (e.g. Downloads/LiftOff).
+ * Runs only when the user taps "Check folder now" in Settings; there is no background job.
+ */
 object WatchFolder {
-    private const val WORK = "liftoff_watch"
-
-    fun schedule(ctx: Context) {
-        val req = PeriodicWorkRequestBuilder<WatchFolderWorker>(15, TimeUnit.MINUTES)
-            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.NOT_REQUIRED).build())
-            .build()
-        WorkManager.getInstance(ctx).enqueueUniquePeriodicWork(WORK, ExistingPeriodicWorkPolicy.UPDATE, req)
-    }
-
-    fun cancel(ctx: Context) {
-        WorkManager.getInstance(ctx).cancelUniqueWork(WORK)
-    }
-
     private fun listFiles(cr: ContentResolver, tree: Uri): List<Pair<Uri, Pair<String, Long>>> {
         val out = mutableListOf<Pair<Uri, Pair<String, Long>>>()
         val rootDoc = DocumentsContract.getTreeDocumentId(tree)
@@ -306,19 +288,5 @@ object WatchFolder {
             imported == 1 -> ctx.getString(R.string.data_watched_folder_one)
             else -> ctx.getString(R.string.data_watched_folder_many, imported)
         }
-    }
-}
-
-class WatchFolderWorker(ctx: Context, p: WorkerParameters) : CoroutineWorker(ctx, p) {
-    override suspend fun doWork(): Result = try {
-        val c = applicationContext
-        val tree = Tokens(c).str("watch_folder")?.let { Uri.parse(it) }
-        if (tree != null) {
-            val msg = WatchFolder.scan(c, tree)
-            if (msg.isNotEmpty()) Tokens(c).put("wf_last", msg)
-        }
-        Result.success()
-    } catch (e: Exception) {
-        Result.retry()
     }
 }

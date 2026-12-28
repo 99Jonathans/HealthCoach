@@ -90,6 +90,7 @@ fun LiftOffCard(vm: MainViewModel) {
     var last by remember { mutableStateOf(t.str("wf_last")) }
     var auto by remember { mutableStateOf(LiftOffExport.isAutoEnabled(t)) }
     var lastExport by remember { mutableStateOf(t.long(LiftOffExport.LAST_AT_TOKEN)) }
+    var checking by remember { mutableStateOf(false) }
     var exportMsg by remember { mutableStateOf<String?>(null) }
     var exportOk by remember { mutableStateOf(true) }
     fun exportResult(ok: Boolean) {
@@ -128,8 +129,7 @@ fun LiftOffCard(vm: MainViewModel) {
             }
             t.put("watch_folder", uri.toString())
             folder = uri.toString()
-            WatchFolder.schedule(ctx)
-            last = ctx.getString(R.string.set_folder_watching)
+            last = ctx.getString(R.string.set_folder_manual)
         }
     }
     AppCard(stringResource(R.string.set_liftoff_title), Orange) {
@@ -203,14 +203,38 @@ fun LiftOffCard(vm: MainViewModel) {
             Button(onClick = { picker.launch(null) }, Modifier.fillMaxWidth()) { Text(stringResource(R.string.set_choose_folder)) }
         } else {
             Text(stringResource(R.string.set_folder_current, treeDisplayName(folder.orEmpty())), color = Green, fontSize = 12.sp)
+            Text(stringResource(R.string.set_folder_manual), color = Muted, fontSize = 11.sp)
             last?.takeIf { it.isNotBlank() }?.let { Text(it, color = Muted, fontSize = 11.sp) }
+            Button(
+                onClick = {
+                    val f = folder ?: return@Button
+                    checking = true
+                    scope.launch {
+                        // Only reads the folder here, on demand: no background WorkManager job.
+                        val msg = withContext(Dispatchers.IO) {
+                            runCatching { WatchFolder.scan(ctx, Uri.parse(f)) }.getOrNull()
+                        }
+                        val text = when {
+                            msg == null -> ctx.getString(R.string.set_folder_check_failed)
+                            msg.isBlank() -> ctx.getString(R.string.set_folder_check_none)
+                            else -> msg
+                        }
+                        // wf_last keeps the last real import result (also shown in Diagnostics).
+                        if (!msg.isNullOrBlank()) t.put("wf_last", text)
+                        last = text
+                        checking = false
+                    }
+                },
+                enabled = !checking,
+                modifier = Modifier.fillMaxWidth()
+            ) { Text(stringResource(if (checking) R.string.set_folder_checking else R.string.set_folder_check)) }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = { picker.launch(null) }) { Text(stringResource(R.string.set_change_folder)) }
                 TextButton(onClick = {
                     folder?.let { f ->
                         runCatching { ctx.contentResolver.releasePersistableUriPermission(Uri.parse(f), Intent.FLAG_GRANT_READ_URI_PERMISSION) }
                     }
-                    WatchFolder.cancel(ctx); t.put("watch_folder", ""); folder = null; last = null
+                    t.put("watch_folder", ""); folder = null; last = null
                 }) { Text(stringResource(R.string.set_stop_watching)) }
             }
         }

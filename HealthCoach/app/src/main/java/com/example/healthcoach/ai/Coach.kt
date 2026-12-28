@@ -512,6 +512,26 @@ class Coach(internal val ctx: Context, private val settingsOverride: AiSettings?
         return reply(threadId, context, meal, style, onDelta, dateOverride, onItems, onSensitive = onSensitive)
     }
 
+    /**
+     * One-shot text generation without adding messages to a chat thread (training plan, training analysis).
+     * Uses the user's AI connection from the settings and returns the trimmed answer; throws on errors.
+     */
+    suspend fun generateText(system: String, user: String, maxTokens: Int = 1200): String {
+        check(cfg().apiKey.isNotBlank()) { "AI_API_KEY is not set" }
+        val payload = buildJsonObject {
+            put("model", cfg().model)
+            put("temperature", 0.3)
+            put("max_tokens", maxTokens.coerceIn(64, 3000))
+            put("messages", buildJsonArray {
+                add(buildJsonObject { put("role", "system"); put("content", system) })
+                add(buildJsonObject { put("role", "user"); put("content", user) })
+            })
+        }
+        val text = completion(payload, TIMEOUT_REPORT_MS).trim()
+        if (text.isBlank()) throw IOException("empty answer")
+        return text
+    }
+
     /** Small test request to check the key, endpoint and model from the settings. */
     suspend fun testConnection(): String {
         check(cfg().apiKey.isNotBlank()) { "AI_API_KEY is not set" }

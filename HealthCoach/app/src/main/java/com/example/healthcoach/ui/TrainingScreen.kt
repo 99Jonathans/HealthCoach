@@ -66,6 +66,7 @@ import com.example.healthcoach.restoreWorkout
 import com.example.healthcoach.saveRoutine
 import com.example.healthcoach.updateRoutine
 import com.example.healthcoach.updateWorkout
+import com.example.healthcoach.data.ExerciseGoals
 import com.example.healthcoach.data.ExerciseHistory
 import com.example.healthcoach.data.ExerciseStats
 import com.example.healthcoach.data.ParsedWorkout
@@ -79,8 +80,10 @@ import com.example.healthcoach.data.WorkoutSort
 import com.example.healthcoach.data.exerciseNamesFromHistory
 import com.example.healthcoach.data.exercisesFor
 import com.example.healthcoach.data.routineExerciseCount
+import com.example.healthcoach.data.muscleRecovery
 import com.example.healthcoach.data.offerLighterWeek
 import com.example.healthcoach.data.stalledLifts
+import com.example.healthcoach.data.trainingHabits
 import com.example.healthcoach.data.suggestedSwap
 import com.example.healthcoach.data.parseWorkout
 import com.example.healthcoach.data.parsedWorkout
@@ -158,6 +161,12 @@ fun TrainingScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: (
     // Secondary training cards stay one tap away so the overview shows the sessions first.
     var showTools by remember { mutableStateOf(false) }
     var showStats by remember { mutableStateOf(false) }
+    var showAiPlan by remember { mutableStateOf(false) }
+    var showAnalysis by remember { mutableStateOf(false) }
+    // Exercise goals live in Tokens; saving updates this map right away, restores reload it.
+    var goals by remember { mutableStateOf(ExerciseGoals.load(tokens)) }
+    val dataEpoch by vm.dataEpoch.collectAsStateWithLifecycle()
+    LaunchedEffect(dataEpoch) { goals = ExerciseGoals.load(tokens) }
 
     // ---- rest timer (state lives in a singleton; shows a countdown notification with Skip) ----
     val rest by RestTimer.state.collectAsStateWithLifecycle()
@@ -217,6 +226,10 @@ fun TrainingScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: (
     val unit = parsed.values.firstOrNull { it.volume > 0 }?.unit ?: "kg"
 
     val lastWorkout = remember(workouts) { workouts.maxByOrNull { it.startTs } }
+    val habits = remember(workouts, setsByWorkout, today, workoutGoal) { trainingHabits(workouts, setsByWorkout, today, workoutGoal) }
+    val recovery = remember(workouts, setsByWorkout) { muscleRecovery(workouts, setsByWorkout) }
+    val plannedToday = remember(routines, routineSchedule, today) { RoutinePlanner.plannedForToday(tokens, routines, today) }
+    val trainedToday = workouts.any { it.date == today.toString() }
 
     fun deleteWorkout(w: Workout) {
         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -243,6 +256,18 @@ fun TrainingScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: (
                 }
             }
             item { InlineCoach(vm, "training", Orange, onOpenFull = onAskCoach) }
+            // Weekly hero: goal ring, volume and the three main actions (live, AI plan, AI analysis).
+            item {
+                TrainingHeroCard(
+                    summary, habits,
+                    onStartLive = { liveRoutine = null; showLive = true },
+                    onOpenPlan = { showAiPlan = true },
+                    onOpenAnalysis = { showAnalysis = true }
+                )
+            }
+            if (plannedToday.isNotEmpty()) item {
+                TodayPlanCard(plannedToday, trainedToday) { r -> liveRoutine = r; showLive = true }
+            }
             // Repeat the most recent workout with one tap (opens a prefilled copy for today).
             if (lastWorkout != null) item {
                 OutlinedButton(
@@ -356,8 +381,8 @@ fun TrainingScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: (
                     stringResource(R.string.train_import_csv)
                 ) { importCsv() }
             } else {
-                // routines
-                if (showTools) item {
+                // routines (always visible now: the main starting point of the training tab)
+                item {
                     AppCard(stringResource(R.string.train_routines_title), Green, trailing = {
                         TextButton(onClick = { showNewRoutine = true }, contentPadding = PaddingValues(0.dp)) { Text(stringResource(R.string.train_new), fontSize = 12.sp) }
                     }) {
@@ -424,6 +449,8 @@ fun TrainingScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: (
                         }
                     }
                 }
+                if (workouts.isNotEmpty()) item { TrainingHabitCard(habits) }
+                if (workouts.isNotEmpty()) item { MuscleRecoveryCard(recovery) }
                 // rest timer
                 if (showTools) item {
                     AppCard(stringResource(R.string.train_rest_title), Orange, trailing = {
@@ -525,7 +552,7 @@ fun TrainingScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: (
                         summary.topName?.let { Text(stringResource(R.string.train_top_workout, it), color = Muted, fontSize = 12.sp) }
                     }
                 }
-                if (showStats) item { ExerciseCard(progress, unit) { openEx = it } }
+                if (showStats) item { ExerciseCard(progress, unit, goals = goals) { openEx = it } }
                 if (showStats) item { RecordsCard(progress, unit) { openEx = it } }
                 // Weekly muscle-group balance: sets per group, gaps and over-weighted groups at a glance.
                 if (showStats) item { MuscleBalanceCard(workouts, setsByWorkout) }
@@ -653,10 +680,21 @@ fun TrainingScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: (
         LiveWorkoutDialog(
             vm, onDismiss = { showLive = false },
             prefillName = r?.name.orEmpty(), prefillItems = r?.items.orEmpty(),
-            knownExercises = knownExercises, progress = progress.exercises, onRest = { startRest(it) }
+            knownExercises = knownExercises, progress = progress.exercises, goals = goals, onRest = { startRest(it) }
         )
     }
-    openEx?.let { ExerciseDialog(it, unit) { openEx = null } }
+    if (showAiPlan) AiPlanDialog(vm) { showAiPlan = false }
+    if (showAnalysis) AiAnalysisDialog(vm, onDismiss = { showAnalysis = false }, onAskCoach = onAskCoach)
+    openEx?.let { ex ->
+        ExerciseDialog(
+            ex, unit,
+            goal = goals[ExerciseGoals.keyOf(ex.name)],
+            onSaveGoal = { g ->
+                goals = if (g == null) ExerciseGoals.without(goals, ex.name) else ExerciseGoals.withGoal(goals, g)
+                ExerciseGoals.save(tokens, goals)
+            }
+        ) { openEx = null }
+    }
 }
 
 @Composable

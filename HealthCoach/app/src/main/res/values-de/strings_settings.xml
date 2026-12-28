@@ -36,7 +36,7 @@
     <string name="set_from">Von</string>
     <string name="set_until">Bis</string>
     <string name="set_liftoff_title">LIFTOFF-INTEGRATION</string>
-    <string name="set_liftoff_note">LiftOff hat keine öffentliche API und keine Health-Connect-Unterstützung, ein direkter Abgleich ist daher nicht möglich. Zwei Dateiwege funktionieren: (1) Exporte aus LiftOff landen im überwachten Ordner unten (oder werden mit Health Coach geteilt) und werden alle 15 Minuten importiert. (2) Health Coach schreibt nach jedem Training eine Strong-CSV; importiere diese Datei einmal in LiftOff (Einstellungen → Import). LiftOff liest Strong- und Hevy-CSV-Dateien.</string>
+    <string name="set_liftoff_note">LiftOff hat keine öffentliche API und keine Health-Connect-Unterstützung, ein direkter Abgleich ist daher nicht möglich. Zwei Dateiwege funktionieren: (1) Lege LiftOff-Exporte in den Ordner unten und tippe auf „Ordner jetzt prüfen“ (oder teile die Datei direkt an Health Coach). Im Hintergrund läuft nichts. (2) Health Coach schreibt nach jedem Training eine Strong-CSV; importiere diese Datei in LiftOff (Einstellungen → Import). LiftOff liest Strong- und Hevy-CSV-Dateien.</string>
     <string name="set_liftoff_in_title">VON LIFTOFF ZU HEALTH COACH</string>
     <string name="set_liftoff_out_title">VON HEALTH COACH ZU LIFTOFF</string>
     <string name="set_liftoff_out_note">LiftOff importiert Strong- oder Hevy-CSV-Dateien. Exportiere deine Trainings hier und wähle die Datei dann in LiftOff unter Einstellungen → Import.</string>
@@ -51,9 +51,13 @@
     <string name="set_liftoff_export_failed">Export fehlgeschlagen. Prüfe den Speicherzugriff und versuche es erneut.</string>
     <string name="set_choose_folder">Überwachten Ordner wählen (z. B. Downloads/LiftOff)</string>
     <string name="set_folder_set">✓ Überwachter Ordner ist festgelegt</string>
-    <string name="set_folder_watching">Ordner wird überwacht — neue CSV-/JSON-/TXT-Exporte werden automatisch importiert (ca. alle 15 Min.).</string>
+    <string name="set_folder_manual">Ordner gewählt. Health Coach liest ihn nur, wenn du auf „Ordner jetzt prüfen“ tippst.</string>
+    <string name="set_folder_check">Ordner jetzt prüfen</string>
+    <string name="set_folder_checking">Ordner wird geprüft…</string>
+    <string name="set_folder_check_none">Keine neuen Dateien im Ordner gefunden.</string>
+    <string name="set_folder_check_failed">Ordner konnte nicht gelesen werden. Wähle den Ordner erneut und erlaube den Zugriff.</string>
     <string name="set_change_folder">Ordner ändern</string>
-    <string name="set_stop_watching">Überwachung stoppen</string>
+    <string name="set_stop_watching">Ordner entfernen</string>
     <string name="set_sync_now">Jetzt synchronisieren</string>
     <string name="set_profile_title">Über dich (wird bei jeder Nachricht an den Coach gesendet)</string>
     <string name="set_profile_placeholder">z. B. 31M, 182 cm, Ziel: sauberer Aufbau, 4x/Woche Kraft (PPL), vegetarisch, Ziel 150 g Protein</string>

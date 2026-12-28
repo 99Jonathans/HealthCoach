@@ -232,7 +232,6 @@ fun MainViewModel.restoreBackup(
     runCatching { Reminders.reschedule(ctx) }
     runCatching { ProactiveNotify.schedule(ctx) }
     runCatching { AutoBackup.schedule(ctx) }
-    runCatching { if (!tokens.str("watch_folder").isNullOrBlank()) WatchFolder.schedule(ctx) else WatchFolder.cancel(ctx) }
     runCatching { Repo.refreshWidget(ctx) }
     runCatching { dao.activeFastNow()?.let { FastReminder.schedule(ctx, it) } ?: FastReminder.cancel(ctx) }
     runCatching { ChatImageCleanup.cleanup(ctx) }
@@ -260,7 +259,6 @@ fun MainViewModel.wipeAllData() = viewModelScope.launch {
     Reminders.reschedule(ctx)
     ProactiveNotify.schedule(ctx)
     AutoBackup.schedule(ctx)
-    WatchFolder.cancel(ctx)
     FastReminder.cancel(ctx)
     Repo.refreshWidget(ctx)
     onboarded.value = false

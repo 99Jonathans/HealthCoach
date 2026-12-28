@@ -65,7 +65,8 @@ object Backup {
     private val STRING_SETTINGS = listOf(
         "profile", "style_general", "style_nutrition", "style_training", "style_health", "sex", "activity", "recipes_json",
         "coach_facts", "coach_mode", "food_shortcuts", "weekly_focus_current", "weekly_focus_prev", "min_day_actions",
-        "training_flags", "data_check_hidden", "diet_type", "diet_allergies", "diet_dislikes", "wellbeing_log"
+        "training_flags", "data_check_hidden", "diet_type", "diet_allergies", "diet_dislikes", "wellbeing_log",
+        "exercise_goals"
     )
 
     private fun JsonObject.s(k: String) = this[k].str().orEmpty()

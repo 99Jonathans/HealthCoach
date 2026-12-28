@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Training 2.0: weekly hero, today plan, habits, recovery, goals, AI plan/analysis, warm-up -->
+    <string name="tp_hero_title">TRAININGSWOCHE</string>
+    <string name="tp_hero_week">Woche</string>
+    <string name="tp_hero_goal_done">Wochenziel erreicht – starke Woche!</string>
+    <string name="tp_hero_goal_none">Diese Woche noch kein Training. Starte heute!</string>
+    <plurals name="tp_hero_goal_progress">
+        <item quantity="one">Nur noch %1$d Einheit bis zum Wochenziel.</item>
+        <item quantity="other">Nur noch %1$d Einheiten bis zum Wochenziel.</item>
+    </plurals>
+    <string name="tp_hero_sets">Sätze</string>
+    <string name="tp_hero_ring_a11y">%1$d von %2$d Einheiten diese Woche</string>
+    <string name="tp_start_live">Live starten</string>
+    <string name="tp_ai_plan">KI-Plan</string>
+    <string name="tp_ai_analysis">KI-Analyse</string>
+
+    <string name="tp_today_title">HEUTE GEPLANT</string>
+    <string name="tp_today_done">Training heute erledigt ✓</string>
+
+    <string name="tp_habits_title">TRAININGSGEWOHNHEITEN</string>
+    <string name="tp_habits_note">Ein Punkt pro Tag · letzte 8 Wochen</string>
+    <string name="tp_habits_streak">Wochen-Serie</string>
+    <string name="tp_habits_avg">Ø pro Woche</string>
+    <string name="tp_habits_best_day">Bester Tag</string>
+    <string name="tp_habits_goal_weeks">Ziel erfüllt</string>
+    <string name="tp_habits_weeks_value">%1$d / %2$d Wochen</string>
+    <string name="tp_day_mo">Mo</string>
+    <string name="tp_day_di">Di</string>
+    <string name="tp_day_mi">Mi</string>
+    <string name="tp_day_do">Do</string>
+    <string name="tp_day_fr">Fr</string>
+    <string name="tp_day_sa">Sa</string>
+    <string name="tp_day_so">So</string>
+    <string name="tp_day_none">—</string>
+
+    <string name="tp_recovery_title">MUSKEL-ERHOLUNG</string>
+    <string name="tp_recovery_note">Grobe 48-Stunden-Regel aus deinen letzten Arbeitssätzen. Keine medizinische Beratung.</string>
+    <string name="tp_recovery_ready">Bereit</string>
+    <string name="tp_recovery_recovering">Erholt sich · ~%1$d Std.</string>
+    <string name="tp_recovery_sore">Frisch trainiert</string>
+
+    <string name="tp_goal_title">ZIEL</string>
+    <string name="tp_goal_none">Noch kein Ziel. Setze Zielgewicht und Wiederholungen.</string>
+    <string name="tp_goal_add">Ziel setzen</string>
+    <string name="tp_goal_edit">Ziel bearbeiten</string>
+    <string name="tp_goal_remove">Ziel entfernen</string>
+    <string name="tp_goal_weight">Gewicht kg (0 = Körpergewicht)</string>
+    <string name="tp_goal_weight_hint">0 kg für Körpergewichtsübungen (nur Wiederholungen). Der Fortschritt nutzt den besten geschätzten 1RM.</string>
+    <string name="tp_goal_reps">Wdh.</string>
+    <string name="tp_goal_sets">Sätze</string>
+    <string name="tp_goal_progress">%1$d %% erreicht</string>
+    <string name="tp_goal_line">Ziel: %1$s · %2$d %%</string>
+    <string name="tp_goal_live">Ziel: %1$s</string>
+    <string name="tp_warmup_add">Aufwärm-Sätze hinzufügen</string>
+
+    <string name="tp_ai_missing">Kein KI-Schlüssel gesetzt. Trage ihn in Einstellungen → KI ein.</string>
+    <string name="tp_plan_title">KI-Trainingsplan</string>
+    <string name="tp_plan_goal">Ziel</string>
+    <string name="tp_plan_goal_muscle">Muskelaufbau</string>
+    <string name="tp_plan_goal_strength">Kraft</string>
+    <string name="tp_plan_goal_fat">Abnehmen</string>
+    <string name="tp_plan_goal_fitness">Fitness</string>
+    <string name="tp_plan_days">Trainingstage pro Woche</string>
+    <string name="tp_plan_split">Aufteilung</string>
+    <string name="tp_plan_split_full">Ganzkörper</string>
+    <string name="tp_plan_split_ppl">Push / Pull / Legs</string>
+    <string name="tp_plan_split_ul">Ober- / Unterkörper</string>
+    <string name="tp_plan_equipment">Ausrüstung</string>
+    <string name="tp_plan_eq_gym">Studio</string>
+    <string name="tp_plan_eq_db">Kurzhanteln</string>
+    <string name="tp_plan_eq_home">Zuhause</string>
+    <string name="tp_plan_notes">Hinweise (Verletzungen, Zeit, Vorlieben)</string>
+    <string name="tp_plan_generate">Plan erstellen</string>
+    <string name="tp_plan_generating">Plan wird erstellt…</string>
+    <string name="tp_plan_save">Plan speichern</string>
+    <string name="tp_plan_back">Zurück</string>
+    <string name="tp_plan_ai_note">Die KI erstellt einen Vorschlag. Prüfe Gewichte und Übungen, bevor du startest.</string>
+    <string name="tp_plan_preview">VORSCHAU · %1$d ROUTINEN</string>
+    <string name="tp_plan_no_days">Keine festen Tage</string>
+    <string name="tp_plan_empty">Die KI-Antwort enthielt keinen nutzbaren Plan. Versuche es erneut.</string>
+    <string name="tp_plan_saved">%1$d Routine(n) gespeichert und geplant.</string>
+
+    <string name="tp_analysis_title">KI-Trainingsanalyse</string>
+    <string name="tp_analysis_running">Training wird analysiert…</string>
+    <string name="tp_analysis_note">Basiert auf deinen geloggten Trainings. Keine medizinische Beratung.</string>
+    <string name="tp_analysis_ask">Coach fragen</string>
+</resources>

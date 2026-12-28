@@ -3,8 +3,8 @@ package com.example.healthcoach
 import android.app.Application
 import android.content.Context
 import android.content.res.Configuration
+import androidx.work.WorkManager
 import com.example.healthcoach.data.Tokens
-import com.example.healthcoach.data.WatchFolder
 import com.example.healthcoach.data.WorkoutSetBackfill
 import com.example.healthcoach.notify.ProactiveNotify
 import com.example.healthcoach.notify.Reminders
@@ -73,7 +73,8 @@ class HealthApp : Application() {
         HealthWidget.schedule(this)  // hourly widget refresh
         Reminders.reschedule(this)   // re-arm exact reminder alarms (BootReceiver restores them after reboot)
         ProactiveNotify.schedule(this) // hourly local co-pilot suggestions (when autopilot is on)
-        if (!Tokens(this).str("watch_folder").isNullOrBlank()) WatchFolder.schedule(this)
+        // The old periodic LiftOff folder watch is gone: files are imported only on the button in Settings.
+        runCatching { WorkManager.getInstance(this).cancelUniqueWork("liftoff_watch") }
         // One-time backfill of structured workout sets from old text descriptions.
         CoroutineScope(Dispatchers.IO).launch {
             runCatching { WorkoutSetBackfill.ensure(this@HealthApp) }

@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Training 2.0: weekly hero, today plan, habits, recovery, goals, AI plan/analysis, warm-up -->
+    <string name="tp_hero_title">TRAINING WEEK</string>
+    <string name="tp_hero_week">Week</string>
+    <string name="tp_hero_goal_done">Weekly goal reached – strong week!</string>
+    <string name="tp_hero_goal_none">No session this week yet. Start today!</string>
+    <plurals name="tp_hero_goal_progress">
+        <item quantity="one">Only %1$d session to go this week.</item>
+        <item quantity="other">Only %1$d sessions to go this week.</item>
+    </plurals>
+    <string name="tp_hero_sets">Sets</string>
+    <string name="tp_hero_ring_a11y">%1$d of %2$d sessions this week</string>
+    <string name="tp_start_live">Start live</string>
+    <string name="tp_ai_plan">AI plan</string>
+    <string name="tp_ai_analysis">AI analysis</string>
+
+    <string name="tp_today_title">PLANNED FOR TODAY</string>
+    <string name="tp_today_done">Training done today ✓</string>
+
+    <string name="tp_habits_title">TRAINING HABITS</string>
+    <string name="tp_habits_note">One dot per day · last 8 weeks</string>
+    <string name="tp_habits_streak">Week streak</string>
+    <string name="tp_habits_avg">Ø per week</string>
+    <string name="tp_habits_best_day">Best day</string>
+    <string name="tp_habits_goal_weeks">Goal met</string>
+    <string name="tp_habits_weeks_value">%1$d / %2$d weeks</string>
+    <string name="tp_day_mo">Mon</string>
+    <string name="tp_day_di">Tue</string>
+    <string name="tp_day_mi">Wed</string>
+    <string name="tp_day_do">Thu</string>
+    <string name="tp_day_fr">Fri</string>
+    <string name="tp_day_sa">Sat</string>
+    <string name="tp_day_so">Sun</string>
+    <string name="tp_day_none">—</string>
+
+    <string name="tp_recovery_title">MUSCLE RECOVERY</string>
+    <string name="tp_recovery_note">Rough 48-hour rule from your last working sets. Not medical advice.</string>
+    <string name="tp_recovery_ready">Ready</string>
+    <string name="tp_recovery_recovering">Recovering · ~%1$d h</string>
+    <string name="tp_recovery_sore">Just trained</string>
+
+    <string name="tp_goal_title">GOAL</string>
+    <string name="tp_goal_none">No goal set yet. Pick a target weight and reps.</string>
+    <string name="tp_goal_add">Set goal</string>
+    <string name="tp_goal_edit">Edit goal</string>
+    <string name="tp_goal_remove">Remove goal</string>
+    <string name="tp_goal_weight">Weight kg (0 = bodyweight)</string>
+    <string name="tp_goal_weight_hint">Use 0 kg for bodyweight exercises (reps only). Progress uses the best estimated 1RM.</string>
+    <string name="tp_goal_reps">Reps</string>
+    <string name="tp_goal_sets">Sets</string>
+    <string name="tp_goal_progress">%1$d %% reached</string>
+    <string name="tp_goal_line">Goal: %1$s · %2$d %%</string>
+    <string name="tp_goal_live">Goal: %1$s</string>
+    <string name="tp_warmup_add">Add warm-up sets</string>
+
+    <string name="tp_ai_missing">No AI key set. Add it in Settings → AI.</string>
+    <string name="tp_plan_title">AI training plan</string>
+    <string name="tp_plan_goal">Goal</string>
+    <string name="tp_plan_goal_muscle">Build muscle</string>
+    <string name="tp_plan_goal_strength">Strength</string>
+    <string name="tp_plan_goal_fat">Lose fat</string>
+    <string name="tp_plan_goal_fitness">Fitness</string>
+    <string name="tp_plan_days">Training days per week</string>
+    <string name="tp_plan_split">Split</string>
+    <string name="tp_plan_split_full">Full body</string>
+    <string name="tp_plan_split_ppl">Push / Pull / Legs</string>
+    <string name="tp_plan_split_ul">Upper / Lower</string>
+    <string name="tp_plan_equipment">Equipment</string>
+    <string name="tp_plan_eq_gym">Gym</string>
+    <string name="tp_plan_eq_db">Dumbbells</string>
+    <string name="tp_plan_eq_home">Home</string>
+    <string name="tp_plan_notes">Notes (injuries, time, preferences)</string>
+    <string name="tp_plan_generate">Create plan</string>
+    <string name="tp_plan_generating">Creating plan…</string>
+    <string name="tp_plan_save">Save plan</string>
+    <string name="tp_plan_back">Back</string>
+    <string name="tp_plan_ai_note">The AI creates a suggestion. Check weights and exercises before you start.</string>
+    <string name="tp_plan_preview">PREVIEW · %1$d ROUTINES</string>
+    <string name="tp_plan_no_days">No fixed days</string>
+    <string name="tp_plan_empty">The AI answer had no usable plan. Try again.</string>
+    <string name="tp_plan_saved">%1$d routine(s) saved and scheduled.</string>
+
+    <string name="tp_analysis_title">AI training analysis</string>
+    <string name="tp_analysis_running">Analyzing your training…</string>
+    <string name="tp_analysis_note">Based on your logged workouts. Not medical advice.</string>
+    <string name="tp_analysis_ask">Ask coach</string>
+</resources>

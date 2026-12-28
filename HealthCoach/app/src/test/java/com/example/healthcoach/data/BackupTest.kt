@@ -622,4 +622,20 @@ class BackupTest {
         assertTrue(lines[0].contains("sugar_g") && lines[0].contains("sodium_mg"))
         assertTrue(lines[1].contains(",12.0,450.0"))
     }
+
+    @Test
+    fun backupIncludesExerciseGoals() = runBlocking {
+        seed()
+        val t = Tokens(ctx)
+        ExerciseGoals.save(t, ExerciseGoals.withGoal(emptyMap(), ExerciseGoal("Bench Press", 80.0, 8, 4)))
+        val file = File(ctx.cacheDir, "goals.json").apply { delete() }
+        Backup.exportJson(ctx, Uri.fromFile(file))
+        t.put(ExerciseGoals.KEY, "[]")
+        Backup.restoreAny(ctx, Uri.fromFile(file), replace = false)
+        val g = ExerciseGoals.load(Tokens(ctx))["bench press"]
+        assertNotNull(g)
+        assertEquals(80.0, g?.weightKg ?: 0.0, 0.001)
+        assertEquals(8, g?.reps)
+        assertEquals(4, g?.sets)
+    }
 }

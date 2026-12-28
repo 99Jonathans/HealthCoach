@@ -75,8 +75,8 @@
     <string name="data_nothing_to_import">Nothing to import</string>
     <string name="data_share_no_workouts">Share import: no workouts found</string>
     <string name="data_liftoff_import">LiftOff import: %1$d added, %2$d updated</string>
-    <string name="data_watched_folder_one">Watched folder: 1 new file imported</string>
-    <string name="data_watched_folder_many">Watched folder: %1$d new files imported</string>
+    <string name="data_watched_folder_one">Folder: 1 new file imported</string>
+    <string name="data_watched_folder_many">Folder: %1$d new files imported</string>
 
     <!-- CsvImporter -->
     <string name="data_csv_could_not_open">CSV import: couldn\'t open the file</string>

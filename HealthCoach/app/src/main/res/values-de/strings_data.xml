@@ -75,8 +75,8 @@
     <string name="data_nothing_to_import">Nichts zu importieren</string>
     <string name="data_share_no_workouts">Import über Teilen: keine Trainings gefunden</string>
     <string name="data_liftoff_import">LiftOff-Import: %1$d neu, %2$d aktualisiert</string>
-    <string name="data_watched_folder_one">Beobachteter Ordner: 1 neue Datei importiert</string>
-    <string name="data_watched_folder_many">Beobachteter Ordner: %1$d neue Dateien importiert</string>
+    <string name="data_watched_folder_one">Ordner: 1 neue Datei importiert</string>
+    <string name="data_watched_folder_many">Ordner: %1$d neue Dateien importiert</string>
 
     <!-- CsvImporter -->
     <string name="data_csv_could_not_open">CSV-Import: Datei konnte nicht geöffnet werden</string>
