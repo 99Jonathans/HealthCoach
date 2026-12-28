@@ -43,6 +43,17 @@ fun MainViewModel.addFood(
     refreshDataIssues()
 }
 
+/** Logs [f] for [meal] on [date] with an immediate Undo (Today's one-tap usual-meal card). */
+fun MainViewModel.logFoodUndoable(f: Food, meal: String, date: LocalDate) = viewModelScope.launch {
+    rememberMeal(meal)
+    val copy = f.copy(id = 0, date = date.toString(), meal = meal, hcId = null, planned = false, dishId = 0)
+    val id = Repo.addFood(ctx, copy)
+    refreshDataIssues()
+    undoBars.tryEmit(UndoBar(ctx.getString(R.string.data_snack_added, f.text), ctx.getString(R.string.common_undo)) {
+        viewModelScope.launch { Repo.deleteFood(ctx, copy.copy(id = id)); refreshDataIssues() }
+    })
+}
+
 fun MainViewModel.quickAdd(f: Food) = addFood(
     f.text, f.kcal, f.protein, f.carbs, f.fat, suggestedMeal(),
     fiber = f.fiber, sugar = f.sugar, sodium = f.sodium, grams = f.grams
@@ -307,18 +318,26 @@ fun MainViewModel.logPhoto(uri: Uri, meal: String? = null) = viewModelScope.laun
     }
 }
 
-// barcode -> Open Food Facts
-fun MainViewModel.lookupBarcode(code: String) = viewModelScope.launch {
+// barcode -> Open Food Facts; onResult(true) when a product waits in scanned, false on any error/cancel path.
+fun MainViewModel.lookupBarcode(code: String, onResult: ((Boolean) -> Unit)? = null) = viewModelScope.launch {
     busy.value = ctx.getString(R.string.data_looking_up, code)
+    var ok = false
     try {
-        if (!Net.isOnline(ctx)) { messages.tryEmit(ctx.getString(R.string.data_offline_barcode)); return@launch }
-        val p = OpenFoodFacts.fetch(code)
-        if (p == null) messages.tryEmit(ctx.getString(R.string.data_product_not_found)) else scanned.value = p
+        if (!Net.isOnline(ctx)) {
+            messages.tryEmit(ctx.getString(R.string.data_offline_barcode))
+        } else {
+            val p = OpenFoodFacts.fetch(code)
+            if (p == null) messages.tryEmit(ctx.getString(R.string.data_product_not_found))
+            else { scanned.value = p; ok = true }
+        }
+    } catch (e: CancellationException) {
+        throw e
     } catch (e: Exception) {
         messages.tryEmit(ctx.getString(R.string.data_lookup_failed, e.message?.take(80).orEmpty()))
     } finally {
         busy.value = null
     }
+    onResult?.invoke(ok)
 }
 fun MainViewModel.dismissScan() { scanned.value = null }
 fun MainViewModel.isOnline() = Net.isOnline(ctx)
@@ -328,13 +347,18 @@ suspend fun MainViewModel.searchFoods(q: String): List<Product> = try {
 } catch (e: Exception) { emptyList() }
 
 /** Nutrition label photo -> AI -> result waits in [scanned] for portion confirmation. */
-fun MainViewModel.readLabel(uri: Uri) = viewModelScope.launch {
+fun MainViewModel.readLabel(uri: Uri, onResult: ((Boolean) -> Unit)? = null) = viewModelScope.launch {
     busy.value = ctx.getString(R.string.data_reading_label)
     var path: String? = null
+    var ok = false
     try {
         path = withContext(Dispatchers.IO) { ImageUtil.saveJpeg(ctx, uri) }
-        if (path == null) { messages.tryEmit(ctx.getString(R.string.data_could_not_read_photo)); return@launch }
-        scanned.value = coach.readLabel(path)
+        if (path == null) {
+            messages.tryEmit(ctx.getString(R.string.data_could_not_read_photo))
+        } else {
+            scanned.value = coach.readLabel(path)
+            ok = true
+        }
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
@@ -344,6 +368,7 @@ fun MainViewModel.readLabel(uri: Uri) = viewModelScope.launch {
         path?.let { p -> withContext(NonCancellable + Dispatchers.IO) { runCatching { java.io.File(p).delete() } } }
         busy.value = null
     }
+    onResult?.invoke(ok)
 }
 
 // saved household portions and the last used grams per product

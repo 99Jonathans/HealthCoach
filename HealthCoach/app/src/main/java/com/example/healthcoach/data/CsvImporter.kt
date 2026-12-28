@@ -29,10 +29,14 @@ object CsvImporter {
     private val Q_D = TemporalQuery<LocalDate> { LocalDate.from(it) }
 
     // Tried in order; the first one that parses (almost) every value wins, so d/M vs M/d is decided by the data.
+    // "d MMM uuuu, H:mm" is the Hevy CSV layout ("22 Dec 2025, 08:00", comma inside the quoted field).
     internal val DATE_FORMATS: List<DateTimeFormatter> = listOf(
         "uuuu-M-d", "uuuu/M/d", "d.M.uuuu", "d/M/uuuu", "M/d/uuuu", "d-M-uuuu",
         "d MMM uuuu", "d MMMM uuuu", "MMM d, uuuu", "MMMM d, uuuu", "MMM d uuuu"
-    ).map { DateTimeFormatter.ofPattern("$it[ H:mm[:ss]]", Locale.ENGLISH).withResolverStyle(ResolverStyle.STRICT) }
+    ).map { DateTimeFormatter.ofPattern("$it[ H:mm[:ss]]", Locale.ENGLISH).withResolverStyle(ResolverStyle.STRICT) } +
+        listOf("d MMM uuuu, H:mm[:ss]").map {
+            DateTimeFormatter.ofPattern(it, Locale.ENGLISH).withResolverStyle(ResolverStyle.STRICT)
+        }
 
     internal fun cleanDate(raw: String): String {
         var s = raw.trim().trim('"')
@@ -134,6 +138,7 @@ object CsvImporter {
         var volume = 0.0
         var dur = 0
         var kcal = 0.0
+        var note = ""
     }
 
     fun parse(cr: ContentResolver, uri: Uri, ctx: Context): CsvResult {
@@ -180,8 +185,13 @@ object CsvImporter {
         val fmt = DATE_FORMATS.firstOrNull { f -> dateValues.count { parseDt(f, it) != null } >= max(1.0, dateValues.size * 0.9) }
             ?: return CsvResult(emptyList(), ctx.getString(R.string.data_csv_bad_date_format))
 
+        // Hevy's "duration_seconds" is a per-set timer column, not the workout length: skip headers with "second".
         val durCol = find("duration", "dauer", "elapsed", "total time", "length", "minutes", "mins", "time spent")
-        val descCol0 = find("description", "notes", "note", "notiz", "notizen", "comments", "comment", "details", "summary", "beschreibung")
+            ?.takeIf { !header[it].contains("second") }
+        // Hevy has no workout duration column: the length comes from end_time - start_time.
+        val endCol = find("end time", "ended at", "ended", "ende", "end")
+        // Strong has a set-level "Notes" column and a workout-level "Workout Notes" column: the workout notes win.
+        val descCol0 = find("workout notes", "workout description", "description", "notes", "note", "notiz", "notizen", "comments", "comment", "details", "summary", "beschreibung")
         // Structured sets exported as text ("Bench Press: 80x8, 82.5x6") for a complete CSV round-trip.
         val setsCol = find("structured sets", "sets")
         val kcalCol = find("calories", "kcal", "kalorien", "energy", "energie")
@@ -229,7 +239,8 @@ object CsvImporter {
                 val rawName = cell(r, nameCol)
                 if (rawName.isNotBlank()) lastName = rawName
                 val name = rawName.ifBlank { lastName }
-                val g = groups.getOrPut("${dt.toLocalDate()}|$name") { Group(dt, name) }
+                // Group by full start time (not only the day) so two same-named sessions on one day stay separate.
+                val g = groups.getOrPut("${dt}|$name") { Group(dt, name) }
                 // Per-set exports often leave the exercise/date/name cells blank on follow-up rows.
                 val rawEx = cell(r, exCol)
                 if (rawEx.isNotBlank()) lastExercise = rawEx
@@ -246,12 +257,19 @@ object CsvImporter {
                 }
                 g.exercises.getOrPut(exName) { mutableListOf() }.add(set)
                 g.volume += wKg * reps
-                g.dur = max(g.dur, minutes(cell(r, durCol), durHdr))
+                val rowDur = if (durCol != null) minutes(cell(r, durCol), durHdr) else {
+                    val endDt = endCol?.let { parseDt(fmt, cell(r, it)) }
+                    if (endDt != null) java.time.Duration.between(dt, endDt).toMinutes().toInt().coerceIn(0, 600) else 0
+                }
+                g.dur = max(g.dur, rowDur)
                 g.kcal = max(g.kcal, num(cell(r, kcalCol)))
+                val note = cell(r, descCol)
+                if (note.isNotBlank() && g.note.isBlank()) g.note = note
             }
             for (g in groups.values) {
                 val desc = g.exercises.entries.joinToString("; ") { (k, v) -> "$k: ${v.joinToString(", ")}" } +
-                    if (g.volume > 0) "; total volume ${g.volume.roundToInt()} kg" else ""
+                    (if (g.volume > 0) "; total volume ${g.volume.roundToInt()} kg" else "") +
+                    (if (g.note.isNotBlank()) "; ${g.note}" else "")
                 out += mk(g.dt, g.name, g.dur, g.kcal, desc)
             }
         }

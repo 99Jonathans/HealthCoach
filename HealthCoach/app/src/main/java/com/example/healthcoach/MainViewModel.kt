@@ -11,6 +11,9 @@ import com.example.healthcoach.notify.ProactiveNotify
 import com.example.healthcoach.sync.*
 import com.example.healthcoach.ui.normalizeAccentId
 import com.example.healthcoach.ui.normalizeDesignId
+import com.example.healthcoach.ui.normalizeTextContrastId
+import com.example.healthcoach.ui.normalizeTextScaleId
+import com.example.healthcoach.ui.normalizeThemeMode
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -111,12 +114,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val fastHistory = dao.fastHistory().state(emptyList())
     val fastGoalMin = MutableStateFlow(readFastGoal())
     val onboarded = MutableStateFlow(tokens.long("onboarded") == 1L)
-    /** Theme choice: "system" | "light" | "dark". */
-    val themeMode = MutableStateFlow(tokens.str("theme_mode")?.takeIf { it in setOf("system", "light", "dark") } ?: "system")
-    /** Accent color: "jade" | "ocean" | "violet" | "rose" | "sunset" | "graphite". */
+    /** Theme choice: "system" | "light" | "dark" | "auto" | "black". */
+    val themeMode = MutableStateFlow(normalizeThemeMode(tokens.str("theme_mode")))
+    /** Accent color: "jade" | "ocean" | "violet" | "rose" | "sunset" | "graphite" | "system". */
     val themeColor = MutableStateFlow(normalizeAccentId(tokens.str("theme_color")))
     /** Design style: "editorial" | "modern" | "soft". */
     val themeDesign = MutableStateFlow(normalizeDesignId(tokens.str("theme_design")))
+    /** Text size: "normal" | "large" | "xlarge". */
+    val textScale = MutableStateFlow(normalizeTextScaleId(tokens.str("text_scale")))
+    /** Text contrast: "normal" | "high". */
+    val textContrast = MutableStateFlow(normalizeTextContrastId(tokens.str("text_contrast")))
     /** Last meal the user logged to (used as the default in portion and product dialogs). */
     val lastMeal = MutableStateFlow(tokens.str("last_meal")?.takeIf { normalizeMeal(it) != null } ?: suggestedMeal())
     /** one-off navigation requests from shortcuts / widget */
@@ -152,6 +159,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- companion features (focus, data check, minimum day, shortcuts, safety, flags) ----
     val foodShortcuts = MutableStateFlow(FoodShortcuts.load(tokens))
+    /** Daily wellbeing check-ins (energy, mood, stress), oldest first. */
+    val wellbeing = MutableStateFlow(WellbeingStore.load(tokens))
     val minimumDay = MutableStateFlow(MinimumDayStore.load(tokens))
     val weeklyFocus = MutableStateFlow(WeeklyFocusStore.loadCurrent(tokens))
     val previousFocus = MutableStateFlow(WeeklyFocusStore.loadPrevious(tokens))
@@ -273,19 +282,34 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun say(m: String) { messages.tryEmit(m) }
 
     fun saveThemeMode(mode: String) {
-        val v = mode.takeIf { it in setOf("system", "light", "dark") } ?: "system"
+        val v = normalizeThemeMode(mode)
         tokens.put("theme_mode", v)
         themeMode.value = v
+        viewModelScope.launch { Repo.refreshWidget(ctx) }
     }
     fun saveThemeColor(id: String) {
         val v = normalizeAccentId(id)
         tokens.put("theme_color", v)
         themeColor.value = v
+        viewModelScope.launch { Repo.refreshWidget(ctx) }
     }
     fun saveThemeDesign(id: String) {
         val v = normalizeDesignId(id)
         tokens.put("theme_design", v)
         themeDesign.value = v
+        viewModelScope.launch { Repo.refreshWidget(ctx) }
+    }
+    fun saveTextScale(id: String) {
+        val v = normalizeTextScaleId(id)
+        tokens.put("text_scale", v)
+        textScale.value = v
+        viewModelScope.launch { Repo.refreshWidget(ctx) }
+    }
+    fun saveTextContrast(id: String) {
+        val v = normalizeTextContrastId(id)
+        tokens.put("text_contrast", v)
+        textContrast.value = v
+        viewModelScope.launch { Repo.refreshWidget(ctx) }
     }
     fun saveDietProfile(p: DietProfile) {
         val clean = DietProfileStore.clean(p)
@@ -517,6 +541,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
         refreshDataIssues()
         messages.tryEmit(msg)
+    }
+
+    /** Saves today's wellbeing check-in (energy, mood, stress 1..5) and refreshes the Today card. */
+    fun saveWellbeing(energy: Int, mood: Int, stress: Int) {
+        wellbeing.value = WellbeingStore.save(tokens, energy, mood, stress)
+        messages.tryEmit(ctx.getString(R.string.wb_saved))
     }
 
     // ---- body ----

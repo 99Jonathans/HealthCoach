@@ -1,12 +1,16 @@
 package com.example.healthcoach.widget
 
 import android.content.Context
+import android.content.Intent
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.glance.GlanceId
@@ -39,19 +43,30 @@ import com.example.healthcoach.data.Repo
 import com.example.healthcoach.data.Tokens
 import com.example.healthcoach.data.fastGoalText
 import com.example.healthcoach.data.forTrainingDay
-import com.example.healthcoach.notify.Reminders
-import com.example.healthcoach.data.sleepGoalMinutes
-import com.example.healthcoach.tile.WaterTileService
-import com.example.healthcoach.ui.hm
-import com.example.healthcoach.ui.readiness
 import com.example.healthcoach.data.habitFoods
+import com.example.healthcoach.data.sleepGoalMinutes
 import com.example.healthcoach.data.suggestedMeal
 import com.example.healthcoach.data.waterGoalMl
+import com.example.healthcoach.notify.Reminders
 import com.example.healthcoach.readTargets
+import com.example.healthcoach.tile.WaterTileService
+import com.example.healthcoach.ui.AppColors
 import com.example.healthcoach.ui.MainActivity
-import android.content.Intent
+import com.example.healthcoach.ui.designFor
+import com.example.healthcoach.ui.highContrast
+import com.example.healthcoach.ui.hm
+import com.example.healthcoach.ui.normalizeAccentId
+import com.example.healthcoach.ui.normalizeDesignId
+import com.example.healthcoach.ui.normalizeThemeMode
+import com.example.healthcoach.ui.oledBlack
+import com.example.healthcoach.ui.readiness
+import com.example.healthcoach.ui.textScaleFor
+import com.example.healthcoach.ui.themeIsBlack
+import com.example.healthcoach.ui.themeIsDark
+import com.example.healthcoach.ui.widgetPalette
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.LocalTime
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 import kotlin.math.abs
@@ -61,6 +76,9 @@ private class Snap(
     val kcal: Int, val kcalT: Int, val protein: Int, val proteinT: Int, val water: Int, val waterGoal: Int,
     val plannedKcal: Int = 0
 )
+
+/** Widget palette: follows accent color, design (corner radius), theme mode, text size and contrast. */
+private class WidgetLook(val pal: AppColors, val radius: Dp, val fontScale: Float)
 
 class HealthWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
@@ -77,8 +95,17 @@ class HealthWidget : GlanceAppWidget() {
             eaten.sumOf { it.kcal }.roundToInt(), t.long("t_kcal").toInt(), eaten.sumOf { it.protein }.roundToInt(), proteinTarget,
             dao.waterTotalNow(today), waterGoalMl(context), food.filter { it.planned }.sumOf { it.kcal }.roundToInt()
         )
+        // Appearance: same palette/design/mode as the app (material-you "system" accent via system colors).
+        val mode = normalizeThemeMode(t.str("theme_mode"))
+        val design = designFor(normalizeDesignId(t.str("theme_design")))
+        val systemDark = (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+        val now = LocalTime.now()
+        var pal = widgetPalette(context, normalizeAccentId(t.str("theme_color")), themeIsDark(mode, systemDark, now.hour * 60 + now.minute))
+        if (themeIsBlack(mode)) pal = pal.oledBlack()
+        if (t.str("text_contrast") == "high") pal = pal.highContrast()
+        val look = WidgetLook(pal, design.radii.l.dp, textScaleFor(t.str("text_scale") ?: "normal"))
         val over = s.kcalT > 0 && s.kcal > s.kcalT
-        val ring = ringBitmap(if (s.kcalT > 0) s.kcal.toFloat() / s.kcalT else 0f, if (over) 0xFFE67575.toInt() else 0xFFE38FA8.toInt())
+        val ring = ringBitmap(if (s.kcalT > 0) s.kcal.toFloat() / s.kcalT else 0f, if (over) pal.warn.toArgb() else pal.pink.toArgb())
         val kcalLine = context.getString(R.string.widget_kcal, s.kcal)
         val targetLine = if (s.kcalT > 0)
             context.getString(if (over) R.string.widget_of_over else R.string.widget_of_left, s.kcalT, abs(s.kcalT - s.kcal))
@@ -101,7 +128,7 @@ class HealthWidget : GlanceAppWidget() {
         val quickBtn = if (shortcut != null) context.getString(R.string.x_shortcut_widget_btn) else usualBtn
         val plannedLine = if (s.plannedKcal > 0) context.getString(R.string.widget_planned, s.plannedKcal) else null
         val waterLine = context.getString(R.string.widget_water_line, s.water, s.waterGoal)
-        val waterRing = ringBitmap(if (s.waterGoal > 0) s.water.toFloat() / s.waterGoal else 0f, 0xFF82B8F0.toInt(), 120)
+        val waterRing = ringBitmap(if (s.waterGoal > 0) s.water.toFloat() / s.waterGoal else 0f, pal.blue.toArgb(), 120)
         // Readiness only when a fresh night exists, otherwise the next enabled reminder time.
         val readinessLine = runCatching {
             val daily = dao.dailySince(LocalDate.now().minusDays(14).toString())
@@ -123,13 +150,13 @@ class HealthWidget : GlanceAppWidget() {
             WidgetContent(
                 s, ring, kcalLine, targetLine, plannedLine, proteinLine, logFoodLabel, addWaterLabel,
                 quickLine, quickBtn, waterLine, photoIntent = openFoodIntent(context), shortcutMode = shortcut != null,
-                waterRing = waterRing, statusLine = statusLine, fastingLine = fastingLine
+                waterRing = waterRing, statusLine = statusLine, fastingLine = fastingLine, look = look
             )
         }
     }
 
     companion object {
-        /** Hourly refresh; the widget is also refreshed whenever food or water changes (see Repo). */
+        /** Hourly refresh; the widget is also refreshed whenever food, water, workouts or appearance change. */
         fun schedule(ctx: Context) {
             WorkManager.getInstance(ctx).enqueueUniquePeriodicWork(
                 "widget_update", ExistingPeriodicWorkPolicy.KEEP,
@@ -157,52 +184,53 @@ private fun ringBitmap(progress: Float, color: Int, size: Int = 240): Bitmap {
 private fun WidgetContent(
     s: Snap, ring: Bitmap, kcalLine: String, targetLine: String, plannedLine: String?, proteinLine: String, logFoodLabel: String,
     addWaterLabel: String, usualLine: String?, usualBtn: String, waterLine: String, photoIntent: Intent, shortcutMode: Boolean = false,
-    waterRing: Bitmap? = null, statusLine: String? = null, fastingLine: String? = null
+    waterRing: Bitmap? = null, statusLine: String? = null, fastingLine: String? = null, look: WidgetLook
 ) {
-    // Colors come from resources so the widget follows the system light/dark theme (values vs. values-night).
-    val text = ColorProvider(R.color.widget_text)
-    val muted = ColorProvider(R.color.widget_muted)
-    Column(GlanceModifier.fillMaxSize().background(ColorProvider(R.color.widget_bg)).padding(14.dp).cornerRadius(22.dp)) {
+    val pal = look.pal
+    val fs = { base: Float -> (base * look.fontScale).sp }
+    val text = ColorProvider(pal.text)
+    val muted = ColorProvider(pal.muted)
+    Column(GlanceModifier.fillMaxSize().background(ColorProvider(pal.surf)).padding(14.dp).cornerRadius(look.radius)) {
         Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Image(ImageProvider(ring), null, GlanceModifier.size(72.dp))
             Spacer(GlanceModifier.width(12.dp))
             Column(GlanceModifier.defaultWeight()) {
-                Text(kcalLine, style = TextStyle(color = text, fontSize = 20.sp, fontWeight = FontWeight.Bold))
+                Text(kcalLine, style = TextStyle(color = text, fontSize = fs(20f), fontWeight = FontWeight.Bold))
                 Text(
                     targetLine,
-                    style = TextStyle(color = muted, fontSize = 11.sp)
+                    style = TextStyle(color = muted, fontSize = fs(11f))
                 )
                 if (plannedLine != null) {
                     Text(
                         plannedLine,
-                        style = TextStyle(color = ColorProvider(R.color.widget_planned), fontSize = 10.sp)
+                        style = TextStyle(color = ColorProvider(pal.orange), fontSize = fs(10f))
                     )
                 }
                 if (statusLine != null) {
-                    Text(statusLine, style = TextStyle(color = muted, fontSize = 10.sp), maxLines = 1)
+                    Text(statusLine, style = TextStyle(color = muted, fontSize = fs(10f)), maxLines = 1)
                 }
                 if (fastingLine != null) {
-                    Text(fastingLine, style = TextStyle(color = ColorProvider(Color(0xFFB48CF2)), fontSize = 10.sp), maxLines = 1)
+                    Text(fastingLine, style = TextStyle(color = ColorProvider(pal.purple), fontSize = fs(10f)), maxLines = 1)
                 }
                 Spacer(GlanceModifier.height(6.dp))
                 Text(
                     proteinLine,
-                    style = TextStyle(color = text, fontSize = 12.sp)
+                    style = TextStyle(color = text, fontSize = fs(12f))
                 )
                 LinearProgressIndicator(
                     progress = if (s.proteinT > 0) (s.protein.toFloat() / s.proteinT).coerceIn(0f, 1f) else 0f,
                     modifier = GlanceModifier.fillMaxWidth().height(6.dp),
-                    color = ColorProvider(Color(0xFF82B8F0)), backgroundColor = ColorProvider(Color(0x3382B8F0))
+                    color = ColorProvider(pal.blue), backgroundColor = ColorProvider(pal.blue.copy(alpha = 0.2f))
                 )
                 if (usualLine != null) {
                     Spacer(GlanceModifier.height(5.dp))
                     Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text(usualLine, modifier = GlanceModifier.defaultWeight(), style = TextStyle(color = muted, fontSize = 11.sp), maxLines = 1)
+                        Text(usualLine, modifier = GlanceModifier.defaultWeight(), style = TextStyle(color = muted, fontSize = fs(11f)), maxLines = 1)
                         val quickAction = if (shortcutMode) actionRunCallback<LogShortcutAction>() else actionRunCallback<LogUsualAction>()
                         Box(
-                            GlanceModifier.background(ColorProvider(R.color.widget_chip)).cornerRadius(12.dp)
+                            GlanceModifier.background(ColorProvider(pal.surf2)).cornerRadius(12.dp)
                                 .padding(horizontal = 10.dp, vertical = 6.dp).clickable(quickAction)
-                        ) { Text(usualBtn, style = TextStyle(color = text, fontSize = 11.sp, fontWeight = FontWeight.Bold)) }
+                        ) { Text(usualBtn, style = TextStyle(color = text, fontSize = fs(11f), fontWeight = FontWeight.Bold)) }
                     }
                 }
             }
@@ -215,27 +243,27 @@ private fun WidgetContent(
             }
             Text(
                 waterLine, modifier = GlanceModifier.defaultWeight(),
-                style = TextStyle(color = text, fontSize = 13.sp)
+                style = TextStyle(color = text, fontSize = fs(13f))
             )
             Box(
-                GlanceModifier.background(ColorProvider(Color(0xFF82B8F0))).cornerRadius(14.dp)
+                GlanceModifier.background(ColorProvider(pal.blue)).cornerRadius(14.dp)
                     .padding(horizontal = 10.dp, vertical = 7.dp).clickable(actionStartActivity(photoIntent))
             ) {
-                Text(logFoodLabel, style = TextStyle(color = ColorProvider(Color.White), fontSize = 12.sp, fontWeight = FontWeight.Bold))
+                Text(logFoodLabel, style = TextStyle(color = ColorProvider(pal.onAccent), fontSize = fs(12f), fontWeight = FontWeight.Bold))
             }
             Spacer(GlanceModifier.width(6.dp))
             Box(
-                GlanceModifier.background(ColorProvider(Color(0xFF6FD3AE))).cornerRadius(14.dp)
+                GlanceModifier.background(ColorProvider(pal.green)).cornerRadius(14.dp)
                     .padding(horizontal = 12.dp, vertical = 7.dp).clickable(actionRunCallback<AddWaterAction>())
             ) {
-                Text(addWaterLabel, style = TextStyle(color = ColorProvider(Color.Black), fontSize = 13.sp, fontWeight = FontWeight.Bold))
+                Text(addWaterLabel, style = TextStyle(color = ColorProvider(pal.onAccent), fontSize = fs(13f), fontWeight = FontWeight.Bold))
             }
         }
         Spacer(GlanceModifier.height(6.dp))
         LinearProgressIndicator(
             progress = if (s.waterGoal > 0) (s.water.toFloat() / s.waterGoal).coerceIn(0f, 1f) else 0f,
             modifier = GlanceModifier.fillMaxWidth().height(5.dp),
-            color = ColorProvider(Color(0xFF82B8F0)), backgroundColor = ColorProvider(Color(0x3382B8F0))
+            color = ColorProvider(pal.blue), backgroundColor = ColorProvider(pal.blue.copy(alpha = 0.2f))
         )
     }
 }

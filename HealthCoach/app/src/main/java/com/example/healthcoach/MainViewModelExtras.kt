@@ -6,6 +6,9 @@ import androidx.lifecycle.viewModelScope
 import com.example.healthcoach.data.*
 import com.example.healthcoach.ui.normalizeAccentId
 import com.example.healthcoach.ui.normalizeDesignId
+import com.example.healthcoach.ui.normalizeTextContrastId
+import com.example.healthcoach.ui.normalizeTextScaleId
+import com.example.healthcoach.ui.normalizeThemeMode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -22,15 +25,18 @@ internal fun MainViewModel.refreshAiState() {
     weightGoal.value = readWeightGoal(); fastGoalMin.value = readFastGoal()
     profile.value = tokens.str("profile") ?: ""
     dietProfile.value = DietProfileStore.load(tokens)
-    themeMode.value = tokens.str("theme_mode")?.takeIf { it in setOf("system", "light", "dark") } ?: "system"
+    themeMode.value = normalizeThemeMode(tokens.str("theme_mode"))
     themeColor.value = normalizeAccentId(tokens.str("theme_color"))
     themeDesign.value = normalizeDesignId(tokens.str("theme_design"))
+    textScale.value = normalizeTextScaleId(tokens.str("text_scale"))
+    textContrast.value = normalizeTextContrastId(tokens.str("text_contrast"))
     appLock.value = tokens.long("app_lock") == 1L
     coachMode.value = tokens.str("coach_mode")?.takeIf { it in setOf("copilot", "chat") } ?: "copilot"
     autopilot.value = tokens.autopilotMode()
     chatStyles.value = listOf("general", "nutrition", "training", "health").associateWith { tokens.str("style_$it") ?: "normal" }
     recipes.value = recipesGet(tokens.str("recipes_json"))
     foodShortcuts.value = FoodShortcuts.load(tokens)
+    wellbeing.value = WellbeingStore.load(tokens)
     minimumDay.value = MinimumDayStore.load(tokens)
     weeklyFocus.value = WeeklyFocusStore.loadCurrent(tokens)
     previousFocus.value = WeeklyFocusStore.loadPrevious(tokens)

@@ -69,6 +69,13 @@
     <string name="food_detail_macros">Nutrition</string>
     <string name="food_detail_save_changes">Save changes</string>
     <string name="food_detail_edit">Edit values</string>
+    <string name="food_detail_swap">Swap product</string>
+    <string name="food_swap_title">Swap product</string>
+    <string name="food_swap_note">Pick the new product. The entry stays on the same day.</string>
+    <string name="food_swap_search">Search</string>
+    <string name="food_swap_label">Label photo</string>
+    <string name="food_swap_manual">Manual / AI</string>
+    <string name="food_swap_done">Replaced with %1$s</string>
     <string name="food_detail_planned">Planned (not eaten yet)</string>
     <string name="food_detail_of_dish">Part of %1$s</string>
     <string name="ai_items_logged_dishes">%1$d entries in %2$d dishes saved</string>

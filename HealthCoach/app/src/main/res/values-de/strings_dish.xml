@@ -69,6 +69,13 @@
     <string name="food_detail_macros">Nährwerte</string>
     <string name="food_detail_save_changes">Änderungen speichern</string>
     <string name="food_detail_edit">Werte bearbeiten</string>
+    <string name="food_detail_swap">Produkt tauschen</string>
+    <string name="food_swap_title">Produkt tauschen</string>
+    <string name="food_swap_note">Wähle das neue Produkt. Der Eintrag bleibt am selben Tag.</string>
+    <string name="food_swap_search">Suchen</string>
+    <string name="food_swap_label">Etikett-Foto</string>
+    <string name="food_swap_manual">Manuell / KI</string>
+    <string name="food_swap_done">Ersetzt durch %1$s</string>
     <string name="food_detail_planned">Geplant (noch nicht gegessen)</string>
     <string name="food_detail_of_dish">Teil von %1$s</string>
     <string name="ai_items_logged_dishes">%1$d Einträge in %2$d Gerichten gespeichert</string>

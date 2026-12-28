@@ -55,6 +55,7 @@ import com.example.healthcoach.deleteReport
 import com.example.healthcoach.focusLabel
 import com.example.healthcoach.generateReport
 import com.example.healthcoach.loadBriefing
+import com.example.healthcoach.logFoodUndoable
 import com.example.healthcoach.openPlan
 import com.example.healthcoach.saveTargets
 import com.example.healthcoach.send
@@ -70,7 +71,11 @@ import com.example.healthcoach.data.buildProactiveSuggestions
 import com.example.healthcoach.data.buildWeeklyReview
 import com.example.healthcoach.data.RoutinePlanner
 import com.example.healthcoach.data.fmt1
+import com.example.healthcoach.data.habitFoods
+import com.example.healthcoach.data.mealLabel
 import com.example.healthcoach.data.parsedWorkout
+import com.example.healthcoach.data.suggestedMeal
+import com.example.healthcoach.data.wellbeingInsight
 import com.example.healthcoach.data.routineExerciseCount
 import com.example.healthcoach.data.suggestTargetAdjustment
 import com.example.healthcoach.data.weeklyRecap
@@ -129,10 +134,12 @@ fun DashboardScreen(vm: MainViewModel, onNavigate: (Int) -> Unit, onOpenSettings
     val todayKey by vm.todayKey.collectAsStateWithLifecycle()
     val routines by vm.routines.collectAsStateWithLifecycle()
     val focusSuggestion by vm.focusSuggestion.collectAsStateWithLifecycle()
+    val wellbeing by vm.wellbeing.collectAsStateWithLifecycle()
     // Secondary Today cards stay one tap away so the daily overview stays short (kept across tab switches/rotation).
     var showMore by rememberSaveable { mutableStateOf(false) }
     var showReports by rememberSaveable { mutableStateOf(false) }
     var showDataCheck by rememberSaveable { mutableStateOf(false) }
+    var showWeight by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(dataIssues.isEmpty()) { if (dataIssues.isEmpty()) showDataCheck = false }
 
     val ctx = LocalContext.current
@@ -246,6 +253,11 @@ fun DashboardScreen(vm: MainViewModel, onNavigate: (Int) -> Unit, onOpenSettings
     val backupDays = if (lastBackup > 0L) ((System.currentTimeMillis() - lastBackup) / 86_400_000L).toInt() else null
     val hasAnyData = food.isNotEmpty() || workouts.isNotEmpty() || reports.isNotEmpty() ||
         daily.isNotEmpty() || body.isNotEmpty() || weekWater.isNotEmpty()
+    // Usual food for this time of day from the last 30 days (same source as the widget "Usual" button).
+    val usualMeal = remember(hour, todayStr) { suggestedMeal(LocalTime.of(hour, 0)) }
+    val usualFood = remember(statsFood, diet, usualMeal, todayStr) {
+        habitFoods(statsFood, usualMeal, today.minusDays(29).toString(), 1, diet).firstOrNull()
+    }
 
     PullToRefreshBox(isRefreshing = syncing, onRefresh = { vm.sync() }, modifier = Modifier.fillMaxSize()) {
         LazyColumn(
@@ -319,7 +331,40 @@ fun DashboardScreen(vm: MainViewModel, onNavigate: (Int) -> Unit, onOpenSettings
                     onOpen = { onNavigate(1) },
                     onPhoto = { vm.requestPhoto(); onNavigate(1) },
                     onWater = { vm.addWaterUndoable(250, todayStr) },
-                    onWeight = { onNavigate(3) }
+                    onWeight = { showWeight = true }
+                )
+            }
+
+            // One-tap repeat of the usual meal for this time of day (immediate Undo in the snackbar).
+            if (usualFood != null) item {
+                AppCard(stringResource(R.string.dash_usual_title), Gold) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Icon(Icons.Filled.Restaurant, null, tint = Gold, modifier = Modifier.size(20.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                usualFood.text + (if (usualFood.grams > 0) " \u00B7 ${usualFood.grams} g" else ""),
+                                fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                stringResource(R.string.dash_usual_note, mealLabel(ctx, usualMeal), usualFood.kcal.fmt1()),
+                                color = Muted, fontSize = 12.sp
+                            )
+                        }
+                        FilledTonalButton(onClick = { vm.logFoodUndoable(usualFood, usualMeal, today) }) {
+                            Text(stringResource(R.string.dash_usual_log), fontSize = 12.sp)
+                        }
+                    }
+                }
+            }
+
+            // Daily check-in: energy, mood and stress with a local correlation once enough days exist.
+            item {
+                WellbeingCard(
+                    entry = wellbeing.firstOrNull { it.date == todayStr },
+                    insight = remember(wellbeing, daily, workouts, todayStr) {
+                        wellbeingInsight(wellbeing, daily, workouts, today)
+                    },
+                    onSave = { e, m, s -> vm.saveWellbeing(e, m, s) }
                 )
             }
 
@@ -678,7 +723,7 @@ fun DashboardScreen(vm: MainViewModel, onNavigate: (Int) -> Unit, onOpenSettings
             item {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     QuickStat(Icons.Filled.DirectionsWalk, stringResource(R.string.dash_steps), "%,d".format(td?.steps ?: 0L), Green, Modifier.weight(1f)) { onNavigate(3) }
-                    QuickStat(Icons.Filled.MonitorWeight, stringResource(R.string.dash_weight), weight?.let { "%.1f kg".format(it) } ?: "\u2014", Blue, Modifier.weight(1f)) { onNavigate(3) }
+                    QuickStat(Icons.Filled.MonitorWeight, stringResource(R.string.dash_weight), weight?.let { "%.1f kg".format(it) } ?: "\u2014", Blue, Modifier.weight(1f)) { showWeight = true }
                     QuickStat(
                         Icons.Filled.Favorite, stringResource(R.string.dash_readiness),
                         if (freshSleep != null) readiness(ctx, daily, workouts, sleepGoal.toLong())?.let { "${it.score}/100" } ?: "\u2014" else "\u2014",
@@ -689,6 +734,12 @@ fun DashboardScreen(vm: MainViewModel, onNavigate: (Int) -> Unit, onOpenSettings
         }
     }
 
+    if (showWeight) {
+        WeightDialog(onDismiss = { showWeight = false }) { kg, fat, muscle ->
+            vm.addWeight(kg, fat, muscle)
+            showWeight = false
+        }
+    }
     if (showReports) ReportsDialog(vm, reports, onDelete = { vm.deleteReport(it) }) { showReports = false }
     if (showDataCheck && dataIssues.isNotEmpty()) {
         DataCheckDialog(vm, dataIssues, workouts) { showDataCheck = false }

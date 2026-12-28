@@ -8,6 +8,7 @@
     <string name="color_rose">Rose</string>
     <string name="color_sunset">Sunset</string>
     <string name="color_graphite">Graphite</string>
+    <string name="color_system">System colors</string>
     <string name="appearance_design_label">Design</string>
     <string name="appearance_design_note">Changes headings, corner rounding and the background style.</string>
     <string name="design_editorial">Classic</string>
@@ -16,4 +17,25 @@
     <string name="design_editorial_note">Serif headings, soft cards and a gentle background gradient.</string>
     <string name="design_modern_note">Clean sans-serif headings, compact corners and a flat background.</string>
     <string name="design_soft_note">Strongly rounded cards with airy sans-serif headings.</string>
+    <string name="set_theme_auto">Auto</string>
+    <string name="set_theme_black">Black</string>
+    <string name="appearance_mode_auto_note">Auto switches to dark mode from 8 pm to 7 am.</string>
+    <string name="appearance_mode_black_note">Black uses pure black surfaces to save power on OLED screens.</string>
+    <string name="appearance_mode_label">Mode</string>
+    <string name="appearance_text_label">Text size</string>
+    <string name="appearance_text_note">Makes all text in the app larger. The system font size still applies.</string>
+    <string name="text_normal">Normal</string>
+    <string name="text_large">Large</string>
+    <string name="text_xlarge">Very large</string>
+    <string name="appearance_contrast_label">Contrast</string>
+    <string name="appearance_contrast_note">Stronger text, muted text and divider contrast.</string>
+    <string name="contrast_normal">Normal</string>
+    <string name="contrast_high">High</string>
+    <string name="appearance_preview_title">PREVIEW</string>
+    <string name="appearance_preview_heading">Sample card</string>
+    <string name="appearance_preview_body">This is how text, cards and buttons look with your choices.</string>
+    <string name="appearance_preview_button">Button</string>
+    <string name="appearance_preview_chip">Chip</string>
+    <string name="onb_appearance_title">Appearance</string>
+    <string name="onb_appearance_note">Pick how Health Coach looks. You can change everything later in Settings.</string>
 </resources>

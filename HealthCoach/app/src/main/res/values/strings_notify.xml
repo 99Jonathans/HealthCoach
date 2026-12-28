@@ -43,4 +43,6 @@
     <string name="set_exact_title">Exact reminder times</string>
     <string name="set_exact_note">Android may delay reminders without the "Alarms &amp; reminders" permission. Allow it so reminders arrive on time.</string>
     <string name="set_exact_button">Allow exact alarms</string>
+    <string name="notify_sleep_title">Time to wind down</string>
+    <string name="notify_sleep_text">Get ready for bed so you reach your sleep goal. Tap to open Health.</string>
 </resources>

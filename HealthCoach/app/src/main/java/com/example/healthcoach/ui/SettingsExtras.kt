@@ -24,9 +24,17 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.text.style.TextOverflow
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import kotlin.math.roundToInt
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import androidx.health.connect.client.PermissionController
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -38,6 +46,7 @@ import com.example.healthcoach.undoLastAiAction
 import com.example.healthcoach.data.AppDb
 import com.example.healthcoach.data.CachedProduct
 import com.example.healthcoach.data.HcExport
+import com.example.healthcoach.data.LiftOffExport
 import com.example.healthcoach.data.Tokens
 import com.example.healthcoach.data.WatchFolder
 import com.example.healthcoach.notify.ReminderControls
@@ -63,13 +72,50 @@ private fun treeDisplayName(uriString: String): String {
     return decoded.substringAfterLast(':').ifBlank { decoded }.substringAfterLast('/').ifBlank { decoded }
 }
 
-/** LiftOff has no public API and no Health Connect support: offer share target, watched folder and CSV import. */
+/**
+ * LiftOff has no public API and no Health Connect support. File bridge in both directions:
+ *  - LiftOff -> Health Coach: share target, CSV/JSON/TXT import and watched folder.
+ *  - Health Coach -> LiftOff: Strong/Hevy CSV (manual save/share) plus an automatic Strong CSV in
+ *    Download/HealthCoach/liftoff-import.csv after every workout change.
+ */
 @Composable
-fun LiftOffCard() {
+fun LiftOffCard(vm: MainViewModel) {
     val ctx = LocalContext.current
     val t = remember { Tokens(ctx) }
+    val workouts by vm.allWorkouts.collectAsStateWithLifecycle()
+    val allSets by vm.workoutSets.collectAsStateWithLifecycle()
+    val setsByWorkout = remember(allSets) { allSets.groupBy { it.workoutId } }
+    val scope = rememberCoroutineScope()
     var folder by remember { mutableStateOf(t.str("watch_folder")?.takeIf { it.isNotBlank() }) }
     var last by remember { mutableStateOf(t.str("wf_last")) }
+    var auto by remember { mutableStateOf(LiftOffExport.isAutoEnabled(t)) }
+    var lastExport by remember { mutableStateOf(t.long(LiftOffExport.LAST_AT_TOKEN)) }
+    var exportMsg by remember { mutableStateOf<String?>(null) }
+    var exportOk by remember { mutableStateOf(true) }
+    fun exportResult(ok: Boolean) {
+        exportOk = ok
+        exportMsg = ctx.getString(if (ok) R.string.set_liftoff_export_done else R.string.set_liftoff_export_failed)
+        lastExport = t.long(LiftOffExport.LAST_AT_TOKEN)
+    }
+    val strongSaver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
+        if (uri != null) {
+            val ok = LiftOffExport.writeCsvToUri(ctx, uri, LiftOffExport.strongCsv(workouts, setsByWorkout))
+            exportResult(ok)
+        }
+    }
+    val hevySaver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
+        if (uri != null) {
+            val ok = LiftOffExport.writeCsvToUri(ctx, uri, LiftOffExport.hevyCsv(workouts, setsByWorkout))
+            exportResult(ok)
+        }
+    }
+    // First open after the update: create the auto-export file once so LiftOff can import it right away.
+    LaunchedEffect(auto) {
+        if (auto && workouts.isNotEmpty() && t.long(LiftOffExport.LAST_AT_TOKEN) == 0L) {
+            val ok = LiftOffExport.autoExport(ctx, workouts, setsByWorkout)
+            exportResult(ok)
+        }
+    }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) {
             val old = t.str("watch_folder")
@@ -91,6 +137,68 @@ fun LiftOffCard() {
             stringResource(R.string.set_liftoff_note),
             color = Muted, fontSize = 12.sp
         )
+        HorizontalDivider()
+        Text(stringResource(R.string.set_liftoff_out_title), fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = Orange)
+        Text(stringResource(R.string.set_liftoff_out_note), color = Muted, fontSize = 12.sp)
+        SwitchRow(stringResource(R.string.set_liftoff_auto), stringResource(R.string.set_liftoff_auto_note), auto) { v ->
+            auto = v
+            t.put(LiftOffExport.AUTO_TOKEN, if (v) 1L else 0L)
+            if (v) scope.launch {
+                val ok = LiftOffExport.autoExport(ctx, workouts, setsByWorkout)
+                exportResult(ok)
+            }
+        }
+        if (auto) {
+            Text(
+                stringResource(
+                    R.string.set_liftoff_auto_path,
+                    t.str(LiftOffExport.LAST_PATH_TOKEN)?.takeIf { it.isNotBlank() } ?: LiftOffExport.AUTO_DISPLAY_PATH
+                ),
+                color = Muted, fontSize = 11.sp
+            )
+            if (lastExport > 0L) {
+                val at = runCatching {
+                    Instant.ofEpochMilli(lastExport).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm"))
+                }.getOrDefault("")
+                if (at.isNotBlank()) Text(stringResource(R.string.set_liftoff_last_export, at), color = Muted, fontSize = 11.sp)
+            }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(
+                onClick = { strongSaver.launch("healthcoach-liftoff-strong-${LocalDate.now()}.csv") },
+                modifier = Modifier.weight(1f)
+            ) { Text(stringResource(R.string.set_liftoff_export_strong), fontSize = 12.sp, maxLines = 2) }
+            OutlinedButton(
+                onClick = { hevySaver.launch("healthcoach-liftoff-hevy-${LocalDate.now()}.csv") },
+                modifier = Modifier.weight(1f)
+            ) { Text(stringResource(R.string.set_liftoff_export_hevy), fontSize = 12.sp, maxLines = 2) }
+        }
+        TextButton(
+            onClick = {
+                scope.launch {
+                    val ok = withContext(Dispatchers.IO) {
+                        runCatching {
+                            val dir = File(ctx.cacheDir, "exports").apply { mkdirs() }
+                            val file = File(dir, "healthcoach-liftoff-strong-${LocalDate.now()}.csv")
+                            file.writeText(LiftOffExport.strongCsv(workouts, setsByWorkout))
+                            val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", file)
+                            val send = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/csv"
+                                putExtra(Intent.EXTRA_STREAM, uri)
+                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            }
+                            ctx.startActivity(Intent.createChooser(send, ctx.getString(R.string.set_liftoff_share)))
+                            true
+                        }.getOrDefault(false)
+                    }
+                    exportResult(ok)
+                }
+            },
+            contentPadding = PaddingValues(0.dp)
+        ) { Text(stringResource(R.string.set_liftoff_share), fontSize = 12.sp) }
+        exportMsg?.let { Text(it, color = if (exportOk) Green else Warn, fontSize = 12.sp) }
+        HorizontalDivider()
+        Text(stringResource(R.string.set_liftoff_in_title), fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = Orange)
         if (folder == null) {
             Button(onClick = { picker.launch(null) }, Modifier.fillMaxWidth()) { Text(stringResource(R.string.set_choose_folder)) }
         } else {
@@ -203,6 +311,8 @@ fun ReminderCard(vm: MainViewModel) {
     var pt by remember(epoch) { mutableStateOf(t.intOr("rem_pt", 1020)) }
     var workout by remember(epoch) { mutableStateOf(t.long("rem_workout") == 1L) }
     var wt by remember(epoch) { mutableStateOf(t.intOr("rem_wt", 1020)) }
+    var sleepRem by remember(epoch) { mutableStateOf(t.long("rem_sleep") == 1L) }
+    var st by remember(epoch) { mutableStateOf(t.intOr("rem_st", 1350)) }
     var wd by remember(epoch) { mutableStateOf(if (!t.has("rem_wd")) 0x1F else t.long("rem_wd").toInt()) }
     var pausedUntil by remember(epoch) { mutableStateOf(t.long(ReminderControls.PAUSE_UNTIL)) }
     var quiet by remember(epoch) { mutableStateOf(ReminderControls.quietEnabled(t)) }
@@ -219,7 +329,7 @@ fun ReminderCard(vm: MainViewModel) {
     }
     var exactOk by remember { mutableStateOf(Reminders.canExact(ctx)) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { exactOk = Reminders.canExact(ctx) }
-    val anyReminder = meals || water || evening || planned || workout
+    val anyReminder = meals || water || evening || planned || workout || sleepRem
 
     AppCard(stringResource(R.string.set_reminders_title), Orange) {
         if (anyReminder && !exactOk) {
@@ -290,6 +400,11 @@ fun ReminderCard(vm: MainViewModel) {
             }
             TimeRow(stringResource(R.string.set_workout_time), wt) { picking = "rem_wt" }
         }
+        HorizontalDivider()
+        SwitchRow(stringResource(R.string.set_sleep_reminders), stringResource(R.string.set_sleep_reminders_note), sleepRem) {
+            sleepRem = it; t.put("rem_sleep", if (it) 1L else 0L); if (it) askNotifications(); Reminders.reschedule(ctx)
+        }
+        if (sleepRem) TimeRow(stringResource(R.string.set_sleep_time), st) { picking = "rem_st" }
 
         HorizontalDivider()
         // Pause, quiet hours and daily cap suppress notifications only; the alarm chain keeps running.
@@ -340,7 +455,7 @@ fun ReminderCard(vm: MainViewModel) {
         TimeDialog(
             initial = when (key) {
                 "rem_m1" -> m1; "rem_m2" -> m2; "rem_ws" -> ws; "rem_et" -> et
-                "rem_pt" -> pt; "rem_wt" -> wt; "rem_qs" -> qs; "rem_qe" -> qe; else -> we
+                "rem_pt" -> pt; "rem_wt" -> wt; "rem_st" -> st; "rem_qs" -> qs; "rem_qe" -> qe; else -> we
             },
             onDismiss = { picking = null }
         ) { v ->
@@ -351,7 +466,7 @@ fun ReminderCard(vm: MainViewModel) {
             }
             when (key) {
                 "rem_m1" -> m1 = v; "rem_m2" -> m2 = v; "rem_ws" -> ws = v; "rem_et" -> et = v
-                "rem_pt" -> pt = v; "rem_wt" -> wt = v; "rem_qs", "rem_qe" -> ReminderControls.setQuietWindow(t, qs, qe)
+                "rem_pt" -> pt = v; "rem_wt" -> wt = v; "rem_st" -> st = v; "rem_qs", "rem_qe" -> ReminderControls.setQuietWindow(t, qs, qe)
                 else -> we = v
             }
             Reminders.reschedule(ctx)

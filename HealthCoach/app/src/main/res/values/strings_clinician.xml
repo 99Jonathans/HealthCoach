@@ -38,4 +38,8 @@
     <string name="clinician_gap_weight">weight</string>
     <string name="clinician_gap_training">workouts</string>
     <string name="clinician_disclaimer">This summary comes from self-reported and device data. It is not a diagnosis.</string>
+    <string name="clinician_pdf_page">Page %1$d of %2$d</string>
+    <string name="x_doctor_save_pdf">Save PDF</string>
+    <string name="x_doctor_share_pdf">Share PDF</string>
+    <string name="x_doctor_pdf_failed">Could not create the PDF.</string>
 </resources>

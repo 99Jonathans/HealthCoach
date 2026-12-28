@@ -32,4 +32,21 @@
     <string name="t2_doctor_save_report">Save as report</string>
     <string name="t2_doctor_report_saved">Doctor summary saved as a report.</string>
     <string name="t2_report_doctor_title">Doctor summary</string>
+    <string name="wb_title">DAILY CHECK-IN</string>
+    <string name="wb_note">How are you today? Three ratings help you see links with sleep and training.</string>
+    <string name="wb_energy">Energy</string>
+    <string name="wb_mood">Mood</string>
+    <string name="wb_stress">Stress</string>
+    <string name="wb_scale_hint">1 = low · 5 = high</string>
+    <string name="wb_save">Save check-in</string>
+    <string name="wb_saved">Check-in saved.</string>
+    <string name="wb_summary">Energy %1$d/5 · Mood %2$d/5 · Stress %3$d/5</string>
+    <string name="wb_edit">Change</string>
+    <string name="wb_insight_sleep_more">On high-energy days you sleep about %1$d min longer on average.</string>
+    <string name="wb_insight_sleep_less">On low-energy days you sleep about %1$d min longer on average.</string>
+    <string name="wb_insight_training_better">Your mood is about %1$s points higher on training days.</string>
+    <string name="wb_insight_training_lower">Your mood is about %1$s points lower on training days.</string>
+    <string name="dash_usual_title">USUAL MEAL</string>
+    <string name="dash_usual_note">%1$s · %2$s kcal</string>
+    <string name="dash_usual_log">Log now</string>
 </resources>

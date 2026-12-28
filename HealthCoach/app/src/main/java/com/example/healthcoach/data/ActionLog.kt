@@ -111,7 +111,7 @@ object ActionUndo {
     private val TARGET_KEYS = setOf("t_kcal", "t_protein", "t_carbs", "t_fat", "t_fiber", "t_sugar", "t_sodium")
     private val GOAL_KEYS = setOf("water_goal", "step_goal", "sleep_goal", "workout_goal", "weight_goal", "fast_goal", "height_cm")
     private val REMINDER_KEYS = setOf(
-        "rem_meals", "rem_water", "rem_planned", "rem_workout", "rem_ws", "rem_we", "rem_pt", "rem_wt", "rem_et",
+        "rem_meals", "rem_water", "rem_planned", "rem_workout", "rem_sleep", "rem_ws", "rem_we", "rem_pt", "rem_wt", "rem_et", "rem_st",
         "rem_pause_until", "rem_quiet_enabled", "rem_quiet_start", "rem_quiet_end", "rem_daily_cap"
     )
     private val TOKEN_UNDO_KEYS = setOf(

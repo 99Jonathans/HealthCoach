@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <paths>
     <cache-path name="photos" path="photos/" />
+    <!-- exported doctor/dietitian summary PDFs for the share sheet -->
+    <cache-path name="exports" path="exports/" />
     <!-- downloaded in-app update APK (filesDir/updates) for the system installer -->
     <files-path name="updates" path="updates/" />
 </paths>

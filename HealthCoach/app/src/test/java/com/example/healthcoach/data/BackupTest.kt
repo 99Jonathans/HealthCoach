@@ -344,12 +344,16 @@ class BackupTest {
         val t = Tokens(ctx)
         t.put("watch_folder", "content://watch/root"); t.put("hc_export", 1L); t.put("onboarded", 1L)
         t.put("theme_mode", "dark"); t.put("theme_color", "sunset"); t.put("theme_design", "soft")
+        t.put("text_scale", "xlarge"); t.put("text_contrast", "high")
+        t.put("rem_sleep", 1L); t.put("rem_st", 1380L); t.put(WellbeingStore.KEY, "[{\"date\":\"2026-12-20\",\"energy\":4,\"mood\":4,\"stress\":2}]")
         t.put("last_meal", "dinner"); t.put("energy_goal", 1L)
         t.put("wf_last", "Imported 1"); t.put("last_grams", "oats=60")
         t.put("energy_goal", 1L); t.put("hc_body_backfill", 1L)
         val file = File(ctx.cacheDir, "keep-local.json").apply { delete() }
         Backup.exportJson(ctx, Uri.fromFile(file))
         t.put("theme_mode", "light"); t.put("theme_color", "ocean"); t.put("theme_design", "modern")
+        t.put("text_scale", "normal"); t.put("text_contrast", "normal")
+        t.put("rem_sleep", 0L); t.put("rem_st", 1400L); t.put(WellbeingStore.KEY, "[]")
         t.put("last_meal", "snack"); t.put("watch_folder", "content://watch/new")
         t.put("profile", "changed")
         Backup.restoreAny(ctx, Uri.fromFile(file), replace = true)
@@ -361,6 +365,11 @@ class BackupTest {
         assertEquals(1L, after.long("hc_export")); assertEquals(1L, after.long("onboarded"))
         assertEquals("light", after.str("theme_mode"))
         assertEquals("ocean", after.str("theme_color")); assertEquals("modern", after.str("theme_design"))
+        // Appearance accessibility choices stay device-local too.
+        assertEquals("normal", after.str("text_scale")); assertEquals("normal", after.str("text_contrast"))
+        // Sleep reminder and wellbeing check-ins belong to the backup data.
+        assertEquals(1L, after.long("rem_sleep")); assertEquals(1380L, after.long("rem_st"))
+        assertTrue(after.str(WellbeingStore.KEY).orEmpty().contains("2026-12-20"))
         assertEquals("snack", after.str("last_meal"))
         assertEquals("Imported 1", after.str("wf_last")); assertEquals("oats=60", after.str("last_grams"))
         assertEquals(1L, after.long("hc_body_backfill"))

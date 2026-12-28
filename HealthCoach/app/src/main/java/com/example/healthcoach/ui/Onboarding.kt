@@ -1,8 +1,15 @@
 package com.example.healthcoach.ui
 
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -31,8 +38,8 @@ import com.example.healthcoach.R
 import com.example.healthcoach.saveTargets
 import com.example.healthcoach.sync.HealthConnectSource
 
-/** Number of onboarding steps (welcome, Health Connect, AI key, profile, goals). */
-private const val ONB_STEPS = 5
+/** Number of onboarding steps (welcome, Health Connect, AI key, appearance, profile, goals). */
+private const val ONB_STEPS = 6
 
 /**
  * First-run flow in short steps with progress: what the app does, Health Connect, AI key (enter and
@@ -50,6 +57,10 @@ fun OnboardingScreen(vm: MainViewModel) {
     val aiSettings by vm.aiSettings.collectAsStateWithLifecycle()
     val aiTesting by vm.aiTesting.collectAsStateWithLifecycle()
     val aiTestResult by vm.aiTestResult.collectAsStateWithLifecycle()
+    val mode by vm.themeMode.collectAsStateWithLifecycle()
+    val accent by vm.themeColor.collectAsStateWithLifecycle()
+    val design by vm.themeDesign.collectAsStateWithLifecycle()
+    val textScale by vm.textScale.collectAsStateWithLifecycle()
     val ctx = LocalContext.current
     val haptic = LocalHapticFeedback.current
 
@@ -207,6 +218,98 @@ fun OnboardingScreen(vm: MainViewModel) {
                 }
             }
             3 -> {
+                val dark = currentColors.dark
+                val systemPreview = dynamicPreviewPalette(dark)
+                val accents = if (Build.VERSION.SDK_INT >= 31) AccentIds + SYSTEM_ACCENT else AccentIds
+                Text(stringResource(R.string.onb_appearance_title), style = MaterialTheme.typography.titleLarge)
+                Text(stringResource(R.string.onb_appearance_note), color = Muted, fontSize = 12.sp)
+                AppCard(stringResource(R.string.onb_appearance_title), Gold) {
+                    Text(stringResource(R.string.appearance_mode_label), fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    listOf(
+                        "system" to R.string.set_theme_system, "light" to R.string.set_theme_light,
+                        "dark" to R.string.set_theme_dark, "auto" to R.string.set_theme_auto,
+                        "black" to R.string.set_theme_black
+                    ).chunked(3).forEach { row ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            row.forEach { (value, label) ->
+                                FilterChip(
+                                    selected = mode == value, onClick = { vm.saveThemeMode(value) },
+                                    label = { Text(stringResource(label), maxLines = 1, fontSize = 12.sp) },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+                        }
+                    }
+                    if (mode == "auto") Text(stringResource(R.string.appearance_mode_auto_note), color = Muted, fontSize = 11.sp)
+                    if (mode == "black") Text(stringResource(R.string.appearance_mode_black_note), color = Muted, fontSize = 11.sp)
+                    Spacer(Modifier.height(4.dp))
+                    Text(stringResource(R.string.appearance_color_label), fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    accents.chunked(2).forEach { rowIds ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            rowIds.forEach { id ->
+                                val pal = if (id == SYSTEM_ACCENT && systemPreview != null) systemPreview else paletteFor(id, dark)
+                                val selected = accent == id
+                                val shape = RoundedCornerShape(12.dp)
+                                Surface(
+                                    modifier = Modifier.weight(1f).clip(shape).clickable { vm.saveThemeColor(id) },
+                                    shape = shape,
+                                    color = if (selected) currentColors.primaryContainer else Surf2,
+                                    border = BorderStroke(if (selected) 2.dp else 1.dp, if (selected) Green else Line)
+                                ) {
+                                    Row(
+                                        Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Box(Modifier.size(14.dp).clip(CircleShape).background(pal.green))
+                                        Text(
+                                            stringResource(onbAccentLabel(id)), fontSize = 11.sp, maxLines = 2,
+                                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+                                        )
+                                    }
+                                }
+                            }
+                            if (rowIds.size == 1) Spacer(Modifier.weight(1f))
+                        }
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Text(stringResource(R.string.appearance_design_label), fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        DesignIds.forEach { id ->
+                            val selected = design == id
+                            val shape = RoundedCornerShape(12.dp)
+                            Surface(
+                                modifier = Modifier.weight(1f).clip(shape).clickable { vm.saveThemeDesign(id) },
+                                shape = shape,
+                                color = if (selected) currentColors.primaryContainer else Surf2,
+                                border = BorderStroke(if (selected) 2.dp else 1.dp, if (selected) Green else Line)
+                            ) {
+                                Text(
+                                    stringResource(
+                                        when (id) { "modern" -> R.string.design_modern; "soft" -> R.string.design_soft; else -> R.string.design_editorial }
+                                    ),
+                                    Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp),
+                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center, fontSize = 11.sp, maxLines = 2,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+                                )
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Text(stringResource(R.string.appearance_text_label), fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("normal" to R.string.text_normal, "large" to R.string.text_large, "xlarge" to R.string.text_xlarge).forEach { (value, label) ->
+                            FilterChip(
+                                selected = textScale == value, onClick = { vm.saveTextScale(value) },
+                                label = { Text(stringResource(label), maxLines = 1, fontSize = 12.sp) },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                }
+            }
+            4 -> {
                 Text(stringResource(R.string.onb_profile_title), style = MaterialTheme.typography.titleLarge)
                 AppCard(stringResource(R.string.onb_profile_title), Purple) {
                     OutlinedTextField(
@@ -250,7 +353,7 @@ fun OnboardingScreen(vm: MainViewModel) {
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     when (step) {
                         2 -> saveAiKey()
-                        3 -> saveProfileTargets()
+                        4 -> saveProfileTargets()
                     }
                     if (step < ONB_STEPS - 1) {
                         step++
@@ -269,6 +372,16 @@ fun OnboardingScreen(vm: MainViewModel) {
         }
         Spacer(Modifier.height(16.dp))
     }
+}
+
+private fun onbAccentLabel(id: String): Int = when (id) {
+    "ocean" -> R.string.color_ocean
+    "violet" -> R.string.color_violet
+    "rose" -> R.string.color_rose
+    "sunset" -> R.string.color_sunset
+    "graphite" -> R.string.color_graphite
+    "system" -> R.string.color_system
+    else -> R.string.color_jade
 }
 
 @Composable

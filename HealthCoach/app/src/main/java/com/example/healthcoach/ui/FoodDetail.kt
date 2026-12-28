@@ -12,6 +12,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.LunchDining
+import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -61,6 +62,7 @@ internal fun MacroTile(label: String, value: String, accent: Color, modifier: Mo
 fun FoodDetailDialog(
     f: Food, dish: Dish?, onDismiss: () -> Unit, onSave: (Food) -> Unit,
     onEdit: () -> Unit, onDelete: () -> Unit, onEaten: () -> Unit,
+    onSwap: (() -> Unit)? = null,
     onSaveShortcut: ((Food, String) -> Unit)? = null
 ) {
     val ctx = LocalContext.current
@@ -123,6 +125,16 @@ fun FoodDetailDialog(
         ) {
             Checkbox(planned, null)
             Text(stringResource(R.string.food_detail_planned), fontSize = 13.5.sp)
+        }
+        if (onSwap != null) {
+            OutlinedButton(
+                onClick = onSwap, modifier = Modifier.fillMaxWidth(),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+            ) {
+                Icon(Icons.Filled.SwapVert, null, Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(stringResource(R.string.food_detail_swap), fontSize = 13.sp)
+            }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = onEdit, contentPadding = PaddingValues(horizontal = 4.dp)) {

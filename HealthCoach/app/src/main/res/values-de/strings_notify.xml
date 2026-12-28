@@ -43,4 +43,6 @@
     <string name="set_exact_title">Genaue Erinnerungszeiten</string>
     <string name="set_exact_note">Ohne die Berechtigung „Alarme und Erinnerungen“ kann Android Erinnerungen verzögern. Erlaube sie, damit Erinnerungen pünktlich kommen.</string>
     <string name="set_exact_button">Genaue Alarme erlauben</string>
+    <string name="notify_sleep_title">Zeit fürs Schlafengehen</string>
+    <string name="notify_sleep_text">Mach dich bettfertig, damit du dein Schlafziel erreichst. Tippe, um Gesundheit zu öffnen.</string>
 </resources>

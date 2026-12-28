@@ -1,5 +1,37 @@
 # Changelog
 
+## Unreleased — LiftOff-Brücke, Darstellung 2.0, Alltag & Arzt-PDF (28.12.2026)
+
+### LiftOff in beide Richtungen (Datei-Brücke)
+- **Warum Datei:** LiftOff (Android) hat keine öffentliche API, kein Health Connect und keinen dokumentierten Auto-Export; es importiert Strong- und Hevy-CSV. Daher automatisiert Health Coach die Richtung Health Coach → LiftOff und nutzt für LiftOff → Health Coach Share-Ziel und überwachten Ordner (SAF, alle 15 Min.) weiter.
+- **Auto-Export (Standard an):** Nach jedem Anlegen, Ändern, Löschen oder Wiederherstellen eines Trainings schreibt `LiftOffExport.autoExport` eine Strong-CSV nach `Download/HealthCoach/liftoff-import.csv` (Token `liftoff_auto`, `liftoff_export_at`, `liftoff_export_path`; Hook in `Repo.kt`). In LiftOff einmal diese Datei importieren. Schalter und Pfad in Einstellungen → LiftOff; die Karte legt die Datei beim ersten Öffnen einmal an, wenn noch kein Export existiert.
+- **Manuell:** „Strong-CSV speichern“, „Hevy-CSV speichern“ und „CSV teilen“ (FileProvider) in der LiftOff-Karte; Hinweis, dass die Datei unverschlüsselt in Downloads liegt.
+- **Import robuster:** `CsvImporter` versteht Hevy-Zeitstempel, Workout-Notizen, Dauer aus Ende−Start und gruppiert gleichnamige Einheiten nach Startzeit (Strong/Hevy).
+- **Tests:** `LiftOffExportTest` (10 Tests: Strong-/Hevy-Format, Roundtrip durch den eigenen Importer, Auto-Datei, Schalter).
+
+### Darstellung 2.0
+- **Auto-Dunkelmodus:** Modus `auto` ist dunkel von 20:00 bis 07:00 (Minuten-Ticker alle 20 s), `black` nutzt reines OLED-Schwarz (`DarkPalette.oledBlack`); `MainActivity`/`AppTheme` reichen Modus, Akzent, Design, Schriftgröße und Kontrast weiter.
+- **Systemfarben (Android 12+):** Akzent `system` nutzt `dynamicDark/LightColorScheme` (Material You), sonst Jade-Fallback; Widget nutzt die Systemakzente auf Android 12+.
+- **Schriftgröße & Kontrast:** Drei Stufen (`normal 1.0`, `large 1.15`, `xlarge 1.3`) skalieren über `LocalDensity` zusätzlich zur Systemschriftgröße; Kontrast `high` verstärkt Text, Muted- und Linienfarben. Beides geräteweit (`text_scale`, `text_contrast`), Widget wird bei Änderung aktualisiert.
+- **Vorschau & Onboarding:** `AppearancePreview` in der Darstellungs-Karte zeigt Farben, Design und Schrift; Onboarding hat jetzt 6 Schritte mit „Darstellung“ als Schritt 3.
+- **Widget:** `HealthWidget` liest Palette, Design-Radius, Modus (inkl. OLED), Schriftgröße und Kontrast aus den Tokens; keine festen `widget_*`-Farben mehr. **Wasser-Kachel:** Quick-Settings-Kacheln erlauben keine eigene Farbe (System tintet das Icon); sie aktualisiert sich bei Darstellungsänderungen.
+- **Tests:** `AppearanceTest` auf 7 Tests erweitert (Auto-/Black-Modus, Zeitgrenzen, Textskalierung, Kontrast, OLED, Dynamic Colors, System-Akzent, neue ViewModel-Werte); `BackupTest` prüft `text_scale`/`text_contrast` als geräteweite Schlüssel.
+
+### Alltag
+- **Übliche Mahlzeit mit einem Tipp:** Karte auf Heute („Übliche Mahlzeit“) mit „Jetzt eintragen“ und Undo; nutzt dieselbe Quelle wie das Widget (`habitFoods`, 30 Tage). Neuer Undo-Pfad `MainViewModelFood.logFoodUndoable`.
+- **Befinden-Check-in:** `Wellbeing`/`WellbeingStore` (Energie, Stimmung, Stress 1–5, Token `wellbeing_log`, im Backup) und `WellbeingCard` auf Heute; nach 6 Einträgen in 28 Tagen zeigt `wellbeingInsight` Zusammenhänge Schlaf↔Energie und Training↔Stimmung. Keine Room-Migration (Schema bleibt 18).
+- **Schnelles Gewicht:** Gewicht-Dialog öffnet direkt von der Heute-Hero-Karte und den QuickStats (statt Tab-Wechsel).
+- **Schlaf-Erinnerung:** Neuer Slot `rem_sleep` mit Zeit `rem_st` (Standard 22:30), Notification-ID 81, öffnet Health; in Einstellungen → Erinnerungen, Backup, KI-Aktionen (`sleep`, `sleep_time`) und Datenkontext; pausiert/gefiltert durch Pause, Ruhezeiten und Tageslimit. `SleepReminderTest` (7 Tests).
+- **Produkt tauschen:** Im Lebensmittel-Detail ersetzt „Produkt tauschen“ den Eintrag am selben Tag durch ein neues Produkt. Die Auswahl bietet Suche (Verlauf, Favoriten/Meine Lebensmittel, Open Food Facts), Barcode-Scan, Etikett-Foto (KI) und Manuell/KI-Schätzung. Menge ist auf die alte Portion voreingestellt, Mahlzeit und geplanter Status bleiben erhalten; bei Gerichts-Zutaten wird die Gerichtssumme neu berechnet. Neue reine Logik `swappedFood` in `data/FoodSwap.kt`; Barcode-/Etikett-Rückmeldung über optionale Callbacks, damit die Auswahl bei Abbruch oder Fehler wieder erscheint.
+- **Tests:** `WellbeingTest` (4 Tests: Speichern/Ersetzen/Entfernen/Clamp, kaputtes JSON, Schlaf-Energie- und Training-Stimmung-Insight), `FoodSwapTest` (3 Tests: Platz bleibt, Werte/Clamps/Fallbacks) und `BackupTest` um Schlaf-Erinnerung und Befinden erweitert.
+
+### Bericht als PDF
+- **Arzt-/Diätexperten-Zusammenfassung:** Eigener kleiner PDF-1.4-Schreiber (`ClinicianPdf`, Helvetica/WinAnsi für Umlaute, Zeilenumbruch, Seitenumbruch, „Seite x von y“) ohne neue Abhängigkeit; im Berichte-Dialog „PDF speichern“ und „PDF teilen“ (FileProvider `cacheDir/exports`, `file_paths.xml`). `ClinicianPdfTest` (9 Tests).
+
+### Qualität
+- **Tests:** Voller Lauf `:app:testDebugUnitTest`: **685 Tests, 101 Klassen, 0 Fehler/übersprungen**; `:app:assembleDebug` grün; `StringParityTest` über alle 40 EN/DE-String-Dateien grün.
+- **Nicht auf Gerät geprüft:** Compose-UI (Darstellungs-Karte, Vorschau, Onboarding-Schritt, Befinden-Karte, Gewicht-Dialog, LiftOff-Karte, PDF-Buttons), Widget-/Tile-Rendering, PDF-Teilen, TalkBack und der echte LiftOff-Import/-Export.
+
 ## Unreleased — Darstellung: Akzentfarbe und Design-Stil (28.12.2026)
 
 ### Darstellung

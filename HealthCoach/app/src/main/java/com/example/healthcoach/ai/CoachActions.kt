@@ -936,8 +936,8 @@ internal suspend fun Coach.applyActions(
     for (m in reminderTag.findAll(actionRaw)) {
         obj(m.groupValues[1])?.let { j ->
             val rc = com.example.healthcoach.notify.ReminderControls
-            val boolKeys = listOf("rem_meals" to "meals", "rem_water" to "water", "rem_planned" to "planned", "rem_workout" to "workout")
-            val timeKeys = listOf("rem_ws" to "water_start", "rem_we" to "water_end", "rem_pt" to "plan_time", "rem_wt" to "workout_time", "rem_et" to "evening")
+            val boolKeys = listOf("rem_meals" to "meals", "rem_water" to "water", "rem_planned" to "planned", "rem_workout" to "workout", "rem_sleep" to "sleep")
+            val timeKeys = listOf("rem_ws" to "water_start", "rem_we" to "water_end", "rem_pt" to "plan_time", "rem_wt" to "workout_time", "rem_et" to "evening", "rem_st" to "sleep_time")
             val controlKeys = listOf(rc.PAUSE_UNTIL, rc.QUIET_ENABLED, rc.QUIET_START, rc.QUIET_END, rc.DAILY_CAP)
             val old = buildJsonObject {
                 (boolKeys.map { it.first } + timeKeys.map { it.first } + controlKeys).forEach { k ->
@@ -1627,7 +1627,7 @@ internal suspend fun Coach.applyActions(
             var changed = false
             var scheduleProactive = false
             j["theme"]?.str()?.trim()?.lowercase()?.let { v ->
-                if (v in setOf("system", "light", "dark")) { tokens.put("theme_mode", v); changed = true }
+                if (v in setOf("system", "light", "dark", "auto", "black")) { tokens.put("theme_mode", v); changed = true }
             }
             j["coach_mode"]?.str()?.trim()?.lowercase()?.let { v ->
                 if (v in setOf("copilot", "chat")) { tokens.put("coach_mode", v); changed = true }

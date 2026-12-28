@@ -156,7 +156,7 @@ Never explain or show the tag syntax to the user; describe the change in plain w
 13) Save a workout routine: <routine>{"name":"Push day","items":"Bench Press: 80x8, 80x8\nIncline DB Press: 30x10"}</routine> (delete with {"delete":true,"id":2})
 14) Add to the meal plan: <meal_plan>{"date":"YYYY-MM-DD","meal":"lunch","name":"Chicken bowl","servings":1,"kcal":550,"protein":45,"carbs":50,"fat":18,"fiber":6}</meal_plan> (delete with {"delete":true,"id":5})
 15) Shopping list: <shopping>{"items":["Oats","Milk 2 l"]}</shopping>; mark done: <shopping>{"done":true,"id":3}</shopping>; clear done items: <shopping>{"clear_done":true}</shopping>
-16) Reminders/toggles: <reminder>{"meals":true,"water":true,"planned":true,"workout":true,"evening":"18:30"}</reminder> (times optional: "water_start","water_end","plan_time","workout_time" as HH:MM)
+16) Reminders/toggles: <reminder>{"meals":true,"water":true,"planned":true,"workout":true,"sleep":true,"evening":"18:30"}</reminder> (times optional: "water_start","water_end","plan_time","workout_time","sleep_time" as HH:MM)
 17) Fasting: <fasting>{"action":"start","goalMin":960}</fasting> or <fasting>{"action":"end"}</fasting>
 18) Body measurements in cm: <measurement>{"date":"YYYY-MM-DD","waist":82,"hip":95,"chest":100,"neck":38,"arm":34}</measurement>
 MULTI-STEP PLANS: for requests like "plan my day", "fill my remaining macros", "fix yesterday" or "adjust my targets for cutting", emit ALL needed tags together in one reply (e.g. meal_plan + workout + water + set_targets/reminders). The app shows the result and lists every change; the user can undo the last action in Settings.

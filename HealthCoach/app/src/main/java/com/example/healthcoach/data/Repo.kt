@@ -338,12 +338,20 @@ object Repo {
         if (rows.isNotEmpty()) dao.upsertSets(rows)
     }
 
+    /** Writes the current Strong CSV for LiftOff when the automatic export is enabled (no-op otherwise). */
+    private suspend fun syncLiftOff(ctx: Context, dao: HealthDao) {
+        runCatching {
+            LiftOffExport.autoExport(ctx, dao.allWorkoutsList(), dao.allSets().groupBy { it.workoutId })
+        }
+    }
+
     /** Adds a local workout row and its structured sets. Health Connect write-back stays explicit, as for food. */
     suspend fun addWorkout(ctx: Context, w: Workout, exercises: List<WorkoutExercise>? = null) {
         val dao = AppDb.get(ctx).dao()
         dao.upsertWorkouts(listOf(w))
         setWorkoutSets(dao, w, exercises)
         refreshWidget(ctx)
+        syncLiftOff(ctx, dao)
     }
 
     /** Updates a workout and its structured sets, and keeps its exported Health Connect record in sync. */
@@ -355,6 +363,7 @@ object Repo {
         setWorkoutSets(dao, merged, exercises)
         old?.hcId?.let { oldHc -> HcExport.replaceWorkout(ctx, dao, oldHc, merged) }
         refreshWidget(ctx)
+        syncLiftOff(ctx, dao)
     }
 
     /** Deletes a workout and its structured sets and removes its exported Health Connect record (if any). */
@@ -365,6 +374,7 @@ object Repo {
         dao.deleteWorkout(w.id)
         dao.deleteSetsFor(w.id)
         refreshWidget(ctx)
+        syncLiftOff(ctx, dao)
     }
 
     /**
@@ -378,6 +388,7 @@ object Repo {
             dao.deleteSetsFor(w.id)
             dao.upsertSets(sets.map { it.copy(id = 0, workoutId = w.id) })
         } else setWorkoutSets(dao, w, null)
+        syncLiftOff(ctx, dao)
     }
 
     /** Writes imported workouts (CSV, shared files) and refreshes their structured sets from the descriptions. */
@@ -386,6 +397,7 @@ object Repo {
         val dao = AppDb.get(ctx).dao()
         dao.upsertWorkouts(workouts)
         workouts.forEach { w -> setWorkoutSets(dao, w, null) }
+        runCatching { LiftOffExport.autoExport(ctx, dao.allWorkoutsList(), dao.allSets().groupBy { it.workoutId }) }
     }
 
     /** Writes imported food entries (CSV, shared files). Health Connect export stays explicit, as for workouts. */

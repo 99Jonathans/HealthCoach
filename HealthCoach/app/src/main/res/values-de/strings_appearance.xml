@@ -8,6 +8,7 @@
     <string name="color_rose">Rosé</string>
     <string name="color_sunset">Sunset</string>
     <string name="color_graphite">Graphit</string>
+    <string name="color_system">Systemfarben</string>
     <string name="appearance_design_label">Design</string>
     <string name="appearance_design_note">Ändert Überschriften, Ecken und den Hintergrund.</string>
     <string name="design_editorial">Klassisch</string>
@@ -16,4 +17,25 @@
     <string name="design_editorial_note">Serifen-Überschriften, weiche Karten und ein sanfter Verlauf.</string>
     <string name="design_modern_note">Klare Schrift ohne Serifen, kompakte Ecken und flacher Hintergrund.</string>
     <string name="design_soft_note">Stark gerundete Karten mit luftiger Schrift ohne Serifen.</string>
+    <string name="set_theme_auto">Auto</string>
+    <string name="set_theme_black">Schwarz</string>
+    <string name="appearance_mode_auto_note">Auto schaltet von 20 bis 7 Uhr auf Dunkelmodus.</string>
+    <string name="appearance_mode_black_note">Schwarz nutzt reine schwarze Flächen und spart Strom auf OLED-Displays.</string>
+    <string name="appearance_mode_label">Modus</string>
+    <string name="appearance_text_label">Schriftgröße</string>
+    <string name="appearance_text_note">Macht allen Text in der App größer. Die System-Schriftgröße gilt weiterhin.</string>
+    <string name="text_normal">Normal</string>
+    <string name="text_large">Groß</string>
+    <string name="text_xlarge">Sehr groß</string>
+    <string name="appearance_contrast_label">Kontrast</string>
+    <string name="appearance_contrast_note">Stärkerer Kontrast für Text, Nebentexte und Trennlinien.</string>
+    <string name="contrast_normal">Normal</string>
+    <string name="contrast_high">Hoch</string>
+    <string name="appearance_preview_title">VORSCHAU</string>
+    <string name="appearance_preview_heading">Beispielkarte</string>
+    <string name="appearance_preview_body">So sehen Text, Karten und Buttons mit deiner Auswahl aus.</string>
+    <string name="appearance_preview_button">Button</string>
+    <string name="appearance_preview_chip">Chip</string>
+    <string name="onb_appearance_title">Darstellung</string>
+    <string name="onb_appearance_note">Wähle, wie Health Coach aussieht. Du kannst alles später in den Einstellungen ändern.</string>
 </resources>

@@ -46,7 +46,7 @@ object Backup {
         "water_goal" to 3000L, "step_goal" to 10_000L, "sleep_goal" to 480L, "workout_goal" to 3L, "fast_goal" to 960L,
         "t_fiber" to 30L, "t_sugar" to 50L, "t_sodium" to 2300L, "auto_backup_keep" to 7L,
         "rem_m1" to 720L, "rem_m2" to 1080L, "rem_ws" to 540L, "rem_we" to 1260L, "rem_wi" to 2L,
-        "rem_et" to 1230L, "rem_pt" to 1020L, "rem_wt" to 1020L, "rem_wd" to 0x1FL,
+        "rem_et" to 1230L, "rem_pt" to 1020L, "rem_wt" to 1020L, "rem_st" to 1350L, "rem_wd" to 0x1FL,
         "rem_quiet_start" to 1320L, "rem_quiet_end" to 420L, "rem_daily_cap" to 8L,
         "web_lookup" to 1L, "autopilot" to 1L
     )
@@ -57,7 +57,7 @@ object Backup {
         "t_kcal", "t_protein", "t_carbs", "t_fat", "t_fiber", "t_sugar", "t_sodium", "water_goal", "weight_goal", "fast_goal",
         "step_goal", "sleep_goal", "height_cm", "workout_goal",
         "rem_meals", "rem_water", "rem_m1", "rem_m2", "rem_ws", "rem_we", "rem_wi", "rem_evening", "rem_et",
-        "rem_planned", "rem_pt", "rem_workout", "rem_wt", "rem_wd", "auto_backup",
+        "rem_planned", "rem_pt", "rem_workout", "rem_wt", "rem_sleep", "rem_st", "rem_wd", "auto_backup",
         "rem_quiet_enabled", "rem_quiet_start", "rem_quiet_end", "rem_daily_cap",
         "birth_year", "activity_level", "energy_goal", "auto_backup_keep", "autopilot", "web_lookup", "adapt_until"
     )
@@ -65,7 +65,7 @@ object Backup {
     private val STRING_SETTINGS = listOf(
         "profile", "style_general", "style_nutrition", "style_training", "style_health", "sex", "activity", "recipes_json",
         "coach_facts", "coach_mode", "food_shortcuts", "weekly_focus_current", "weekly_focus_prev", "min_day_actions",
-        "training_flags", "data_check_hidden", "diet_type", "diet_allergies", "diet_dislikes"
+        "training_flags", "data_check_hidden", "diet_type", "diet_allergies", "diet_dislikes", "wellbeing_log"
     )
 
     private fun JsonObject.s(k: String) = this[k].str().orEmpty()
@@ -519,7 +519,7 @@ object Backup {
 
     /** Keys that belong to the phone, never to the backup file (kept on a replace-restore). */
     private val DEVICE_STRING_KEYS = listOf(
-        "ai_key", "ai_base", "ai_model", "backup_tree", "backup_pw", "auto_backup_key", "watch_folder", "theme_mode", "theme_color", "theme_design", "last_meal",
+        "ai_key", "ai_base", "ai_model", "backup_tree", "backup_pw", "auto_backup_key", "watch_folder", "theme_mode", "theme_color", "theme_design", "text_scale", "text_contrast", "last_meal",
         "wf_seen", "wf_last", "last_sync", "err_hc", "last_grams", "hc_exported_workouts", "briefing_date", "briefing_text",
         "rem_sent_date", "auto_backup_error", "import_history",
         "hc_source", "hc_origins", "hc_sync_detail", "hc_sync_state", "app_lang"

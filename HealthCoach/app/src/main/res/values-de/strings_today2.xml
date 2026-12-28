@@ -32,4 +32,21 @@
     <string name="t2_doctor_save_report">Als Bericht speichern</string>
     <string name="t2_doctor_report_saved">Arzt-Zusammenfassung als Bericht gespeichert.</string>
     <string name="t2_report_doctor_title">Arzt-Zusammenfassung</string>
+    <string name="wb_title">TAGES-CHECK-IN</string>
+    <string name="wb_note">Wie geht es dir heute? Drei Angaben helfen dir, Zusammenhänge mit Schlaf und Training zu sehen.</string>
+    <string name="wb_energy">Energie</string>
+    <string name="wb_mood">Stimmung</string>
+    <string name="wb_stress">Stress</string>
+    <string name="wb_scale_hint">1 = niedrig · 5 = hoch</string>
+    <string name="wb_save">Check-in speichern</string>
+    <string name="wb_saved">Check-in gespeichert.</string>
+    <string name="wb_summary">Energie %1$d/5 · Stimmung %2$d/5 · Stress %3$d/5</string>
+    <string name="wb_edit">Ändern</string>
+    <string name="wb_insight_sleep_more">An Tagen mit viel Energie schläfst du im Schnitt etwa %1$d Min. länger.</string>
+    <string name="wb_insight_sleep_less">An Tagen mit wenig Energie schläfst du im Schnitt etwa %1$d Min. länger.</string>
+    <string name="wb_insight_training_better">Deine Stimmung ist an Trainingstagen etwa %1$s Punkte höher.</string>
+    <string name="wb_insight_training_lower">Deine Stimmung ist an Trainingstagen etwa %1$s Punkte niedriger.</string>
+    <string name="dash_usual_title">ÜBLICHE MAHLZEIT</string>
+    <string name="dash_usual_note">%1$s · %2$s kcal</string>
+    <string name="dash_usual_log">Jetzt eintragen</string>
 </resources>

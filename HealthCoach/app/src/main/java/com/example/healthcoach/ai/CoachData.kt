@@ -152,10 +152,10 @@ private fun Coach.settingsSummary(): String {
         "height: ${heightCentimeters(ctx)?.let { "$it cm" } ?: "not set"}",
         "targets: ${targets.kcal} kcal, P${targets.protein} C${targets.carbs} F${targets.fat} fiber${targets.fiber} sugar${targets.sugar} sodium${targets.sodium}",
         "goals: water ${waterGoalMl(ctx)} ml, steps ${stepGoalSteps(ctx)}, sleep ${sleepGoalMinutes(ctx)} min, workouts ${workoutGoalSessions(ctx)}/week, weight $goalW, fast ${fastGoalMinutes(ctx)} min",
-        "reminders: meals ${on("rem_meals")}, water ${on("rem_water")}, planned ${on("rem_planned")}, workout ${on("rem_workout")}, evening ${on("rem_evening")}",
-        "reminder times: water ${time("rem_ws")}–${time("rem_we")}, plan ${time("rem_pt")}, workout ${time("rem_wt")}, evening ${time("rem_et")}",
+        "reminders: meals ${on("rem_meals")}, water ${on("rem_water")}, planned ${on("rem_planned")}, workout ${on("rem_workout")}, sleep ${on("rem_sleep")}, evening ${on("rem_evening")}",
+        "reminder times: water ${time("rem_ws")}–${time("rem_we")}, plan ${time("rem_pt")}, workout ${time("rem_wt")}, sleep ${time("rem_st")}, evening ${time("rem_et")}",
         "reminder pause: $paused, quiet hours: ${if (ReminderControls.quietEnabled(t)) "on ${CoachData.hhmm(ReminderControls.quietStart(t))}–${CoachData.hhmm(ReminderControls.quietEnd(t))}" else "off"}, daily cap: ${ReminderControls.dailyCap(t).let { if (it == 0) "off" else it.toString() }}, sent today: ${ReminderControls.sentToday(t)}",
-        "app: theme ${t.str("theme_mode")?.takeIf { it in setOf("system", "light", "dark") } ?: "system"}, " +
+        "app: theme ${t.str("theme_mode")?.takeIf { it in setOf("system", "light", "dark", "auto", "black") } ?: "system"}, " +
             "coach mode ${t.str("coach_mode") ?: "copilot"}, web lookup ${if (webOn) "on" else "off"}, autopilot ${t.autopilotMode()}, " +
             "answer styles: general ${t.str("style_general") ?: "normal"}, nutrition ${t.str("style_nutrition") ?: "normal"}, " +
             "training ${t.str("style_training") ?: "normal"}, health ${t.str("style_health") ?: "normal"}"

@@ -36,7 +36,19 @@
     <string name="set_from">Von</string>
     <string name="set_until">Bis</string>
     <string name="set_liftoff_title">LIFTOFF-INTEGRATION</string>
-    <string name="set_liftoff_note">LiftOff hat keine öffentliche API und keine Health-Connect-Unterstützung. Drei Wege, Workouts zu importieren: teile einen Text-/JSON-/CSV-Export mit Health Coach, importiere automatisch aus einem überwachten Ordner oder importiere oben eine CSV-Datei. Strava-Sync ist in diesem Build nicht aktiviert.</string>
+    <string name="set_liftoff_note">LiftOff hat keine öffentliche API und keine Health-Connect-Unterstützung, ein direkter Abgleich ist daher nicht möglich. Zwei Dateiwege funktionieren: (1) Exporte aus LiftOff landen im überwachten Ordner unten (oder werden mit Health Coach geteilt) und werden alle 15 Minuten importiert. (2) Health Coach schreibt nach jedem Training eine Strong-CSV; importiere diese Datei einmal in LiftOff (Einstellungen → Import). LiftOff liest Strong- und Hevy-CSV-Dateien.</string>
+    <string name="set_liftoff_in_title">VON LIFTOFF ZU HEALTH COACH</string>
+    <string name="set_liftoff_out_title">VON HEALTH COACH ZU LIFTOFF</string>
+    <string name="set_liftoff_out_note">LiftOff importiert Strong- oder Hevy-CSV-Dateien. Exportiere deine Trainings hier und wähle die Datei dann in LiftOff unter Einstellungen → Import.</string>
+    <string name="set_liftoff_auto">Automatischer Export für LiftOff</string>
+    <string name="set_liftoff_auto_note">Schreibt nach jeder Trainingsänderung eine unverschlüsselte Strong-CSV nach Download/HealthCoach/liftoff-import.csv.</string>
+    <string name="set_liftoff_auto_path">Datei: %1$s</string>
+    <string name="set_liftoff_last_export">Letzter Export: %1$s</string>
+    <string name="set_liftoff_export_strong">Strong-CSV speichern</string>
+    <string name="set_liftoff_export_hevy">Hevy-CSV speichern</string>
+    <string name="set_liftoff_share">CSV teilen</string>
+    <string name="set_liftoff_export_done">LiftOff-CSV ist bereit. In LiftOff: Einstellungen → Import → Datei wählen.</string>
+    <string name="set_liftoff_export_failed">Export fehlgeschlagen. Prüfe den Speicherzugriff und versuche es erneut.</string>
     <string name="set_choose_folder">Überwachten Ordner wählen (z. B. Downloads/LiftOff)</string>
     <string name="set_folder_set">✓ Überwachter Ordner ist festgelegt</string>
     <string name="set_folder_watching">Ordner wird überwacht — neue CSV-/JSON-/TXT-Exporte werden automatisch importiert (ca. alle 15 Min.).</string>
@@ -168,4 +180,7 @@
     <string name="set_diag_exact_fix">Exakte Alarme erlauben</string>
     <string name="set_app_language">App-Sprache (Systemeinstellung)</string>
     <string name="set_app_language_note">Die App folgt ihrer Systemsprache (Englisch/Deutsch). Ab Android 13 kannst du sie pro App ändern.</string>
+    <string name="set_sleep_reminders">Schlaf-Erinnerung</string>
+    <string name="set_sleep_reminders_note">Ein sanfter Hinweis vor dem Schlafengehen</string>
+    <string name="set_sleep_time">Schlafenszeit</string>
 </resources>

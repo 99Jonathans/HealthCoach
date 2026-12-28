@@ -174,6 +174,9 @@ fun NutritionScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: 
     var editor by remember { mutableStateOf<Editor?>(null) }
     var detailFood by remember { mutableStateOf<Food?>(null) }
     var detailDish by remember { mutableStateOf<Dish?>(null) }
+    // Swap flow: [swapTarget] is the logged entry waiting for a replacement; [swapSheet] shows the source picker.
+    var swapTarget by remember { mutableStateOf<Food?>(null) }
+    var swapSheet by remember { mutableStateOf(false) }
     /** null = new dish (value = default meal), else the dish being edited and its meal */
     var dishEditor by remember { mutableStateOf<Pair<Dish?, String>?>(null) }
     // Keep an open detail card in sync with the database (e.g. after deleting or marking eaten elsewhere).
@@ -241,10 +244,15 @@ fun NutritionScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: 
     // ---- nutrition label photo -> AI -> portion dialog ----
     var labelUri by rememberSaveable { mutableStateOf<Uri?>(null) }
     val takeLabelPicture = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
-        if (ok) labelUri?.let { vm.readLabel(it) }
+        val uri = labelUri
+        val swapping = swapTarget != null
+        if (ok && uri != null) vm.readLabel(uri) { done -> if (!done && swapping) swapSheet = true }
+        else if (swapping) swapSheet = true
     }
     val pickLabelGallery = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) vm.readLabel(uri)
+        val swapping = swapTarget != null
+        if (uri != null) vm.readLabel(uri) { done -> if (!done && swapping) swapSheet = true }
+        else if (swapping) swapSheet = true
     }
     fun startLabelCamera() {
         val dir = File(ctx.cacheDir, "photos").apply { mkdirs() }
@@ -253,7 +261,11 @@ fun NutritionScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: 
         takeLabelPicture.launch(uri)
     }
     val labelCamPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) startLabelCamera() else vm.say(ctx.getString(R.string.nut_camera_permission))
+        if (granted) startLabelCamera()
+        else {
+            vm.say(ctx.getString(R.string.nut_camera_permission))
+            if (swapTarget != null) swapSheet = true
+        }
     }
     fun labelPhoto() {
         if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) startLabelCamera()
@@ -584,7 +596,14 @@ fun NutritionScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: 
                 }
             }
         }
-        if (scanning) BarcodeScannerScreen(onCode = { scanning = false; vm.lookupBarcode(it) }, onClose = { scanning = false })
+        if (scanning) BarcodeScannerScreen(
+            onCode = { code ->
+                scanning = false
+                val swapping = swapTarget != null
+                vm.lookupBarcode(code) { ok -> if (!ok && swapping) swapSheet = true }
+            },
+            onClose = { scanning = false; if (swapTarget != null) swapSheet = true }
+        )
     }
 
     if (fabSheet) {
@@ -637,32 +656,64 @@ fun NutritionScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: 
     if (showTargets) TargetsDialog(targets, { showTargets = false }) { k, p, c, f, fib, sug, sod -> vm.saveTargets(k, p, c, f, fib, sug, sod) }
     if (showStats) NutritionStatsDialog(statsFood, statsWater, effTargets, onDismiss = { showStats = false }, today = date)
     scanned?.let { p ->
+        val swapFrom = swapTarget
         val key = foodKey(p.name)
         PortionDialog(
             p = p,
-            initialGrams = vm.lastGrams(key) ?: p.servingG,
+            initialGrams = swapFrom?.grams?.takeIf { it > 0 } ?: vm.lastGrams(key) ?: p.servingG,
             savedPortions = portions.filter { it.foodKey == key },
-            defaultMeal = lastMeal,
+            defaultMeal = swapFrom?.meal?.let { normalizeMeal(it) } ?: lastMeal,
             onSavePortion = { label, g -> vm.savePortion(p.name, label, g) },
             onDeletePortion = { vm.deletePortion(it) },
-            onDismiss = { vm.dismissScan() }
+            onDismiss = {
+                vm.dismissScan()
+                // Cancel keeps the swap target and returns to the source picker; confirm cleared it already.
+                if (swapFrom != null && swapTarget?.id == swapFrom.id) swapSheet = true
+            }
         ) { n, g, k, pr, c, f, fib, sug, sod, m ->
             vm.rememberGrams(key, g)
-            vm.addFood(
-                n, k, pr, c, f, m,
-                date = date, fiber = fib, sugar = sug,
-                sodium = sod, grams = g
-            )
-            lastMeal = m; savedHint()
+            if (swapFrom != null) {
+                vm.updateFood(swappedFood(swapFrom, n, k, pr, c, f, fib, sug, sod, grams = g, meal = m))
+                swapTarget = null
+                swapSheet = false
+                vm.say(ctx.getString(R.string.food_swap_done, n))
+            } else {
+                vm.addFood(
+                    n, k, pr, c, f, m,
+                    date = date, fiber = fib, sugar = sug,
+                    sodium = sod, grams = g
+                )
+                lastMeal = m; savedHint()
+            }
         }
     }
     if (showSearch) FoodSearchDialog(
         recent, custom, online = vm.isOnline(), search = { vm.searchFoods(it) },
         onLogRecent = { f ->
             showSearch = false
-            vm.addFood(f.text, f.kcal, f.protein, f.carbs, f.fat, lastMeal, fiber = f.fiber, sugar = f.sugar, sodium = f.sodium, grams = f.grams); savedHint()
+            val target = swapTarget
+            if (target != null) {
+                vm.updateFood(
+                    swappedFood(
+                        target, f.text, f.kcal, f.protein, f.carbs, f.fat, f.fiber, f.sugar, f.sodium,
+                        grams = f.grams.takeIf { it > 0 } ?: target.grams, meal = target.meal
+                    )
+                )
+                swapTarget = null; swapSheet = false
+                vm.say(ctx.getString(R.string.food_swap_done, f.text))
+            } else {
+                vm.addFood(f.text, f.kcal, f.protein, f.carbs, f.fat, lastMeal, fiber = f.fiber, sugar = f.sugar, sodium = f.sodium, grams = f.grams); savedHint()
+            }
         },
-        onLogCustom = { c -> showSearch = false; vm.logCustom(c, lastMeal); savedHint() },
+        onLogCustom = { c ->
+            showSearch = false
+            val target = swapTarget
+            if (target != null) {
+                vm.updateFood(swappedFood(target, c.name, c.kcal, c.protein, c.carbs, c.fat, fiber = c.fiber, meal = target.meal))
+                swapTarget = null; swapSheet = false
+                vm.say(ctx.getString(R.string.food_swap_done, c.name))
+            } else { vm.logCustom(c, lastMeal); savedHint() }
+        },
         onFavoriteRecent = { f ->
             if (custom.any { it.name.equals(f.text, ignoreCase = true) }) vm.say(ctx.getString(R.string.nut_favorite_exists))
             else {
@@ -671,8 +722,16 @@ fun NutritionScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: 
             }
         },
         onPickProduct = { p -> showSearch = false; vm.scanned.value = p },
-        onAiDescribe = { q -> showSearch = false; aiLogPrefill = q; aiLogOpen = true },
-        onDismiss = { showSearch = false }
+        onAiDescribe = { q ->
+            showSearch = false
+            val target = swapTarget
+            if (target != null) {
+                swapTarget = null
+                // The manual editor has the AI estimate button: estimate the described product, then save.
+                editor = Editor(target.copy(text = q.ifBlank { target.text }), normalizeMeal(target.meal) ?: "snack")
+            } else { aiLogPrefill = q; aiLogOpen = true }
+        },
+        onDismiss = { showSearch = false; swapTarget = null }
     )
     if (showRecipe || editRecipe != null) {
         val editing = editRecipe
@@ -723,7 +782,9 @@ fun NutritionScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: 
         }
     }
     if (labelMenu) {
-        ModalBottomSheet(onDismissRequest = { labelMenu = false }, containerColor = Surf) {
+        ModalBottomSheet(
+            onDismissRequest = { labelMenu = false; if (swapTarget != null) swapSheet = true }, containerColor = Surf
+        ) {
             Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(stringResource(R.string.nut_label_sheet_title), style = MaterialTheme.typography.titleLarge)
                 Text(stringResource(R.string.nut_label_sheet_text), color = Muted, fontSize = 12.sp)
@@ -736,7 +797,41 @@ fun NutritionScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: 
                         pickLabelGallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                     }, Modifier.fillMaxWidth()
                 ) { Text(stringResource(R.string.nut_label_gallery)) }
-                TextButton(onClick = { labelMenu = false }, Modifier.fillMaxWidth()) { Text(stringResource(R.string.common_cancel)) }
+                TextButton(
+                    onClick = { labelMenu = false; if (swapTarget != null) swapSheet = true }, Modifier.fillMaxWidth()
+                ) { Text(stringResource(R.string.common_cancel)) }
+            }
+        }
+    }
+    // ---- swap a logged product: same place in the diary, new product from any logging source ----
+    swapTarget?.let { target ->
+        if (swapSheet) {
+            ModalBottomSheet(onDismissRequest = { swapSheet = false; swapTarget = null }, containerColor = Surf) {
+                Column(
+                    Modifier.padding(horizontal = 20.dp).padding(bottom = 28.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(stringResource(R.string.food_swap_title), style = MaterialTheme.typography.titleLarge)
+                    Text(stringResource(R.string.food_swap_note, target.text), color = Muted, fontSize = 12.sp)
+                    val actions = listOf(
+                        SheetAction(Icons.Filled.Search, stringResource(R.string.food_swap_search), Green) { swapSheet = false; showSearch = true },
+                        SheetAction(Icons.Filled.QrCodeScanner, stringResource(R.string.nut_action_scan), Blue) { swapSheet = false; scanning = true },
+                        SheetAction(Icons.Filled.ReceiptLong, stringResource(R.string.food_swap_label), Blue) { swapSheet = false; labelMenu = true },
+                        SheetAction(Icons.Filled.Edit, stringResource(R.string.food_swap_manual), Green) {
+                            swapSheet = false; swapTarget = null
+                            editor = Editor(target, normalizeMeal(target.meal) ?: "snack")
+                        }
+                    )
+                    actions.chunked(2).forEach { row ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            row.forEach { a -> SheetActionTile(a, Modifier.weight(1f)) { a.action() } }
+                            if (row.size == 1) Spacer(Modifier.weight(1f))
+                        }
+                    }
+                    TextButton(
+                        onClick = { swapSheet = false; swapTarget = null }, Modifier.fillMaxWidth()
+                    ) { Text(stringResource(R.string.common_cancel)) }
+                }
             }
         }
     }
@@ -772,6 +867,7 @@ fun NutritionScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: 
             onEdit = { detailFood = null; editor = Editor(f, normalizeMeal(f.meal) ?: "snack") },
             onDelete = { detailFood = null; delete(f) },
             onEaten = { detailFood = null; vm.setFoodPlanned(f, false) },
+            onSwap = { detailFood = null; swapTarget = f; swapSheet = true },
             onSaveShortcut = { food, phrase -> vm.saveFoodShortcut(phrase, food) }
         )
     }

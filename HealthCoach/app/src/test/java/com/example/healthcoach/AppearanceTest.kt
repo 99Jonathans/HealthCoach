@@ -6,14 +6,26 @@ import androidx.test.core.app.ApplicationProvider
 import com.example.healthcoach.data.AppDb
 import com.example.healthcoach.data.Tokens
 import androidx.compose.ui.graphics.Color
+import androidx.compose.material3.darkColorScheme
 import com.example.healthcoach.ui.AccentIds
 import com.example.healthcoach.ui.DarkPalette
 import com.example.healthcoach.ui.DesignIds
 import com.example.healthcoach.ui.LightPalette
+import com.example.healthcoach.ui.SYSTEM_ACCENT
 import com.example.healthcoach.ui.designFor
+import com.example.healthcoach.ui.dynamicPalette
+import com.example.healthcoach.ui.highContrast
 import com.example.healthcoach.ui.normalizeAccentId
 import com.example.healthcoach.ui.normalizeDesignId
+import com.example.healthcoach.ui.normalizeTextContrastId
+import com.example.healthcoach.ui.normalizeTextScaleId
+import com.example.healthcoach.ui.normalizeThemeMode
+import com.example.healthcoach.ui.oledBlack
 import com.example.healthcoach.ui.paletteFor
+import com.example.healthcoach.ui.textScaleFor
+import com.example.healthcoach.ui.themeIsBlack
+import com.example.healthcoach.ui.themeIsDark
+import com.example.healthcoach.ui.widgetPalette
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.runBlocking
@@ -137,5 +149,98 @@ class AppearanceTest {
         assertEquals("editorial", again.themeDesign.value)
         assertEquals("jade", Tokens(ctx).str("theme_color"))
         assertEquals("editorial", Tokens(ctx).str("theme_design"))
+    }
+
+    @Test
+    fun modesCoverAutoBlackSystemAndFallbacks() {
+        assertEquals("system", normalizeThemeMode(null))
+        assertEquals("system", normalizeThemeMode("weird"))
+        assertEquals("auto", normalizeThemeMode("auto"))
+        assertEquals("black", normalizeThemeMode("black"))
+        assertTrue(themeIsBlack("black"))
+        assertFalse(themeIsBlack("dark"))
+        // Auto: dark from 20:00 until 07:00 (morning excluded).
+        assertTrue(themeIsDark("auto", false, 20 * 60))
+        assertTrue(themeIsDark("auto", false, 23 * 60 + 59))
+        assertTrue(themeIsDark("auto", false, 6 * 60 + 59))
+        assertFalse(themeIsDark("auto", false, 7 * 60))
+        assertFalse(themeIsDark("auto", false, 19 * 60 + 59))
+        // Explicit modes override the system; system follows the system value.
+        assertFalse(themeIsDark("light", true, 23 * 60))
+        assertTrue(themeIsDark("dark", false, 12 * 60))
+        assertTrue(themeIsDark("black", false, 12 * 60))
+        assertFalse(themeIsDark("system", false, 12 * 60))
+        assertTrue(themeIsDark("system", true, 12 * 60))
+    }
+
+    @Test
+    fun textScaleContrastOledAndDynamicColors() {
+        assertEquals(1f, textScaleFor("normal"), 0f)
+        assertEquals(1.15f, textScaleFor("large"), 0f)
+        assertEquals(1.3f, textScaleFor("xlarge"), 0f)
+        assertEquals(1f, textScaleFor("huge"), 0f)
+        assertEquals("normal", normalizeTextScaleId("weird"))
+        assertEquals("high", normalizeTextContrastId("high"))
+        assertEquals("normal", normalizeTextContrastId("xlarge"))
+        assertEquals(SYSTEM_ACCENT, normalizeAccentId("system"))
+        assertEquals(paletteFor("jade", true), paletteFor("system", true))
+        // OLED black: pure black surfaces, accents stay.
+        val black = DarkPalette.oledBlack()
+        assertEquals(Color.Black, black.bg)
+        assertEquals(Color.Black, black.surf)
+        assertEquals(DarkPalette.green, black.green)
+        assertEquals(DarkPalette.text, black.text)
+        assertEquals(LightPalette, LightPalette.oledBlack())
+        // High contrast: stronger text and muted text, surfaces unchanged.
+        val hc = DarkPalette.highContrast()
+        assertEquals(Color.White, hc.text)
+        assertNotEquals(DarkPalette.muted, hc.muted)
+        assertEquals(DarkPalette.bg, hc.bg)
+        val hcl = LightPalette.highContrast()
+        assertEquals(Color.Black, hcl.text)
+        assertNotEquals(LightPalette.muted, hcl.muted)
+        // Material You scheme feeds surfaces and the three main accents.
+        val scheme = darkColorScheme(
+            primary = Color(0xFF112233), secondary = Color(0xFF223344), tertiary = Color(0xFF334455),
+            background = Color(0xFF010203), surface = Color(0xFF040506), onBackground = Color(0xFFFAFAFA),
+            onSurfaceVariant = Color(0xFFCCCCCC)
+        )
+        val dyn = dynamicPalette(scheme, true)
+        assertEquals(Color(0xFF112233), dyn.green)
+        assertEquals(Color(0xFF223344), dyn.blue)
+        assertEquals(Color(0xFF334455), dyn.purple)
+        assertEquals(Color(0xFF010203), dyn.bg)
+        assertEquals(Color(0xFF040506), dyn.surf)
+        assertEquals(Color(0xFFFAFAFA), dyn.text)
+        // Widget palette follows fixed accents; "system" resolves without crashing (Android 12+).
+        assertEquals(DarkPalette, widgetPalette(ctx, "jade", true))
+        assertEquals(paletteFor("ocean", false), widgetPalette(ctx, "ocean", false))
+        val sys = widgetPalette(ctx, "system", true)
+        assertTrue(sys.dark)
+    }
+
+    @Test
+    fun viewModelStoresModesTextScaleContrastAndSystemAccent() {
+        val vm = MainViewModel(app)
+        vm.saveThemeMode("auto")
+        vm.saveThemeColor("system")
+        vm.saveTextScale("large")
+        vm.saveTextContrast("high")
+        assertEquals("auto", Tokens(ctx).str("theme_mode"))
+        assertEquals("system", Tokens(ctx).str("theme_color"))
+        assertEquals("large", Tokens(ctx).str("text_scale"))
+        assertEquals("high", Tokens(ctx).str("text_contrast"))
+        val again = MainViewModel(app)
+        assertEquals("auto", again.themeMode.value)
+        assertEquals("system", again.themeColor.value)
+        assertEquals("large", again.textScale.value)
+        assertEquals("high", again.textContrast.value)
+        // Black mode and fallbacks for invalid values.
+        again.saveThemeMode("black")
+        assertEquals("black", again.themeMode.value)
+        again.saveThemeMode("neon")
+        assertEquals("system", again.themeMode.value)
+        again.saveTextContrast("weird")
+        assertEquals("normal", again.textContrast.value)
     }
 }

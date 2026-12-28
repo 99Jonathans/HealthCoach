@@ -12,7 +12,7 @@ import java.time.ZonedDateTime
  * [QUIET_END] (minutes after midnight, default 22:00-07:00), [DAILY_CAP] (default 8, 0 = off,
  * else 2..20), [SENT_DATE] (yyyy-MM-dd) and [SENT_COUNT].
  *
- * Only reminder kinds (meal, water, evening, planned, workout) are gated. Other notification kinds
+ * Only reminder kinds (meal, water, evening, planned, workout, sleep) are gated. Other notification kinds
  * (for example rest timer or fasting goal) always pass.
  */
 object ReminderControls {
@@ -28,7 +28,7 @@ object ReminderControls {
     const val DEFAULT_QUIET_END = 7 * 60
     const val DEFAULT_DAILY_CAP = 8
 
-    val REMINDER_KINDS = setOf("meal", "water", "evening", "planned", "workout")
+    val REMINDER_KINDS = setOf("meal", "water", "evening", "planned", "workout", "sleep")
 
     fun isReminderKind(kind: String): Boolean = kind in REMINDER_KINDS
 

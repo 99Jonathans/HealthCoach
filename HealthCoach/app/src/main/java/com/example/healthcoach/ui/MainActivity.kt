@@ -58,7 +58,9 @@ import com.example.healthcoach.closePlan
 import com.example.healthcoach.openPlan
 import com.example.healthcoach.setCoachContext
 import com.example.healthcoach.notify.RestTimer
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import java.time.LocalTime
 
 class MainActivity : ComponentActivity() {
     private val vm: MainViewModel by viewModels()
@@ -89,11 +91,13 @@ class MainActivity : ComponentActivity() {
             val mode by vm.themeMode.collectAsStateWithLifecycle()
             val accent by vm.themeColor.collectAsStateWithLifecycle()
             val design by vm.themeDesign.collectAsStateWithLifecycle()
-            val dark = when (mode) {
-                "light" -> false
-                "dark" -> true
-                else -> androidx.compose.foundation.isSystemInDarkTheme()
+            val textScale by vm.textScale.collectAsStateWithLifecycle()
+            val contrast by vm.textContrast.collectAsStateWithLifecycle()
+            // Re-evaluated every 20 s so "Auto" (dark 20:00-07:00) switches without leaving the app.
+            val clock by produceState(LocalTime.now()) {
+                while (true) { delay(20_000L); value = LocalTime.now() }
             }
+            val dark = themeIsDark(mode, androidx.compose.foundation.isSystemInDarkTheme(), clock.hour * 60 + clock.minute)
             // Status and navigation bar icons follow the in-app theme choice, not only the system theme.
             androidx.compose.runtime.SideEffect {
                 enableEdgeToEdge(
@@ -103,7 +107,10 @@ class MainActivity : ComponentActivity() {
                     else SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
                 )
             }
-            AppTheme(darkTheme = dark, accentId = accent, designId = design) { Root(vm) }
+            AppTheme(
+                darkTheme = dark, accentId = accent, designId = design, mode = mode,
+                textScale = textScale, highContrast = contrast == "high"
+            ) { Root(vm) }
         }
     }
 

@@ -1,34 +1,50 @@
 package com.example.healthcoach.ui
 
+import android.content.Context
+import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 
 /**
  * "Ink & Jade" design system: deep ink surfaces with jade accents and champagne-gold highlights in the dark
  * palette, warm ivory paper with deep jade in the light palette. The app follows the system light/dark mode.
  * Every screen reads the top-level color getters below, so one palette switch restyles the whole app.
  *
- * Appearance choices (stored in Tokens 'theme_mode', 'theme_color', 'theme_design'):
+ * Appearance choices (stored in Tokens 'theme_mode', 'theme_color', 'theme_design', 'text_scale',
+ * 'text_contrast', all device-local):
+ *  - Mode: system / light / dark / auto (dark 20:00-07:00) / black (pure black for OLED).
  *  - Color: accent palettes (Jade, Ocean, Violet, Rose, Sunset, Graphite) that recolor primary/secondary/gold
- *    accents while keeping the neutral ink/ivory surfaces and the error red.
+ *    accents while keeping the neutral ink/ivory surfaces and the error red; "system" uses Material You
+ *    wallpaper colors on Android 12+ (falls back to Jade on older versions).
  *  - Design: layout styles that change headings (serif or sans-serif), corner rounding and the background
  *    gradient (Classic / Modern / Soft).
+ *  - Text size: normal / large / very large scales every text in the app (on top of the system font scale).
+ *  - Contrast: normal / high strengthens text, muted text and divider contrast.
  */
 data class AppColors(
     val dark: Boolean,
@@ -68,11 +84,47 @@ val LightPalette = AppColors(
 /** Accent ids in display order. "jade" is the default (Ink & Jade). */
 val AccentIds = listOf("jade", "ocean", "violet", "rose", "sunset", "graphite")
 
+/** Device accent that follows the Android 12+ wallpaper colors (Material You). */
+const val SYSTEM_ACCENT = "system"
+
 /** Design style ids in display order. "editorial" is the default. */
 val DesignIds = listOf("editorial", "modern", "soft")
 
-fun normalizeAccentId(raw: String?): String = raw?.takeIf { it in AccentIds } ?: AccentIds.first()
+/** Theme modes in display order. "auto" = dark from 20:00 to 07:00, "black" = pure black for OLED screens. */
+val ThemeModes = listOf("system", "light", "dark", "auto", "black")
+
+/** Text size steps (multiplier on top of the system font scale). */
+val TextScaleIds = listOf("normal", "large", "xlarge")
+
+const val AUTO_DARK_START_MINUTE = 20 * 60
+const val AUTO_DARK_END_MINUTE = 7 * 60
+
+fun normalizeThemeMode(raw: String?): String = raw?.takeIf { it in ThemeModes } ?: "system"
+fun normalizeAccentId(raw: String?): String =
+    raw?.takeIf { it in AccentIds || it == SYSTEM_ACCENT } ?: AccentIds.first()
 fun normalizeDesignId(raw: String?): String = raw?.takeIf { it in DesignIds } ?: DesignIds.first()
+fun normalizeTextScaleId(raw: String?): String = raw?.takeIf { it in TextScaleIds } ?: TextScaleIds.first()
+fun normalizeTextContrastId(raw: String?): String = if (raw == "high") "high" else "normal"
+
+/** True when [mode] asks for dark colors at [minuteOfDay]; "auto" is dark from 20:00 until 07:00. */
+fun themeIsDark(mode: String, systemDark: Boolean, minuteOfDay: Int): Boolean {
+    val m = Math.floorMod(minuteOfDay, 1440)
+    return when (normalizeThemeMode(mode)) {
+        "light" -> false
+        "dark", "black" -> true
+        "auto" -> m >= AUTO_DARK_START_MINUTE || m < AUTO_DARK_END_MINUTE
+        else -> systemDark
+    }
+}
+
+fun themeIsBlack(mode: String): Boolean = normalizeThemeMode(mode) == "black"
+
+/** Font scale multiplier for a text size choice. */
+fun textScaleFor(id: String): Float = when (normalizeTextScaleId(id)) {
+    "large" -> 1.15f
+    "xlarge" -> 1.3f
+    else -> 1f
+}
 
 /** Corner radii (dp) and structural choices of a design style. */
 data class AppRadii(val s: Int, val m: Int, val l: Int, val xl: Int)
@@ -149,7 +201,7 @@ private val GraphiteLight = LightPalette.withAccents(
     0xFFDDE3EA, 0xFF131D28, 0xFFDBE4EF, 0xFF16293D
 )
 
-/** Full palette for an accent choice and light/dark mode. Unknown ids fall back to Jade. */
+/** Full palette for an accent choice and light/dark mode. Unknown ids (and "system" outside AppTheme) fall back to Jade. */
 fun paletteFor(accentId: String, dark: Boolean): AppColors = when (normalizeAccentId(accentId)) {
     "ocean" -> if (dark) OceanDark else OceanLight
     "violet" -> if (dark) VioletDark else VioletLight
@@ -158,6 +210,80 @@ fun paletteFor(accentId: String, dark: Boolean): AppColors = when (normalizeAcce
     "graphite" -> if (dark) GraphiteDark else GraphiteLight
     else -> if (dark) DarkPalette else LightPalette
 }
+
+/** Builds an app palette from Material You dynamic colors (Android 12+). Surfaces and text stay neutral. */
+fun dynamicPalette(scheme: ColorScheme, dark: Boolean): AppColors {
+    val base = if (dark) DarkPalette else LightPalette
+    return base.copy(
+        bg = scheme.background, surf = scheme.surface, surfTop = scheme.surfaceContainerLow,
+        surf2 = scheme.surfaceContainerHigh, line = scheme.outlineVariant,
+        text = scheme.onBackground, muted = scheme.onSurfaceVariant,
+        green = scheme.primary, blue = scheme.secondary, purple = scheme.tertiary,
+        orange = lerp(scheme.secondary, scheme.tertiary, 0.5f),
+        pink = lerp(scheme.primary, scheme.tertiary, 0.5f),
+        gold = scheme.tertiary, warn = scheme.error,
+        bgTop = scheme.surfaceContainerLow, bgMid = scheme.background, cardTop = scheme.surfaceContainerLow,
+        onAccent = scheme.onPrimary,
+        primaryContainer = scheme.primaryContainer, onPrimaryContainer = scheme.onPrimaryContainer,
+        secondaryContainer = scheme.secondaryContainer, onSecondaryContainer = scheme.onSecondaryContainer,
+        surfaceHighest = scheme.surfaceContainerHighest, outlineVariant = scheme.outlineVariant,
+        onError = scheme.onError
+    )
+}
+
+/** Dynamic palette for preview tiles; null before Android 12. */
+@Composable
+fun dynamicPreviewPalette(dark: Boolean): AppColors? {
+    if (Build.VERSION.SDK_INT < 31) return null
+    val ctx = LocalContext.current
+    val scheme = runCatching { if (dark) dynamicDarkColorScheme(ctx) else dynamicLightColorScheme(ctx) }.getOrNull()
+        ?: return null
+    return dynamicPalette(scheme, dark)
+}
+
+/**
+ * Palette for the home-screen widget (Glance cannot use Compose Material colors). On Android 12+ the
+ * "system" accent reads the wallpaper-based system accent colors; older versions fall back to Jade.
+ */
+fun widgetPalette(context: Context, accentId: String, dark: Boolean): AppColors {
+    val id = normalizeAccentId(accentId)
+    if (id != SYSTEM_ACCENT || Build.VERSION.SDK_INT < 31) return paletteFor(if (id == SYSTEM_ACCENT) "jade" else id, dark)
+    val base = paletteFor("jade", dark)
+    fun sys(name: String, fallback: Color): Color = runCatching {
+        val resId = context.resources.getIdentifier(name, "color", "android")
+        if (resId != 0) Color(ContextCompat.getColor(context, resId)) else fallback
+    }.getOrDefault(fallback)
+    val tone = if (dark) "200" else "600"
+    val primary = sys("system_accent1_$tone", base.green)
+    val secondary = sys("system_accent2_$tone", base.blue)
+    val tertiary = sys("system_accent3_$tone", base.purple)
+    val containerTone = if (dark) "900" else "100"
+    val onContainerTone = if (dark) "100" else "900"
+    return base.copy(
+        green = primary, blue = secondary, purple = tertiary, gold = tertiary,
+        orange = lerp(secondary, tertiary, 0.5f), pink = lerp(primary, tertiary, 0.5f),
+        primaryContainer = sys("system_accent1_$containerTone", base.primaryContainer),
+        onPrimaryContainer = sys("system_accent1_$onContainerTone", base.onPrimaryContainer),
+        secondaryContainer = sys("system_accent2_$containerTone", base.secondaryContainer),
+        onSecondaryContainer = sys("system_accent2_$onContainerTone", base.onSecondaryContainer)
+    )
+}
+
+/** Pure black surfaces for OLED screens; accents and text keep their colors. */
+fun AppColors.oledBlack(): AppColors = if (!dark) this else copy(
+    bg = Color.Black, surf = Color.Black, surfTop = Color(0xFF050505), surf2 = Color(0xFF141414),
+    line = Color(0xFF2A2A2A), bgTop = Color.Black, bgMid = Color.Black, cardTop = Color(0xFF080808),
+    surfaceHighest = Color(0xFF1C1C1C), outlineVariant = Color(0xFF1E1E1E)
+)
+
+/** Stronger text, muted text and divider contrast (keeps surfaces untouched). */
+fun AppColors.highContrast(): AppColors = if (dark) copy(
+    text = Color.White, muted = Color(0xFFD3DAE4), line = Color(0xFF63738A),
+    outlineVariant = Color(0xFF44546A), surf2 = Color(0xFF202A3A)
+) else copy(
+    text = Color.Black, muted = Color(0xFF3C454E), line = Color(0xFF857C6C),
+    outlineVariant = Color(0xFFB9AF9C), surf2 = Color(0xFFDDD6C8)
+)
 
 private val colorsState = mutableStateOf(DarkPalette)
 private val designState = mutableStateOf(ThemeDesigns.first())
@@ -241,9 +367,18 @@ fun AppTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     accentId: String = "jade",
     designId: String = "editorial",
+    mode: String = "system",
+    textScale: String = "normal",
+    highContrast: Boolean = false,
     content: @Composable () -> Unit
 ) {
-    val pal = paletteFor(accentId, darkTheme)
+    val ctx = LocalContext.current
+    val dynamicScheme: ColorScheme? = if (normalizeAccentId(accentId) == SYSTEM_ACCENT && Build.VERSION.SDK_INT >= 31) {
+        runCatching { if (darkTheme) dynamicDarkColorScheme(ctx) else dynamicLightColorScheme(ctx) }.getOrNull()
+    } else null
+    var pal = if (dynamicScheme != null) dynamicPalette(dynamicScheme, darkTheme) else paletteFor(accentId, darkTheme)
+    if (themeIsBlack(mode)) pal = pal.oledBlack()
+    if (highContrast) pal = pal.highContrast()
     val design = designFor(designId)
     if (colorsState.value != pal) colorsState.value = pal
     if (designState.value != design) designState.value = design
@@ -276,5 +411,10 @@ fun AppTheme(
         outline = pal.line, outlineVariant = pal.outlineVariant,
         error = pal.warn, onError = pal.onError
     )
-    MaterialTheme(colorScheme = scheme, typography = typographyFor(design), shapes = shapesFor(design), content = content)
+    // Scale every hardcoded sp text in the app on top of the system font scale (accessibility).
+    val density = LocalDensity.current
+    val scale = textScaleFor(textScale)
+    CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale * scale)) {
+        MaterialTheme(colorScheme = scheme, typography = typographyFor(design), shapes = shapesFor(design), content = content)
+    }
 }

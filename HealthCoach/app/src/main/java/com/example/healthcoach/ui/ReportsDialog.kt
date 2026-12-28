@@ -1,5 +1,6 @@
 package com.example.healthcoach.ui
 
+import android.content.ClipData
 import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -24,6 +25,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.FileProvider
 import com.example.healthcoach.MainViewModel
 import com.example.healthcoach.R
 import com.example.healthcoach.buildClinicianSummary
@@ -31,10 +33,12 @@ import com.example.healthcoach.data.Report
 import com.example.healthcoach.data.ReportSort
 import com.example.healthcoach.data.filterReports
 import com.example.healthcoach.data.sortReports
+import com.example.healthcoach.data.writeClinicianPdf
 import com.example.healthcoach.saveTextDocument
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -54,6 +58,8 @@ fun ReportsDialog(vm: MainViewModel, reports: List<Report>, onDelete: (Long) -> 
     var summaryLoading by remember { mutableStateOf(false) }
     var summaryError by remember { mutableStateOf<String?>(null) }
     var summaryRequest by remember { mutableStateOf(0) }
+    var pdfBusy by remember { mutableStateOf(false) }
+    var pdfError by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val saveSummary = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
         if (uri != null && summary != null) vm.saveTextDocument(uri, summary.orEmpty())
@@ -62,6 +68,65 @@ fun ReportsDialog(vm: MainViewModel, reports: List<Report>, onDelete: (Long) -> 
     val clipboard = LocalClipboardManager.current
     val fmt = DateTimeFormatter.ofPattern("d MMM yyyy")
     val doctorTitle = stringResource(R.string.x_doctor_title)
+    // The summary's first line is the document heading; the rest is the PDF body.
+    fun pdfParts(text: String): Pair<String, String> {
+        val lines = text.trim().lines()
+        val heading = lines.firstOrNull().orEmpty().trim().ifBlank { doctorTitle }
+        return heading to lines.drop(1).joinToString("\n").trimStart('\n')
+    }
+    val savePdf = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
+        val text = summary
+        if (uri != null && text != null) {
+            pdfBusy = true; pdfError = null
+            scope.launch {
+                val (heading, body) = pdfParts(text)
+                val ok = withContext(Dispatchers.IO) {
+                    runCatching {
+                        ctx.contentResolver.openOutputStream(uri)?.use { out ->
+                            writeClinicianPdf(ctx, out, heading, body)
+                        } ?: false
+                    }.getOrDefault(false)
+                }
+                pdfBusy = false
+                if (!ok) pdfError = ctx.getString(R.string.x_doctor_pdf_failed)
+            }
+        }
+    }
+    fun shareSummaryPdf() {
+        val text = summary ?: return
+        pdfBusy = true; pdfError = null
+        scope.launch {
+            val (heading, body) = pdfParts(text)
+            val uri = withContext(Dispatchers.IO) {
+                runCatching {
+                    val dir = File(ctx.cacheDir, "exports").apply { mkdirs() }
+                    val file = File(dir, "healthcoach-summary-${LocalDate.now()}.pdf")
+                    file.outputStream().use { out ->
+                        if (!writeClinicianPdf(ctx, out, heading, body)) error("pdf")
+                    }
+                    FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", file)
+                }.getOrNull()
+            }
+            pdfBusy = false
+            if (uri == null) {
+                pdfError = ctx.getString(R.string.x_doctor_pdf_failed)
+                return@launch
+            }
+            runCatching {
+                val send = Intent(Intent.ACTION_SEND).apply {
+                    type = "application/pdf"
+                    putExtra(Intent.EXTRA_SUBJECT, doctorTitle)
+                    putExtra(Intent.EXTRA_STREAM, uri)
+                    clipData = ClipData.newUri(ctx.contentResolver, "summary", uri)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                val chooser = Intent.createChooser(send, ctx.getString(R.string.report_share)).apply {
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                ctx.startActivity(chooser)
+            }.onFailure { pdfError = ctx.getString(R.string.x_doctor_pdf_failed) }
+        }
+    }
     fun shareReport(title: String, text: String) {
         val send = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
@@ -94,6 +159,7 @@ fun ReportsDialog(vm: MainViewModel, reports: List<Report>, onDelete: (Long) -> 
                                             summaryLoading = false
                                             summary = null
                                             summaryError = null
+                                            pdfError = null
                                         }
                                     },
                                     label = { Text(stringResource(label), fontSize = 12.sp) }
@@ -105,7 +171,7 @@ fun ReportsDialog(vm: MainViewModel, reports: List<Report>, onDelete: (Long) -> 
                                 onClick = {
                                     val request = ++summaryRequest
                                     val days = doctorDays
-                                    summaryLoading = true; summaryError = null; summary = null
+                                    summaryLoading = true; summaryError = null; summary = null; pdfError = null
                                     scope.launch {
                                         val res = runCatching {
                                             withContext(Dispatchers.Default) { vm.buildClinicianSummary(days) }
@@ -128,6 +194,18 @@ fun ReportsDialog(vm: MainViewModel, reports: List<Report>, onDelete: (Long) -> 
                                 enabled = summary != null && !summaryLoading
                             ) { Text(stringResource(R.string.x_doctor_share), fontSize = 12.sp) }
                         }
+                        // PDF export for printing or sending to a practice; generated locally without network.
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            TextButton(
+                                onClick = { savePdf.launch("healthcoach-summary-${LocalDate.now()}.pdf") },
+                                enabled = summary != null && !summaryLoading && !pdfBusy
+                            ) { Text(stringResource(R.string.x_doctor_save_pdf), fontSize = 12.sp) }
+                            TextButton(
+                                onClick = { shareSummaryPdf() },
+                                enabled = summary != null && !summaryLoading && !pdfBusy
+                            ) { Text(stringResource(R.string.x_doctor_share_pdf), fontSize = 12.sp) }
+                        }
+                        pdfError?.let { Text(it, color = Warn, fontSize = 12.sp) }
                         // The local summary can also be stored in the reports list (works without AI).
                         TextButton(
                             onClick = { summary?.let { vm.saveClinicianReport(it, doctorDays) } },

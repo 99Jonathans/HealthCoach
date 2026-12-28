@@ -235,7 +235,7 @@ fun SettingsScreen(vm: MainViewModel) {
                 SettingsEntry(
                     "liftoff", stringResource(R.string.set_liftoff_title),
                     "liftoff integration workouts"
-                ) { LiftOffCard() },
+                ) { LiftOffCard(vm) },
                 SettingsEntry(
                     "sync", stringResource(R.string.set_sync_now),
                     "sync now jetzt synchronisieren status health connect"
@@ -260,7 +260,7 @@ fun SettingsScreen(vm: MainViewModel) {
             "app", stringResource(R.string.settings_group_app), listOf(
                 SettingsEntry(
                     "appearance", stringResource(R.string.set_appearance_title),
-                    "appearance theme dark light design dunkel hell system farbe farben color akzent accent stil style aussehen"
+                    "appearance theme dark light design dunkel hell system farbe farben color akzent accent stil style aussehen auto schwarz black oled schrift schriftgrosse font text kontrast contrast systemfarben material you"
                 ) { AppearanceCard(vm) },
                 SettingsEntry(
                     "battery", stringResource(R.string.set_bg_title),
@@ -399,6 +399,7 @@ private fun accentLabel(id: String): Int = when (id) {
     "rose" -> R.string.color_rose
     "sunset" -> R.string.color_sunset
     "graphite" -> R.string.color_graphite
+    "system" -> R.string.color_system
     else -> R.string.color_jade
 }
 
@@ -414,39 +415,87 @@ private fun designNote(id: String): Int = when (id) {
     else -> R.string.design_editorial_note
 }
 
-/** Appearance: System/Light/Dark mode, accent color and design style. All three restyle the whole app right away. */
+/** Appearance preview: shows the current palette, typography, corners and contrast in a small sample card. */
+@Composable
+private fun AppearancePreview() {
+    Surface(
+        Modifier.fillMaxWidth(), shape = CardShape, color = Surf,
+        border = BorderStroke(1.dp, Line)
+    ) {
+        Column(
+            Modifier.background(CardGradient).padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(stringResource(R.string.appearance_preview_title), color = Green, style = MaterialTheme.typography.labelSmall)
+            Text(stringResource(R.string.appearance_preview_heading), style = MaterialTheme.typography.titleLarge)
+            Text(stringResource(R.string.appearance_preview_body), color = Muted, fontSize = 12.sp)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Surface(shape = RoundedCornerShape(Radius.s), color = Green) {
+                    Text(
+                        stringResource(R.string.appearance_preview_button), color = currentColors.onAccent,
+                        fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                    )
+                }
+                Surface(shape = RoundedCornerShape(Radius.s), color = Purple.copy(alpha = 0.18f)) {
+                    Text(
+                        stringResource(R.string.appearance_preview_chip), color = Purple, fontSize = 11.sp,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                    )
+                }
+            }
+            LinearProgressIndicator(
+                progress = { 0.64f }, modifier = Modifier.fillMaxWidth().height(5.dp),
+                color = Green, trackColor = Green.copy(alpha = 0.18f), drawStopIndicator = {}
+            )
+        }
+    }
+}
+
+/** Appearance: mode (system/light/dark/auto/black), accent color, design, text size, contrast and a live preview. */
 @Composable
 private fun AppearanceCard(vm: MainViewModel) {
     val mode by vm.themeMode.collectAsStateWithLifecycle()
     val accent by vm.themeColor.collectAsStateWithLifecycle()
     val design by vm.themeDesign.collectAsStateWithLifecycle()
+    val textScale by vm.textScale.collectAsStateWithLifecycle()
+    val contrast by vm.textContrast.collectAsStateWithLifecycle()
     val dark = currentColors.dark
     val options = listOf(
         "system" to R.string.set_theme_system,
         "light" to R.string.set_theme_light,
-        "dark" to R.string.set_theme_dark
+        "dark" to R.string.set_theme_dark,
+        "auto" to R.string.set_theme_auto,
+        "black" to R.string.set_theme_black
     )
+    val accents = if (Build.VERSION.SDK_INT >= 31) AccentIds + SYSTEM_ACCENT else AccentIds
+    val systemPreview = dynamicPreviewPalette(dark)
     AppCard(stringResource(R.string.set_appearance_title), Gold) {
         Text(stringResource(R.string.set_appearance_note), color = Muted, fontSize = 12.sp)
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            options.forEach { (value, label) ->
-                FilterChip(
-                    selected = mode == value,
-                    onClick = { vm.saveThemeMode(value) },
-                    label = { Text(stringResource(label), maxLines = 1, fontSize = 13.sp) },
-                    modifier = Modifier.weight(1f)
-                )
+        options.chunked(3).forEach { row ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                row.forEach { (value, label) ->
+                    FilterChip(
+                        selected = mode == value,
+                        onClick = { vm.saveThemeMode(value) },
+                        label = { Text(stringResource(label), maxLines = 1, fontSize = 13.sp) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
             }
         }
+        if (mode == "auto") Text(stringResource(R.string.appearance_mode_auto_note), color = Muted, fontSize = 11.sp)
+        if (mode == "black") Text(stringResource(R.string.appearance_mode_black_note), color = Muted, fontSize = 11.sp)
         Spacer(Modifier.height(10.dp))
         Text(stringResource(R.string.appearance_color_label), fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
         Text(stringResource(R.string.appearance_color_note), color = Muted, fontSize = 11.sp)
         Spacer(Modifier.height(6.dp))
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            AccentIds.chunked(2).forEach { rowIds ->
+            accents.chunked(2).forEach { rowIds ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     rowIds.forEach { id ->
-                        val pal = paletteFor(id, dark)
+                        val pal = if (id == SYSTEM_ACCENT && systemPreview != null) systemPreview else paletteFor(id, dark)
                         val selected = accent == id
                         val shape = RoundedCornerShape(12.dp)
                         Surface(
@@ -455,11 +504,11 @@ private fun AppearanceCard(vm: MainViewModel) {
                             color = if (selected) currentColors.primaryContainer else Surf2,
                             border = BorderStroke(if (selected) 2.dp else 1.dp, if (selected) Green else Line)
                         ) {
-                                                            Row(
-                                    Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
+                            Row(
+                                Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
                                 Box(
                                     Modifier.size(16.dp).clip(CircleShape).background(pal.green),
                                     contentAlignment = Alignment.Center
@@ -473,6 +522,7 @@ private fun AppearanceCard(vm: MainViewModel) {
                             }
                         }
                     }
+                    if (rowIds.size == 1) Spacer(Modifier.weight(1f))
                 }
             }
         }
@@ -500,6 +550,38 @@ private fun AppearanceCard(vm: MainViewModel) {
         }
         Spacer(Modifier.height(6.dp))
         Text(stringResource(designNote(design)), color = Muted, fontSize = 11.sp)
+        Spacer(Modifier.height(10.dp))
+        Text(stringResource(R.string.appearance_text_label), fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+        Text(stringResource(R.string.appearance_text_note), color = Muted, fontSize = 11.sp)
+        Spacer(Modifier.height(6.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(
+                "normal" to R.string.text_normal, "large" to R.string.text_large, "xlarge" to R.string.text_xlarge
+            ).forEach { (value, label) ->
+                FilterChip(
+                    selected = textScale == value,
+                    onClick = { vm.saveTextScale(value) },
+                    label = { Text(stringResource(label), maxLines = 1, fontSize = 13.sp) },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        Text(stringResource(R.string.appearance_contrast_label), fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+        Text(stringResource(R.string.appearance_contrast_note), color = Muted, fontSize = 11.sp)
+        Spacer(Modifier.height(6.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("normal" to R.string.contrast_normal, "high" to R.string.contrast_high).forEach { (value, label) ->
+                FilterChip(
+                    selected = contrast == value,
+                    onClick = { vm.saveTextContrast(value) },
+                    label = { Text(stringResource(label), maxLines = 1, fontSize = 13.sp) },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        AppearancePreview()
     }
 }
 

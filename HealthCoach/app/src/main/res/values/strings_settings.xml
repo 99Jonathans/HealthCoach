@@ -36,7 +36,19 @@
     <string name="set_from">From</string>
     <string name="set_until">Until</string>
     <string name="set_liftoff_title">LIFTOFF INTEGRATION</string>
-    <string name="set_liftoff_note">LiftOff has no public API and no Health Connect support. Three ways to get workouts in: share a text/JSON/CSV export to Health Coach, auto-import from a watched folder, or import a CSV file above. Strava sync is not enabled in this build.</string>
+    <string name="set_liftoff_note">LiftOff has no public API and no Health Connect support, so a direct sync is not possible. Two file routes work: (1) LiftOff exports go into the watched folder below (or are shared to Health Coach) and are imported every 15 minutes. (2) Health Coach writes a Strong CSV after every workout; import that file once in LiftOff (Settings → Import). LiftOff accepts Strong and Hevy CSV files.</string>
+    <string name="set_liftoff_in_title">FROM LIFTOFF TO HEALTH COACH</string>
+    <string name="set_liftoff_out_title">FROM HEALTH COACH TO LIFTOFF</string>
+    <string name="set_liftoff_out_note">LiftOff imports Strong or Hevy CSV files. Export your workouts here, then pick the file in LiftOff under Settings → Import.</string>
+    <string name="set_liftoff_auto">Auto-export for LiftOff</string>
+    <string name="set_liftoff_auto_note">Writes an unencrypted Strong CSV to Download/HealthCoach/liftoff-import.csv after every workout change.</string>
+    <string name="set_liftoff_auto_path">File: %1$s</string>
+    <string name="set_liftoff_last_export">Last export: %1$s</string>
+    <string name="set_liftoff_export_strong">Save Strong CSV</string>
+    <string name="set_liftoff_export_hevy">Save Hevy CSV</string>
+    <string name="set_liftoff_share">Share CSV</string>
+    <string name="set_liftoff_export_done">LiftOff CSV ready. In LiftOff: Settings → Import and pick the file.</string>
+    <string name="set_liftoff_export_failed">Export failed. Check storage access and try again.</string>
     <string name="set_choose_folder">Choose watched folder (e.g. Downloads/LiftOff)</string>
     <string name="set_folder_set">✓ Watched folder is set</string>
     <string name="set_folder_watching">Watching folder — new CSV/JSON/TXT exports are imported automatically (about every 15 min).</string>
@@ -168,4 +180,7 @@
     <string name="set_diag_exact_fix">Allow exact alarms</string>
     <string name="set_app_language">App language (system setting)</string>
     <string name="set_app_language_note">The app follows its system language (English/German). Android 13+ lets you change it per app.</string>
+    <string name="set_sleep_reminders">Sleep reminder</string>
+    <string name="set_sleep_reminders_note">A gentle nudge before bed</string>
+    <string name="set_sleep_time">Bedtime</string>
 </resources>

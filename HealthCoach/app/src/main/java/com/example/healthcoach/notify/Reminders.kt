@@ -48,8 +48,8 @@ fun Tokens.intOr(key: String, def: Int): Int = long(key).takeIf { it > 0 }?.toIn
  * Reminders via exact AlarmManager alarms (setExactAndAllowWhileIdle; inexact fallback when the user has not
  * granted "Alarms & reminders"). Every alarm fires [ReminderAlarmReceiver], which calls [Reminders.fire] to show
  * the notification and schedule the next occurrence. Legacy WorkManager jobs are cancelled on [reschedule].
- * Keys in Tokens: rem_meals, rem_water, rem_evening, rem_planned, rem_workout (0/1);
- * rem_m1, rem_m2, rem_ws, rem_we, rem_et, rem_pt, rem_wt (minutes after midnight); rem_wi (hours);
+ * Keys in Tokens: rem_meals, rem_water, rem_evening, rem_planned, rem_workout, rem_sleep (0/1);
+ * rem_m1, rem_m2, rem_ws, rem_we, rem_et, rem_pt, rem_wt, rem_st (minutes after midnight); rem_wi (hours);
  * rem_wd (weekday bit mask, Monday = bit 0).
  */
 object Reminders {
@@ -67,10 +67,11 @@ object Reminders {
     const val EVENING_ID = 78
     const val SNOOZE_MS = 10 * 60_000L
     const val EVENING_SNOOZE_MS = 30 * 60_000L
-    val SLOTS = listOf("rem_m1", "rem_m2", "rem_water", "rem_evening", "rem_planned", "rem_workout")
+    val SLOTS = listOf("rem_m1", "rem_m2", "rem_water", "rem_evening", "rem_planned", "rem_workout", "rem_sleep")
     private val SLOT_KINDS = mapOf(
         "rem_m1" to "meal", "rem_m2" to "meal", "rem_water" to "water",
-        "rem_evening" to "evening", "rem_planned" to "planned", "rem_workout" to "workout"
+        "rem_evening" to "evening", "rem_planned" to "planned", "rem_workout" to "workout",
+        "rem_sleep" to "sleep"
     )
 
     /** True when the user has switched this reminder slot on. */
@@ -80,6 +81,7 @@ object Reminders {
         "rem_evening" -> t.long("rem_evening") == 1L
         "rem_planned" -> t.long("rem_planned") == 1L
         "rem_workout" -> t.long("rem_workout") == 1L
+        "rem_sleep" -> t.long("rem_sleep") == 1L
         else -> false
     }
 
@@ -89,6 +91,7 @@ object Reminders {
         "evening" -> t.intOr("rem_et", 1230)
         "planned" -> t.intOr("rem_pt", 1020)
         "workout" -> t.intOr("rem_wt", 1020)
+        "sleep" -> t.intOr("rem_st", 1350)
         else -> t.intOr(slot, if (slot == "rem_m1") 720 else 1080)
     }.coerceIn(0, 1439)
 
@@ -315,6 +318,7 @@ object Reminders {
         "evening" -> EVENING_ID
         "planned" -> 79
         "workout" -> 80
+        "sleep" -> 81
         else -> slot.hashCode()
     }
 
@@ -450,6 +454,10 @@ object Reminders {
                     if (mask and bit != 0 && !doneToday) {
                         shown = show(c, 80, c.getString(R.string.notify_workout_title), c.getString(R.string.notify_workout_text), 2, k, slot)
                     }
+                }
+                "sleep" -> {
+                    // Bedtime nudge with the usual snooze/skip actions; opens the Health tab.
+                    shown = show(c, 81, c.getString(R.string.notify_sleep_title), c.getString(R.string.notify_sleep_text), 3, k, slot)
                 }
             }
             if (shown) ReminderControls.record(t, now)
