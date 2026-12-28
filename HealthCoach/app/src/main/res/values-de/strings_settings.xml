@@ -112,7 +112,7 @@
     <string name="data_backup_wrong_password">Falsches Backup-Passwort. Bitte erneut versuchen.</string>
     <string name="set_auto_backup_note_folder">Speichert täglich eine Sicherung: in deinen gewählten Ordner (.hcb mit Fotos) oder verschlüsselt im privaten App-Speicher. Die neuesten Dateien laut Einstellung bleiben erhalten.</string>
     <string name="set_appearance_title">DARSTELLUNG</string>
-    <string name="set_appearance_note">Folge dem Handy-Design oder erzwinge hellen bzw. dunklen Modus für die ganze App.</string>
+    <string name="set_appearance_note">Folge dem Handy-Design oder erzwinge hellen bzw. dunklen Modus. Wähle Akzentfarbe und Design-Stil für die ganze App.</string>
     <string name="set_theme_system">System</string>
     <string name="set_theme_light">Hell</string>
     <string name="set_theme_dark">Dunkel</string>

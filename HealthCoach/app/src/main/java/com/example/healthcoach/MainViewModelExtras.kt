@@ -4,6 +4,8 @@ import android.content.Context
 import android.net.Uri
 import androidx.lifecycle.viewModelScope
 import com.example.healthcoach.data.*
+import com.example.healthcoach.ui.normalizeAccentId
+import com.example.healthcoach.ui.normalizeDesignId
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -21,6 +23,8 @@ internal fun MainViewModel.refreshAiState() {
     profile.value = tokens.str("profile") ?: ""
     dietProfile.value = DietProfileStore.load(tokens)
     themeMode.value = tokens.str("theme_mode")?.takeIf { it in setOf("system", "light", "dark") } ?: "system"
+    themeColor.value = normalizeAccentId(tokens.str("theme_color"))
+    themeDesign.value = normalizeDesignId(tokens.str("theme_design"))
     appLock.value = tokens.long("app_lock") == 1L
     coachMode.value = tokens.str("coach_mode")?.takeIf { it in setOf("copilot", "chat") } ?: "copilot"
     autopilot.value = tokens.autopilotMode()

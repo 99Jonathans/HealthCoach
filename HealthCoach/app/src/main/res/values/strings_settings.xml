@@ -112,7 +112,7 @@
     <string name="data_backup_wrong_password">Wrong backup password. Please try again.</string>
     <string name="set_auto_backup_note_folder">Saves a backup every day: into your chosen folder (.hcb with photos) or encrypted into the private app storage. Keeps the newest files per setting.</string>
     <string name="set_appearance_title">APPEARANCE</string>
-    <string name="set_appearance_note">Follow the phone theme, or force light or dark mode for the whole app.</string>
+    <string name="set_appearance_note">Follow the phone theme, or force light or dark mode. Choose an accent color and a design style for the whole app.</string>
     <string name="set_theme_system">System</string>
     <string name="set_theme_light">Light</string>
     <string name="set_theme_dark">Dark</string>

@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased — Darstellung: Akzentfarbe und Design-Stil (28.12.2026)
+
+### Darstellung
+- **Akzentfarbe (6 Paletten):** Jade (Standard), Ozean, Violett, Rosé, Sunset und Graphit färben Primär-, Sekundär- und Gold-Akzente in Dunkel und Hell neu; neutrale Flächen, Text und Warnrot bleiben gleich. Gespeichert in Token `theme_color` (geräteweit wie `theme_mode`).
+- **Design-Stil (3 Stile):** Klassisch (Serifen-Überschriften, weiche Karten, Verlauf; Standard), Modern (klare Sans-Serif, kompakte Ecken, flacher Hintergrund) und Weich (stark gerundete Karten, luftige Sans-Serif). Steuert Typografie, Radien (`Radius`/`CardShape`) und Hintergrund-/Kartenverlauf; Token `theme_design`.
+- **Einstellungen → Darstellung:** Karten mit Modus (System/Hell/Dunkel), Farbauswahl mit Farbpunkt-Vorschau und Design-Auswahl mit Kurzbeschreibung; Änderungen wirken sofort in der ganzen App, bleiben nach Neustart erhalten und kommen über `AppTheme(darkTheme, accentId, designId)` aus `MainActivity`.
+- **Tests:** `AppearanceTest` (4 Tests: IDs/Fallbacks, Paletten, Design-Stile, Speichern/Laden im ViewModel); `BackupTest` um `theme_color`/`theme_design` als geräteweite Schlüssel erweitert. Voller Lauf `:app:testDebugUnitTest`: **649 Tests, 96 Klassen, 0 Fehler/übersprungen**; `:app:assembleDebug` grün; `git diff --check` sauber.
+
 ## Unreleased — Review-Pakete 1–3, Dezimal-Tracking, Update-Metadaten (27.12.2026)
 
 ### Dezimal-Tracking (Room v18, Backup-Schema 18)

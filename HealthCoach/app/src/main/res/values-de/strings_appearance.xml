@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="appearance_color_label">Akzentfarbe</string>
+    <string name="appearance_color_note">Ändert Buttons, Markierungen und Akzente in der ganzen App.</string>
+    <string name="color_jade">Jade</string>
+    <string name="color_ocean">Ozean</string>
+    <string name="color_violet">Violett</string>
+    <string name="color_rose">Rosé</string>
+    <string name="color_sunset">Sunset</string>
+    <string name="color_graphite">Graphit</string>
+    <string name="appearance_design_label">Design</string>
+    <string name="appearance_design_note">Ändert Überschriften, Ecken und den Hintergrund.</string>
+    <string name="design_editorial">Klassisch</string>
+    <string name="design_modern">Modern</string>
+    <string name="design_soft">Weich</string>
+    <string name="design_editorial_note">Serifen-Überschriften, weiche Karten und ein sanfter Verlauf.</string>
+    <string name="design_modern_note">Klare Schrift ohne Serifen, kompakte Ecken und flacher Hintergrund.</string>
+    <string name="design_soft_note">Stark gerundete Karten mit luftiger Schrift ohne Serifen.</string>
+</resources>

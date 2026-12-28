@@ -87,6 +87,8 @@ class MainActivity : ComponentActivity() {
         vm.autoCheckUpdate()
         setContent {
             val mode by vm.themeMode.collectAsStateWithLifecycle()
+            val accent by vm.themeColor.collectAsStateWithLifecycle()
+            val design by vm.themeDesign.collectAsStateWithLifecycle()
             val dark = when (mode) {
                 "light" -> false
                 "dark" -> true
@@ -101,7 +103,7 @@ class MainActivity : ComponentActivity() {
                     else SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
                 )
             }
-            AppTheme(darkTheme = dark) { Root(vm) }
+            AppTheme(darkTheme = dark, accentId = accent, designId = design) { Root(vm) }
         }
     }
 

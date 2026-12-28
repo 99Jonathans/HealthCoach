@@ -9,6 +9,8 @@ import com.example.healthcoach.ai.Coach
 import com.example.healthcoach.data.*
 import com.example.healthcoach.notify.ProactiveNotify
 import com.example.healthcoach.sync.*
+import com.example.healthcoach.ui.normalizeAccentId
+import com.example.healthcoach.ui.normalizeDesignId
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -111,6 +113,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val onboarded = MutableStateFlow(tokens.long("onboarded") == 1L)
     /** Theme choice: "system" | "light" | "dark". */
     val themeMode = MutableStateFlow(tokens.str("theme_mode")?.takeIf { it in setOf("system", "light", "dark") } ?: "system")
+    /** Accent color: "jade" | "ocean" | "violet" | "rose" | "sunset" | "graphite". */
+    val themeColor = MutableStateFlow(normalizeAccentId(tokens.str("theme_color")))
+    /** Design style: "editorial" | "modern" | "soft". */
+    val themeDesign = MutableStateFlow(normalizeDesignId(tokens.str("theme_design")))
     /** Last meal the user logged to (used as the default in portion and product dialogs). */
     val lastMeal = MutableStateFlow(tokens.str("last_meal")?.takeIf { normalizeMeal(it) != null } ?: suggestedMeal())
     /** one-off navigation requests from shortcuts / widget */
@@ -270,6 +276,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val v = mode.takeIf { it in setOf("system", "light", "dark") } ?: "system"
         tokens.put("theme_mode", v)
         themeMode.value = v
+    }
+    fun saveThemeColor(id: String) {
+        val v = normalizeAccentId(id)
+        tokens.put("theme_color", v)
+        themeColor.value = v
+    }
+    fun saveThemeDesign(id: String) {
+        val v = normalizeDesignId(id)
+        tokens.put("theme_design", v)
+        themeDesign.value = v
     }
     fun saveDietProfile(p: DietProfile) {
         val clean = DietProfileStore.clean(p)

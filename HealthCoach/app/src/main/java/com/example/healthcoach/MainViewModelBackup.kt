@@ -3,6 +3,8 @@ package com.example.healthcoach
 import android.net.Uri
 import androidx.lifecycle.viewModelScope
 import com.example.healthcoach.data.*
+import com.example.healthcoach.ui.normalizeAccentId
+import com.example.healthcoach.ui.normalizeDesignId
 import com.example.healthcoach.notify.FastReminder
 import com.example.healthcoach.notify.ProactiveNotify
 import com.example.healthcoach.notify.Reminders
@@ -266,6 +268,8 @@ fun MainViewModel.wipeAllData() = viewModelScope.launch {
 internal fun MainViewModel.reloadFromTokens() {
     onboarded.value = tokens.long("onboarded") == 1L
     themeMode.value = tokens.str("theme_mode")?.takeIf { it in setOf("system", "light", "dark") } ?: "system"
+    themeColor.value = normalizeAccentId(tokens.str("theme_color"))
+    themeDesign.value = normalizeDesignId(tokens.str("theme_design"))
     lastMeal.value = tokens.str("last_meal")?.takeIf { normalizeMeal(it) != null } ?: suggestedMeal()
     briefing.value = if (tokens.str("briefing_date") == LocalDate.now().toString()) tokens.str("briefing_text") else null
     targets.value = readTargets()

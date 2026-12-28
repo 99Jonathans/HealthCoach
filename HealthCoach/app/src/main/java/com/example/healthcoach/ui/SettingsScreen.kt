@@ -13,11 +13,13 @@ import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -30,10 +32,12 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.health.connect.client.PermissionController
@@ -256,7 +260,7 @@ fun SettingsScreen(vm: MainViewModel) {
             "app", stringResource(R.string.settings_group_app), listOf(
                 SettingsEntry(
                     "appearance", stringResource(R.string.set_appearance_title),
-                    "appearance theme dark light design dunkel hell system"
+                    "appearance theme dark light design dunkel hell system farbe farben color akzent accent stil style aussehen"
                 ) { AppearanceCard(vm) },
                 SettingsEntry(
                     "battery", stringResource(R.string.set_bg_title),
@@ -389,10 +393,34 @@ fun SettingsScreen(vm: MainViewModel) {
     }
 }
 
-/** Theme selector: System follows the phone, Light and Dark override it for the whole app. */
+private fun accentLabel(id: String): Int = when (id) {
+    "ocean" -> R.string.color_ocean
+    "violet" -> R.string.color_violet
+    "rose" -> R.string.color_rose
+    "sunset" -> R.string.color_sunset
+    "graphite" -> R.string.color_graphite
+    else -> R.string.color_jade
+}
+
+private fun designLabel(id: String): Int = when (id) {
+    "modern" -> R.string.design_modern
+    "soft" -> R.string.design_soft
+    else -> R.string.design_editorial
+}
+
+private fun designNote(id: String): Int = when (id) {
+    "modern" -> R.string.design_modern_note
+    "soft" -> R.string.design_soft_note
+    else -> R.string.design_editorial_note
+}
+
+/** Appearance: System/Light/Dark mode, accent color and design style. All three restyle the whole app right away. */
 @Composable
 private fun AppearanceCard(vm: MainViewModel) {
     val mode by vm.themeMode.collectAsStateWithLifecycle()
+    val accent by vm.themeColor.collectAsStateWithLifecycle()
+    val design by vm.themeDesign.collectAsStateWithLifecycle()
+    val dark = currentColors.dark
     val options = listOf(
         "system" to R.string.set_theme_system,
         "light" to R.string.set_theme_light,
@@ -410,6 +438,68 @@ private fun AppearanceCard(vm: MainViewModel) {
                 )
             }
         }
+        Spacer(Modifier.height(10.dp))
+        Text(stringResource(R.string.appearance_color_label), fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+        Text(stringResource(R.string.appearance_color_note), color = Muted, fontSize = 11.sp)
+        Spacer(Modifier.height(6.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            AccentIds.chunked(2).forEach { rowIds ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    rowIds.forEach { id ->
+                        val pal = paletteFor(id, dark)
+                        val selected = accent == id
+                        val shape = RoundedCornerShape(12.dp)
+                        Surface(
+                            modifier = Modifier.weight(1f).clip(shape).clickable { vm.saveThemeColor(id) },
+                            shape = shape,
+                            color = if (selected) currentColors.primaryContainer else Surf2,
+                            border = BorderStroke(if (selected) 2.dp else 1.dp, if (selected) Green else Line)
+                        ) {
+                                                            Row(
+                                    Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                Box(
+                                    Modifier.size(16.dp).clip(CircleShape).background(pal.green),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Box(Modifier.size(6.dp).clip(CircleShape).background(pal.gold))
+                                }
+                                Text(
+                                    stringResource(accentLabel(id)), fontSize = 12.sp, maxLines = 2,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        Text(stringResource(R.string.appearance_design_label), fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+        Text(stringResource(R.string.appearance_design_note), color = Muted, fontSize = 11.sp)
+        Spacer(Modifier.height(6.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            DesignIds.forEach { id ->
+                val selected = design == id
+                val shape = RoundedCornerShape(12.dp)
+                Surface(
+                    modifier = Modifier.weight(1f).clip(shape).clickable { vm.saveThemeDesign(id) },
+                    shape = shape,
+                    color = if (selected) currentColors.primaryContainer else Surf2,
+                    border = BorderStroke(if (selected) 2.dp else 1.dp, if (selected) Green else Line)
+                ) {
+                    Text(
+                        stringResource(designLabel(id)), Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 9.dp),
+                        textAlign = TextAlign.Center, fontSize = 12.sp, maxLines = 2,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(stringResource(designNote(design)), color = Muted, fontSize = 11.sp)
     }
 }
 
