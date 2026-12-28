@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased — KI-Food-Karte kommt zuverlässig (28.12.2026)
+
+### Ursache
+- Das Standardmodell `gemini-2.5-flash` denkt auf Googles OpenAI-kompatiblem Endpunkt standardmäßig; Denk-Tokens zählen gegen `max_tokens` (bisher 1200). Antworten wurden mitten im `<dish>`/`<item>`-Tag abgeschnitten. `applyActions` fand keinen geschlossenen Tag: keine Karte, nichts gespeichert, keine Meldung. Dazu kamen Food-Tags in Code-Fences, mit trailing comma oder mit `ingredients` als Objekt/JSON-String, die der strenge Parser verwarf.
+
+### Fix
+- **Denken aus:** `Coach.tunedPayload` setzt `reasoning_effort: "none"` nur bei Google-Endpunkt (`generativelanguage.googleapis.com`) und Modell `gemini-2.5-flash*` (auch `-lite`); nicht bei 2.5 Pro, Gemini 3, anderen Endpunkten oder explizit gesetztem Wert.
+- **Mehr Budget:** Chat-`max_tokens` 800 (short) / 2000 (normal) / 3000 (detailed) statt 1200; Prompt-Regel: jeden Tag schließen und gültiges JSON senden.
+- **Automatischer Korrektur-Retry:** Bei `finish_reason == "length"`, unlesbarem/ungeschlossenem Food-Tag oder Legacy-`<food>` sendet `Coach.reply()` die letzte Antwort einmal erneut mit Korrektur-Prompt und größerem Budget (1600/3200/4000); vorher wird nichts gespeichert. Stream bleibt Stream, Non-Stream nutzt `finish_reason` aus der Antwort.
+- **Toleranter Parser:** `AiActions.parseTagObject`/`parseTagJson`/`foodIngredients` verstehen Code-Fences, Text um das JSON, trailing commas, `ingredients` als Array/Einzelobjekt/JSON-String/String-Liste sowie Aliase (`desc|text|name|food|description|title`, `components`/`foods`).
+- **Warnung statt Stille:** unlesbare oder leere Food-Tags erzeugen `data_coach_food_tag_unreadable` (EN/DE, ⚠️); `aiLogText` und `logPhoto` zeigen die Warnung in der Snackbar. Legacy-`<food>` bleibt gesperrt und wird per Retry in `<item>`/`<dish>` umgeleitet.
+- **Eine Karte pro Antwort:** `<dish>`, `<item>` und `<log_dish>` werden gesammelt und `onItems` bzw. die Warteschlange (`PendingFoodStore`) nur einmal am Ende aufgerufen; `refineEstimates` reicht `CancellationException` weiter.
+- **Tests:** `:app:testDebugUnitTest` grün, **713 Tests, 103 Klassen, 0 Fehler/übersprungen** (neu `FoodTagParsingTest` 4; `CoachRetryTest` +8; `CoachTagsTest` +3; `MainViewModelQuickCommandTest` +2); `:app:assembleDebug` grün; `StringParityTest` grün. **Nicht geprüft:** Gerät/Emulator, echter Gemini-Aufruf, Compose-UI (Karte, Snackbar).
+
 ## Unreleased — Training 2.0 und Ordner-Import nur auf Knopfdruck (28.12.2026)
 
 ### Ordner-Import nur auf Knopfdruck
