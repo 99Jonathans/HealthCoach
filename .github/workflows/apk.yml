@@ -90,7 +90,40 @@ jobs:
           echo "HC_VERSION_NAME=1.5.$GITHUB_RUN_NUMBER" >> "$GITHUB_ENV"
 
       - name: Unit-Tests
-        run: gradle :app:testDebugUnitTest --console=plain --no-daemon
+        shell: bash
+        run: |
+          set -o pipefail
+          gradle :app:testDebugUnitTest --console=plain --no-daemon 2>&1 | tee "$RUNNER_TEMP/unit-tests.log"
+
+      - name: Fehlgeschlagene Tests anzeigen
+        if: failure()
+        run: |
+          python3 - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import glob, os, xml.etree.ElementTree as ET
+          rows = []
+          for f in sorted(glob.glob("app/build/test-results/testDebugUnitTest/TEST-*.xml")):
+              try:
+                  root = ET.parse(f).getroot()
+              except Exception:
+                  continue
+              for tc in root.iter("testcase"):
+                  for tag in ("failure", "error"):
+                      el = tc.find(tag)
+                      if el is not None:
+                          msg = (el.get("message") or "").strip().replace("\n", " ")[:300]
+                          rows.append(f"- `{tc.get('classname')}.{tc.get('name')}`: {msg}")
+          if rows:
+              print("### Fehlgeschlagene Tests\n")
+              print("\n".join(rows[:40]))
+          else:
+              print("### Unit-Tests fehlgeschlagen\n")
+              print("Keine Ergebnisdateien gefunden (Fehler beim Bauen oder Laden). Ende des Logs:\n")
+              try:
+                  log = open(os.environ.get("RUNNER_TEMP", "/tmp") + "/unit-tests.log", errors="replace").read().splitlines()
+                  print("\n".join(log[-40:]))
+              except Exception:
+                  pass
+          PY
 
       - name: APK bauen
         env:

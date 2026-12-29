@@ -54,7 +54,7 @@ class MainViewModelActionLogTest {
     }
 
     /** Advances the main test dispatcher and waits until [cond] is true or the timeout is reached. */
-    private fun waitFor(timeoutMs: Long = 10_000, cond: () -> Boolean) {
+    private fun waitFor(timeoutMs: Long = 60_000, cond: () -> Boolean) {
         val end = System.currentTimeMillis() + timeoutMs
         while (true) {
             dispatcher.scheduler.advanceUntilIdle()

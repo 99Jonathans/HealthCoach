@@ -30,7 +30,7 @@
 ### Schema & Tests
 - Room **v19** (`MIGRATION_18_19`: Zucker/Natrium in `food`, `custom_food`, `meal_plan`), Schema-JSON `19.json`, `MigrationSchemaTest` prüft v2–v19.
 - Neue Tests: `CoachRound2Test`, `NutritionRound2Test`, `TrainingRound2Test`, `notify/HealthRound2Test`, `AdaptiveEnergyTest`, `BackupTokensRound2Test`, `ui/NutritionSearchKeyTest`, `ui/UiRound2Test`; erweitert: `BackupPreviewTest`, `BackupTest`, `AutoBackupTest`, `FileUtilTest`, `FoodCsvImporterTest`, `CsvImporterTest`, `LocalQueryTest`, `CoachAccessTest`, `CoachEstimateTest`.
-- CI: `apk.yml` führt vor dem APK-Build die Unit-Tests aus.
+- CI: `apk.yml` führt vor dem APK-Build die Unit-Tests aus und zeigt bei einem Fehlschlag die betroffenen Tests (oder das Log-Ende) in der Job-Zusammenfassung an. Die ViewModel-Tests warten auf langsamen CI-Rechnern bis zu 60 s statt 10 s auf Hintergrundarbeit (der erste Robolectric-Test auf einem kalten JVM kann länger brauchen).
 
 ### Grenzen dieser Runde (ehrlich offen)
 - Nicht auf Gerät/Emulator geprüft: Compose-UI, App-Sperre, Health Connect, Widget/Tile, Alarme/Erinnerungen, echter KI-Live-Call, Update-Installation.
