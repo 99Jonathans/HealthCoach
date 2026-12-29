@@ -90,6 +90,7 @@ import com.example.healthcoach.deleteRecipe
 import com.example.healthcoach.deleteTemplate
 import com.example.healthcoach.deleteWaterEntry
 import com.example.healthcoach.editRecipe
+import com.example.healthcoach.renameTemplate
 import com.example.healthcoach.restoreRecipe
 import com.example.healthcoach.restoreWaterEntry
 import com.example.healthcoach.updateFast
@@ -100,8 +101,9 @@ import com.example.healthcoach.estimateFoodEntry
 import com.example.healthcoach.goToToday
 import com.example.healthcoach.isOnline
 import com.example.healthcoach.lastGrams
-import com.example.healthcoach.logCustom
+import com.example.healthcoach.logCustomFood
 import com.example.healthcoach.logDishAgain
+import com.example.healthcoach.logFoodUndoable
 import com.example.healthcoach.logPhoto
 import com.example.healthcoach.logRecipe
 import com.example.healthcoach.lookupBarcode
@@ -111,8 +113,10 @@ import com.example.healthcoach.rememberGrams
 import com.example.healthcoach.restoreCustom
 import com.example.healthcoach.restoreFood
 import com.example.healthcoach.restoreTemplate
+import com.example.healthcoach.addFastManual
+import com.example.healthcoach.saveCustomEdit
 import com.example.healthcoach.saveDishAsRecipe
-import com.example.healthcoach.saveFavorite
+import com.example.healthcoach.saveFavoriteFull
 import com.example.healthcoach.savePortion
 import com.example.healthcoach.saveRecipeFull
 import com.example.healthcoach.saveTargets
@@ -504,7 +508,7 @@ fun NutritionScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: 
                                 f.text, f.kcal, stringResource(R.string.n2_macros_short, f.protein.fmt1(), f.carbs.fmt1(), f.fat.fmt1()),
                                 Blue, favorite = false, grams = f.grams
                             ) {
-                                vm.addFood(f.text, f.kcal, f.protein, f.carbs, f.fat, lastMeal, fiber = f.fiber, sugar = f.sugar, sodium = f.sodium, grams = f.grams)
+                                vm.logFoodUndoable(f, lastMeal, date)
                                 savedHint()
                             }
                         }
@@ -524,14 +528,14 @@ fun NutritionScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: 
                             QuickAddTile(
                                 c.name, c.kcal, stringResource(R.string.n2_macros_short, c.protein.fmt1(), c.carbs.fmt1(), c.fat.fmt1()),
                                 Orange, favorite = true
-                            ) { vm.logCustom(c, lastMeal); savedHint() }
+                            ) { vm.logCustomFood(c, lastMeal); savedHint() }
                         }
                         recent.take(6).forEach { f ->
                             QuickAddTile(
                                 f.text, f.kcal, stringResource(R.string.n2_macros_short, f.protein.fmt1(), f.carbs.fmt1(), f.fat.fmt1()),
                                 Green, favorite = false, grams = f.grams
                             ) {
-                                vm.addFood(f.text, f.kcal, f.protein, f.carbs, f.fat, lastMeal, fiber = f.fiber, sugar = f.sugar, sodium = f.sodium, grams = f.grams)
+                                vm.logFoodUndoable(f, lastMeal, date)
                                 savedHint()
                             }
                         }
@@ -560,7 +564,8 @@ fun NutritionScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: 
                         },
                         onEnd = { vm.endFast() },
                         onGoal = { vm.setFastGoal(it) }, onDelete = { vm.deleteFast(it) },
-                        onEdit = { f, start, end -> vm.updateFast(f, start, end) }
+                        onEdit = { f, start, end -> vm.updateFast(f, start, end) },
+                        onAddManual = { start, end -> vm.addFastManual(start, end) }
                     )
                 } else {
                     AppCard(stringResource(R.string.nut_fast_title), Purple, trailing = {
@@ -647,7 +652,7 @@ fun NutritionScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: 
                 if (e.food == null) {
                     vm.addFood(name, k, p, c, f, meal, date = date, fiber = fib, sugar = sug, sodium = sod, grams = gr, planned = planned)
                     lastMeal = meal; savedHint()
-                    if (fav) vm.saveFavorite(name, k, p, c, f, fib)
+                    if (fav) vm.saveFavoriteFull(name, k, p, c, f, fib, sug, sod)
                 } else vm.updateFood(e.food.copy(text = name, kcal = k, protein = p, carbs = c, fat = f, fiber = fib, sugar = sug, sodium = sod, grams = gr, meal = meal, planned = planned))
             },
             onDelete = e.food?.let { f -> { editor = null; delete(f) } }
@@ -693,31 +698,35 @@ fun NutritionScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: 
             showSearch = false
             val target = swapTarget
             if (target != null) {
+                // Keep the old portion size and rescale the picked food's values to it.
+                val g = target.grams.takeIf { it > 0 } ?: f.grams
+                val v = if (f.grams > 0 && g > 0 && f.grams != g) com.example.healthcoach.data.scaledTo(f, g) else f
                 vm.updateFood(
                     swappedFood(
-                        target, f.text, f.kcal, f.protein, f.carbs, f.fat, f.fiber, f.sugar, f.sodium,
-                        grams = f.grams.takeIf { it > 0 } ?: target.grams, meal = target.meal
+                        target, f.text, v.kcal, v.protein, v.carbs, v.fat, v.fiber, v.sugar, v.sodium,
+                        grams = g, meal = target.meal
                     )
                 )
                 swapTarget = null; swapSheet = false
                 vm.say(ctx.getString(R.string.food_swap_done, f.text))
             } else {
-                vm.addFood(f.text, f.kcal, f.protein, f.carbs, f.fat, lastMeal, fiber = f.fiber, sugar = f.sugar, sodium = f.sodium, grams = f.grams); savedHint()
+                vm.logFoodUndoable(f, lastMeal, date); savedHint()
             }
         },
         onLogCustom = { c ->
             showSearch = false
             val target = swapTarget
             if (target != null) {
-                vm.updateFood(swappedFood(target, c.name, c.kcal, c.protein, c.carbs, c.fat, fiber = c.fiber, meal = target.meal))
+                // Favorites have no gram basis: keep the macros and clear grams so no wrong per-100 g value is shown.
+                vm.updateFood(swappedFood(target, c.name, c.kcal, c.protein, c.carbs, c.fat, fiber = c.fiber, sugar = c.sugar, sodium = c.sodium, grams = 0, meal = target.meal))
                 swapTarget = null; swapSheet = false
                 vm.say(ctx.getString(R.string.food_swap_done, c.name))
-            } else { vm.logCustom(c, lastMeal); savedHint() }
+            } else { vm.logCustomFood(c, lastMeal); savedHint() }
         },
         onFavoriteRecent = { f ->
             if (custom.any { it.name.equals(f.text, ignoreCase = true) }) vm.say(ctx.getString(R.string.nut_favorite_exists))
             else {
-                vm.saveFavorite(f.text, f.kcal, f.protein, f.carbs, f.fat, f.fiber)
+                vm.saveFavoriteFull(f.text, f.kcal, f.protein, f.carbs, f.fat, f.fiber, f.sugar, f.sodium)
                 vm.say(ctx.getString(R.string.nut_favorite_saved))
             }
         },
@@ -735,9 +744,9 @@ fun NutritionScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: 
     )
     if (showRecipe || editRecipe != null) {
         val editing = editRecipe
-        RecipeDialog(initial = editing, onDismiss = { showRecipe = false; editRecipe = null }) { n, srv, k, p, c, f, fib, text ->
-            if (editing != null) vm.editRecipe(editing.name, n, srv, k, p, c, f, fib, text)
-            else vm.saveRecipeFull(n, srv, k, p, c, f, fib, input = text)
+        RecipeDialog(initial = editing, onDismiss = { showRecipe = false; editRecipe = null }) { n, srv, k, p, c, f, fib, sug, sod, text ->
+            if (editing != null) vm.editRecipe(editing.name, n, srv, k, p, c, f, fib, text, sug, sod)
+            else vm.saveRecipeFull(n, srv, k, p, c, f, fib, input = text, sugar = sug, sodium = sod)
         }
     }
     if (showRecipeAi) RecipeAiDialog(vm, onDismiss = { showRecipeAi = false })
@@ -750,12 +759,14 @@ fun NutritionScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: 
         onNewRecipe = { showLibrary = false; editRecipe = null; showRecipe = true },
         onNewRecipeAi = { showLibrary = false; showRecipeAi = true },
         onToggleFavorite = { c -> vm.setCustomFavorite(c, !c.favorite) },
-        onLogCustom = { vm.logCustom(it, lastMeal); savedHint() },
+        onLogCustom = { vm.logCustomFood(it, lastMeal); savedHint() },
         onDeleteCustom = { c -> vm.deleteCustom(c) },
         onRestoreCustom = { c -> vm.restoreCustom(c) },
         onApplyTemplate = { vm.applyTemplate(it) },
         onDeleteTemplate = { t -> vm.deleteTemplate(t) },
         onRestoreTemplate = { t -> vm.restoreTemplate(t) },
+        onSaveCustom = { c -> vm.saveCustomEdit(c) },
+        onRenameTemplate = { t, n -> vm.renameTemplate(t, n) },
         onDismiss = { showLibrary = false }
     )
     templateFor?.let { m ->
@@ -1350,6 +1361,12 @@ private fun FoodEntryRow(f: Food, onTap: () -> Unit, onEdit: () -> Unit, onDelet
     }
 }
 
+/** Snapshot of the food values at [grams]; used to rescale when the gram amount changes. */
+private data class EditorBase(
+    val grams: Int, val kcal: String, val protein: String, val carbs: String, val fat: String,
+    val fiber: String, val sugar: String, val sodium: String
+)
+
 @Composable
 private fun FoodEditorDialog(
     vm: MainViewModel, initial: Food?, defaultMeal: String, onDismiss: () -> Unit,
@@ -1368,12 +1385,14 @@ private fun FoodEditorDialog(
     var meal by remember { mutableStateOf(normalizeMeal(initial?.meal) ?: defaultMeal) }
     var planned by remember { mutableStateOf(initial?.planned ?: false) }
     var fav by remember { mutableStateOf(false) }
-    // Original values when editing an entry with a known weight: changing grams rescales all macros.
-    val orig = remember { initial?.takeIf { it.grams > 0 } }
     val scope = rememberCoroutineScope()
     var aiLoading by remember { mutableStateOf(false) }
-    // Base grams and values of the last AI estimate, so changing grams rescales the estimate too.
-    var aiBase by remember { mutableStateOf<Pair<Int, FoodEstimate>?>(null) }
+    // Snapshot of the values at [grams]; changing grams rescales from this snapshot, manual macro edits update it.
+    var base by remember { mutableStateOf(EditorBase(initial?.grams?.takeIf { it > 0 } ?: 0, kcal, protein, carbs, fat, fiber, sugar, sodium)) }
+    fun markBase(sel: (EditorBase) -> EditorBase) {
+        val g = grams.toIntOrNull()?.takeIf { it > 0 } ?: base.grams
+        base = sel(base.copy(grams = g))
+    }
 
     val ctx = LocalContext.current
     AppSheet(
@@ -1398,24 +1417,18 @@ private fun FoodEditorDialog(
         OutlinedTextField(name, { name = it.take(60) }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.common_name)) }, singleLine = true)
         NumField(stringResource(R.string.nut_amount_g_optional), grams, Modifier.fillMaxWidth()) { newText ->
             grams = newText
-            val base = aiBase
-            val o = orig
             val newG = newText.toIntOrNull() ?: 0
-            if (base != null && newG > 0 && newG != base.first) {
-                val ratio = newG.toDouble() / base.first
-                val e = base.second
-                fun s(v: Double) = (v * ratio).round1().input1()
-                kcal = s(e.kcal); protein = s(e.protein); carbs = s(e.carbs); fat = s(e.fat)
-                fiber = if (e.fiber > 0) s(e.fiber) else ""
-                sugar = if (e.sugar > 0) s(e.sugar) else ""
-                sodium = if (e.sodium > 0) s(e.sodium) else ""
-            } else if (o != null && o.grams > 0 && newG > 0 && newG != o.grams) {
-                val ratio = newG.toDouble() / o.grams
-                fun s(v: Double) = (v * ratio).round1().input1()
-                kcal = s(o.kcal); protein = s(o.protein); carbs = s(o.carbs); fat = s(o.fat)
-                fiber = if (o.fiber > 0) s(o.fiber) else ""
-                sugar = if (o.sugar > 0) s(o.sugar) else ""
-                sodium = if (o.sodium > 0) s(o.sodium) else ""
+            val b = base
+            if (newG > 0 && b.grams > 0 && newG != b.grams) {
+                val ratio = newG.toDouble() / b.grams
+                fun s(v: String): String {
+                    if (v.isBlank()) return ""
+                    val d = parseDecimal(v) ?: return ""
+                    return (d * ratio).round1().coerceAtLeast(0.0).input1()
+                }
+                // Scale from the current snapshot, so manual macro corrections are never overwritten.
+                kcal = s(b.kcal); protein = s(b.protein); carbs = s(b.carbs); fat = s(b.fat)
+                fiber = s(b.fiber); sugar = s(b.sugar); sodium = s(b.sodium)
             }
         }
         OutlinedButton(
@@ -1426,12 +1439,12 @@ private fun FoodEditorDialog(
                     try {
                         val g = grams.toIntOrNull()?.takeIf { it > 0 } ?: 100
                         val e = vm.estimateFoodEntry(name.trim(), g)
-                        aiBase = g to e
                         if (grams.isBlank()) grams = g.toString()
                         kcal = e.kcal.input1(); protein = e.protein.input1(); carbs = e.carbs.input1(); fat = e.fat.input1()
                         fiber = e.fiber.takeIf { it > 0 }?.input1() ?: ""
                         sugar = e.sugar.takeIf { it > 0 }?.input1() ?: ""
                         sodium = e.sodium.takeIf { it > 0 }?.input1() ?: ""
+                        base = EditorBase(g, kcal, protein, carbs, fat, fiber, sugar, sodium)
                         vm.say(ctx.getString(R.string.nut_ai_estimate_done))
                     } catch (e: kotlinx.coroutines.CancellationException) {
                         throw e
@@ -1453,16 +1466,16 @@ private fun FoodEditorDialog(
             Spacer(Modifier.width(8.dp))
             Text(stringResource(if (aiLoading) R.string.nut_ai_estimate_loading else R.string.nut_ai_estimate_button))
         }
-        DecimalField(stringResource(R.string.nut_calories_kcal), kcal, Modifier.fillMaxWidth()) { kcal = it }
+        DecimalField(stringResource(R.string.nut_calories_kcal), kcal, Modifier.fillMaxWidth()) { v -> kcal = v; markBase { it.copy(kcal = v) } }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            DecimalField(stringResource(R.string.nut_protein_g), protein, Modifier.weight(1f)) { protein = it }
-            DecimalField(stringResource(R.string.nut_carbs_g), carbs, Modifier.weight(1f)) { carbs = it }
-            DecimalField(stringResource(R.string.nut_fat_g), fat, Modifier.weight(1f)) { fat = it }
+            DecimalField(stringResource(R.string.nut_protein_g), protein, Modifier.weight(1f)) { v -> protein = v; markBase { b -> b.copy(protein = v) } }
+            DecimalField(stringResource(R.string.nut_carbs_g), carbs, Modifier.weight(1f)) { v -> carbs = v; markBase { b -> b.copy(carbs = v) } }
+            DecimalField(stringResource(R.string.nut_fat_g), fat, Modifier.weight(1f)) { v -> fat = v; markBase { b -> b.copy(fat = v) } }
         }
-        DecimalField(stringResource(R.string.nut_fiber_g_optional), fiber, Modifier.fillMaxWidth()) { fiber = it }
+        DecimalField(stringResource(R.string.nut_fiber_g_optional), fiber, Modifier.fillMaxWidth()) { v -> fiber = v; markBase { b -> b.copy(fiber = v) } }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            DecimalField(stringResource(R.string.nut_sugar_g_optional), sugar, Modifier.weight(1f)) { sugar = it }
-            DecimalField(stringResource(R.string.nut_sodium_mg_optional), sodium, Modifier.weight(1f)) { sodium = it }
+            DecimalField(stringResource(R.string.nut_sugar_g_optional), sugar, Modifier.weight(1f)) { v -> sugar = v; markBase { b -> b.copy(sugar = v) } }
+            DecimalField(stringResource(R.string.nut_sodium_mg_optional), sodium, Modifier.weight(1f)) { v -> sodium = v; markBase { b -> b.copy(sodium = v) } }
         }
         Row(
             Modifier.fillMaxWidth().toggleable(value = planned, role = Role.Checkbox) { planned = it },

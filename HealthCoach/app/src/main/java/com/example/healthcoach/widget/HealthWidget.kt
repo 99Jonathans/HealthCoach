@@ -55,6 +55,7 @@ import com.example.healthcoach.ui.MainActivity
 import com.example.healthcoach.ui.designFor
 import com.example.healthcoach.ui.highContrast
 import com.example.healthcoach.ui.hm
+import com.example.healthcoach.ui.isFreshSleep
 import com.example.healthcoach.ui.normalizeAccentId
 import com.example.healthcoach.ui.normalizeDesignId
 import com.example.healthcoach.ui.normalizeThemeMode
@@ -64,9 +65,12 @@ import com.example.healthcoach.ui.textScaleFor
 import com.example.healthcoach.ui.themeIsBlack
 import com.example.healthcoach.ui.themeIsDark
 import com.example.healthcoach.ui.widgetPalette
+import java.time.Duration
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
+import java.time.ZoneId
+import java.time.ZonedDateTime
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 import kotlin.math.abs
@@ -131,9 +135,12 @@ class HealthWidget : GlanceAppWidget() {
         val waterRing = ringBitmap(if (s.waterGoal > 0) s.water.toFloat() / s.waterGoal else 0f, pal.blue.toArgb(), 120)
         // Readiness only when a fresh night exists, otherwise the next enabled reminder time.
         val readinessLine = runCatching {
-            val daily = dao.dailySince(LocalDate.now().minusDays(14).toString())
-            val workouts = dao.allWorkoutsList().filter { it.date >= LocalDate.now().minusDays(1).toString() }
-            if (daily.any { it.sleepMin > 0 }) {
+            val day = LocalDate.now()
+            val daily = dao.dailySince(day.minusDays(14).toString())
+            val workouts = dao.allWorkoutsList().filter { it.date >= day.minusDays(1).toString() }
+            // Same freshness rule as the Health tab: an old night must never show today's readiness.
+            val sleep = daily.firstOrNull { it.sleepMin > 0 }
+            if (sleep != null && isFreshSleep(sleep, day)) {
                 readiness(context, daily, workouts, sleepGoalMinutes(context).toLong())?.let {
                     context.getString(R.string.h2_widget_ready, it.score)
                 }
@@ -162,6 +169,21 @@ class HealthWidget : GlanceAppWidget() {
                 "widget_update", ExistingPeriodicWorkPolicy.KEEP,
                 PeriodicWorkRequestBuilder<WidgetUpdateWorker>(1, TimeUnit.HOURS).build()
             )
+            scheduleMidnight(ctx)
+        }
+
+        /** Extra one-off refresh shortly after local midnight so the widget never shows yesterday's values. */
+        fun scheduleMidnight(ctx: Context) {
+            runCatching {
+                val zone = ZoneId.systemDefault()
+                val now = ZonedDateTime.now(zone)
+                val next = now.toLocalDate().plusDays(1).atStartOfDay(zone).plusMinutes(1)
+                val delayMs = Duration.between(now, next).toMillis().coerceAtLeast(1_000L)
+                WorkManager.getInstance(ctx).enqueueUniqueWork(
+                    "widget_midnight", ExistingWorkPolicy.REPLACE,
+                    OneTimeWorkRequestBuilder<WidgetMidnightWorker>().setInitialDelay(delayMs, TimeUnit.MILLISECONDS).build()
+                )
+            }
         }
     }
 }
@@ -328,6 +350,15 @@ class HealthWidgetReceiver : GlanceAppWidgetReceiver() {
 class WidgetUpdateWorker(ctx: Context, p: WorkerParameters) : CoroutineWorker(ctx, p) {
     override suspend fun doWork(): Result {
         HealthWidget().updateAll(applicationContext)
+        return Result.success()
+    }
+}
+
+/** Refreshes the widget right after midnight and schedules the next midnight refresh. */
+class WidgetMidnightWorker(ctx: Context, p: WorkerParameters) : CoroutineWorker(ctx, p) {
+    override suspend fun doWork(): Result {
+        HealthWidget().updateAll(applicationContext)
+        HealthWidget.scheduleMidnight(applicationContext)
         return Result.success()
     }
 }

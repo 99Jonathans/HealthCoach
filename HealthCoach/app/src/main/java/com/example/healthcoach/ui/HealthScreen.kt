@@ -57,6 +57,7 @@ import com.example.healthcoach.data.Measurement
 import com.example.healthcoach.data.ProgressPhoto
 import com.example.healthcoach.data.ProgressPhotos
 import com.example.healthcoach.data.Tokens
+import com.example.healthcoach.data.adaptiveEnergy
 import androidx.compose.ui.text.input.KeyboardType
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -126,6 +127,18 @@ private fun VitalCell(
 private fun shortDay(date: String, loc: Locale): String =
     runCatching { LocalDate.parse(date).format(DateTimeFormatter.ofPattern("d MMM", loc)) }.getOrDefault(date)
 
+/** Accepts ISO (yyyy-MM-dd) and German (dd.MM.yyyy) dates for progress photos; rejects future or invalid dates. */
+private fun parsePhotoDate(raw: String, today: LocalDate = LocalDate.now()): String? {
+    val t = raw.trim()
+    val direct = runCatching { LocalDate.parse(t) }.getOrNull()
+    if (direct != null) return ProgressPhotos.validDate(direct.toString(), today)
+    val m = Regex("^(\\d{1,2})\\.(\\d{1,2})\\.(\\d{4})$").matchEntire(t) ?: return null
+    val d = runCatching {
+        LocalDate.of(m.groupValues[3].toInt(), m.groupValues[2].toInt(), m.groupValues[1].toInt())
+    }.getOrNull() ?: return null
+    return ProgressPhotos.validDate(d.toString(), today)
+}
+
 /** Clock text HH:mm for a minute of day (wraps around midnight). */
 private fun clockText(minOfDay: Int): String {
     val m = ((minOfDay % 1440) + 1440) % 1440
@@ -181,14 +194,32 @@ private fun VitalsCard(vm: MainViewModel, daily: List<Daily>) {
             vm.say(ctx.getString(R.string.health_hc_workout_no_perm))
         }
     }
+    var autoBody by remember { mutableStateOf(tokens.long("hc_export_body") == 1L) }
     val bodyLauncher = rememberLauncherForActivityResult(PermissionController.createRequestPermissionResultContract()) { res ->
         if (res.containsAll(HcBodyExport.WRITE)) scope.launch {
             val n = HcBodyExport.push(ctx)
             vm.say(if (n == null) ctx.getString(R.string.h2_hc_body_none) else ctx.getString(R.string.h2_hc_body_done, n))
         } else vm.say(ctx.getString(R.string.health_hc_workout_no_perm))
     }
+    val bodyAutoLauncher = rememberLauncherForActivityResult(PermissionController.createRequestPermissionResultContract()) { res ->
+        if (res.containsAll(HcBodyExport.WRITE)) {
+            tokens.put("hc_export_body", 1L)
+            autoBody = true
+            scope.launch {
+                val n = HcBodyExport.push(ctx)
+                if (n != null) vm.say(ctx.getString(R.string.h2_hc_body_done, n))
+            }
+        } else {
+            autoBody = false
+            tokens.put("hc_export_body", 0L)
+            vm.say(ctx.getString(R.string.health_hc_workout_no_perm))
+        }
+    }
+    // Sync state is re-read whenever c or syncing changes (manual sync ends, background sync, resume).
+    val syncing by vm.syncing.collectAsStateWithLifecycle()
     val syncDetail = SyncManager.detail(tokens)
     val syncState = SyncManager.state(tokens)
+    val syncError = remember(c, syncState, syncing) { tokens.str("err_hc")?.takeIf { it.isNotBlank() } }
     AppCard(stringResource(R.string.health_vitals), Gold) {
         Text(stringResource(R.string.health_vitals_sub), color = Muted, fontSize = 11.sp)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -249,19 +280,26 @@ private fun VitalsCard(vm: MainViewModel, daily: List<Daily>) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Column(Modifier.weight(1f)) {
                     Text(stringResource(R.string.h2_hc_body_export_title), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                    Text(stringResource(R.string.h2_hc_body_export_note), color = Muted, fontSize = 11.sp)
+                    Text(stringResource(R.string.r2h_hc_body_auto_note), color = Muted, fontSize = 11.sp)
                 }
-                OutlinedButton(onClick = { bodyLauncher.launch(HcBodyExport.WRITE) }) {
-                    Text(stringResource(R.string.health_hc_workout_button), fontSize = 12.sp)
-                }
+                Switch(
+                    checked = autoBody,
+                    onCheckedChange = { on ->
+                        if (on) bodyAutoLauncher.launch(HcBodyExport.WRITE)
+                        else { autoBody = false; tokens.put("hc_export_body", 0L) }
+                    }
+                )
+            }
+            TextButton(onClick = { bodyLauncher.launch(HcBodyExport.WRITE) }, contentPadding = PaddingValues(0.dp)) {
+                Text(stringResource(R.string.health_hc_workout_button), fontSize = 12.sp)
             }
             // Source selection: pick one app/device (e.g. watch or phone) when data is counted twice.
             HorizontalDivider()
             Text(stringResource(R.string.h3_source_title), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-            val origins = remember(c, syncState) {
+            val origins = remember(c, syncState, syncing) {
                 tokens.str("hc_origins").orEmpty().split(',').map { it.trim() }.filter { it.isNotEmpty() }.distinct()
             }
-            val currentSource = remember(c, syncState) {
+            val currentSource = remember(c, syncState, syncing) {
                 tokens.str("hc_source")?.trim()?.takeIf { it.isNotEmpty() && it != "all" } ?: "all"
             }
             Row(
@@ -287,6 +325,9 @@ private fun VitalsCard(vm: MainViewModel, daily: List<Daily>) {
                 Text(stringResource(R.string.h2_hc_sync_title), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                 if (syncState == "partial") Text(stringResource(R.string.h2_hc_sync_partial), color = Orange, fontSize = 11.sp)
                 if (syncState == "none") Text(stringResource(R.string.h2_hc_sync_none), color = Muted, fontSize = 11.sp)
+                if (syncState == "error" || (syncState == "partial" && syncError != null)) {
+                    Text(syncError ?: stringResource(R.string.h2_status_error), color = Warn, fontSize = 11.sp)
+                }
                 val rows = listOf(
                     "sleep" to R.string.h2_sync_sleep, "steps" to R.string.h2_sync_steps,
                     "calories" to R.string.h2_sync_calories, "heart" to R.string.h2_sync_heart,
@@ -450,6 +491,7 @@ private fun ProgressPhotosCard(vm: MainViewModel) {
     val loc = Locale.getDefault()
     var picked by remember { mutableStateOf<Uri?>(null) }
     var open by remember { mutableStateOf<ProgressPhoto?>(null) }
+    var askDelete by remember { mutableStateOf<ProgressPhoto?>(null) }
     var compare by rememberSaveable { mutableStateOf(false) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) picked = uri
@@ -531,7 +573,8 @@ private fun ProgressPhotosCard(vm: MainViewModel) {
     picked?.let { uri ->
         var date by remember(uri) { mutableStateOf(LocalDate.now().toString()) }
         var note by remember(uri) { mutableStateOf("") }
-        val dateOk = ProgressPhotos.validDate(date) != null
+        val dateIso = parsePhotoDate(date)
+        val dateOk = dateIso != null
         AlertDialog(
             onDismissRequest = { picked = null },
             title = { Text(stringResource(R.string.health_progress_add)) },
@@ -539,7 +582,8 @@ private fun ProgressPhotosCard(vm: MainViewModel) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         date, { date = it.take(10) }, Modifier.fillMaxWidth(), singleLine = true,
-                        label = { Text(stringResource(R.string.health_progress_date)) }, isError = !dateOk
+                        label = { Text(stringResource(R.string.health_progress_date)) }, isError = !dateOk,
+                        supportingText = { Text(stringResource(R.string.r2h_photo_date_hint), fontSize = 11.sp) }
                     )
                     OutlinedTextField(
                         note, { note = it.take(ProgressPhotos.MAX_NOTE) }, Modifier.fillMaxWidth(),
@@ -548,7 +592,7 @@ private fun ProgressPhotosCard(vm: MainViewModel) {
                 }
             },
             confirmButton = {
-                TextButton(enabled = dateOk, onClick = { vm.addProgressPhoto(uri, date, note); picked = null }) {
+                TextButton(enabled = dateOk, onClick = { vm.addProgressPhoto(uri, dateIso!!, note); picked = null }) {
                     Text(stringResource(R.string.common_save))
                 }
             },
@@ -576,12 +620,34 @@ private fun ProgressPhotosCard(vm: MainViewModel) {
                 }
             },
             confirmButton = {
-                TextButton(onClick = { vm.deleteProgressPhoto(current); open = null }) {
+                TextButton(onClick = { askDelete = current; open = null }) {
                     Text(stringResource(R.string.health_progress_delete), color = Warn)
                 }
             },
             dismissButton = { TextButton(onClick = { open = null }) { Text(stringResource(R.string.common_close)) } }
         )
+    }
+    askDelete?.let { p ->
+        AlertDialog(
+            onDismissRequest = { askDelete = null },
+            title = { Text(stringResource(R.string.r2h_photo_delete_title)) },
+            text = { Text(stringResource(R.string.r2h_photo_delete_text, shortDay(p.date, loc))) },
+            confirmButton = {
+                TextButton(onClick = { vm.deleteProgressPhoto(p); askDelete = null }) {
+                    Text(stringResource(R.string.common_delete), color = Warn)
+                }
+            },
+            dismissButton = { TextButton(onClick = { askDelete = null }) { Text(stringResource(R.string.common_cancel)) } }
+        )
+    }
+}
+
+@Composable
+private fun WellbeingTrendRow(label: String, values: List<Float>, color: Color) {
+    if (values.size < 2) return
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(label, color = Muted, fontSize = 11.sp)
+        Sparkline(values, color, height = 30.dp, contentDescription = label)
     }
 }
 
@@ -597,6 +663,11 @@ fun HealthScreen(vm: MainViewModel, onAskCoach: () -> Unit, onOpenSettings: () -
     val heightCm by vm.heightCm.collectAsStateWithLifecycle()
     val measurements by vm.measurements.collectAsStateWithLifecycle()
     val todayFood by vm.food.collectAsStateWithLifecycle()
+    val todayKey by vm.todayKey.collectAsStateWithLifecycle()
+    val recentFood by vm.statsFood.collectAsStateWithLifecycle()
+    val recentWater by vm.statsWater.collectAsStateWithLifecycle()
+    val waterGoal by vm.waterGoal.collectAsStateWithLifecycle()
+    val wellbeing by vm.wellbeing.collectAsStateWithLifecycle()
     var range by rememberSaveable { mutableStateOf(7) }
     var showWeight by remember { mutableStateOf(false) }
     var showGoal by remember { mutableStateOf(false) }
@@ -606,8 +677,9 @@ fun HealthScreen(vm: MainViewModel, onAskCoach: () -> Unit, onOpenSettings: () -
     var showMore by rememberSaveable { mutableStateOf(false) }
     val ctx = LocalContext.current
 
-    val today = LocalDate.now()
+    val today = remember(todayKey) { runCatching { LocalDate.parse(todayKey) }.getOrDefault(LocalDate.now()) }
     val loc = Locale.getDefault()
+    val adaptive = remember(body, recentFood, todayKey) { adaptiveEnergy(body, recentFood, today.minusDays(29), today) }
     val byDate = daily.associateBy { it.date }
     val days = (range - 1 downTo 0).map { today.minusDays(it.toLong()) }
     val rows = days.map { byDate[it.toString()] }
@@ -994,13 +1066,16 @@ fun HealthScreen(vm: MainViewModel, onAskCoach: () -> Unit, onOpenSettings: () -
                         if (goal != null) {
                             val start = earliestWeight ?: latest.weightKg!!
                             val cur = latest.weightKg!!
+                            val dir = when { goal < start - 0.05 -> -1; goal > start + 0.05 -> 1; else -> 0 }
                             val total = abs(goal - start)
                             val toGo = abs(goal - cur)
                             val reached = toGo < 0.05
-                            // An unreached goal must never show 100 % (e.g. when the start equals the goal).
-                            val done = if (reached) 1f else if (total < 0.05) 0f else {
-                                val moved = if (goal < start) start - cur else cur - start
-                                (moved / total).coerceIn(0.0, 1.0).toFloat()
+                            // Passed the goal (e.g. 78 kg while cutting to 80 kg) is shown separately, never as "to go".
+                            val passed = !reached && ((dir < 0 && cur < goal) || (dir > 0 && cur > goal))
+                            val done = when {
+                                reached || passed -> 1f
+                                dir == 0 -> 0f
+                                else -> (((cur - start) * dir) / total).coerceIn(0.0, 1.0).toFloat()
                             }
                             HorizontalDivider()
                             Text(
@@ -1009,16 +1084,19 @@ fun HealthScreen(vm: MainViewModel, onAskCoach: () -> Unit, onOpenSettings: () -
                             )
                             LinearProgressIndicator(
                                 progress = { done }, modifier = Modifier.fillMaxWidth().height(6.dp),
-                                color = if (reached) Green else Blue, trackColor = Blue.copy(alpha = 0.16f),
+                                color = if (reached || passed) Green else Blue, trackColor = Blue.copy(alpha = 0.16f),
                                 strokeCap = StrokeCap.Round, drawStopIndicator = {}
                             )
                             Text(
-                                if (reached) stringResource(R.string.health_goal_reached)
-                                else stringResource(R.string.health_goal_progress, "%.1f".format(toGo)),
-                                color = if (reached) Green else Muted, fontSize = 12.sp
+                                when {
+                                    reached -> stringResource(R.string.health_goal_reached)
+                                    passed -> stringResource(R.string.r2h_goal_exceeded, "%.1f".format(toGo))
+                                    else -> stringResource(R.string.health_goal_progress, "%.1f".format(toGo))
+                                },
+                                color = if (reached || passed) Green else Muted, fontSize = 12.sp
                             )
                             val eta = trend?.daysToGoal
-                            if (!reached && eta != null && eta > 0) {
+                            if (!reached && !passed && eta != null && eta > 0) {
                                 Text(
                                     if (eta < 14) pluralStringResource(R.plurals.health_goal_eta_days, eta, eta)
                                     else {
@@ -1106,6 +1184,50 @@ fun HealthScreen(vm: MainViewModel, onAskCoach: () -> Unit, onOpenSettings: () -
                     onDelete = { vm.deleteMeasurement(it) }
                 )
             }
+            item {
+                val waterByDay = remember(recentWater) {
+                    recentWater.groupBy { it.date }.mapValues { (_, l) -> l.sumOf { it.amountMl }.toFloat() }
+                }
+                val waterValues = days.map { waterByDay[it.toString()] }
+                val waterChart = if (range >= 30) weeklyBuckets(ctx, days, waterValues) else Triple(waterValues, readout, axis)
+                AppCard(stringResource(R.string.r2h_water_history_title), Blue) {
+                    LineChart(
+                        waterChart.first, waterChart.second, waterChart.third, Blue,
+                        format = { ctx.getString(R.string.r2h_water_value, it.roundToInt()) },
+                        goal = waterGoal.toFloat(), zeroBased = true, height = 110.dp,
+                        contentDescription = stringResource(R.string.r2h_water_history_title)
+                    )
+                    val logged = waterChart.first.filterNotNull()
+                    if (logged.isNotEmpty()) {
+                        Text(
+                            stringResource(R.string.r2h_water_avg, "%,d".format(logged.average().roundToInt()) + " ml", logged.size),
+                            color = Muted, fontSize = 12.sp
+                        )
+                    }
+                }
+            }
+            item {
+                AppCard(stringResource(R.string.r2h_adaptive_title), Orange) {
+                    val a = adaptive
+                    if (a != null) {
+                        Text(stringResource(R.string.r2h_adaptive_value, a.tdeeKcal), fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
+                        Text(
+                            stringResource(R.string.r2h_adaptive_note, a.days) + " · " +
+                                stringResource(R.string.r2h_adaptive_trend, String.format(Locale.getDefault(), "%+.1f", a.perWeekKg)),
+                            color = Muted, fontSize = 11.sp
+                        )
+                    } else {
+                        Text(stringResource(R.string.r2h_adaptive_missing), color = Muted, fontSize = 12.sp)
+                    }
+                }
+            }
+            if (wellbeing.size >= 2) item {
+                AppCard(stringResource(R.string.r2h_wellbeing_history_title), Blue) {
+                    WellbeingTrendRow(stringResource(R.string.r2h_wellbeing_energy), wellbeing.takeLast(14).map { it.energy.toFloat() }, Green)
+                    WellbeingTrendRow(stringResource(R.string.r2h_wellbeing_mood), wellbeing.takeLast(14).map { it.mood.toFloat() }, Blue)
+                    WellbeingTrendRow(stringResource(R.string.r2h_wellbeing_stress), wellbeing.takeLast(14).map { it.stress.toFloat() }, Orange)
+                }
+            }
             item { TargetCalculatorCard(vm) }
         }
     }
@@ -1114,12 +1236,19 @@ fun HealthScreen(vm: MainViewModel, onAskCoach: () -> Unit, onOpenSettings: () -
     if (showGoal) WeightGoalDialog(weightGoal, onDismiss = { showGoal = false }) { kg -> vm.saveWeightGoal(kg) }
     if (showHeight) {
         var v by remember { mutableStateOf(heightCm?.toString() ?: "") }
+        val parsed = v.toIntOrNull()
+        val valid = parsed != null && parsed in 100..250
         AppSheet(
             title = stringResource(R.string.health_height_title), onDismiss = { showHeight = false },
-            onConfirm = { vm.saveHeight(v.toIntOrNull()) }
+            confirmEnabled = valid,
+            onConfirm = { if (valid) vm.saveHeight(parsed) }
         ) {
             NumField(stringResource(R.string.health_height_label), v, Modifier.fillMaxWidth()) { v = it }
-            Text(stringResource(R.string.health_height_hint), color = Muted, fontSize = 12.sp)
+            // An empty or invalid field never clears the saved height silently.
+            Text(
+                if (v.isNotBlank() && !valid) stringResource(R.string.r2h_height_invalid) else stringResource(R.string.health_height_hint),
+                color = if (v.isNotBlank() && !valid) Warn else Muted, fontSize = 12.sp
+            )
         }
     }
     if (showMeasurement) MeasurementSheet(vm, onDismiss = { showMeasurement = false })

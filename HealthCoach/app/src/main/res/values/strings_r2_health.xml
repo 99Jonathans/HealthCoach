@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="r2h_sync_partial_error">Some data could not be read: %1$s</string>
+    <string name="r2h_sync_other">other data</string>
+    <string name="r2h_hc_body_auto_note">New manual weight and body fat values are written automatically with the next sync. Write permission is required.</string>
+    <string name="r2h_height_invalid">Please enter a height between 100 and 250 cm.</string>
+    <string name="r2h_goal_exceeded">Goal exceeded by %1$s kg</string>
+    <string name="r2h_photo_delete_title">Delete progress photo?</string>
+    <string name="r2h_photo_delete_text">The photo for %1$s will be deleted permanently.</string>
+    <string name="r2h_photo_date_hint">Date: YYYY-MM-DD or DD.MM.YYYY</string>
+    <string name="r2h_reminder_test_title">Test reminder</string>
+    <string name="r2h_reminder_test_text">Reminders are working.</string>
+    <string name="r2h_wellbeing_history_title">Wellbeing trend</string>
+    <string name="r2h_wellbeing_energy">Energy</string>
+    <string name="r2h_wellbeing_mood">Mood</string>
+    <string name="r2h_wellbeing_stress">Stress</string>
+    <string name="r2h_adaptive_title">Estimated energy use</string>
+    <string name="r2h_adaptive_value">%1$d kcal / day</string>
+    <string name="r2h_adaptive_note">From your weight trend and logged intake over the last %1$d days (approximate).</string>
+    <string name="r2h_adaptive_trend">Weight trend: %1$s kg per week</string>
+    <string name="r2h_adaptive_missing">At least 8 logged food days and 3 weight entries over 14 days are needed.</string>
+    <string name="r2h_clinician_vitals_title">Recovery values (Health Connect)</string>
+    <string name="r2h_clinician_vitals_none">No recovery values in this period.</string>
+    <string name="r2h_clinician_vitals_line">HRV %1$s ms, SpO2 %2$s %%, resting heart rate %3$s bpm, breathing rate %4$s/min (%5$d days with data)</string>
+    <string name="r2h_water_history_title">Water trend</string>
+    <string name="r2h_water_value">%1$d ml</string>
+    <string name="r2h_water_avg">Average %1$s per logged day (%2$d days)</string>
+</resources>

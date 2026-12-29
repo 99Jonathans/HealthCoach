@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="r2_fast_invalid">Das Ende muss nach dem Start liegen.</string>
+    <string name="r2_fast_add">Fasten nachtragen</string>
+    <string name="r2_fast_add_title">Fasten nachtragen</string>
+    <string name="r2_fast_add_hint">Gib Datum (JJJJ-MM-TT) und Uhrzeit (HH:MM) ein. Lass das Ende leer, wenn das Fasten noch läuft.</string>
+    <string name="r2_fast_start_date">Startdatum</string>
+    <string name="r2_fast_start_time">Startzeit</string>
+    <string name="r2_fast_end_date">Enddatum</string>
+    <string name="r2_fast_end_time">Endzeit</string>
+    <string name="r2_fast_time_invalid">Bitte Datum und Uhrzeit prüfen.</string>
+    <string name="r2_fast_stats_days">%1$d Tage</string>
+    <string name="r2_recipe_steps">Zubereitung (optional)</string>
+    <string name="r2_recipe_steps_hint">Schritte bleiben beim Bearbeiten erhalten und werden von der Einkaufsliste ignoriert.</string>
+    <string name="r2_recipe_partial_macros">Einige Zutaten haben keine Makros. Trage die Werte pro Portion unten ein, damit nichts falsch summiert wird.</string>
+    <string name="r2_net_carbs">Netto-Kohlenhydrate</string>
+    <string name="r2_recipe_steps_heading">Zubereitung:</string>
+    <string name="r2_off_nutriscore">Nutri-Score %1$s</string>
+    <string name="r2_off_nova">NOVA %1$d</string>
+    <string name="r2_off_allergens">Allergene: %1$s</string>
+    <string name="r2_favorite_edit">Lebensmittel bearbeiten</string>
+    <string name="r2_template_edit">Vorlage bearbeiten</string>
+</resources>

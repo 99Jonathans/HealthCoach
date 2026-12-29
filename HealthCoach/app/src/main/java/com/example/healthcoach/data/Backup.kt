@@ -36,7 +36,7 @@ data class BackupPreview(
 /** JSON backup / restore of every table (+ profile, targets and settings) and CSV export of food / workouts. */
 object Backup {
     /** Current backup JSON schema. Older backups (12-17) stay readable; newer ones are rejected. */
-    const val SCHEMA = 18
+    const val SCHEMA = 19
 
     /**
      * App defaults of numeric settings that are non-zero. A backup stores the effective value (stored
@@ -48,7 +48,7 @@ object Backup {
         "rem_m1" to 720L, "rem_m2" to 1080L, "rem_ws" to 540L, "rem_we" to 1260L, "rem_wi" to 2L,
         "rem_et" to 1230L, "rem_pt" to 1020L, "rem_wt" to 1020L, "rem_st" to 1350L, "rem_wd" to 0x1FL,
         "rem_quiet_start" to 1320L, "rem_quiet_end" to 420L, "rem_daily_cap" to 8L,
-        "web_lookup" to 1L, "autopilot" to 1L
+        "web_lookup" to 1L, "autopilot" to 1L, "liftoff_auto" to 1L
     )
 
     private fun effectiveLong(t: Tokens, k: String): Long = if (t.has(k)) t.long(k) else (NONZERO_DEFAULTS[k] ?: 0L)
@@ -59,14 +59,15 @@ object Backup {
         "rem_meals", "rem_water", "rem_m1", "rem_m2", "rem_ws", "rem_we", "rem_wi", "rem_evening", "rem_et",
         "rem_planned", "rem_pt", "rem_workout", "rem_wt", "rem_sleep", "rem_st", "rem_wd", "auto_backup",
         "rem_quiet_enabled", "rem_quiet_start", "rem_quiet_end", "rem_daily_cap",
-        "birth_year", "activity_level", "energy_goal", "auto_backup_keep", "autopilot", "web_lookup", "adapt_until"
+        "birth_year", "activity_level", "energy_goal", "auto_backup_keep", "autopilot", "web_lookup", "adapt_until",
+        "liftoff_auto"
     )
     // Note: "ai_key" (API key) is deliberately NOT backed up.
     private val STRING_SETTINGS = listOf(
         "profile", "style_general", "style_nutrition", "style_training", "style_health", "sex", "activity", "recipes_json",
         "coach_facts", "coach_mode", "food_shortcuts", "weekly_focus_current", "weekly_focus_prev", "min_day_actions",
         "training_flags", "data_check_hidden", "diet_type", "diet_allergies", "diet_dislikes", "wellbeing_log",
-        "exercise_goals"
+        "exercise_goals", "routine_order", "routine_schedule", "sleep_times", "plate_bar_kg", "plate_plates_kg"
     )
 
     private fun JsonObject.s(k: String) = this[k].str().orEmpty()
@@ -97,7 +98,7 @@ object Backup {
             photos.forEach { add(buildJsonObject { put("entry", it.entry); put("path", it.file.absolutePath) }) }
         }
         val json = buildPayload(ctx, refs)
-        val zip = BackupArchive.buildZip(json, photos.map { it.entry to it.file.readBytes() })
+        val zip = BackupArchive.buildZipFromFiles(json, photos)
         if (zip.size > BackupArchive.MAX_TOTAL_BYTES) error(ctx.getString(R.string.data_file_too_large))
         val pw = encryptionKey?.takeIf { it.isNotBlank() } ?: Tokens(ctx).str("backup_pw")?.takeIf { it.isNotBlank() }
         // Encrypt the whole ZIP (photos included) so no chat photo stays readable in a protected backup.
@@ -265,6 +266,7 @@ object Backup {
                     add(buildJsonObject {
                         put("id", x.id); put("name", x.name); put("kcal", x.kcal); put("protein", x.protein); put("carbs", x.carbs)
                         put("fat", x.fat); put("fiber", x.fiber); put("favorite", x.favorite)
+                        put("sugar", x.sugar); put("sodium", x.sodium)
                     })
                 }
             })
@@ -306,7 +308,8 @@ object Backup {
                     add(buildJsonObject {
                         put("id", x.id); put("date", x.date); put("meal", x.meal); put("name", x.name)
                         put("servingsX100", x.servingsX100); put("kcal", x.kcal); put("protein", x.protein); put("carbs", x.carbs)
-                        put("fat", x.fat); put("fiber", x.fiber); put("grams", x.grams); put("recipe", x.recipe); put("ingredients", x.ingredients)
+                        put("fat", x.fat); put("fiber", x.fiber); put("sugar", x.sugar); put("sodium", x.sodium)
+                        put("grams", x.grams); put("recipe", x.recipe); put("ingredients", x.ingredients)
                     })
                 }
             })
@@ -523,11 +526,12 @@ object Backup {
         "ai_key", "ai_base", "ai_model", "backup_tree", "backup_pw", "auto_backup_key", "watch_folder", "theme_mode", "theme_color", "theme_design", "text_scale", "text_contrast", "last_meal",
         "wf_seen", "wf_last", "last_sync", "err_hc", "last_grams", "hc_exported_workouts", "briefing_date", "briefing_text",
         "rem_sent_date", "auto_backup_error", "import_history",
-        "hc_source", "hc_origins", "hc_sync_detail", "hc_sync_state", "app_lang"
+        "hc_source", "hc_origins", "hc_sync_detail", "hc_sync_state", "hc_backfill_types", "app_lang"
     )
     private val DEVICE_LONG_KEYS = listOf(
         "onboarded", "hc_export", "hc_backfill", "hc_body_backfill", "last_sync_ms", "auto_backup_last",
-        "rem_pause_until", "rem_sent_count", "app_lock",
+        "rem_pause_until", "rem_sent_count", "app_lock", "app_lock_delay",
+        "hc_auto_export_workouts", "hc_export_body",
         "update_last_check", "update_skip_code", "update_banner_hidden_code", "update_wifi_only"
     )
 
@@ -605,7 +609,7 @@ object Backup {
         }.filter { validDate(it.weekStart) && it.text.isNotBlank() }
         val custom = arr("customFoods").map {
             CustomFood(it.l("id"), it.s("name"), it.d("kcal"), it.d("protein"), it.d("carbs"), it.d("fat"), it.d("fiber"),
-                (it["favorite"] as? JsonPrimitive)?.booleanOrNull ?: true)
+                (it["favorite"] as? JsonPrimitive)?.booleanOrNull ?: true, sugar = it.d("sugar"), sodium = it.d("sodium"))
         }
         val templates = arr("templates").map { MealTemplate(it.l("id"), it.s("name"), it.s("meal"), it.s("items")) }
         val threads = arr("threads").map { ChatThread(it.l("id"), it.s("title"), it.l("createdTs"), it.s("context").ifBlank { "general" }) }
@@ -631,7 +635,8 @@ object Backup {
                 id = it.l("id"), date = it.s("date"), meal = it.s("meal").ifBlank { "lunch" }, name = it.s("name"),
                 servingsX100 = it.i("servingsX100").takeIf { v -> v > 0 } ?: 100,
                 kcal = it.d("kcal"), protein = it.d("protein"), carbs = it.d("carbs"), fat = it.d("fat"),
-                fiber = it.d("fiber"), grams = it.i("grams"), recipe = it.s("recipe"), ingredients = it.s("ingredients")
+                fiber = it.d("fiber"), grams = it.i("grams"), recipe = it.s("recipe"), ingredients = it.s("ingredients"),
+                sugar = it.d("sugar"), sodium = it.d("sodium")
             )
         }.filter { validDate(it.date) && it.name.isNotBlank() }
         val shopping = arr("shopping").map {
@@ -719,6 +724,8 @@ object Backup {
         }
         // The AI action log is not part of backups, and old entries can point to rows overwritten by this restore.
         ActionLog.clear(t)
+        // Inline plan/shopping undo must not resurrect rows from before the restore.
+        runCatching { com.example.healthcoach.PlanUndo.clear() }
         return ctx.getString(R.string.data_backup_restored, daily.size, food.size, workouts.size, water.size, threads.size)
     }
 
@@ -773,9 +780,9 @@ object Backup {
     suspend fun exportFoodCsv(ctx: Context, uri: Uri): String = withContext(Dispatchers.IO) {
         val food = AppDb.get(ctx).dao().allFood()
         fun q(s: String) = "\"" + s.replace("\"", "\"\"") + "\""
-        // The trailing id column makes a re-import update the same rows instead of adding duplicates.
-        val sb = StringBuilder("date,meal,name,kcal,protein_g,carbs_g,fat_g,fiber_g,sugar_g,sodium_mg,grams,planned,id\n")
-        food.forEach { sb.append("${it.date},${it.meal},${q(it.text)},${it.kcal},${it.protein},${it.carbs},${it.fat},${it.fiber},${it.sugar},${it.sodium},${it.grams},${it.planned},${it.id}\n") }
+        // The trailing id and dishId columns make a re-import update the same rows and keep dishes together.
+        val sb = StringBuilder("date,meal,name,kcal,protein_g,carbs_g,fat_g,fiber_g,sugar_g,sodium_mg,grams,planned,dishId,id\n")
+        food.forEach { sb.append("${it.date},${it.meal},${q(it.text)},${it.kcal},${it.protein},${it.carbs},${it.fat},${it.fiber},${it.sugar},${it.sodium},${it.grams},${it.planned},${it.dishId},${it.id}\n") }
         ctx.contentResolver.openOutputStream(uri, "wt")?.use { it.write(sb.toString().toByteArray()) }
             ?: error(ctx.getString(R.string.data_could_not_open_file))
         ctx.getString(R.string.data_food_csv_exported, food.size)
@@ -793,6 +800,7 @@ object Backup {
                     add(buildJsonObject {
                         put("name", x.name); put("kcal", x.kcal); put("protein", x.protein); put("carbs", x.carbs)
                         put("fat", x.fat); put("fiber", x.fiber); put("favorite", x.favorite)
+                        put("sugar", x.sugar); put("sodium", x.sodium)
                     })
                 }
             })
@@ -806,6 +814,7 @@ object Backup {
                     add(buildJsonObject {
                         put("name", r.name); put("servings", r.servings); put("kcal", r.kcal); put("protein", r.protein)
                         put("carbs", r.carbs); put("fat", r.fat); put("fiber", r.fiber); put("text", r.text); put("createdTs", r.createdTs)
+                        put("sugar", r.sugar); put("sodium", r.sodium)
                     })
                 }
             })
@@ -830,7 +839,8 @@ object Backup {
             if (name.isBlank() || !existingFoods.add(name.lowercase())) { skipped++; return@forEach }
             dao.addCustom(CustomFood(
                 name = name, kcal = o.d("kcal"), protein = o.d("protein"), carbs = o.d("carbs"), fat = o.d("fat"),
-                fiber = o.d("fiber"), favorite = (o["favorite"] as? JsonPrimitive)?.booleanOrNull ?: true
+                fiber = o.d("fiber"), favorite = (o["favorite"] as? JsonPrimitive)?.booleanOrNull ?: true,
+                sugar = o.d("sugar"), sodium = o.d("sodium")
             ))
             addedFoods++
         }
@@ -849,7 +859,8 @@ object Backup {
                 val r = SavedRecipe(
                     name = name, servings = o.i("servings").takeIf { it > 0 } ?: 1, kcal = o.d("kcal"), protein = o.d("protein"),
                     carbs = o.d("carbs"), fat = o.d("fat"), fiber = o.d("fiber"), text = o.s("text"),
-                    createdTs = o.l("createdTs").takeIf { it > 0 } ?: System.currentTimeMillis()
+                    createdTs = o.l("createdTs").takeIf { it > 0 } ?: System.currentTimeMillis(),
+                    sugar = o.d("sugar"), sodium = o.d("sodium")
                 )
                 Tokens(ctx).put("recipes_json", recipesPut(list + r))
                 addedRecipes++
@@ -866,13 +877,13 @@ object Backup {
         val workouts = dao.allWorkoutsList().sortedBy { it.startTs }
         val setsByWorkout = runCatching { dao.allSets() }.getOrDefault(emptyList()).groupBy { it.workoutId }
         fun q(s: String) = "\"" + s.replace("\"", "\"\"") + "\""
-        // Trailing id and structured sets columns allow a complete round-trip (same rows, sets included).
-        val sb = StringBuilder("Date,Name,Type,Duration_min,Calories,Avg_hr,Description,Source,id,Sets\n")
+        // Trailing id, structured sets, start timestamp and distance columns allow a complete round-trip.
+        val sb = StringBuilder("Date,Name,Type,Duration_min,Calories,Avg_hr,Description,Source,id,Sets,Start_ts,Distance_km\n")
         workouts.forEach {
             val rows = setsByWorkout[it.id].orEmpty()
             val setsText = if (rows.isEmpty()) "" else
-                exercisesToDescription(exercisesFor(it, rows)).replace("\n", "; ").take(2000)
-            sb.append("${it.date},${q(it.name)},${q(it.type)},${it.durationMin},${it.kcal.pnum()},${it.avgHr.pnum()},${q(it.description)},${it.source},${it.id},${q(setsText)}\n")
+                exercisesToDescription(exercisesFor(it, rows)).replace("\n", "; ")
+            sb.append("${it.date},${q(it.name)},${q(it.type)},${it.durationMin},${it.kcal.pnum()},${it.avgHr.pnum()},${q(it.description)},${it.source},${it.id},${q(setsText)},${it.startTs},${it.distanceKm.pnum()}\n")
         }
         ctx.contentResolver.openOutputStream(uri, "wt")?.use { it.write(sb.toString().toByteArray()) }
             ?: error(ctx.getString(R.string.data_could_not_open_file))

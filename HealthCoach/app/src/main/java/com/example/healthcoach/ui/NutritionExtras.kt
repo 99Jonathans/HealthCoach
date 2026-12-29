@@ -162,7 +162,7 @@ fun WaterCard(
         val amount = v.toIntOrNull() ?: 0
         AppSheet(
             title = stringResource(R.string.plan_custom_amount_title), onDismiss = { customAmount = false },
-            confirmEnabled = amount in 1..2000,
+            confirmEnabled = amount in 1..5000,
             onConfirm = { onAdd(amount) }
         ) {
             NumField(stringResource(R.string.plan_custom_amount_label), v, Modifier.fillMaxWidth()) { v = it }
@@ -227,6 +227,17 @@ fun PortionDialog(
                 ),
                 color = Muted, fontSize = 11.sp
             )
+        if (c100 > 0.0 && fib100 > 0.0) Text(
+            "${stringResource(R.string.r2_net_carbs)}: ${(c100 - fib100).coerceAtLeast(0.0).fmt1()} g",
+            color = Muted, fontSize = 11.sp
+        )
+        val quality = listOfNotNull(
+            p.nutriscore.takeIf { it.isNotBlank() }?.let { stringResource(R.string.r2_off_nutriscore, it.uppercase()) },
+            p.novaGroup?.let { stringResource(R.string.r2_off_nova, it) },
+            p.allergens.takeIf { it.isNotEmpty() }?.let { stringResource(R.string.r2_off_allergens, it.joinToString(", ")) },
+            p.servingText.takeIf { it.isNotBlank() }
+        ).joinToString(" · ")
+        if (quality.isNotBlank()) Text(quality, color = Muted, fontSize = 11.sp)
         TextButton(onClick = { editValues = !editValues }, contentPadding = PaddingValues(0.dp)) {
             Text(
                 stringResource(if (editValues) R.string.plan_edit_values_hide else R.string.plan_edit_values),

@@ -6,17 +6,29 @@ import kotlin.math.roundToInt
 /** Weight change per week and estimated days to goal, from measurements in the last [windowDays] days. */
 data class WeightTrend(val perWeekKg: Double, val daysToGoal: Int?)
 
+/**
+ * Smoothed weight trend from measurements in the last [windowDays] days. The weekly rate comes
+ * from a least-squares fit over all points (so single water-weight jumps do not distort it);
+ * the ETA uses the latest measured weight.
+ */
 fun weightTrend(body: List<Body>, goalKg: Double?, nowMs: Long, windowDays: Int = 30): WeightTrend? {
     val from = nowMs - windowDays * 86_400_000L
     val pts = body.filter { it.weightKg != null && it.ts >= from && it.ts <= nowMs }
         .sortedBy { it.ts }
         .map { it.ts to it.weightKg!! }
     if (pts.size < 2) return null
-    val spanDays = (pts.last().first - pts.first().first) / 86_400_000.0
+    val firstTs = pts.first().first
+    val spanDays = (pts.last().first - firstTs) / 86_400_000.0
     if (spanDays < 3.0) return null
-    val ratePerDay = (pts.last().second - pts.first().second) / spanDays
+    val xs = pts.map { (it.first - firstTs) / 86_400_000.0 }
+    val ys = pts.map { it.second }
+    val mx = xs.average()
+    val my = ys.average()
+    val denom = xs.sumOf { (it - mx) * (it - mx) }
+    if (denom <= 0.0) return null
+    val ratePerDay = xs.indices.sumOf { i -> (xs[i] - mx) * (ys[i] - my) } / denom
     val perWeek = ratePerDay * 7.0
-    val last = pts.last().second
+    val last = ys.last()
     val eta: Int? = if (
         goalKg != null && abs(goalKg - last) >= 0.05 && abs(perWeek) >= 0.05 &&
         (goalKg - last) / ratePerDay > 0

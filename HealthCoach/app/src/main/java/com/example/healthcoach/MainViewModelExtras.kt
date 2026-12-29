@@ -220,7 +220,7 @@ internal fun MainViewModel.logShortcut(s: FoodShortcut, date: LocalDate = LocalD
 
 // ---- offline data questions ----
 /** Answers one offline data question and stores the question and answer in the active chat thread. */
-internal fun MainViewModel.answerLocalQuery(input: String) = viewModelScope.launch {
+internal fun MainViewModel.answerLocalQuery(input: String, meal: String? = null, dateOverride: String? = null) = viewModelScope.launch {
     val today = LocalDate.now()
     val reply = runCatching {
         withContext(Dispatchers.IO) {
@@ -232,8 +232,8 @@ internal fun MainViewModel.answerLocalQuery(input: String) = viewModelScope.laun
         }
     }.getOrNull()
     if (reply.isNullOrBlank()) {
-        // Not understood offline: let the AI coach answer as usual.
-        send(input)
+        // Not a local data question (e.g. "When did I last train?"): let the AI coach answer as usual.
+        send(input, meal, dateOverride = dateOverride)
         return@launch
     }
     val ctxId = coachContext.value

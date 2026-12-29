@@ -20,7 +20,8 @@ fun MainViewModel.logWorkout(
         ctx,
         Workout(
             id = (1L shl 42) + nowMs, date = day.toString(), startTs = start, name = name, type = "Workout",
-            durationMin = minutes, distanceKm = distanceKm.coerceIn(0.0, 1000.0), kcal = kcal.toDouble(), avgHr = 0.0,
+            durationMin = minutes.coerceIn(0, 1440), distanceKm = distanceKm.coerceIn(0.0, 1000.0),
+            kcal = kcal.coerceIn(0, 20_000).toDouble(), avgHr = 0.0,
             description = notes.lines().map { it.trim() }.filter { it.isNotEmpty() }.joinToString("; "), source = "manual"
         ),
         exercises
@@ -53,7 +54,18 @@ fun MainViewModel.deleteRoutine(r: Routine) = viewModelScope.launch {
     dao.deleteRoutine(r.id)
     RoutinePlanner.removeRoutine(Tokens(ctx), r.id)
 }
-fun MainViewModel.restoreRoutine(r: Routine) = viewModelScope.launch { dao.restoreRoutines(listOf(r)) }
+/**
+ * Restores a deleted routine (undo). Optional [order] and [schedule] put it back at its old position and
+ * weekdays; without them the routine is restored without a plan (legacy callers/tests).
+ */
+fun MainViewModel.restoreRoutine(
+    r: Routine, order: List<Long>? = null, schedule: Map<Long, Set<Int>>? = null
+) = viewModelScope.launch {
+    dao.restoreRoutines(listOf(r))
+    val t = Tokens(ctx)
+    if (order != null) RoutinePlanner.saveOrder(t, order)
+    if (schedule != null) RoutinePlanner.saveSchedule(t, schedule)
+}
 /** Renames a routine and replaces its exercise lines. */
 fun MainViewModel.updateRoutine(r: Routine, name: String, items: String) = viewModelScope.launch {
     val clean = items.lines().map { it.trim() }.filter { it.isNotEmpty() }.joinToString("\n")

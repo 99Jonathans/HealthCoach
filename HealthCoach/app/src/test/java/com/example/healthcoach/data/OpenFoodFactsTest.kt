@@ -103,6 +103,37 @@ class OpenFoodFactsTest {
     }
 
     @Test
+    fun upcATriesEan13WithLeadingZero() = runBlocking {
+        val requested = mutableListOf<String>()
+        OpenFoodFacts.sleeper = { }
+        OpenFoodFacts.fetcher = { req ->
+            requested += req.url.toString()
+            if (req.url.encodedPath.contains("/0012345678905")) productJson("UPC Produkt")
+            else throw HttpError(404, "not found")
+        }
+        val p = OpenFoodFacts.fetch("012345678905")
+        assertNotNull(p)
+        assertEquals("UPC Produkt (Coop)", p!!.name)
+        assertEquals(2, requested.size)
+        assertTrue(requested[1].contains("/0012345678905"))
+    }
+
+    @Test
+    fun readsQualityFieldsFromOpenFoodFacts() = runBlocking {
+        OpenFoodFacts.sleeper = { }
+        OpenFoodFacts.fetcher = {
+            Json.parseToJsonElement(
+                """{"status":1,"product":{"product_name":"Joghurt","serving_size":"1 Becher (150 g)","nutriscore_grade":"b","nova_group":2,"allergens_tags":["en:milk"],"nutriments":{"energy-kcal_100g":60,"proteins_100g":4}}}"""
+            ).jsonObject
+        }
+        val p = OpenFoodFacts.fetch("7612345678901")!!
+        assertEquals("b", p.nutriscore)
+        assertEquals(2, p.novaGroup)
+        assertEquals(listOf("milk"), p.allergens)
+        assertEquals("1 Becher (150 g)", p.servingText)
+    }
+
+    @Test
     fun cacheExpiresAfterTtl() = runBlocking {
         var calls = 0
         var now = 1_000_000L

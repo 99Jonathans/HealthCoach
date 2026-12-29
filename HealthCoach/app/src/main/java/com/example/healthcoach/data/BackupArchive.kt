@@ -42,20 +42,35 @@ object BackupArchive {
         return n
     }
 
-    fun buildZip(json: String, photos: List<Pair<String, ByteArray>>): ByteArray {
+    fun buildZip(json: String, photos: List<Pair<String, ByteArray>>): ByteArray = buildZipWith(json) { z, used ->
+        for ((rawName, data) in photos) {
+            val name = safeEntry(rawName) ?: continue
+            if (name == JSON_ENTRY || !used.add(name)) continue
+            z.putNextEntry(ZipEntry(name))
+            z.write(data)
+            z.closeEntry()
+        }
+    }
+
+    /** Same as [buildZip], but streams the photo files straight from disk instead of holding all bytes in memory. */
+    fun buildZipFromFiles(json: String, photos: List<PhotoRef>): ByteArray = buildZipWith(json) { z, used ->
+        for (ref in photos) {
+            val name = safeEntry(ref.entry) ?: continue
+            if (name == JSON_ENTRY || !used.add(name)) continue
+            if (!ref.file.isFile) continue
+            z.putNextEntry(ZipEntry(name))
+            ref.file.inputStream().use { it.copyTo(z, 16 * 1024) }
+            z.closeEntry()
+        }
+    }
+
+    private inline fun buildZipWith(json: String, entries: (ZipOutputStream, MutableSet<String>) -> Unit): ByteArray {
         val bos = ByteArrayOutputStream()
         ZipOutputStream(bos).use { z ->
             z.putNextEntry(ZipEntry(JSON_ENTRY))
             z.write(json.toByteArray(Charsets.UTF_8))
             z.closeEntry()
-            val used = HashSet<String>()
-            for ((rawName, data) in photos) {
-                val name = safeEntry(rawName) ?: continue
-                if (name == JSON_ENTRY || !used.add(name)) continue
-                z.putNextEntry(ZipEntry(name))
-                z.write(data)
-                z.closeEntry()
-            }
+            entries(z, HashSet())
         }
         return bos.toByteArray()
     }

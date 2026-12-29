@@ -49,7 +49,7 @@ fun parseWorkout(desc: String): ParsedWorkout {
     if (volume <= 0 && exercises.isNotEmpty()) {
         // Live, manual and AI workouts do not write an explicit volume token: derive it from the sets.
         volume = exercises.sumOf { (_, sets) ->
-            ExerciseStats.parseSets(sets).sumOf { it.weight * it.reps }
+            ExerciseStats.parseSets(sets).filter { !it.warmup }.sumOf { it.weight * it.reps }
         }.roundToInt()
     }
     return ParsedWorkout(exercises, volume, "kg", notes.joinToString("; "), explicitKg = volume.takeIf { explicitUnit != null && volume > 0 })

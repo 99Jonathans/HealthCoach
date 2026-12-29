@@ -3,14 +3,17 @@ package com.example.healthcoach.ui
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.healthcoach.R
@@ -18,8 +21,10 @@ import com.example.healthcoach.data.ExerciseGoal
 import com.example.healthcoach.data.ExerciseGoals
 import com.example.healthcoach.data.ExerciseHistory
 import com.example.healthcoach.data.ExerciseStats
+import com.example.healthcoach.data.OneRmFormula
 import com.example.healthcoach.data.Progress
 import com.example.healthcoach.data.fmtW
+import com.example.healthcoach.data.oneRepMax
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import kotlin.math.roundToInt
@@ -106,6 +111,10 @@ fun ExerciseDialog(
 ) {
     val ctx = LocalContext.current
     val recent = h.sessions.takeLast(12)
+    // 1RM calculator with selectable formula (Epley / Brzycki).
+    var ormWeight by rememberSaveable(h.name) { mutableStateOf("") }
+    var ormReps by rememberSaveable(h.name) { mutableStateOf("") }
+    var ormFormula by rememberSaveable(h.name) { mutableStateOf(OneRmFormula.EPLEY.name) }
     val axis = recent.map { LocalDate.parse(it.date).format(DateTimeFormatter.ofPattern("d/M")) }
     val labels = recent.map { LocalDate.parse(it.date).format(LONG) }
     AlertDialog(
@@ -122,6 +131,51 @@ fun ExerciseDialog(
                 if (h.bestReps > 0) Text(ctx.getString(R.string.ex_best_reps, h.bestReps), color = Muted, fontSize = 12.sp)
                 if (h.bestVolume > 0) Text(ctx.getString(R.string.ex_best_volume, h.bestVolume, unit), color = Muted, fontSize = 12.sp)
                 Text(ExerciseStats.suggest(ctx, h, unit), color = Green, fontSize = 13.sp)
+                HorizontalDivider()
+                SectionTitle(stringResource(R.string.r2_orm_title))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        ormWeight,
+                        { v -> ormWeight = v.filter { c -> c.isDigit() || c == '.' || c == ',' }.take(6) },
+                        Modifier.weight(1f), singleLine = true,
+                        label = { Text(stringResource(R.string.r2_orm_weight, unit), fontSize = 11.sp, maxLines = 1) },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
+                    )
+                    OutlinedTextField(
+                        ormReps,
+                        { v -> ormReps = v.filter(Char::isDigit).take(2) },
+                        Modifier.weight(1f), singleLine = true,
+                        label = { Text(stringResource(R.string.r2_orm_reps), fontSize = 11.sp, maxLines = 1) },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilterChip(
+                        selected = ormFormula == OneRmFormula.EPLEY.name,
+                        onClick = { ormFormula = OneRmFormula.EPLEY.name },
+                        label = { Text(stringResource(R.string.r2_orm_epley), fontSize = 12.sp) }
+                    )
+                    FilterChip(
+                        selected = ormFormula == OneRmFormula.BRZYCKI.name,
+                        onClick = { ormFormula = OneRmFormula.BRZYCKI.name },
+                        label = { Text(stringResource(R.string.r2_orm_brzycki), fontSize = 12.sp) }
+                    )
+                }
+                run {
+                    val w = ormWeight.trim().replace(',', '.').toDoubleOrNull()
+                    val r = ormReps.trim().toIntOrNull()
+                    val formula = runCatching { OneRmFormula.valueOf(ormFormula) }.getOrDefault(OneRmFormula.EPLEY)
+                    val oneRm = if (w != null && r != null) oneRepMax(w, r, formula) else 0.0
+                    when {
+                        oneRm > 0.0 -> Text(
+                            stringResource(R.string.r2_orm_result, fmtW((oneRm * 10).roundToInt() / 10.0), unit),
+                            color = Orange, fontSize = 13.sp, fontWeight = FontWeight.SemiBold
+                        )
+                        ormWeight.isNotBlank() || ormReps.isNotBlank() -> Text(
+                            stringResource(R.string.r2_orm_invalid), color = Warn, fontSize = 11.sp
+                        )
+                    }
+                }
                 if (onSaveGoal != null) ExerciseGoalSection(h.name, goal, h, unit, onSaveGoal)
                 if (recent.size >= 2 && recent.any { it.e1rm > 0 }) {
                     SectionTitle(stringResource(R.string.ex_trend))

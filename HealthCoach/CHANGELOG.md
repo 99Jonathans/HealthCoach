@@ -1,5 +1,41 @@
 # Changelog
 
+## Unreleased — Runde 2: Review-Punkte abgearbeitet (28.12.2026)
+
+### Datenverlust & Sicherheit
+- **App-Sperre:** `AppLockSession` liegt jetzt im Prozess statt in `rememberSaveable`; Prozess-Tod umgeht die Sperre nicht mehr. System-Picker, Teilen-Dialog und Einstellungen lösen die Sperre nicht aus (`externalUiDepth`), Rückkehr in die App schon.
+- **Health Connect:** Manifest um `READ_ACTIVE_CALORIES_BURNED`, `READ_HEALTH_DATA_HISTORY`, `WRITE_WEIGHT` und `WRITE_BODY_FAT` ergänzt; `HealthConnectSource` nutzt History- und Aktivkalorien-Berechtigungen, Teil-Berechtigungen gelten als verbunden. Schlaf-Merge nimmt den Hauptschlaf (Naps ignoriert), Quellen werden pro Session gemischt statt verworfen, Backfill läuft pro Typ (`hc_backfill_types`), Körper-Export hat einen eigenen Auto-Schalter (`hc_export_body`).
+- **KI-Schlüssel:** `AI_API_KEY` aus `local.properties` landet nicht mehr fest eingebaut in der App (nur noch Eingabe in der App / verschlüsselt gespeichert); KI-Basis-URL nur noch HTTPS; Shortcut-Zielpaket als Ressource.
+- **Backup:** Schema 19 sichert Zucker/Natrium in eigenen Lebensmitteln, Essensplan, gespeicherten Rezepten und Rezept-Import; neue Einstellungen (`routine_order`, `routine_schedule`, `sleep_times`, `plate_bar_kg`, `plate_plates_kg`, `liftoff_auto`) werden gesichert, gerätegebundene Werte (`app_lock_delay`, `hc_auto_export_workouts`, `hc_export_body`, `hc_backfill_types`) bleiben beim Ersetzen erhalten. Geräteschlüssel (`ai_key`, `backup_pw`, `auto_backup_key`, `app_lock`, `hc_export`) sind nie in der Datei. Auto-Backup in einen Cloud-Ordner läuft nur noch ungetaktet (WLAN) und bei ausreichend Akku; Warnung bei Cloud-Ordner ohne Passwort; `PlanUndo` wird nach Restore/Wipe geleert; `.hcb` streamt Fotos von der Platte statt sie doppelt im RAM zu halten.
+- **Update:** Download, Prüfsummen und Signaturprüfung laufen auf `Dispatchers.IO`; `validateDownloaded` prüft zusätzlich die APK-Signaturzertifikate gegen die eigene Signatur.
+
+### Ernährung
+- Einkaufsliste aus dem Essensplan ist idempotent, skaliert Portionen (z. B. ½) und führt doppelte Zutaten zusammen; Rezept-Schritte bleiben erhalten, Zucker/Natrium überall (Rezept, Plan, Vorlage, Reste, Detail); Lebensmittel-Editor skaliert grammgenau; Produkt-Tausch behält Platz/Mahlzeit/Datum; KI-Schätzung wird nicht mehr als bestätigter Wert gecacht; deutsche Mahlzeitennamen; UPC-A; Zahlen mit Geräte-Locale; Wasser-Undo und Health-Connect-Rückbuchung; Tagesgrenzen; Fasten nachtragen und 7-/14-/30-Tage-Statistik; Schnellbefehl mit Datum/Mahlzeit.
+
+### Training
+- Routinen-Undo stellt Plan und Reihenfolge wieder her; „letztes Mal“ übernimmt RPE und Aufwärmsätze; Live-Dauer plausibel (mindestens 1, höchstens 24 h); Stagnation ignoriert Aufwärmsätze; Muskelbalance mit vollständigem Mapping und Hinweis auf nicht zugeordnete Übungen; Übungsziele zählen echte Arbeitssätze × Wiederholungen; Import versteht RPE, Satztyp, Cardio, Zeitzonen und JSON-`startTs`; Notizzeilen erzeugen keine leeren Übungen; Eingabe-Validierung; 1RM-Rechner (Epley/Brzycki); RPE in Vorschlägen; Hantelstangen-/Scheibengewichte einstellbar.
+
+### KI/Coach
+- Gedächtnis bis 400 Nachrichten mit Vergessen-Marker; Lese-Retry behält Tool-Daten; Allergie-Wächter mit Bestätigungshäkchen für kritische Treffer; Bestätigungspflicht für Profil-, Gedächtnis-, Einstellungs-, Ziel-, Lebensmittel- und Trainingsänderungen; Prompt-Injection-Schutz für Anhänge und `<read>`; Tageslimit 40; lokale Fragen werden nicht mehr fälschlich an die KI geschickt; Wohlbefinden im Prompt; ältere Fotos werden erneut als Bild gesendet; Bestätigungsdialog mit Dezimalwerten, Quelle, Auswahl, Mahlzeit und Datum; Token-/Datenhinweis, Leichtmodus, Provider-Parameter, Tagestrenner, Chat-Entwürfe und Schnellaktionen (Menü-Foto, „Was koche ich?“, Wochenrückblick).
+
+### Gesundheit, Sync & Widget
+- Adaptive Energie (`AdaptiveEnergy` aus Gewichtstrend + Zufuhr), Readiness mit Ruhepuls, Wasser-Verlauf, Wellbeing-Trend, Körperdaten ohne 500er-Limit, Workout-Typen; Zielgewicht erreicht/übertroffen; Foto-Löschen mit Bestätigung und lokalem Datum; Größe validiert; Widget mit frischer Readiness und Mitternachts-Worker; Kanalprüfung; Erinnerungen mit `sendTest`/`nextFireAt` und Pause; Arztbericht lokalisiert mit Vitals; PDF-Cache wird aufgeräumt.
+
+### Daten & Import
+- Verlaufsimport schreibt in einer Room-Transaktion; Health-Connect-, LiftOff- und Widget-Nebenwirkungen laufen erst nach dem Commit; Food-CSV-Export/-Import überträgt `dishId`, Workout-CSV überträgt `Start_ts`, `Distance_km`, Typ, Herzfrequenz sowie strukturierte Sätze mit RPE/Aufwärmmarkierung; DOCX-Textlimit gegen Zip-Bomben (8 MB XML); Auto-Backup-Constraints; Backup-Tests für Tokens.
+
+### UI & Barrierefreiheit
+- Onboarding mit Zurück-Taste und Überspringen (behält Eingaben), Einstellungssuche mit Umlaut-/Wortnormalisierung, Scanner-Theme, Dashboard blendet leere/versteckte Karten sauber aus, lokalisierte Datums-/Zeitformate, String-Ressourcen EN/DE, Test-Erinnerung in den Einstellungen, Kompakt-/Leichtmodus.
+
+### Schema & Tests
+- Room **v19** (`MIGRATION_18_19`: Zucker/Natrium in `food`, `custom_food`, `meal_plan`), Schema-JSON `19.json`, `MigrationSchemaTest` prüft v2–v19.
+- Neue Tests: `CoachRound2Test`, `NutritionRound2Test`, `TrainingRound2Test`, `notify/HealthRound2Test`, `AdaptiveEnergyTest`, `BackupTokensRound2Test`, `ui/NutritionSearchKeyTest`, `ui/UiRound2Test`; erweitert: `BackupPreviewTest`, `BackupTest`, `AutoBackupTest`, `FileUtilTest`, `FoodCsvImporterTest`, `CsvImporterTest`, `LocalQueryTest`, `CoachAccessTest`, `CoachEstimateTest`.
+- CI: `apk.yml` führt vor dem APK-Build die Unit-Tests aus.
+
+### Grenzen dieser Runde (ehrlich offen)
+- Nicht auf Gerät/Emulator geprüft: Compose-UI, App-Sperre, Health Connect, Widget/Tile, Alarme/Erinnerungen, echter KI-Live-Call, Update-Installation.
+- Weiter offen: targetSdk 36 (Build-Umgebung hat nur SDK 35), Wear OS, GPS-Cardio, Mehrgeräte-Sync, Zyklus, Medikamente/Supplements, Mikronährstoff-Tracking, Blutdruck/CGM, Supersätze/Dropsätze, manuelles Schlaf-Log, Schlaf-Erinnerung für Wellbeing, „nur wenn nicht geloggt“-Mahlzeitenerinnerung, Startdatum Zielphase, BMR-Datensatz; echtes Streaming von Backup-Dateien (aktuell nur Foto-Streaming in den ZIP-Puffer).
+
 ## Unreleased — KI-Food-Karte kommt zuverlässig (28.12.2026)
 
 ### Ursache

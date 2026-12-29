@@ -24,6 +24,11 @@ import com.example.healthcoach.data.fmt1
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
+/** Lower-case text without accents or umlauts so "müsli" finds "Muesli" and "müsli". */
+internal fun searchKey(s: String): String =
+    java.text.Normalizer.normalize(s.trim().lowercase(java.util.Locale.getDefault()), java.text.Normalizer.Form.NFD)
+        .replace(Regex("\\p{Mn}+"), "").replace("ß", "ss").replace("oe", "o").replace("ae", "a").replace("ue", "u")
+
 @Composable
 private fun ResultRow(title: String, sub: String, onClick: () -> Unit, trailing: (@Composable () -> Unit)? = null) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
@@ -54,9 +59,9 @@ fun FoodSearchDialog(
         results = search(q.trim())
         loading = false
     }
-    val ql = q.trim().lowercase()
-    val rec = (if (ql.isEmpty()) recent else recent.filter { it.text.lowercase().contains(ql) }).distinctBy { it.text }.take(5)
-    val own = (if (ql.isEmpty()) custom else custom.filter { it.name.lowercase().contains(ql) }).take(5)
+    val ql = searchKey(q)
+    val rec = (if (ql.isEmpty()) recent else recent.filter { searchKey(it.text).contains(ql) }).distinctBy { it.text }.take(5)
+    val own = (if (ql.isEmpty()) custom else custom.filter { searchKey(it.name).contains(ql) }).take(5)
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -99,12 +104,16 @@ fun FoodSearchDialog(
                     loading -> LinearProgressIndicator(Modifier.fillMaxWidth())
                     results.isEmpty() -> Text(stringResource(R.string.nut_search_no_results), color = Muted, fontSize = 13.sp)
                     else -> results.forEach { p ->
+                        val quality = listOfNotNull(
+                            p.nutriscore.takeIf { it.isNotBlank() }?.let { stringResource(R.string.r2_off_nutriscore, it.uppercase()) },
+                            p.novaGroup?.let { stringResource(R.string.r2_off_nova, it) }
+                        ).joinToString(" · ")
                         ResultRow(
                             p.name,
                             stringResource(
                                 R.string.n2_macros_full,
                                 p.kcal100.fmt1(), p.protein100.fmt1(), p.carbs100.fmt1(), p.fat100.fmt1()
-                            ),
+                            ) + if (quality.isNotBlank()) " · $quality" else "",
                             onClick = { onPickProduct(p) }
                         )
                     }

@@ -36,8 +36,9 @@ class NutritionStatsTest {
         assertEquals(2250, s.avgWaterMl) // (3000 + 1500) / 2
         assertTrue(s.proteinTargetSet)
         assertEquals(1, s.proteinHitDays) // only the 18th reaches 80 g (85 g)
-        assertEquals("2026-12-18", s.highKcalDay?.date)
-        assertEquals(1000, s.highKcalDay?.kcal)
+        // Today is still in progress, so the best/worst completed day comes from the previous days.
+        assertEquals("2026-12-17", s.highKcalDay?.date)
+        assertEquals(900, s.highKcalDay?.kcal)
         assertEquals("2026-12-16", s.lowKcalDay?.date)
         assertEquals(300, s.lowKcalDay?.kcal)
         assertEquals("dinner", s.topMeal?.meal) // dinner 900 kcal, lunch 600, breakfast 400, snack 300

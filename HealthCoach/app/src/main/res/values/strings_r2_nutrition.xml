@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="r2_fast_invalid">The end must be after the start.</string>
+    <string name="r2_fast_add">Add a past fast</string>
+    <string name="r2_fast_add_title">Add a past fast</string>
+    <string name="r2_fast_add_hint">Enter date (YYYY-MM-DD) and time (HH:MM). Leave the end empty for a fast that is still running.</string>
+    <string name="r2_fast_start_date">Start date</string>
+    <string name="r2_fast_start_time">Start time</string>
+    <string name="r2_fast_end_date">End date</string>
+    <string name="r2_fast_end_time">End time</string>
+    <string name="r2_fast_time_invalid">Please check date and time.</string>
+    <string name="r2_fast_stats_days">%1$d days</string>
+    <string name="r2_recipe_steps">Preparation (optional)</string>
+    <string name="r2_recipe_steps_hint">Steps are kept when you edit the recipe and are ignored by the shopping list.</string>
+    <string name="r2_recipe_partial_macros">Some ingredients have no macros. Enter the values per serving below so nothing is summed incorrectly.</string>
+    <string name="r2_net_carbs">Net carbs</string>
+    <string name="r2_recipe_steps_heading">Preparation:</string>
+    <string name="r2_off_nutriscore">Nutri-Score %1$s</string>
+    <string name="r2_off_nova">NOVA %1$d</string>
+    <string name="r2_off_allergens">Allergens: %1$s</string>
+    <string name="r2_favorite_edit">Edit food</string>
+    <string name="r2_template_edit">Edit template</string>
+</resources>

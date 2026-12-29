@@ -46,6 +46,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.healthcoach.AppLanguage
@@ -65,12 +66,32 @@ import java.time.LocalTime
 class MainActivity : ComponentActivity() {
     private val vm: MainViewModel by viewModels()
     private val dayHandler = Handler(Looper.getMainLooper())
+    /** Intent that arrived while the app lock was closed; handled right after a successful unlock. */
+    private var pendingLockedIntent: android.content.Intent? = null
     /** Foreground minute ticker: the Today/Nutrition data rolls over at midnight without leaving the app. */
     private val dayTick = object : Runnable {
         override fun run() {
             vm.refreshToday()
             dayHandler.postDelayed(this, 60_000L)
         }
+    }
+
+    // System UI we start ourselves (pickers, Health Connect, share sheet, settings) must not trigger the lock.
+    override fun startActivity(intent: android.content.Intent, options: Bundle?) {
+        AppLockSession.externalUiDepth++
+        AppLockSession.skipLockOnce = true
+        super.startActivity(intent, options)
+    }
+
+    override fun startActivityForResult(intent: android.content.Intent, requestCode: Int, options: Bundle?) {
+        AppLockSession.externalUiDepth++
+        AppLockSession.skipLockOnce = true
+        super.startActivityForResult(intent, requestCode, options)
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: android.content.Intent?) {
+        if (AppLockSession.externalUiDepth > 0) AppLockSession.externalUiDepth--
+        super.onActivityResult(requestCode, resultCode, data)
     }
 
     override fun attachBaseContext(newBase: Context) {
@@ -141,6 +162,14 @@ class MainActivity : ComponentActivity() {
     /** Handles share targets (LiftOff text/JSON/CSV), app shortcuts and widget actions. */
     private fun handleIntent(intent: android.content.Intent?) {
         intent ?: return
+        // While the app lock is on, keep shortcuts/share intents until the user unlocked the app.
+        val lockActive = runCatching { vm.appLock.value }.getOrDefault(false) && runCatching {
+            (getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager)?.isDeviceSecure == true
+        }.getOrDefault(false)
+        if (lockActive && !AppLockSession.unlocked) {
+            pendingLockedIntent = android.content.Intent(intent)
+            return
+        }
         when (intent.action) {
             android.content.Intent.ACTION_SEND, android.content.Intent.ACTION_SEND_MULTIPLE -> {
                 val text = runCatching { intent.getStringExtra(android.content.Intent.EXTRA_TEXT) }.getOrNull()
@@ -181,6 +210,13 @@ class MainActivity : ComponentActivity() {
         intent.removeExtra("action")
         intent.removeExtra("tab")
         intent.removeExtra("persona")
+    }
+
+    /** Called from the lock screen after a successful unlock: runs an intent that waited while locked. */
+    fun onAppUnlocked() {
+        val pending = pendingLockedIntent ?: return
+        pendingLockedIntent = null
+        handleIntent(pending)
     }
 
     override fun onResume() {
@@ -294,14 +330,15 @@ fun Root(vm: MainViewModel) {
     // ---- optional app lock: device PIN, pattern, password or fingerprint (off by default) ----
     val keyguard = remember { ctx.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager }
     val canLock = remember { runCatching { keyguard?.isDeviceSecure == true }.getOrDefault(false) }
-    // Saved across rotation: an unlocked app must not ask for the PIN again after a configuration change.
-    var unlocked by rememberSaveable(lockOn, canLock) { mutableStateOf(!lockOn || !canLock) }
+    // Unlock state lives in the process (survives rotation, never a cold start after process death).
+    var unlocked by remember(lockOn, canLock) { mutableStateOf(!lockOn || !canLock || AppLockSession.unlocked) }
+    fun setUnlocked(v: Boolean) { unlocked = v; AppLockSession.unlocked = v }
     var unlocking by remember { mutableStateOf(false) }
     // Time the app went to the background (0 = in foreground), used for the lock delay.
     var leftAtMs by remember { mutableStateOf(0L) }
     val unlockLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
         unlocking = false
-        if (r.resultCode == android.app.Activity.RESULT_OK) { unlocked = true; leftAtMs = 0L }
+        if (r.resultCode == android.app.Activity.RESULT_OK) { setUnlocked(true); leftAtMs = 0L }
     }
     fun askUnlock() {
         if (unlocked || unlocking) return
@@ -313,7 +350,7 @@ fun Root(vm: MainViewModel) {
         if (intent == null) {
             vm.say(ctx.getString(R.string.app_lock_failed))
             // Without a usable device credential the user must not be locked out of their own data.
-            unlocked = true
+            setUnlocked(true)
             return
         }
         unlocking = true
@@ -325,26 +362,38 @@ fun Root(vm: MainViewModel) {
     // Only the "Unlock" button on the lock screen starts the device credential prompt. Never start it
     // automatically on resume, so cancelling the prompt does not open it again in a loop.
     LaunchedEffect(lockReq) {
-        if (lockReq > 0 && lockOn && canLock) { unlocked = false; unlocking = false }
+        if (lockReq > 0 && lockOn && canLock) { setUnlocked(false); unlocking = false }
     }
     // Turning the app lock off (or having no device lock) never keeps the UI locked.
     LaunchedEffect(lockOn, canLock) {
-        if (!lockOn || !canLock) { unlocked = true; unlocking = false }
+        if (!lockOn || !canLock) { setUnlocked(true); unlocking = false }
     }
     val hostActivity = remember(ctx) { ctx.findActivity() }
+    // Process shortcuts/share intents that arrived while the lock screen was showing.
+    LaunchedEffect(unlocked) {
+        if (unlocked) (hostActivity as? MainActivity)?.onAppUnlocked()
+    }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
         // A rotation recreates the activity; only a real trip to the background counts.
         if (lockOn && hostActivity?.isChangingConfigurations != true) {
-            leftAtMs = System.currentTimeMillis()
-            if (lockDelay <= 0) unlocked = false
+            // Returning from a system picker, the share sheet, Health Connect or settings must not lock.
+            if (AppLockSession.externalUiDepth > 0 || AppLockSession.skipLockOnce) AppLockSession.skipLockOnce = true
+            else {
+                leftAtMs = System.currentTimeMillis()
+                if (lockDelay <= 0) setUnlocked(false)
+            }
             // `unlocking` stays while the system credential screen is open: it also stops this activity.
         }
     }
     LifecycleEventEffect(Lifecycle.Event.ON_START) {
+        if (AppLockSession.externalUiDepth > 0 || AppLockSession.skipLockOnce) {
+            AppLockSession.externalUiDepth = 0; AppLockSession.skipLockOnce = false
+            return@LifecycleEventEffect
+        }
         if (!lockOn || !canLock || !unlocked || unlocking) return@LifecycleEventEffect
         val left = leftAtMs
         if (left > 0L) {
-            if (lockDelay <= 0 || System.currentTimeMillis() - left >= lockDelay * 1000L) unlocked = false
+            if (lockDelay <= 0 || System.currentTimeMillis() - left >= lockDelay * 1000L) setUnlocked(false)
             leftAtMs = 0L
         }
     }
@@ -384,38 +433,77 @@ fun Root(vm: MainViewModel) {
         return
     }
 
-    Box(Modifier.fillMaxSize().background(AppGradient)) {
-    Scaffold(
-        containerColor = Color.Transparent,
-        contentColor = MaterialTheme.colorScheme.onBackground,
-        snackbarHost = { SnackbarHost(snackbar) },
-        bottomBar = {
-            if (!imeVisible) {
-                Column {
-                    HorizontalDivider(color = Line)
-                    NavigationBar(containerColor = Surf, tonalElevation = 0.dp) {
-                        TABS.forEachIndexed { i, t ->
-                            NavigationBarItem(
-                                modifier = Modifier.testTag("tab_$i"),
-                                selected = !showSettings && tab == i,
-                                onClick = {
-                                    if (showSettings || tab != i || tabChat) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    tab = i; tabChat = false; showSettings = false
-                                },
-                                icon = { Icon(t.icon, stringResource(t.labelRes)) },
-                                label = { Text(stringResource(t.labelRes), fontSize = 11.sp, maxLines = 1, fontWeight = if (!showSettings && tab == i) FontWeight.SemiBold else FontWeight.Normal) },
-                                colors = NavigationBarItemDefaults.colors(
-                                    selectedIconColor = Green, selectedTextColor = Green, indicatorColor = Green.copy(alpha = 0.14f),
-                                    unselectedIconColor = Muted, unselectedTextColor = Muted
+    // Wide screens (tablet, foldable, landscape): navigation rail on the side and a readable content width.
+    BoxWithConstraints(Modifier.fillMaxSize().background(AppGradient)) {
+        val wide = maxWidth >= 840.dp
+        Row(Modifier.fillMaxSize()) {
+            if (wide) {
+                NavigationRail(containerColor = Surf, modifier = Modifier.fillMaxHeight()) {
+                    Spacer(Modifier.height(8.dp))
+                    TABS.forEachIndexed { i, t ->
+                        NavigationRailItem(
+                            modifier = Modifier.testTag("tab_$i"),
+                            selected = !showSettings && tab == i,
+                            onClick = {
+                                if (showSettings || tab != i || tabChat) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                tab = i; tabChat = false; showSettings = false
+                            },
+                            icon = { Icon(t.icon, stringResource(t.labelRes)) },
+                            label = {
+                                Text(
+                                    stringResource(t.labelRes), fontSize = 11.sp, maxLines = 2,
+                                    textAlign = TextAlign.Center,
+                                    fontWeight = if (!showSettings && tab == i) FontWeight.SemiBold else FontWeight.Normal
                                 )
+                            },
+                            colors = NavigationRailItemDefaults.colors(
+                                selectedIconColor = Green, selectedTextColor = Green, indicatorColor = Green.copy(alpha = 0.14f),
+                                unselectedIconColor = Muted, unselectedTextColor = Muted
                             )
-                        }
+                        )
                     }
                 }
             }
-        }
-    ) { pad ->
-        Box(Modifier.fillMaxSize().padding(pad).consumeWindowInsets(pad)) {
+            Scaffold(
+                modifier = Modifier.weight(1f),
+                containerColor = Color.Transparent,
+                contentColor = MaterialTheme.colorScheme.onBackground,
+                snackbarHost = { SnackbarHost(snackbar) },
+                bottomBar = {
+                    if (!imeVisible && !wide) {
+                        Column {
+                            HorizontalDivider(color = Line)
+                            NavigationBar(containerColor = Surf, tonalElevation = 0.dp) {
+                                TABS.forEachIndexed { i, t ->
+                                    NavigationBarItem(
+                                        modifier = Modifier.testTag("tab_$i"),
+                                        selected = !showSettings && tab == i,
+                                        onClick = {
+                                            if (showSettings || tab != i || tabChat) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            tab = i; tabChat = false; showSettings = false
+                                        },
+                                        icon = { Icon(t.icon, stringResource(t.labelRes)) },
+                                        label = {
+                                            // Smaller labels keep all five tab names readable with large text.
+                                            Text(
+                                                stringResource(t.labelRes), fontSize = 10.sp, maxLines = 1,
+                                                letterSpacing = 0.sp, textAlign = TextAlign.Center,
+                                                fontWeight = if (!showSettings && tab == i) FontWeight.SemiBold else FontWeight.Normal
+                                            )
+                                        },
+                                        colors = NavigationBarItemDefaults.colors(
+                                            selectedIconColor = Green, selectedTextColor = Green, indicatorColor = Green.copy(alpha = 0.14f),
+                                            unselectedIconColor = Muted, unselectedTextColor = Muted
+                                        )
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            ) { pad ->
+                Box(Modifier.fillMaxSize().padding(pad).consumeWindowInsets(pad), contentAlignment = Alignment.TopCenter) {
+                    Box(Modifier.fillMaxHeight().widthIn(max = 720.dp).fillMaxWidth()) {
             val pageState = when {
                 showSettings -> -1
                 tabChat && tab in 1..3 -> 10 + tab
@@ -448,11 +536,13 @@ fun Root(vm: MainViewModel) {
                     else -> ChatScreen(vm, fixedContext = "general")
                 }
             }
+                    }
+                }
+            }
         }
     }
     pendingItems?.let { PendingItemsDialog(vm) }
     pendingActions?.let { PendingAiActionsDialog(vm) }
     importBusy?.let { ImportBusyDialog(it) }
     importReview?.let { HistoryImportSheet(vm, it) { vm.cancelHistoryImport() } }
-    }
 }

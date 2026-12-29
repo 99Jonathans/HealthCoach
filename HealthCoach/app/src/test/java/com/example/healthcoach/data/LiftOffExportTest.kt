@@ -77,6 +77,7 @@ class LiftOffExportTest {
         assertEquals("2", r2[4])
         assertEquals("82.5", r2[5])
         assertEquals("6", r2[6])
+        assertEquals("Warm-up", r2[9]) // warm-up sets are marked in the per-set Notes column
         assertEquals("8.5", r2[11])
         val r3 = rows[3]
         assertEquals("Pull Up", r3[3])
@@ -161,17 +162,22 @@ class LiftOffExportTest {
         assertEquals("Push, Day", w.name)
         assertEquals("2026-12-15", w.date)
         assertEquals(65, w.durationMin)
-        assertTrue(w.description.contains("Bench Press: 80x8, 82.5x6"))
+        assertTrue(w.description.contains("Bench Press: 80x8 @8, 82.5x6 @8.5 W"))
         assertTrue(w.description.contains("Pull Up: 10 reps"))
-        assertTrue(w.description.contains("total volume 1135 kg"))
+        // Warm-up sets stay stored but do not count toward volume (80x8 = 640 kg).
+        assertTrue(w.description.contains("total volume 640 kg"))
         assertTrue(w.description.contains("Heavy day"))
         val sets = dao.setsFor(w.id).sortedWith(compareBy({ it.exerciseIndex }, { it.setIndex }))
         assertEquals(3, sets.size)
         assertEquals("Bench Press", sets[0].exercise)
         assertEquals(80.0, sets[0].weightKg, 0.001)
         assertEquals(8, sets[0].reps)
+        assertEquals(8.0, sets[0].rpe!!, 0.001)
+        assertEquals(false, sets[0].warmup)
         assertEquals(82.5, sets[1].weightKg, 0.001)
         assertEquals(6, sets[1].reps)
+        assertEquals(8.5, sets[1].rpe!!, 0.001)
+        assertEquals(true, sets[1].warmup)
         assertEquals("Pull Up", sets[2].exercise)
         assertEquals(0.0, sets[2].weightKg, 0.001)
         assertEquals(10, sets[2].reps)
@@ -193,11 +199,15 @@ class LiftOffExportTest {
         assertEquals("2026-12-15", got.date)
         assertEquals(65, got.durationMin)
         assertEquals(18, java.time.Instant.ofEpochMilli(got.startTs).atZone(ZoneId.systemDefault()).hour)
-        assertTrue(got.description.contains("Bench Press: 80x8, 82.5x6"))
+        assertTrue(got.description.contains("Bench Press: 80x8 @8, 82.5x6 @8.5 W"))
         assertTrue(got.description.contains("Heavy day"))
         val sets = dao.setsFor(got.id)
         assertEquals(3, sets.size)
         assertTrue(sets.any { it.exercise == "Pull Up" && it.reps == 10 })
+        // Hevy set_type / RPE survive the round trip as structured rows.
+        val warm = sets.single { it.exercise == "Bench Press" && it.setIndex == 1 }
+        assertEquals(true, warm.warmup)
+        assertEquals(8.5, warm.rpe!!, 0.001)
     }
 
     @Test

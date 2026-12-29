@@ -18,6 +18,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -59,9 +60,9 @@ private fun dietTypeName(id: String): String = stringResource(
 fun DietProfileCard(vm: MainViewModel) {
     val saved by vm.dietProfile.collectAsStateWithLifecycle()
     val ctx = LocalContext.current
-    var type by remember(saved) { mutableStateOf(saved.dietType) }
-    var allergies by remember(saved) { mutableStateOf(DietProfileStore.joinList(saved.allergies)) }
-    var dislikes by remember(saved) { mutableStateOf(DietProfileStore.joinList(saved.dislikes)) }
+    var type by rememberSaveable(saved) { mutableStateOf(saved.dietType) }
+    var allergies by rememberSaveable(saved) { mutableStateOf(DietProfileStore.joinList(saved.allergies)) }
+    var dislikes by rememberSaveable(saved) { mutableStateOf(DietProfileStore.joinList(saved.dislikes)) }
 
     AppCard(stringResource(R.string.set_diet_title), Green) {
         Text(stringResource(R.string.set_diet_note), color = Muted, fontSize = 12.sp)

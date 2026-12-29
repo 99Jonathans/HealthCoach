@@ -327,14 +327,37 @@ object Reminders {
         nm.createNotificationChannel(NotificationChannel(CH, ctx.getString(R.string.notify_channel_reminders), NotificationManager.IMPORTANCE_DEFAULT))
     }
 
-    private fun canNotify(ctx: Context): Boolean =
-        Build.VERSION.SDK_INT < 33 ||
-            ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+    private fun canNotify(ctx: Context): Boolean {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) return false
+        val nm = ctx.getSystemService(NotificationManager::class.java) ?: return false
+        return nm.areNotificationsEnabled()
+    }
+
+    /** True when the reminder channel still exists and was not blocked by the user. */
+    private fun channelAllowed(ctx: Context): Boolean {
+        ensureChannel(ctx)
+        val ch = ctx.getSystemService(NotificationManager::class.java)?.getNotificationChannel(CH) ?: return true
+        return ch.importance != NotificationManager.IMPORTANCE_NONE
+    }
+
+    /** Posts a small local test notification; false when notifications or the channel are blocked. */
+    fun sendTest(ctx: Context): Boolean {
+        val c = ctx.applicationContext
+        return show(c, 83, c.getString(R.string.r2h_reminder_test_title), c.getString(R.string.r2h_reminder_test_text), 0)
+    }
+
+    /** Next scheduled time of [slot] for previews in the UI, or null when the slot is disabled. */
+    fun nextFireAt(t: Tokens, slot: String, now: ZonedDateTime = ZonedDateTime.now()): ZonedDateTime? {
+        if (!isEnabled(t, slot)) return null
+        val delay = runCatching { nextDelay(t, slot) }.getOrNull() ?: return null
+        return now.plusNanos(delay * 1_000_000L)
+    }
 
     /** Posts a reminder notification. Returns true only when it was actually delivered. */
     fun show(ctx: Context, id: Int, title: String, text: String, tab: Int = 1, kind: String = "", slot: String = "", waterMl: Int = 0): Boolean {
-        if (!canNotify(ctx)) return false
-        ensureChannel(ctx)
+        if (!canNotify(ctx) || !channelAllowed(ctx)) return false
         val nm = ctx.getSystemService(NotificationManager::class.java) ?: return false
         val b = NotificationCompat.Builder(ctx, CH).setSmallIcon(R.drawable.ic_tile_water)
             .setContentTitle(title).setContentText(text).setContentIntent(openIntent(ctx, tab)).setAutoCancel(true)
@@ -353,8 +376,7 @@ object Reminders {
 
     /** Evening check notification with real actions: log the suggested snack in one tap, snooze 30 minutes, or skip today. */
     fun showEvening(ctx: Context, title: String, text: String, ideaLabel: String?): Boolean {
-        if (!canNotify(ctx)) return false
-        ensureChannel(ctx)
+        if (!canNotify(ctx) || !channelAllowed(ctx)) return false
         val nm = ctx.getSystemService(NotificationManager::class.java) ?: return false
         val b = NotificationCompat.Builder(ctx, CH).setSmallIcon(R.drawable.ic_tile_water)
             .setContentTitle(title).setContentText(text).setContentIntent(openIntent(ctx, 1)).setAutoCancel(true)

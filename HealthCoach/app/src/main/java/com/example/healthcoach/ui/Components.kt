@@ -41,9 +41,35 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.unit.sp
 import com.example.healthcoach.R
 import com.example.healthcoach.data.Daily
+import java.time.LocalDate
+import java.util.Locale
 import kotlin.math.roundToInt
 
 fun hm(min: Long) = "${min / 60}h ${min % 60}m"
+
+// ---- Locale-aware date and time formatting (no hard-coded dd.MM. / HH:mm patterns) ----
+
+/** Formats [date] with a localized pattern for the given [skeleton] (e.g. "yMMMd", "MMMd", "EEEEdMMMM"). */
+fun formatLocalDate(date: LocalDate, skeleton: String = "yMMMd", locale: Locale = Locale.getDefault()): String {
+    val pattern = android.text.format.DateFormat.getBestDateTimePattern(locale, skeleton)
+    return runCatching { date.format(java.time.format.DateTimeFormatter.ofPattern(pattern, locale)) }.getOrDefault(date.toString())
+}
+
+/** Formats an ISO date (yyyy-MM-dd) for the current locale; returns the raw text when it cannot be parsed. */
+fun formatIsoDate(iso: String, skeleton: String = "yMMMd", locale: Locale = Locale.getDefault()): String =
+    runCatching { LocalDate.parse(iso) }.map { formatLocalDate(it, skeleton, locale) }.getOrDefault(iso)
+
+/** Medium date of an epoch timestamp (e.g. "28.12.2026" in Germany, "Dec 28, 2026" in the US). */
+fun formatLocalDateMillis(ms: Long, locale: Locale = Locale.getDefault()): String =
+    runCatching { java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM, locale).format(java.util.Date(ms)) }.getOrDefault("")
+
+/** Localized date and time of an epoch timestamp. */
+fun formatLocalDateTime(ms: Long, locale: Locale = Locale.getDefault()): String =
+    runCatching { java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT, locale).format(java.util.Date(ms)) }.getOrDefault("")
+
+/** Localized time of an epoch timestamp (24 h or 12 h, depending on the locale). */
+fun formatLocalTime(ms: Long, locale: Locale = Locale.getDefault()): String =
+    runCatching { java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT, locale).format(java.util.Date(ms)) }.getOrDefault("")
 
 /**
  * App-computed sleep score (0-100), NOT a medical value:

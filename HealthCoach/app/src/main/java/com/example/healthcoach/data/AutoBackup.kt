@@ -4,8 +4,10 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.documentfile.provider.DocumentFile
+import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.NetworkType
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
@@ -90,7 +92,11 @@ object AutoBackup {
             wm.cancelUniqueWork(WORK)
             return
         }
-        val req = PeriodicWorkRequestBuilder<AutoBackupWorker>(1, TimeUnit.DAYS).build()
+        // Backups into a user-chosen (cloud) folder can include photos: only run them on unmetered networks.
+        val constraints = Constraints.Builder().setRequiresBatteryNotLow(true)
+        if (folderUri(ctx) != null) constraints.setRequiredNetworkType(NetworkType.UNMETERED)
+        val req = PeriodicWorkRequestBuilder<AutoBackupWorker>(1, TimeUnit.DAYS)
+            .setConstraints(constraints.build()).build()
         wm.enqueueUniquePeriodicWork(WORK, ExistingPeriodicWorkPolicy.KEEP, req)
     }
 

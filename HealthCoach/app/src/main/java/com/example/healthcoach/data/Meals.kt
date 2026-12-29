@@ -26,10 +26,12 @@ fun mealEmoji(m: String) = when (m) {
 fun normalizeMeal(s: String?): String? {
     val t = s?.trim()?.lowercase() ?: return null
     return when {
-        t.startsWith("break") -> "breakfast"
-        t.startsWith("lunch") -> "lunch"
-        t.startsWith("din") || t.startsWith("supper") -> "dinner"
-        t.startsWith("snack") -> "snack"
+        t.startsWith("break") || t.startsWith("früh") || t.startsWith("frueh") ||
+            t.startsWith("morgenessen") || t.startsWith("morgenmahl") -> "breakfast"
+        t.startsWith("lunch") || t.startsWith("mittag") -> "lunch"
+        t.startsWith("din") || t.startsWith("supper") || t.startsWith("abend") || t.startsWith("nachtessen") ||
+            t.startsWith("vesper") -> "dinner"
+        t.startsWith("snack") || t.startsWith("zwischen") || t.startsWith("jause") || t.startsWith("imbiss") -> "snack"
         else -> null
     }
 }

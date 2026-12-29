@@ -86,21 +86,44 @@ object ExerciseGoals {
         goals - keyOf(exercise)
 
     /**
-     * Progress toward a goal from 0.0 to 1.0: best estimated 1RM vs. goal 1RM for weighted goals,
-     * best set reps vs. goal reps for bodyweight goals. No history or invalid goal -> 0.
+     * Progress toward a goal from 0.0 to 1.0. A goal is only complete when one session really contains
+     * [ExerciseGoal.sets] working sets with at least [ExerciseGoal.weightKg] x [ExerciseGoal.reps]
+     * (bodyweight: sets with at least the goal reps). Below that, each working set gives partial credit
+     * for weight ratio x rep ratio divided by the goal sets. A single heavy single never reaches 100 %.
      */
     fun progress(goal: ExerciseGoal, history: ExerciseHistory?): Float {
         if (history == null) return 0f
-        if (goal.weightKg <= 0.0) return (history.bestReps.toFloat() / goal.reps.coerceAtLeast(1)).coerceIn(0f, 1f)
-        val target = goal.targetE1rmKg
-        if (target <= 0.0) return 0f
-        return (history.bestE1rm / target).toFloat().coerceIn(0f, 1f)
+        val targetSets = goal.sets.coerceAtLeast(1)
+        val targetReps = goal.reps.coerceAtLeast(1)
+        var best = 0f
+        for (session in history.sessions) {
+            val working = session.sets.filter { !it.warmup && it.reps > 0 }
+            if (working.isEmpty()) continue
+            if (goal.weightKg <= 0.0) {
+                val done = working.count { it.reps >= targetReps }
+                val score = if (done >= targetSets) 1.0 else working.sumOf { (it.reps.toDouble() / targetReps).coerceIn(0.0, 1.0) } / targetSets
+                best = maxOf(best, score.toFloat().coerceIn(0f, 1f))
+            } else {
+                val done = working.count { it.weight >= goal.weightKg - 0.01 && it.reps >= targetReps }
+                val score = if (done >= targetSets) 1.0 else working.sumOf { st ->
+                    val w = (st.weight / goal.weightKg).coerceIn(0.0, 1.0)
+                    val r = (st.reps.toDouble() / targetReps).coerceIn(0.0, 1.0)
+                    w * r
+                } / targetSets
+                best = maxOf(best, score.toFloat().coerceIn(0f, 1f))
+            }
+        }
+        return best
     }
 
-    /** Short plain text like "4 × 8 @ 80 kg" or "3 × 10" for bodyweight goals. */
-    fun summary(goal: ExerciseGoal, unit: String = "kg"): String =
-        if (goal.weightKg > 0.0) "${goal.sets} × ${goal.reps} @ ${formatWeight(goal.weightKg)} $unit"
-        else "${goal.sets} × ${goal.reps}"
+    private const val LB_PER_KG = 2.20462262
+
+    /** Short plain text like "4 × 8 @ 80 kg" (converted when [unit] is lb) or "3 × 10" for bodyweight goals. */
+    fun summary(goal: ExerciseGoal, unit: String = "kg"): String {
+        if (goal.weightKg <= 0.0) return "${goal.sets} × ${goal.reps}"
+        val shown = if (unit == "lb") (goal.weightKg * LB_PER_KG * 10).roundToInt() / 10.0 else goal.weightKg
+        return "${goal.sets} × ${goal.reps} @ ${formatWeight(shown)} $unit"
+    }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -336,7 +359,8 @@ private val PLAN_HEADING = Regex("""^#{1,6}\s+(.+)$""")
 private val PLAN_ROUTINE_KW = Regex("""^(?:routine|workout|einheit|training)\s*[:–\-]\s*(.+)$""", RegexOption.IGNORE_CASE)
 private val PLAN_DAYS_LINE = Regex("""^(?:tage|days|wochentage)\s*[:–\-]\s*(.+)$""", RegexOption.IGNORE_CASE)
 private val PLAN_PARENS = Regex("""^(.*?)\s*[\(\[]([^\)\]]+)[\)\]]\s*$""")
-private val PLAN_COUNT_WEIGHT = Regex("""^(\d{1,2})\s*[x×]\s*(\d{1,3})\s*@\s*(\d+(?:[.,]\d+)?)\s*(kg|lb)?$""", RegexOption.IGNORE_CASE)
+private val PLAN_COUNT_WEIGHT = Regex("""^(\d{1,2})\s*[x×]\s*(\d{1,3})(?:\s*[-–]\s*(\d{1,3}))?\s*@\s*(\d+(?:[.,]\d+)?)\s*(kg|lb)?$""", RegexOption.IGNORE_CASE)
+private val PLAN_COUNT_ONLY = Regex("""^(\d{1,2})\s*[x×]\s*(\d{1,3})(?:\s*[-–]\s*(\d{1,3}))?$""", RegexOption.IGNORE_CASE)
 
 /** Parses weekday short names or numbers ("Mo, Do", "1,4", "Montag und Donnerstag"); unknown words are ignored. */
 fun parsePlanDays(text: String): Set<Int> {
@@ -407,13 +431,20 @@ fun parsePlanExerciseLine(line: String): String? {
     val segments = body.split(Regex("""[;+]|(?<!\d),|,(?!\d)""")).map { it.trim() }.filter { it.isNotEmpty() }
     for (seg in segments) {
         if (sets.size >= 10) break
+        fun repTarget(lo: String, hi: String): Int {
+            val a = lo.toIntOrNull()?.coerceIn(1, 100) ?: return 0
+            val b = hi.toIntOrNull()?.coerceIn(1, 100) ?: return a
+            // A range like "8-12" becomes its midpoint (10) so the routine has one concrete target.
+            return ((a + b) / 2).coerceIn(1, 100)
+        }
         val m = PLAN_COUNT_WEIGHT.matchEntire(seg)
         if (m != null) {
             val count = m.groupValues[1].toIntOrNull() ?: continue
-            val reps = m.groupValues[2].toIntOrNull()?.coerceIn(1, 100) ?: continue
+            val reps = repTarget(m.groupValues[2], m.groupValues[3])
+            if (reps <= 0) continue
             if (count in 1..10) {
-                val rawW = m.groupValues[3].replace(',', '.').toDoubleOrNull() ?: 0.0
-                val w = if (m.groupValues[4].equals("lb", true)) rawW * 0.45359237 else rawW
+                val rawW = m.groupValues[4].replace(',', '.').toDoubleOrNull() ?: 0.0
+                val w = if (m.groupValues[5].equals("lb", true)) rawW * 0.45359237 else rawW
                 val rounded = ((w.coerceIn(0.0, 500.0)) * 4).roundToInt() / 4.0
                 repeat(count) {
                     if (sets.size < 10) sets += if (rounded > 0.0) "${formatWeight(rounded)}x$reps" else "x$reps"
@@ -425,6 +456,16 @@ fun parsePlanExerciseLine(line: String): String? {
                 sets += if (rounded > 0.0) "${formatWeight(rounded)}x${live.reps}" else "x${live.reps}"
             }
             continue
+        }
+        // "3x8-12" / "Pull-up: 3x10" without weight -> bodyweight sets.
+        val body = PLAN_COUNT_ONLY.matchEntire(seg)
+        if (body != null) {
+            val count = body.groupValues[1].toIntOrNull() ?: continue
+            val reps = repTarget(body.groupValues[2], body.groupValues[3])
+            if (count in 1..10 && reps > 0) {
+                repeat(count) { if (sets.size < 10) sets += "x$reps" }
+                continue
+            }
         }
         val live = parseLiveSet(seg) ?: continue
         val rounded = ((live.weightKg.coerceIn(0.0, 500.0)) * 4).roundToInt() / 4.0

@@ -72,6 +72,54 @@ fun parseRecipeIngredients(text: String, max: Int = 24): List<Ingredient> {
     return out.values.toList()
 }
 
+/** Returns the preparation/steps part of a recipe text (from the preparation heading to the end), or "". */
+fun recipeStepsText(text: String): String {
+    if (text.isBlank()) return ""
+    val lines = text.lines()
+    for ((idx, raw) in lines.withIndex()) {
+        val plain = raw.trim().trimEnd(':', '.').lowercase()
+        if (prepHeadings.any { plain == it || plain.startsWith("$it ") || plain.startsWith("$it:") }) {
+            return lines.drop(idx).joinToString("\n").trim()
+        }
+    }
+    return ""
+}
+
+/** True when [text] already starts with a preparation heading ("Zubereitung", "Instructions", ...). */
+fun hasStepHeading(text: String): Boolean {
+    val first = text.trim().lineSequence().firstOrNull()?.trim()?.trimEnd(':', '.').orEmpty().lowercase()
+    return prepHeadings.any { first == it || first.startsWith("$it ") || first.startsWith("$it:") }
+}
+
+/** One shopping-list need derived from the meal plan. */
+data class ShoppingNeed(val name: String, val amount: String)
+
+/**
+ * Shopping list needs for the given plan entries: ingredient amounts are scaled by the entry's portions
+ * (servingsX100; 50 = half), repeated ingredients merge when their units are compatible, and entries
+ * without ingredient text contribute nothing. Deleted plan entries simply are not in the list anymore.
+ */
+fun planShoppingNeeds(plan: List<PlanEntry>, maxIngredients: Int = 24): List<ShoppingNeed> {
+    val needs = LinkedHashMap<String, ShoppingNeed>()
+    for (p in plan) {
+        if (p.ingredients.isBlank()) continue
+        val factor = p.servingsX100.coerceAtLeast(1) / 100.0
+        for (ing in parseRecipeIngredients(p.ingredients, max = maxIngredients)) {
+            val name = ing.name.trim()
+            if (name.isBlank()) continue
+            val amount = scaleIngredientAmount(ing.amount.trim(), factor)
+            val key = name.lowercase()
+            val cur = needs[key]
+            if (cur == null) needs[key] = ShoppingNeed(name, amount)
+            else if (amount.isNotBlank()) {
+                val merged = if (cur.amount.isBlank()) amount else mergeShoppingAmount(cur.amount, amount)
+                if (merged != null) needs[key] = ShoppingNeed(cur.name, merged)
+            }
+        }
+    }
+    return needs.values.toList()
+}
+
 /** Plain-text shopping list for sharing/copying: one check box line per item. */
 fun shoppingText(items: List<ShoppingItem>): String {
     if (items.isEmpty()) return ""

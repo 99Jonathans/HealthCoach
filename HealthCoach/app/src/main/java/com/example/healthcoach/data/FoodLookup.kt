@@ -577,7 +577,10 @@ object FoodLookup {
      */
     suspend fun resolve(ctx: Context, dao: HealthDao, q: LookupQuery, date: String, meal: String, planned: Boolean): FoodMatch {
         val pool = mutableListOf<LookupCandidate>()
-        runCatching { dao.allCachedProducts() }.getOrDefault(emptyList()).forEach { pool += fromCached(it) }
+        // Cached AI estimates are not confirmed products: never let them hide Open Food Facts results.
+        runCatching { dao.allCachedProducts() }.getOrDefault(emptyList())
+            .filter { it.source != LOOKUP_SOURCE_ESTIMATE }
+            .forEach { pool += fromCached(it) }
         runCatching {
             val since = LocalDate.now().minusDays(119).toString()
             dao.foodSince(since).filter { !it.planned && it.grams > 0 && it.kcal > 0 }
@@ -618,6 +621,8 @@ object FoodLookup {
     /** Stores a confirmed product (values per 100 g) so the next lookup finds it instantly. */
     suspend fun remember(ctx: Context, dao: HealthDao, c: LookupCandidate) {
         if (c.kcal100 <= 0.0 && c.protein100 <= 0.0) return
+        // An AI estimate must never turn into a "confirmed" cached product that blocks real database hits.
+        if (c.source == LOOKUP_SOURCE_ESTIMATE) return
         val name = c.name.trim().take(70)
         if (name.isBlank()) return
         val now = System.currentTimeMillis()

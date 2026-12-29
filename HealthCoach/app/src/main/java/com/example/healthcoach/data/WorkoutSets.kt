@@ -5,8 +5,13 @@ import kotlin.math.roundToInt
 /** One exercise with its sets, independent of the storage format (text description or table rows). */
 data class WorkoutExercise(val name: String, val sets: List<SetEntry>)
 
-/** Formats a set for text display/export: "80x8" or "x8" for bodyweight sets. */
-fun formatSet(s: SetEntry): String = if (s.weight > 0.0) "${fmtW(s.weight)}x${s.reps}" else "x${s.reps}"
+/** Optional suffix for RPE and warm-up marks, e.g. " @8.5 W" (parsed back by ExerciseStats.parseSets). */
+fun setMetaSuffix(s: SetEntry): String =
+    (s.rpe?.takeIf { isValidRpe(it) }?.let { " @${fmtW(it)}" } ?: "") + if (s.warmup) " W" else ""
+
+/** Formats a set for text display/export: "80x8", "x8" for bodyweight, plus optional " @RPE" / " W". */
+fun formatSet(s: SetEntry): String =
+    (if (s.weight > 0.0) "${fmtW(s.weight)}x${s.reps}" else "x${s.reps}") + setMetaSuffix(s)
 
 /** Sets parsed from a workout description (legacy rows, CSV, manual notes). */
 fun exercisesFromDescription(description: String): List<WorkoutExercise> =

@@ -164,6 +164,28 @@ fun TodayPlanCard(planned: List<Routine>, trainedToday: Boolean, onStartLive: (R
     }
 }
 
+/** Small card with the next planned routine after today (weekday plan). */
+@Composable
+fun NextPlanCard(dateLabel: String, routine: Routine, onStartLive: (Routine) -> Unit) {
+    val count = com.example.healthcoach.data.routineExerciseCount(routine.items)
+    AppCard(title = stringResource(R.string.r2_next_plan_title), accent = Orange) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.weight(1f)) {
+                Text(routine.name, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 1)
+                Text(
+                    dateLabel + " \u00B7 " + pluralStringResource(R.plurals.train_exercises_count, count, count),
+                    color = Muted, fontSize = 12.sp
+                )
+            }
+            FilledTonalButton(onClick = { onStartLive(routine) }) {
+                Icon(Icons.Filled.PlayArrow, null, Modifier.size(16.dp))
+                Spacer(Modifier.width(2.dp))
+                Text(stringResource(R.string.live_start), fontSize = 12.sp)
+            }
+        }
+    }
+}
+
 /** 8-week consistency grid, streaks, best weekday and weekly goal hit rate. */
 @Composable
 fun TrainingHabitCard(habits: TrainingHabits) {

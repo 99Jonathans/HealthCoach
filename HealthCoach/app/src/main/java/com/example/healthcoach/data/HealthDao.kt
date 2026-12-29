@@ -77,7 +77,7 @@ interface HealthDao {
     @Query("SELECT * FROM daily WHERE date >= :from ORDER BY date DESC") fun dailyFlow(from: String): Flow<List<Daily>>
     @Query("SELECT * FROM daily WHERE date >= :from ORDER BY date ASC") suspend fun dailySince(from: String): List<Daily>
     @Query("SELECT * FROM daily WHERE date >= :from ORDER BY date DESC") fun dailyWindow(from: String): Flow<List<Daily>>
-    @Query("SELECT * FROM body ORDER BY ts DESC LIMIT 200") fun bodyFlow(): Flow<List<Body>>
+    @Query("SELECT * FROM body ORDER BY ts DESC") fun bodyFlow(): Flow<List<Body>>
     @Query("SELECT * FROM body WHERE ts >= :from ORDER BY ts ASC") suspend fun bodySince(from: Long): List<Body>
     @Query("SELECT * FROM workout WHERE date >= :from ORDER BY startTs DESC") fun workoutsFlow(from: String): Flow<List<Workout>>
     @Query("SELECT * FROM workout WHERE date >= :from ORDER BY startTs ASC") suspend fun workoutsSince(from: String): List<Workout>

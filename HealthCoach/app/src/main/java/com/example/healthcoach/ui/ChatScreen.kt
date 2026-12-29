@@ -26,7 +26,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -75,9 +75,14 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.healthcoach.ChatDrafts
 import com.example.healthcoach.MainViewModel
 import com.example.healthcoach.R
+import com.example.healthcoach.aiLastTokens
+import com.example.healthcoach.aiModelName
+import com.example.healthcoach.clearGlobalMemory
 import com.example.healthcoach.deleteMessage
+import com.example.healthcoach.globalMemory
 import com.example.healthcoach.deleteThread
 import com.example.healthcoach.editMessage
 import com.example.healthcoach.goToToday
@@ -170,6 +175,12 @@ private const val WARN_PREFIX = "\u26A0\uFE0F"
 private const val NEW_CHAT_SENTINEL = "New chat"
 private val IMAGE_EXTS = setOf("jpg", "jpeg", "png", "webp", "gif", "bmp", "heic")
 
+private fun chatDay(ts: Long): String =
+    java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM, java.util.Locale.getDefault()).format(java.util.Date(ts))
+
+private fun chatTime(ts: Long): String =
+    java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT, java.util.Locale.getDefault()).format(java.util.Date(ts))
+
 /** A file picked from the device but not sent yet. */
 internal data class PickedFile(val uri: Uri, val name: String, val isImage: Boolean = false)
 
@@ -212,9 +223,10 @@ fun ChatScreen(vm: MainViewModel, fixedContext: String? = null, onClose: (() -> 
     val haptic = LocalHapticFeedback.current
     val clipboard = LocalClipboardManager.current
 
-    var input by remember { mutableStateOf("") }
+    var input by remember(shownCtx) { mutableStateOf(ChatDrafts.get(shownCtx)) }
     var attachments by remember { mutableStateOf<List<PickedFile>>(emptyList()) }
     var meal by remember(ctxId) { mutableStateOf<String?>(null) }
+    var infoOpen by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<Chat?>(null) }
     var renaming by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
@@ -262,11 +274,12 @@ fun ChatScreen(vm: MainViewModel, fixedContext: String? = null, onClose: (() -> 
         for (m in msgs) {
             val text = if (m.role == "assistant") Attachments.caption(m.content)
             else Attachments.caption(m.content).ifBlank { Attachments.name(m.content) ?: m.content }
-            if (text.isNotBlank()) sb.append(if (m.role == "user") "$you: " else "$coach: ").append(text.trim()).append("\n\n")
+            if (text.isNotBlank()) sb.append("[").append(chatDay(m.ts)).append(' ').append(chatTime(m.ts)).append("] ")
+                .append(if (m.role == "user") "$you: " else "$coach: ").append(text.trim()).append("\n\n")
         }
         val full = sb.toString().trim()
         if (full.isBlank()) return
-        val body = if (full.length > 20000) full.take(20000) + "\u2026" else full
+        val body = if (full.length > 400000) full.take(400000) + "\u2026" else full
         val send = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
             putExtra(Intent.EXTRA_SUBJECT, activeTitle)
@@ -441,6 +454,7 @@ fun ChatScreen(vm: MainViewModel, fixedContext: String? = null, onClose: (() -> 
                             onClick = { moreMenu = false; shareThread() }
                         )
                         DropdownMenuItem(text = { Text(stringResource(R.string.coach2_memory_menu)) }, onClick = { moreMenu = false; memoryOpen = true })
+                        DropdownMenuItem(text = { Text(stringResource(R.string.coach2_info_menu)) }, onClick = { moreMenu = false; infoOpen = true })
                         DropdownMenuItem(text = { Text(stringResource(R.string.chat_rename)) }, onClick = { moreMenu = false; renaming = true })
                         DropdownMenuItem(text = { Text(stringResource(R.string.chat_delete)) }, onClick = { moreMenu = false; deleting = true })
                     }
@@ -530,13 +544,35 @@ fun ChatScreen(vm: MainViewModel, fixedContext: String? = null, onClose: (() -> 
                             }
                         }
                     }
+                    val quickActions = ArrayList<Triple<String, String, Boolean>>()
+                    if (shownCtx == "nutrition") {
+                        quickActions += Triple(stringResource(R.string.coach2_quick_menu_photo), stringResource(R.string.coach2_quick_menu_prompt), true)
+                        quickActions += Triple(stringResource(R.string.coach2_quick_cook), stringResource(R.string.coach2_quick_cook_prompt), false)
+                    }
+                    if (shownCtx == "general" || shownCtx == "nutrition") {
+                        quickActions += Triple(stringResource(R.string.coach2_quick_review), stringResource(R.string.coach2_quick_review_prompt), false)
+                    }
+                    if (quickActions.isNotEmpty()) {
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            quickActions.forEach { (label, prompt, needsPhoto) ->
+                                AssistChip(
+                                    onClick = {
+                                        // The menu photo action fills the prompt and opens the attachment menu so the user can pick the photo.
+                                        if (needsPhoto) { input = prompt; attachMenu = true }
+                                        else vm.send(prompt, meal, dateOverride = dateOverride)
+                                    },
+                                    label = { Text(label, fontSize = 12.sp, maxLines = 1) }
+                                )
+                            }
+                        }
+                    }
                     Text(
                         stringResource(R.string.chat_attach_hint),
                         color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 4.dp)
                     )
                 }
             }
-            items(msgs, key = { it.id }) { m ->
+            itemsIndexed(msgs, key = { _, m -> m.id }) { idx, m ->
                 val error = m.role == "assistant" && m.content.startsWith(WARN_PREFIX)
                 // Retry: failed answer OR the last user message that never got an answer.
                 val canRetry = m.id == lastId && !thinking &&
@@ -545,19 +581,28 @@ fun ChatScreen(vm: MainViewModel, fixedContext: String? = null, onClose: (() -> 
                 // Regenerate only the newest message, so newer messages can never be deleted by an old answer.
                 val canRegenerate = m.role == "assistant" && m.id == lastId && !error && !thinking
                 val receipts = if (m.role == "assistant") aiActions.filter { it.messageId == m.id && it.undoable } else emptyList()
-                Bubble(
-                    m, busy = thinking,
-                    onRetry = if (canRetry) ({ vm.retry(meal, dateOverride) }) else null,
-                    onEdit = if (canEdit) ({ editing = m }) else null,
-                    onDelete = { vm.deleteMessage(m) },
-                    onCopy = {
-                        val copy = if (m.role == "assistant") m.content.removePrefix(WARN_PREFIX).trimStart() else m.content
-                        clipboard.setText(AnnotatedString(copy)); vm.say(ctx.getString(R.string.chat_copied))
-                    },
-                    onRegenerate = if (canRegenerate) ({ vm.regenerate(m, meal, dateOverride) }) else null,
-                    receipts = receipts,
-                    onUndoReceipts = if (receipts.isNotEmpty() && receipts.lastOrNull() == lastUndoable) ({ vm.undoAiMessage(m.id) }) else null
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    val day = chatDay(m.ts)
+                    if (idx == 0 || day != chatDay(msgs[idx - 1].ts)) {
+                        Text(
+                            day, color = Muted, fontSize = 11.sp,
+                            modifier = Modifier.align(Alignment.CenterHorizontally).padding(vertical = 2.dp)
+                        )
+                    }
+                    Bubble(
+                        m, busy = thinking,
+                        onRetry = if (canRetry) ({ vm.retry(meal, dateOverride) }) else null,
+                        onEdit = if (canEdit) ({ editing = m }) else null,
+                        onDelete = { vm.deleteMessage(m) },
+                        onCopy = {
+                            val copy = if (m.role == "assistant") m.content.removePrefix(WARN_PREFIX).trimStart() else m.content
+                            clipboard.setText(AnnotatedString(copy)); vm.say(ctx.getString(R.string.chat_copied))
+                        },
+                        onRegenerate = if (canRegenerate) ({ vm.regenerate(m, meal, dateOverride) }) else null,
+                        receipts = receipts,
+                        onUndoReceipts = if (receipts.isNotEmpty() && receipts.lastOrNull() == lastUndoable) ({ vm.undoAiMessage(m.id) }) else null
+                    )
+                }
             }
             if (thinking) item {
                 val s = streaming
@@ -665,7 +710,7 @@ fun ChatScreen(vm: MainViewModel, fixedContext: String? = null, onClose: (() -> 
             }
             IconButton(onClick = { startVoice() }, enabled = !thinking) { Icon(Icons.Filled.Mic, stringResource(R.string.chat_voice_input), tint = Muted) }
             OutlinedTextField(
-                value = input, onValueChange = { input = it }, modifier = Modifier.weight(1f),
+                value = input, onValueChange = { input = it; ChatDrafts.set(shownCtx, it) }, modifier = Modifier.weight(1f),
                 placeholder = {
                     Text(
                         when (shownCtx) {
@@ -698,14 +743,15 @@ fun ChatScreen(vm: MainViewModel, fixedContext: String? = null, onClose: (() -> 
                     onClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         // Simple one-line commands (water/weight) are handled locally without an AI call.
-                        if (attachments.isEmpty() && vm.runQuickCommand(input)) Unit
+                        val quickDay = if (shownCtx == "nutrition") selectedDay else LocalDate.now()
+                        if (attachments.isEmpty() && vm.runQuickCommand(input, quickDay, meal)) Unit
                         else vm.sendAttachments(
                             input, meal,
                             images = attachments.filter { it.isImage }.map { it.uri },
                             files = attachments.filter { !it.isImage }.map { it.uri },
                             dateOverride = dateOverride
                         )
-                        input = ""; attachments = emptyList()
+                        input = ""; ChatDrafts.set(shownCtx, ""); attachments = emptyList()
                     },
                     enabled = input.isNotBlank() || attachments.isNotEmpty(),
                     colors = IconButtonDefaults.filledIconButtonColors(
@@ -733,6 +779,7 @@ fun ChatScreen(vm: MainViewModel, fixedContext: String? = null, onClose: (() -> 
     }
     if (memoryOpen) {
         val mem = remember(memoryOpen, active) { vm.threadMemory(active) }
+        val globalMem = remember(memoryOpen) { vm.globalMemory() }
         AlertDialog(
             onDismissRequest = { memoryOpen = false },
             title = { Text(stringResource(R.string.coach2_memory_title)) },
@@ -743,14 +790,48 @@ fun ChatScreen(vm: MainViewModel, fixedContext: String? = null, onClose: (() -> 
                         if (mem.isBlank()) stringResource(R.string.coach2_memory_empty) else mem,
                         fontSize = 13.sp, modifier = Modifier.verticalScroll(rememberScrollState())
                     )
+                    Text(stringResource(R.string.coach2_memory_reset_hint), color = Muted, fontSize = 11.sp)
+                    HorizontalDivider(color = Line)
+                    Text(stringResource(R.string.coach2_global_memory_title), fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    Text(
+                        if (globalMem.isBlank()) stringResource(R.string.coach2_global_memory_empty) else globalMem,
+                        fontSize = 13.sp
+                    )
                 }
             },
             confirmButton = { TextButton(onClick = { memoryOpen = false }) { Text(stringResource(R.string.common_close)) } },
             dismissButton = {
-                if (mem.isNotBlank()) TextButton(onClick = { vm.forgetThreadMemory(active); memoryOpen = false }) {
-                    Text(stringResource(R.string.coach2_memory_forget), color = Warn)
+                Column {
+                    if (mem.isNotBlank()) TextButton(onClick = { vm.forgetThreadMemory(active); memoryOpen = false }) {
+                        Text(stringResource(R.string.coach2_memory_forget), color = Warn)
+                    }
+                    if (globalMem.isNotBlank()) TextButton(onClick = { vm.clearGlobalMemory(); memoryOpen = false }) {
+                        Text(stringResource(R.string.coach2_global_memory_clear), color = Warn)
+                    }
                 }
             }
+        )
+    }
+    if (infoOpen) {
+        AlertDialog(
+            onDismissRequest = { infoOpen = false },
+            title = { Text(stringResource(R.string.coach2_info_title)) },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(stringResource(R.string.coach2_info_model, vm.aiModelName()), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    val tok = vm.aiLastTokens()
+                    Text(
+                        if (tok != null) stringResource(R.string.coach2_info_tokens, tok)
+                        else stringResource(R.string.coach2_info_tokens_none),
+                        fontSize = 12.5.sp
+                    )
+                    Text(stringResource(R.string.coach2_info_data), color = Muted, fontSize = 12.sp)
+                }
+            },
+            confirmButton = { TextButton(onClick = { infoOpen = false }) { Text(stringResource(R.string.common_close)) } }
         )
     }
     if (renaming) NameDialog(stringResource(R.string.chat_rename), activeTitle, onDismiss = { renaming = false }) { vm.renameThread(active, it) }
@@ -908,6 +989,7 @@ fun Bubble(
                         if (mine) Text(display, fontSize = 15.sp, color = mineFg)
                         else Text(formatMarkdown(display), fontSize = 15.sp)
                     }
+                    Text(chatTime(m.ts), color = Muted, fontSize = 10.sp)
                     if (onRetry != null) {
                         FilledTonalButton(onClick = onRetry, contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp)) {
                             Icon(Icons.Filled.Refresh, null, Modifier.size(16.dp))

@@ -47,7 +47,8 @@ suspend fun Coach.estimatePortion(name: String, grams: Int): FoodEstimate {
  * request with strict estimation rules and the reference table. Any error keeps the tag estimate.
  */
 internal suspend fun Coach.refineEstimates(
-    items: List<FoodMatch>, userText: String, complete: suspend (JsonObject) -> String = { completion(it, Coach.TIMEOUT_QUICK_MS) }
+    items: List<FoodMatch>, userText: String, date: LocalDate = LocalDate.now(),
+    complete: suspend (JsonObject) -> String = { completion(it, Coach.TIMEOUT_QUICK_MS) }
 ): List<FoodMatch> {
     val idx = items.indices.filter { items[it].chosen.source == LOOKUP_SOURCE_ESTIMATE }
     if (idx.isEmpty() || cfg().apiKey.isBlank()) return items
@@ -64,11 +65,13 @@ internal suspend fun Coach.refineEstimates(
             })
         }
     }
-    val context = runCatching { estimationContext(LocalDate.now()) }.getOrDefault("")
+    val context = runCatching { estimationContext(date) }.getOrDefault("")
+    val reasoning = isReasoningModel(cfg().model)
     val payload = buildJsonObject {
         put("model", cfg().model)
-        put("temperature", 0.1)
-        put("max_tokens", (idx.size * 240 + 200).coerceIn(600, 4000))
+        if (!reasoning) put("temperature", 0.1)
+        if (reasoning) put("max_completion_tokens", (idx.size * 240 + 200).coerceIn(600, 4000))
+        else put("max_tokens", (idx.size * 240 + 200).coerceIn(600, 4000))
         put("messages", buildJsonArray {
             add(buildJsonObject { put("role", "system"); put("content", NutritionPrompts.ESTIMATOR_SYSTEM) })
             add(buildJsonObject {
@@ -92,14 +95,36 @@ internal suspend fun Coach.refineEstimates(
 internal suspend fun Coach.applyActions(
     raw: String, userText: String, mealOverride: String?, defaultDate: LocalDate = LocalDate.now(), today: LocalDate = LocalDate.now(),
     onItems: ((List<FoodMatch>) -> Unit)? = null, allowActions: Boolean = true,
-    onSensitive: ((List<PendingAiAction>) -> Unit)? = null, confirmSensitive: Boolean = false
+    onSensitive: ((List<PendingAiAction>) -> Unit)? = null, confirmSensitive: Boolean = false,
+    untrustedContext: Boolean = false
 ): String {
     // Chat mode ("answers only"): never mutate data, just remove any tag syntax the model sent.
     if (!allowActions) return stripTags(raw)
     // The model sometimes repeats an identical tag in one reply: execute each identical tag once.
-    val cleanedRaw = dedupeActionTags(raw)
+    var cleanedRaw = dedupeActionTags(raw)
     var reply = cleanedRaw
     val notes = mutableListOf<String>()
+    // Hard cap: one answer may not execute an unbounded number of actions.
+    val actionMatches = actionTagBlock.findAll(cleanedRaw).toList()
+    if (actionMatches.size > MAX_ACTION_TAGS) {
+        actionMatches.drop(MAX_ACTION_TAGS).forEach { cleanedRaw = cleanedRaw.replace(it.value, "") }
+        reply = cleanedRaw
+        notes += ctx.getString(R.string.coach2_too_many_actions, MAX_ACTION_TAGS)
+    }
+    // Attached documents/photos and read results are untrusted DATA: they must never change memory, profile or settings.
+    if (untrustedContext) {
+        var blocked = false
+        for (rx in listOf(profileTag, memoryTag, appSettingsTag)) {
+            if (rx.containsMatchIn(cleanedRaw)) {
+                cleanedRaw = rx.replace(cleanedRaw, "")
+                blocked = true
+            }
+        }
+        if (blocked) {
+            reply = cleanedRaw
+            notes += ctx.getString(R.string.coach2_untrusted_action_blocked)
+        }
+    }
     var logFailed = false
     // Audit/undo writes must never fail silently: remember the error and tell the user at the end.
     fun logAction(block: () -> Unit) {
@@ -156,6 +181,65 @@ internal suspend fun Coach.applyActions(
             if (action == null) return
             pendingSensitive += action
             actionRaw = actionRaw.replace(tagText, "")
+        }
+        // Sensitive settings and profile changes need an explicit confirmation whenever a confirmation UI is attached.
+        if (onSensitive != null) {
+            fun brief(j: JsonObject, keys: List<String>): String =
+                keys.mapNotNull { k -> j[k]?.let { v -> val s = (v as? JsonPrimitive)?.contentOrNull ?: v.toString(); "$k=$s" } }
+                    .joinToString(", ").take(160)
+            for (m in profileTag.findAll(cleanedRaw)) {
+                val j = obj(m.groupValues[1]) ?: continue
+                val text = (j["text"].str() ?: j["profile"].str())?.trim().orEmpty()
+                val explicitClear = (j["clear"] as? JsonPrimitive)?.booleanOrNull == true || (j["delete"] as? JsonPrimitive)?.booleanOrNull == true
+                val summary = when {
+                    explicitClear -> "clear"
+                    text.isNotBlank() -> text.take(80)
+                    else -> brief(j, listOf("diet", "allergies", "dislikes", "sex", "birth_year", "height_cm", "activity_level", "energy_goal")).ifBlank { "update" }
+                }
+                holdTag(m.value, PendingAiAction(m.value, ctx.getString(R.string.coach2_action_profile, summary)))
+            }
+            for (m in memoryTag.findAll(cleanedRaw)) {
+                val j = obj(m.groupValues[1]) ?: continue
+                val explicitClear = (j["clear"] as? JsonPrimitive)?.booleanOrNull == true || (j["delete"] as? JsonPrimitive)?.booleanOrNull == true
+                val summary = when {
+                    explicitClear -> "clear"
+                    !j["text"].str().isNullOrBlank() -> j["text"].str().orEmpty().trim().take(80)
+                    !j["append"].str().isNullOrBlank() -> "+" + j["append"].str().orEmpty().trim().take(80)
+                    else -> "update"
+                }
+                holdTag(m.value, PendingAiAction(m.value, ctx.getString(R.string.coach2_action_memory, summary)))
+            }
+            for (m in appSettingsTag.findAll(cleanedRaw)) {
+                val j = obj(m.groupValues[1]) ?: continue
+                val summary = brief(j, listOf("theme", "coach_mode", "style", "context", "autopilot", "web_lookup")).ifBlank { "update" }
+                holdTag(m.value, PendingAiAction(m.value, ctx.getString(R.string.coach2_action_app_settings, summary)))
+            }
+            for (m in targetTag.findAll(cleanedRaw)) {
+                val j = obj(m.groupValues[1]) ?: continue
+                val summary = brief(j, listOf("kcal", "protein", "carbs", "fat", "fiber", "sugar", "sodium")).ifBlank { "update" }
+                holdTag(m.value, PendingAiAction(m.value, ctx.getString(R.string.coach2_action_targets, summary)))
+            }
+            for (m in goalTag.findAll(cleanedRaw)) {
+                val j = obj(m.groupValues[1]) ?: continue
+                val summary = brief(j, listOf("water", "steps", "sleep", "workouts", "weight", "fast", "height")).ifBlank { "update" }
+                holdTag(m.value, PendingAiAction(m.value, ctx.getString(R.string.coach2_action_goals, summary)))
+            }
+            for (m in editTag.findAll(cleanedRaw)) {
+                val j = obj(m.groupValues[1]) ?: continue
+                val id = j["id"].lng()
+                val old = if (id != 0L) dao.foodById(id) else null
+                val fields = j.keys.filter { it != "id" && it != "date" }.joinToString(",").take(80)
+                val label = (old?.text?.take(50) ?: "#$id") + if (fields.isNotBlank()) " ($fields)" else ""
+                holdTag(m.value, PendingAiAction(m.value, ctx.getString(R.string.coach2_action_edit_food, label)))
+            }
+            for (m in editWorkoutTag.findAll(cleanedRaw)) {
+                val j = obj(m.groupValues[1]) ?: continue
+                val id = j["id"].lng()
+                val old = if (id != 0L) dao.workoutById(id) else null
+                val fields = j.keys.filter { it != "id" && it != "date" }.joinToString(",").take(80)
+                val label = (old?.name?.take(50) ?: "#$id") + if (fields.isNotBlank()) " ($fields)" else ""
+                holdTag(m.value, PendingAiAction(m.value, ctx.getString(R.string.coach2_action_edit_workout, label)))
+            }
         }
         for (m in delTag.findAll(cleanedRaw)) {
             val id = obj(m.groupValues[1])?.get("id").lng()
@@ -295,6 +379,9 @@ internal suspend fun Coach.applyActions(
     val confirmFood = mutableListOf<FoodMatch>()
     var badFoodTags = 0
     var skippedFoodTags = 0
+    val dietProfile = DietProfileStore.load(tokens)
+    fun dietConflict(vararg names: String): String? =
+        names.firstOrNull { it.isNotBlank() && DietProfileStore.conflicts(it, dietProfile) }
     suspend fun resolveItem(j: JsonObject, dishName: String = "", dishKey: String = ""): FoodMatch? {
         val planned = (j["planned"] as? JsonPrimitive)?.booleanOrNull ?: false
         val date = j.date(planned)
@@ -397,7 +484,7 @@ internal suspend fun Coach.applyActions(
         }
         if (resolvedItems.isNotEmpty()) {
             // Items without a real product match get a second, focused estimate pass before the user sees them.
-            val finalItems = refineEstimates(resolvedItems, userText)
+            val finalItems = refineEstimates(resolvedItems, userText, date = defaultDate)
             confirmFood += finalItems
             if (onItems != null) {
                 val dishes = finalItems.map { it.dishKey }.filter { it.isNotBlank() }.distinct().size
@@ -669,6 +756,8 @@ internal suspend fun Coach.applyActions(
                             carbs = (j.dnum("carbs") ?: existing.carbs).coerceIn(0.0, 1000.0),
                             fat = (j.dnum("fat") ?: existing.fat).coerceIn(0.0, 500.0),
                             fiber = (j.dnum("fiber") ?: existing.fiber).coerceIn(0.0, 300.0),
+                            sugar = (j.dnum("sugar") ?: existing.sugar).coerceIn(0.0, 1000.0),
+                            sodium = (j.dnum("sodium") ?: existing.sodium).coerceIn(0.0, 30000.0),
                             favorite = (j["favorite"] as? JsonPrimitive)?.booleanOrNull ?: existing.favorite
                         )
                         dao.restoreCustom(listOf(c))
@@ -683,6 +772,8 @@ internal suspend fun Coach.applyActions(
                             name = name, kcal = (j.dnum("kcal", "calories") ?: 0.0).coerceIn(0.0, 5000.0),
                             protein = (j.dnum("protein") ?: 0.0).coerceIn(0.0, 500.0), carbs = (j.dnum("carbs") ?: 0.0).coerceIn(0.0, 1000.0),
                             fat = (j.dnum("fat") ?: 0.0).coerceIn(0.0, 500.0), fiber = (j.dnum("fiber") ?: 0.0).coerceIn(0.0, 300.0),
+                            sugar = (j.dnum("sugar") ?: 0.0).coerceIn(0.0, 1000.0),
+                            sodium = (j.dnum("sodium") ?: 0.0).coerceIn(0.0, 30000.0),
                             favorite = (j["favorite"] as? JsonPrimitive)?.booleanOrNull ?: true
                         )
                         val id = dao.addCustom(c)
@@ -809,6 +900,7 @@ internal suspend fun Coach.applyActions(
                                 put("id", old.id); put("date", old.date); put("meal", old.meal); put("name", old.name)
                                 put("servingsX100", old.servingsX100); put("kcal", old.kcal); put("protein", old.protein)
                                 put("carbs", old.carbs); put("fat", old.fat); put("fiber", old.fiber); put("grams", old.grams)
+                                put("sugar", old.sugar); put("sodium", old.sodium)
                                 put("recipe", old.recipe); put("ingredients", old.ingredients)
                             })
                         })
@@ -835,6 +927,8 @@ internal suspend fun Coach.applyActions(
                             carbs = (j.dnum("carbs") ?: old.carbs).coerceIn(0.0, 2000.0),
                             fat = (j.dnum("fat") ?: old.fat).coerceIn(0.0, 1000.0),
                             fiber = (j.dnum("fiber") ?: old.fiber).coerceIn(0.0, 300.0),
+                            sugar = (j.dnum("sugar") ?: old.sugar).coerceIn(0.0, 1000.0),
+                            sodium = (j.dnum("sodium") ?: old.sodium).coerceIn(0.0, 30000.0),
                             grams = (j.num("grams") ?: old.grams).coerceIn(0, 10000)
                         )
                         dao.restorePlan(listOf(p))
@@ -848,6 +942,8 @@ internal suspend fun Coach.applyActions(
                             kcal = (j.dnum("kcal", "calories") ?: 0.0).coerceIn(0.0, 10000.0),
                             protein = (j.dnum("protein") ?: 0.0).coerceIn(0.0, 1000.0), carbs = (j.dnum("carbs") ?: 0.0).coerceIn(0.0, 2000.0),
                             fat = (j.dnum("fat") ?: 0.0).coerceIn(0.0, 1000.0), fiber = (j.dnum("fiber") ?: 0.0).coerceIn(0.0, 300.0),
+                            sugar = (j.dnum("sugar") ?: 0.0).coerceIn(0.0, 1000.0),
+                            sodium = (j.dnum("sodium") ?: 0.0).coerceIn(0.0, 30000.0),
                             grams = (j.num("grams") ?: 0).coerceIn(0, 10000)
                         )
                         val id = dao.addPlan(p)
@@ -1240,16 +1336,21 @@ internal suspend fun Coach.applyActions(
             val t = runCatching { dao.allTemplates() }.getOrDefault(emptyList())
                 .firstOrNull { (id != 0L && it.id == id) || (id == 0L && it.name.equals(name, true)) }
             if (t != null) {
-                val planned = (j["planned"] as? JsonPrimitive)?.booleanOrNull ?: false
-                val date = j.date(planned)
-                val meal = mealOverride ?: normalizeMeal(j["meal"].str()) ?: t.meal
-                val ids = mutableListOf<Long>()
-                decodeTemplate(t.items).forEach { (f, _) ->
-                    if (f.text.isNotBlank()) ids += Repo.addFood(ctx, f.copy(date = date.toString(), meal = meal, planned = planned))
-                }
-                if (ids.isNotEmpty()) {
-                    logAction { ActionLog.add(tokens, "food_added", t.name, ActionUndo.idsJson(ids)) }
-                    notes += ctx.getString(R.string.data_coach_template_logged, t.name, ids.size)
+                val conflict = dietConflict(t.name) ?: decodeTemplate(t.items).firstNotNullOfOrNull { (f, _) -> dietConflict(f.text) }
+                if (conflict != null) {
+                    notes += ctx.getString(R.string.coach2_diet_conflict_skipped, t.name)
+                } else {
+                    val planned = (j["planned"] as? JsonPrimitive)?.booleanOrNull ?: false
+                    val date = j.date(planned)
+                    val meal = mealOverride ?: normalizeMeal(j["meal"].str()) ?: t.meal
+                    val ids = mutableListOf<Long>()
+                    decodeTemplate(t.items).forEach { (f, _) ->
+                        if (f.text.isNotBlank()) ids += Repo.addFood(ctx, f.copy(date = date.toString(), meal = meal, planned = planned))
+                    }
+                    if (ids.isNotEmpty()) {
+                        logAction { ActionLog.add(tokens, "food_added", t.name, ActionUndo.idsJson(ids)) }
+                        notes += ctx.getString(R.string.data_coach_template_logged, t.name, ids.size)
+                    }
                 }
             } else notes += ctx.getString(R.string.data_coach_item_not_found)
         }
@@ -1264,15 +1365,19 @@ internal suspend fun Coach.applyActions(
                     (id == 0L && phrase.isBlank() && it.name.equals(j["name"].str()?.trim().orEmpty(), true))
             }
             if (s != null) {
-                val planned = (j["planned"] as? JsonPrimitive)?.booleanOrNull ?: false
-                val date = j.date(planned)
-                val meal = mealOverride ?: normalizeMeal(j["meal"].str()) ?: s.meal
-                val fid = Repo.addFood(ctx, Food(
-                    date = date.toString(), text = s.name, kcal = s.kcal, protein = s.protein, carbs = s.carbs, fat = s.fat,
-                    fiber = s.fiber, sugar = s.sugar, sodium = s.sodium, meal = meal, grams = s.grams, planned = planned
-                ))
-                logAction { ActionLog.add(tokens, "food_added", s.name, ActionUndo.idsJson(listOf(fid))) }
-                notes += ctx.getString(R.string.data_coach_shortcut_logged, s.name)
+                if (dietConflict(s.name, s.phrase) != null) {
+                    notes += ctx.getString(R.string.coach2_diet_conflict_skipped, s.name)
+                } else {
+                    val planned = (j["planned"] as? JsonPrimitive)?.booleanOrNull ?: false
+                    val date = j.date(planned)
+                    val meal = mealOverride ?: normalizeMeal(j["meal"].str()) ?: s.meal
+                    val fid = Repo.addFood(ctx, Food(
+                        date = date.toString(), text = s.name, kcal = s.kcal, protein = s.protein, carbs = s.carbs, fat = s.fat,
+                        fiber = s.fiber, sugar = s.sugar, sodium = s.sodium, meal = meal, grams = s.grams, planned = planned
+                    ))
+                    logAction { ActionLog.add(tokens, "food_added", s.name, ActionUndo.idsJson(listOf(fid))) }
+                    notes += ctx.getString(R.string.data_coach_shortcut_logged, s.name)
+                }
             } else notes += ctx.getString(R.string.data_coach_item_not_found)
         }
         reply = reply.replace(m.value, "")
@@ -1286,17 +1391,21 @@ internal suspend fun Coach.applyActions(
                 (id != 0L && i + 1L == id) || (id == 0L && name.isNotBlank() && all[i].name.equals(name, true))
             }?.let { all[it] }
             if (recipe != null) {
-                val servings = (j["servings"]?.dbl() ?: 1.0).coerceIn(0.1, 20.0)
-                val r = recipe.scaled(servings)
-                val planned = (j["planned"] as? JsonPrimitive)?.booleanOrNull ?: false
-                val date = j.date(planned)
-                val meal = mealOverride ?: normalizeMeal(j["meal"].str()) ?: suggestedMeal()
-                val fid = Repo.addFood(ctx, Food(
-                    date = date.toString(), text = recipe.name, kcal = r.kcal, protein = r.protein, carbs = r.carbs, fat = r.fat,
-                    fiber = r.fiber, meal = meal, planned = planned
-                ))
-                logAction { ActionLog.add(tokens, "food_added", recipe.name, ActionUndo.idsJson(listOf(fid))) }
-                notes += ctx.getString(R.string.data_coach_recipe_logged, recipe.name, CoachData.fmt1(servings))
+                if (dietConflict(recipe.name) != null) {
+                    notes += ctx.getString(R.string.coach2_diet_conflict_skipped, recipe.name)
+                } else {
+                    val servings = (j["servings"]?.dbl() ?: 1.0).coerceIn(0.1, 20.0)
+                    val r = recipe.scaled(servings)
+                    val planned = (j["planned"] as? JsonPrimitive)?.booleanOrNull ?: false
+                    val date = j.date(planned)
+                    val meal = mealOverride ?: normalizeMeal(j["meal"].str()) ?: suggestedMeal()
+                    val fid = Repo.addFood(ctx, Food(
+                        date = date.toString(), text = recipe.name, kcal = r.kcal, protein = r.protein, carbs = r.carbs, fat = r.fat,
+                        fiber = r.fiber, sugar = r.sugar, sodium = r.sodium, meal = meal, planned = planned
+                    ))
+                    logAction { ActionLog.add(tokens, "food_added", recipe.name, ActionUndo.idsJson(listOf(fid))) }
+                    notes += ctx.getString(R.string.data_coach_recipe_logged, recipe.name, CoachData.fmt1(servings))
+                }
             } else notes += ctx.getString(R.string.data_coach_item_not_found)
         }
         reply = reply.replace(m.value, "")
@@ -1405,6 +1514,8 @@ internal suspend fun Coach.applyActions(
                     carbs = (j.dnum("carbs") ?: old?.carbs ?: 0.0).coerceIn(0.0, 2000.0),
                     fat = (j.dnum("fat") ?: old?.fat ?: 0.0).coerceIn(0.0, 1000.0),
                     fiber = (j.dnum("fiber") ?: old?.fiber ?: 0.0).coerceIn(0.0, 300.0),
+                    sugar = (j.dnum("sugar") ?: old?.sugar ?: 0.0).coerceIn(0.0, 1000.0),
+                    sodium = (j.dnum("sodium") ?: old?.sodium ?: 0.0).coerceIn(0.0, 30000.0),
                     text = (j["text"].str() ?: old?.text ?: "").take(4000),
                     createdTs = old?.createdTs ?: System.currentTimeMillis()
                 )
@@ -1735,6 +1846,8 @@ internal suspend fun Coach.applyActions(
     reply = stripTags(reply).trim()
     return if (notes.isEmpty()) reply else reply + "\n\n" + notes.joinToString("\n")
 }
+
+private const val MAX_ACTION_TAGS = 40
 
 private const val ALL_TAGS =
     "dish|item|food|edit_food|delete_food|set_targets|water|edit_water|delete_water|workout|edit_workout|delete_workout|" +

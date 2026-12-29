@@ -194,6 +194,28 @@ class FoodCsvImporterTest {
     }
 
     @Test
+    fun ownExportRoundTripKeepsIdDishLinkAndAllMacros() {
+        val csv = "date,meal,name,kcal,protein_g,carbs_g,fat_g,fiber_g,sugar_g,sodium_mg,grams,planned,dishId,id\n" +
+            "2026-12-20,lunch,\"Bowl\",520.5,32.1,48.2,18.4,6.5,7.2,640,350,false,42,9001\n"
+        val r = FoodCsvImporter.parseText(csv, ctx)
+        assertEquals(1, r.foods.size)
+        val f = r.foods[0]
+        assertEquals(9001L, f.id)
+        assertEquals(42L, f.dishId)
+        assertEquals("2026-12-20", f.date)
+        assertEquals("lunch", f.meal)
+        assertEquals(520.5, f.kcal, 0.001)
+        assertEquals(32.1, f.protein, 0.001)
+        assertEquals(48.2, f.carbs, 0.001)
+        assertEquals(18.4, f.fat, 0.001)
+        assertEquals(6.5, f.fiber, 0.001)
+        assertEquals(7.2, f.sugar, 0.001)
+        assertEquals(640.0, f.sodium, 0.001)
+        assertEquals(350, f.grams)
+        assertFalse(f.planned)
+    }
+
+    @Test
     fun emptyAndRandomFilesReturnEmptyResultWithNote() {
         assertTrue(FoodCsvImporter.parseText("", ctx).foods.isEmpty())
         val r = FoodCsvImporter.parseText("hello\nworld\n", ctx)

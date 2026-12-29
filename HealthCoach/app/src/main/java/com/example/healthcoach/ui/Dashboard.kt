@@ -4,6 +4,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -36,6 +37,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -91,7 +94,7 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /** Today tab: diary first (like common calorie trackers), then coach and the rest of the day at a glance. */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun DashboardScreen(vm: MainViewModel, onNavigate: (Int) -> Unit, onOpenSettings: () -> Unit) {
     val daily by vm.daily.collectAsStateWithLifecycle()
@@ -154,6 +157,23 @@ fun DashboardScreen(vm: MainViewModel, onNavigate: (Int) -> Unit, onOpenSettings
     // The day and the hour are state, so the Today tab rolls over at midnight and evening cards appear on time.
     val today = remember(todayKey) { runCatching { LocalDate.parse(todayKey) }.getOrDefault(LocalDate.now()) }
     val todayStr = today.toString()
+    var backupReminderHidden by rememberSaveable { mutableStateOf(tokens.str("backup_remind_hide") == todayStr) }
+    // Optional Today cards can be hidden (device-local token today_hidden, not part of backups).
+    val hideableCards = listOf(
+        "usual" to R.string.r2ui_card_usual, "wellbeing" to R.string.r2ui_card_wellbeing,
+        "evening" to R.string.r2ui_card_evening, "proactive" to R.string.r2ui_card_proactive,
+        "routine" to R.string.r2ui_card_routine
+    )
+    val hideableIds = remember { hideableCards.map { it.first }.toSet() }
+    var hiddenCards by rememberSaveable {
+        mutableStateOf(tokens.str("today_hidden").orEmpty().split(',').map { it.trim() }.filter { it in hideableIds }.toSet())
+    }
+    fun toggleCard(id: String) {
+        val next = if (id in hiddenCards) hiddenCards - id else hiddenCards + id
+        hiddenCards = next
+        tokens.put("today_hidden", next.joinToString(","))
+    }
+    var tipSeen by rememberSaveable { mutableStateOf(tokens.long("tip_swap_seen") == 1L) }
     LaunchedEffect(Unit) {
         while (true) {
             hour = LocalTime.now().hour
@@ -188,12 +208,13 @@ fun DashboardScreen(vm: MainViewModel, onNavigate: (Int) -> Unit, onOpenSettings
     val syncText = if (syncing) {
         if (syncStep.isBlank()) stringResource(R.string.dash_syncing) else stringResource(R.string.dash_syncing_step, syncStep)
     } else if (lastSync > 0) {
-        stringResource(
-            R.string.dash_synced_at,
-            Instant.ofEpochMilli(lastSync).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("HH:mm"))
-        )
+        val syncDay = runCatching { Instant.ofEpochMilli(lastSync).atZone(ZoneId.systemDefault()).toLocalDate() }.getOrNull()
+        val whenText = if (syncDay == today) formatLocalTime(lastSync) else formatLocalDateTime(lastSync)
+        val stale = System.currentTimeMillis() - lastSync > 36L * 3_600_000L
+        stringResource(R.string.dash_synced_at, whenText) + if (stale) " (" + stringResource(R.string.r2ui_stale) + ")" else ""
     } else stringResource(R.string.dash_not_synced)
     val hasProblem = status.contains("\u2717")
+    val streakDesc = stringResource(R.string.r2ui_a11y_streak, streak)
 
     val eatenFood = food.filter { !it.planned }
     val plannedFood = food.filter { it.planned }
@@ -208,8 +229,8 @@ fun DashboardScreen(vm: MainViewModel, onNavigate: (Int) -> Unit, onOpenSettings
     val plannedProt = plannedFood.sumOf { it.protein }
     val plannedFiber = plannedFood.sumOf { it.fiber }
     val trainingBonus = targetsToday.protein - targets.protein
-    var adaptHidden by remember { mutableStateOf(false) }
-    var adaptDismissed by remember { mutableStateOf(tokens.long("adapt_until") > System.currentTimeMillis()) }
+    var adaptHidden by rememberSaveable { mutableStateOf(false) }
+    var adaptDismissed by rememberSaveable { mutableStateOf(tokens.long("adapt_until") > System.currentTimeMillis()) }
     val adapt = remember(body, statsFood, targets.kcal, weightGoal, todayStr, adaptDismissed) {
         if (tokens.long("adapt_until") > System.currentTimeMillis()) null
         else if (targets.kcal < 1200 || weightGoal == null) null else {
@@ -271,15 +292,25 @@ fun DashboardScreen(vm: MainViewModel, onNavigate: (Int) -> Unit, onOpenSettings
                         .padding(12.dp)
                 ) {
                     ScreenHeader(
-                        greeting, today.format(DateTimeFormatter.ofPattern(android.text.format.DateFormat.getBestDateTimePattern(java.util.Locale.getDefault(), "EEEEdMMMM"), java.util.Locale.getDefault())) + " \u00B7 " + syncText
+                        greeting, formatLocalDate(today, "EEEEdMMMM") + " \u00B7 " + syncText
                     ) {
-                        if (streak >= 2) AssistChip(onClick = { onNavigate(1) }, label = { Text("\uD83D\uDD25 $streak", fontSize = 12.sp) })
+                        if (streak >= 2) AssistChip(
+                            onClick = { onNavigate(1) },
+                            modifier = Modifier.semantics { contentDescription = streakDesc },
+                            label = { Text("\uD83D\uDD25 $streak", fontSize = 12.sp) }
+                        )
                         if (syncing) CircularProgressIndicator(Modifier.padding(horizontal = 12.dp).size(22.dp), strokeWidth = 2.dp)
                         else IconButton(onClick = { vm.sync() }) { Icon(Icons.Filled.Refresh, stringResource(R.string.dash_sync)) }
                         IconButton(onClick = onOpenSettings) { Icon(Icons.Filled.Settings, stringResource(R.string.ui_sources_settings)) }
                     }
-                    if (hasProblem && !syncing)
-                        Text(status.substringAfter("\u2014").trim(), color = Warn, fontSize = 11.sp, maxLines = 2)
+                    if (hasProblem && !syncing) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text(status.substringAfter("\u2014").trim(), Modifier.weight(1f), color = Warn, fontSize = 11.sp, maxLines = 2)
+                            TextButton(onClick = onOpenSettings, contentPadding = PaddingValues(horizontal = 6.dp)) {
+                                Text(stringResource(R.string.r2ui_fix), color = Warn, fontSize = 11.sp)
+                            }
+                        }
+                    }
                 }
             }
             if (!batteryOk) item {
@@ -297,8 +328,23 @@ fun DashboardScreen(vm: MainViewModel, onNavigate: (Int) -> Unit, onOpenSettings
             // In-app update: the silent start check sets the banner; one tap downloads and opens the installer.
             if (updateUi.info != null) item { UpdateBanner(vm) }
 
-            // Stale-backup hint: reminds the user when the last backup is too old or missing altogether.
-            if (hasAnyData && (backupDays == null || backupDays >= 7)) item {
+            // One-time tip: hidden again for good after the user dismisses it.
+            if (!tipSeen) item {
+                AppCard(accent = Gold) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(Icons.Filled.Restaurant, null, tint = Gold, modifier = Modifier.size(18.dp))
+                        Text(stringResource(R.string.r2ui_tip_swap), Modifier.weight(1f), fontSize = 13.sp)
+                        TextButton(
+                            onClick = { tokens.put("tip_swap_seen", 1L); tipSeen = true },
+                            contentPadding = PaddingValues(horizontal = 4.dp)
+                        ) { Text(stringResource(R.string.r2ui_dismiss), color = Muted, fontSize = 11.sp) }
+                    }
+                }
+            }
+
+            // Stale-backup hint: only for real data, older than a week and not dismissed for today.
+            val backupReminderDue = hasAnyData && (backupDays == null || backupDays >= 7) && !backupReminderHidden
+            if (backupReminderDue) item {
                 AppCard(stringResource(R.string.dash_backup_stale_title), Gold, onClick = onOpenSettings) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Icon(Icons.Filled.CloudUpload, null, tint = Gold, modifier = Modifier.size(20.dp))
@@ -307,7 +353,10 @@ fun DashboardScreen(vm: MainViewModel, onNavigate: (Int) -> Unit, onOpenSettings
                             else stringResource(R.string.dash_backup_stale, backupDays),
                             fontSize = 13.sp, modifier = Modifier.weight(1f)
                         )
-                        Icon(Icons.Filled.ChevronRight, null, tint = Muted, modifier = Modifier.size(18.dp))
+                        TextButton(
+                            onClick = { tokens.put("backup_remind_hide", todayStr); backupReminderHidden = true },
+                            contentPadding = PaddingValues(horizontal = 4.dp)
+                        ) { Text(stringResource(R.string.r2ui_later), color = Muted, fontSize = 11.sp) }
                     }
                 }
             }
@@ -336,7 +385,7 @@ fun DashboardScreen(vm: MainViewModel, onNavigate: (Int) -> Unit, onOpenSettings
             }
 
             // One-tap repeat of the usual meal for this time of day (immediate Undo in the snackbar).
-            if (usualFood != null) item {
+            if (usualFood != null && "usual" !in hiddenCards) item {
                 AppCard(stringResource(R.string.dash_usual_title), Gold) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Icon(Icons.Filled.Restaurant, null, tint = Gold, modifier = Modifier.size(20.dp))
@@ -358,7 +407,7 @@ fun DashboardScreen(vm: MainViewModel, onNavigate: (Int) -> Unit, onOpenSettings
             }
 
             // Daily check-in: energy, mood and stress with a local correlation once enough days exist.
-            item {
+            if ("wellbeing" !in hiddenCards) item {
                 WellbeingCard(
                     entry = wellbeing.firstOrNull { it.date == todayStr },
                     insight = remember(wellbeing, daily, workouts, todayStr) {
@@ -369,7 +418,7 @@ fun DashboardScreen(vm: MainViewModel, onNavigate: (Int) -> Unit, onOpenSettings
             }
 
             // End of the day: snack suggestion from history and what is still open
-            if (hour >= 17 && targetsToday.kcal > 0 && eaten > 0) item {
+            if ("evening" !in hiddenCards && hour >= 17 && targetsToday.kcal > 0 && eaten > 0) item {
                 EveningSnackCard(
                     recent = recent, favorites = favorites, history = statsFood, diet = diet,
                     remKcal = targetsToday.kcal - eaten - plannedKcal,
@@ -390,7 +439,7 @@ fun DashboardScreen(vm: MainViewModel, onNavigate: (Int) -> Unit, onOpenSettings
             item { InlineCoach(vm, "general", Green, onOpenFull = { onNavigate(4) }) }
 
             // Routine hint for today (from the weekly routine plan on the Training tab)
-            if (plannedRoutines.isNotEmpty() && todays.isEmpty()) item {
+            if ("routine" !in hiddenCards && plannedRoutines.isNotEmpty() && todays.isEmpty()) item {
                 AppCard(stringResource(R.string.t3_today_routine_title), Orange) {
                     plannedRoutines.forEach { r ->
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -406,7 +455,7 @@ fun DashboardScreen(vm: MainViewModel, onNavigate: (Int) -> Unit, onOpenSettings
             }
 
             // Proactive co-pilot suggestions with one-tap water (with Undo) or a ready-to-send coach question
-            if (shownProactive.isNotEmpty()) item {
+            if (shownProactive.isNotEmpty() && "proactive" !in hiddenCards) item {
                 AppCard(stringResource(R.string.data_proactive_title), Green, enterIndex = 1) {
                     shownProactive.forEachIndexed { i, s ->
                         if (i > 0) Spacer(Modifier.height(10.dp))
@@ -439,9 +488,29 @@ fun DashboardScreen(vm: MainViewModel, onNavigate: (Int) -> Unit, onOpenSettings
             item {
                 SectionToggle(
                     title = stringResource(R.string.dash_more_show),
-                    subtitle = stringResource(R.string.dash_more_note),
+                    subtitle = stringResource(R.string.dash_more_note) +
+                        if (hiddenCards.isNotEmpty()) " \u00B7 " + stringResource(R.string.r2ui_hidden_count, hiddenCards.size) else "",
                     expanded = showMore, accent = Green
                 ) { showMore = !showMore }
+            }
+
+            // Choose which optional cards appear on Today (kept across restarts).
+            if (showMore) item {
+                AppCard(stringResource(R.string.r2ui_today_customize), Muted, enterIndex = 1) {
+                    Text(stringResource(R.string.r2ui_today_customize_note), color = Muted, fontSize = 11.sp)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        hideableCards.forEach { (id, label) ->
+                            FilterChip(
+                                selected = id !in hiddenCards,
+                                onClick = { toggleCard(id) },
+                                label = { Text(stringResource(label), fontSize = 11.sp, maxLines = 1) }
+                            )
+                        }
+                    }
+                }
             }
 
             // Weekly focus: measurable commitments for this week with progress and last week's review.
@@ -469,8 +538,8 @@ fun DashboardScreen(vm: MainViewModel, onNavigate: (Int) -> Unit, onOpenSettings
                             if (prevFocusResults.isNotEmpty()) {
                                 Text(
                                     stringResource(
-                                        R.string.x_focus_previous,
-                                        prevFocusResults.sumOf { it.current }, prevFocusResults.sumOf { it.item.target }
+                                        R.string.r2ui_focus_prev_done,
+                                        prevFocusResults.count { it.done }, prevFocusResults.size
                                     ),
                                     color = Muted, fontSize = 11.sp, modifier = Modifier.weight(1f)
                                 )
@@ -491,8 +560,8 @@ fun DashboardScreen(vm: MainViewModel, onNavigate: (Int) -> Unit, onOpenSettings
                         if (prevFocusResults.isNotEmpty()) {
                             Text(
                                 stringResource(
-                                    R.string.x_focus_previous,
-                                    prevFocusResults.sumOf { it.current }, prevFocusResults.sumOf { it.item.target }
+                                    R.string.r2ui_focus_prev_done,
+                                    prevFocusResults.count { it.done }, prevFocusResults.size
                                 ),
                                 color = Muted, fontSize = 11.sp
                             )
@@ -567,7 +636,7 @@ fun DashboardScreen(vm: MainViewModel, onNavigate: (Int) -> Unit, onOpenSettings
                                 )
                             }
                             Text(
-                                Instant.ofEpochMilli(latest.createdTs).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("dd.MM.yyyy")),
+                                formatLocalDateMillis(latest.createdTs),
                                 color = Muted, fontSize = 11.sp
                             )
                         }
@@ -695,7 +764,7 @@ fun DashboardScreen(vm: MainViewModel, onNavigate: (Int) -> Unit, onOpenSettings
             item {
                 val staleSleep = lastSleep != null && !isFreshSleep(lastSleep, today)
                 val sleepTitle = if (staleSleep && lastSleep != null) {
-                    val d = runCatching { LocalDate.parse(lastSleep.date).format(DateTimeFormatter.ofPattern("d MMM")) }.getOrDefault(lastSleep.date)
+                    val d = formatIsoDate(lastSleep.date, "MMMd")
                     stringResource(R.string.dash_sleep_old, d)
                 } else stringResource(R.string.dash_last_sleep)
                 AppCard(sleepTitle, Purple, onClick = { onNavigate(3) }, enterIndex = 4) {

@@ -31,10 +31,10 @@ suspend fun answer(
             return if (last != null) ctx.getString(R.string.local_last_water, last.amountMl, last.date)
             else ctx.getString(R.string.local_last_water_none)
         }
+        // No local food match: maybe the target is a workout, a drink or something else. Let the coach answer.
         val match = foods.filter { !it.planned && it.text.lowercase(Locale.ROOT).contains(target) }
             .sortedWith(compareByDescending<Food> { it.date }.thenByDescending { it.id })
-            .firstOrNull()
-            ?: return ctx.getString(R.string.local_last_food_none, target)
+            .firstOrNull() ?: return null
         return ctx.getString(R.string.local_last_food, match.text, match.date, match.kcal.roundToInt(), match.protein.roundToInt())
     }
 
@@ -43,11 +43,12 @@ suspend fun answer(
         val displayTarget = exerciseDisplay(trimmed)
         val target = cleanTarget(displayTarget)
         val progress = ExerciseStats.build(workouts, setsByWorkout)
+        // Not an exercise name we know (e.g. "Schlaf"): not a local exercise question, let the coach answer.
         val h = progress.exercises.firstOrNull { it.name.lowercase(Locale.ROOT) == target }
             ?: progress.exercises.firstOrNull {
                 target.isNotBlank() && (it.name.lowercase(Locale.ROOT).contains(target) || target.contains(it.name.lowercase(Locale.ROOT)))
             }
-            ?: return ctx.getString(R.string.local_exercise_none, displayTarget.ifBlank { trimmed })
+            ?: return null
         val last = h.last
         val base = if (h.hasWeight) {
             val e = h.sessions.map { it.e1rm }.filter { it > 0.0 }

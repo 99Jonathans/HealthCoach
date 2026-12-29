@@ -61,8 +61,8 @@ class LocalQueryTest {
 
     @Test
     fun lastEatenHandlesMissingFoodAndEmptyTarget() {
-        val none = ask("When did I last eat sushi?", foods = listOf(food(1, "2026-12-10", "Pizza", 800, 30)))!!
-        assertTrue(none.contains("sushi"))
+        // No matching food: the question may be about a workout or something else, so the coach answers.
+        assertNull(ask("When did I last eat sushi?", foods = listOf(food(1, "2026-12-10", "Pizza", 800, 30))))
         val ask = ask("When did I last eat?")!!
         assertTrue(ask.contains("Which food", ignoreCase = true) || ask.contains("Welches", ignoreCase = true))
     }
@@ -83,12 +83,19 @@ class LocalQueryTest {
         assertTrue(en.contains("2 sessions"))
         assertTrue(en.contains("2026-12-08"))
         assertTrue(en.contains("102 kg")) // best e1RM: 85x6 = 102
-        val de = ask("Wie entwickelt sich mein Bankdrücken?", workouts = listOf(w1, w2), sets = sets)!!
+        val deSets = mapOf(
+            1L to listOf(WorkoutSet(1, 1, "Bankdrücken", 0, 0, 80.0, 8)),
+            2L to listOf(WorkoutSet(2, 2, "Bankdrücken", 0, 0, 85.0, 6))
+        )
+        val de = ask("Wie entwickelt sich mein Bankdrücken?", workouts = listOf(w1, w2), sets = deSets)!!
         assertTrue(de.contains("Bankdrücken"))
+        assertTrue(de.contains("102 kg"))
         val fallback = ask("How is my bench press trending?", workouts = listOf(w1, w2))!!
         assertTrue(fallback.contains("102 kg"))
-        val missing = ask("How is my deadlift trending?", workouts = listOf(w1))!!
-        assertTrue(missing.contains("deadlift"))
+        // Unknown exercise target (e.g. "Schlaf"): not an exercise question, let the coach answer.
+        assertNull(ask("How is my deadlift trending?", workouts = listOf(w1)))
+        assertNull(ask("Wann habe ich zuletzt trainiert?"))
+        assertNull(ask("Wie entwickelt sich mein Schlaf?"))
     }
 
     @Test

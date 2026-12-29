@@ -43,6 +43,18 @@ class FileUtilTest {
     }
 
     @Test
+    fun hugeDocxXmlIsRejectedInsteadOfInflatingMemory() {
+        val bos = ByteArrayOutputStream()
+        ZipOutputStream(bos).use { zip ->
+            zip.putNextEntry(ZipEntry("word/document.xml"))
+            val chunk = "<w:p><w:r><w:t>" + "x".repeat(64 * 1024) + "</w:t></w:r></w:p>"
+            repeat(140) { zip.write(chunk.toByteArray()) } // ~9 MB unpacked XML, tiny compressed
+            zip.closeEntry()
+        }
+        assertNull(FileUtil.docxText(bos.toByteArray()))
+    }
+
+    @Test
     fun savesAndReadsExtractedText() {
         val ctx = ApplicationProvider.getApplicationContext<Context>()
         val path = FileUtil.saveText(ctx, "Kurzprotokoll 20.12.")

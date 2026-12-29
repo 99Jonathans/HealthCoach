@@ -2,6 +2,8 @@ package com.example.healthcoach.data
 
 import kotlinx.coroutines.delay
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import okhttp3.Request
@@ -15,7 +17,10 @@ data class Product(
     /** optional secondary nutrients per 100 g: sugar in g, sodium in mg */
     val sugar100: Double = 0.0, val sodium100: Double = 0.0,
     /** brand without the "(brand)" suffix of [name], empty when unknown */
-    val brand: String = ""
+    val brand: String = "",
+    /** optional Open Food Facts quality fields: Nutri-Score letter (a-e), NOVA group (1-4), allergens, serving text */
+    val nutriscore: String = "", val novaGroup: Int? = null,
+    val allergens: List<String> = emptyList(), val servingText: String = ""
 )
 
 object OpenFoodFacts {
@@ -72,28 +77,51 @@ object OpenFoodFacts {
     private fun sodiumMg(n: JsonObject): Double =
         n["sodium_100g"].dbl()?.let { it * 1000.0 } ?: n["salt_100g"].dbl()?.let { it * 400.0 } ?: 0.0
 
-    private fun parseProduct(p: JsonObject): Product? {
+    private fun parseDetails(p: JsonObject, fallbackName: String?): Product? {
         val n = p["nutriments"]?.jsonObject ?: return null
         val kcal = n["energy-kcal_100g"].dbl() ?: n["energy_100g"].dbl()?.div(4.184) ?: return null
-        val name = p["product_name"].str()?.takeIf { it.isNotBlank() } ?: return null
+        val rawName = p["product_name"].str()?.takeIf { it.isNotBlank() } ?: fallbackName ?: return null
         val brand = p["brands"].str()?.substringBefore(',')?.trim()?.takeIf { it.isNotBlank() }
+        val grade = p["nutriscore_grade"].str()?.trim()?.lowercase()?.takeIf { it in setOf("a", "b", "c", "d", "e") }.orEmpty()
+        val nova = p["nova_group"].dbl()?.roundToInt()?.takeIf { it in 1..4 }
+        val allergens = runCatching {
+            p["allergens_tags"]?.jsonArray?.mapNotNull { e ->
+                (e as? JsonPrimitive)?.contentOrNull?.substringAfter(':')?.trim()?.takeIf { it.isNotBlank() }
+            }?.distinct()?.take(8) ?: emptyList()
+        }.getOrDefault(emptyList())
         return Product(
-            listOfNotNull(name, brand?.let { "($it)" }).joinToString(" ").take(60), kcal,
+            listOfNotNull(rawName, brand?.let { "($it)" }).joinToString(" ").take(60), kcal,
             n["proteins_100g"].dbl() ?: 0.0, n["carbohydrates_100g"].dbl() ?: 0.0, n["fat_100g"].dbl() ?: 0.0,
             p["serving_quantity"].dbl()?.roundToInt()?.takeIf { it > 0 },
             fiber100 = n["fiber_100g"].dbl() ?: 0.0,
             sugar100 = n["sugars_100g"].dbl() ?: 0.0, sodium100 = sodiumMg(n),
-            brand = brand.orEmpty()
+            brand = brand.orEmpty(), nutriscore = grade, novaGroup = nova, allergens = allergens,
+            servingText = p["serving_size"].str()?.trim()?.take(30).orEmpty()
         )
     }
 
-    /** Returns null if the product is unknown or has no energy value. */
+    private fun parseProduct(p: JsonObject): Product? = parseDetails(p, null)
+
+    private val FIELDS = "product_name,brands,serving_quantity,serving_size,nutriments,nutriscore_grade,nova_group,allergens_tags"
+
+    /**
+     * Barcode lookup. 12-digit UPC-A codes are stored as 13-digit EAN-13 with a leading zero in
+     * Open Food Facts, so both forms are tried before giving up. Returns null when unknown.
+     */
     suspend fun fetch(code: String): Product? {
-        val clean = code.filter { it.isDigit() }
-        if (clean.isEmpty()) return null
+        val digits = code.filter { it.isDigit() }
+        if (digits.isEmpty()) return null
+        val candidates = if (digits.length == 12) listOf(digits, "0$digits") else listOf(digits)
+        for (clean in candidates) {
+            fetchOne(clean)?.let { return it }
+        }
+        return null
+    }
+
+    private suspend fun fetchOne(clean: String): Product? {
         val key = "b:$clean"
         cached(key)?.let { return if (it === NONE) null else it as? Product }
-        val url = "https://world.openfoodfacts.org/api/v2/product/$clean.json?fields=product_name,brands,serving_quantity,nutriments"
+        val url = "https://world.openfoodfacts.org/api/v2/product/$clean.json?fields=$FIELDS"
         val j = try {
             requestJson(Request.Builder().url(url).header("User-Agent", UA).build(), attempts = 2)
         } catch (e: IOException) {
@@ -101,20 +129,8 @@ object OpenFoodFacts {
             if (codeNo == 404 || e.message?.startsWith("HTTP 404") == true) { put(key, NONE); return null } else throw e
         }
         val p = j["product"]?.jsonObject
-        val n = p?.get("nutriments")?.jsonObject
-        if (j["status"].lng() != 1L || p == null || n == null) { put(key, NONE); return null }
-        val kcal = n["energy-kcal_100g"].dbl() ?: n["energy_100g"].dbl()?.div(4.184)
-        if (kcal == null) { put(key, NONE); return null }
-        val name = p["product_name"].str()?.takeIf { it.isNotBlank() } ?: "Product $clean"
-        val brand = p["brands"].str()?.substringBefore(',')?.trim()?.takeIf { it.isNotBlank() }
-        val product = Product(
-            listOfNotNull(name, brand?.let { "($it)" }).joinToString(" ").take(60), kcal,
-            n["proteins_100g"].dbl() ?: 0.0, n["carbohydrates_100g"].dbl() ?: 0.0, n["fat_100g"].dbl() ?: 0.0,
-            p["serving_quantity"].dbl()?.roundToInt()?.takeIf { it > 0 },
-            fiber100 = n["fiber_100g"].dbl() ?: 0.0,
-            sugar100 = n["sugars_100g"].dbl() ?: 0.0, sodium100 = sodiumMg(n),
-            brand = brand.orEmpty()
-        )
+        if (j["status"].lng() != 1L || p == null) { put(key, NONE); return null }
+        val product = parseDetails(p, "Product $clean") ?: run { put(key, NONE); return null }
         put(key, product)
         return product
     }
@@ -127,7 +143,7 @@ object OpenFoodFacts {
         (cached(key) as? List<*>)?.let { return it.filterIsInstance<Product>() }
         val q = java.net.URLEncoder.encode(trimmed, "UTF-8")
         val url = "https://world.openfoodfacts.org/cgi/search.pl?search_terms=$q&search_simple=1&action=process&json=1" +
-            "&page_size=15&fields=product_name,brands,serving_quantity,nutriments"
+            "&page_size=15&fields=$FIELDS"
         val req = Request.Builder().url(url).header("User-Agent", UA).build()
         val j = requestJson(req, attempts = 3)
         val products = j["products"]?.jsonArray?.mapNotNull { e ->

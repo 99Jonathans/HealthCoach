@@ -4,8 +4,10 @@ import android.content.ContentResolver
 import android.content.Context
 import android.net.Uri
 import com.example.healthcoach.R
+import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.ResolverStyle
@@ -48,10 +50,20 @@ object CsvImporter {
         return s
     }
 
-    internal fun parseDt(f: DateTimeFormatter, raw: String): LocalDateTime? = try {
-        val t = f.parseBest(cleanDate(raw), Q_DT, Q_D)
-        if (t is LocalDateTime) t else (t as LocalDate).atTime(12, 0)
-    } catch (e: Exception) { null }
+    internal fun parseDt(f: DateTimeFormatter, raw: String): LocalDateTime? {
+        val trimmed = raw.trim().trim('"')
+        // ISO timestamps with a time zone ("2025-12-22T23:30:00Z", "+02:00") are converted to local time
+        // instead of cutting the offset off, so the workout lands on the correct local day and hour.
+        if (trimmed.contains(':')) {
+            val instant = runCatching { Instant.parse(trimmed) }.getOrNull()
+                ?: runCatching { OffsetDateTime.parse(trimmed).toInstant() }.getOrNull()
+            if (instant != null) return instant.atZone(ZoneId.systemDefault()).toLocalDateTime()
+        }
+        return try {
+            val t = f.parseBest(cleanDate(raw), Q_DT, Q_D)
+            if (t is LocalDateTime) t else (t as LocalDate).atTime(12, 0)
+        } catch (e: Exception) { null }
+    }
 
     internal fun parseCsv(text: String, delim: Char): List<List<String>> {
         val rows = ArrayList<List<String>>()
@@ -125,20 +137,43 @@ object CsvImporter {
 
     private fun mk(
         dt: LocalDateTime, name: String, dur: Int, kcal: Double, desc: String, occurrence: Int = 0,
-        explicitId: Long? = null
+        explicitId: Long? = null, type: String = "WeightTraining", distanceKm: Double = 0.0
     ) = Workout(
         id = explicitId ?: idFor(dt, name, occurrence), date = dt.toLocalDate().toString(),
         startTs = dt.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli(),
-        name = name.take(80), type = "WeightTraining", durationMin = dur.coerceIn(0, 600), distanceKm = 0.0,
+        name = name.take(80), type = type.take(40), durationMin = dur.coerceIn(0, 1440),
+        distanceKm = distanceKm.coerceIn(0.0, 1000.0),
         kcal = kcal, avgHr = 0.0, description = desc.take(2000), source = "csv"
     )
 
+    /** Infers a workout type from a name like "Morning Run" or "Ride"; defaults to strength training. */
+    private fun workoutType(name: String): String {
+        val n = name.lowercase(Locale.ROOT)
+        fun has(vararg k: String) = k.any { n.contains(it) }
+        return when {
+            has("hiit", "interval") -> "HIIT"
+            has("run", "jog", "lauf", "sprint", "treadmill") -> "Run"
+            has("ride", "bike", "cycling", "radfahr", "radtour") -> "Ride"
+            has("swim", "schwimm") -> "Swim"
+            has("rowing", "ruder", "rowerg") -> "Rowing"
+            has("walk", "spazier", "gehen") -> "Walk"
+            has("hike", "wander") -> "Hike"
+            has("yoga") -> "Yoga"
+            has("cardio", "ausdauer") -> "Cardio"
+            else -> "WeightTraining"
+        }
+    }
+
     private class Group(val dt: LocalDateTime, val name: String) {
         val exercises = LinkedHashMap<String, MutableList<String>>()
+        val cardioNames = LinkedHashSet<String>()
         var volume = 0.0
         var dur = 0
         var kcal = 0.0
         var note = ""
+        var distanceKm = 0.0
+        var durSec = 0
+        var hasStrength = false
     }
 
     fun parse(cr: ContentResolver, uri: Uri, ctx: Context): CsvResult {
@@ -185,6 +220,10 @@ object CsvImporter {
         val fmt = DATE_FORMATS.firstOrNull { f -> dateValues.count { parseDt(f, it) != null } >= max(1.0, dateValues.size * 0.9) }
             ?: return CsvResult(emptyList(), ctx.getString(R.string.data_csv_bad_date_format))
 
+        // Reserve the per-set seconds column first (Hevy "duration_seconds", Strong "Seconds"), so the
+        // workout duration lookup below does not consume and drop it.
+        val durSecCol = header.indices.firstOrNull { it !in taken && (header[it].contains("second") || header[it].contains("sekunden")) }
+            ?.also { taken += it }
         // Hevy's "duration_seconds" is a per-set timer column, not the workout length: skip headers with "second".
         val durCol = find("duration", "dauer", "elapsed", "total time", "length", "minutes", "mins", "time spent")
             ?.takeIf { !header[it].contains("second") }
@@ -192,11 +231,19 @@ object CsvImporter {
         val endCol = find("end time", "ended at", "ended", "ende", "end")
         // Strong has a set-level "Notes" column and a workout-level "Workout Notes" column: the workout notes win.
         val descCol0 = find("workout notes", "workout description", "description", "notes", "note", "notiz", "notizen", "comments", "comment", "details", "summary", "beschreibung")
+        // Per-set notes (Strong "Notes" column next to "Workout Notes"); "Warm-up" there marks a warm-up set.
+        val setNoteCol = find("set notes", "notes", "note", "notiz")
         // Structured sets exported as text ("Bench Press: 80x8, 82.5x6") for a complete CSV round-trip.
         val setsCol = find("structured sets", "sets")
         val kcalCol = find("calories", "kcal", "kalorien", "energy", "energie")
         val repsCol = find("reps", "repetitions")
         val weightCol = find("weight", "load", "kg", "lbs")
+        val setTypeCol = find("set type", "settype", "satztyp")
+        val rpeCol = find("rpe")
+        val distCol = find("distance km", "distance", "distanz", "strecke")
+        val startTsCol = find("start ts", "startts", "start timestamp", "start epoch")
+        val avgHrCol = find("avg hr", "avg heart rate", "average heart rate", "herzfrequenz", "avg_hr")
+        val typeCol = find("workout type", "type", "typ", "sportart")
         val nameCol = find("workout name", "workout", "name", "title", "routine", "session", "program")
             ?: header.indices.firstOrNull { c ->
                 c !in taken && data.take(30).count { it.getOrNull(c).orEmpty().any(Char::isLetter) } > data.take(30).size / 2
@@ -224,9 +271,25 @@ object CsvImporter {
                 val setsText = cell(r, setsCol)
                 val desc = if (setsText.isNotBlank()) setsText else cell(r, descCol)
                 val explicitId = cell(r, idCol).toLongOrNull()?.takeIf { it > 0L }
-                out += mk(
-                    dt, name, minutes(cell(r, durCol), durHdr),
-                    num(cell(r, kcalCol)), desc, occ, explicitId
+                val endDt = endCol?.let { parseDt(fmt, cell(r, it)) }
+                val durMin = when {
+                    durCol != null -> minutes(cell(r, durCol), durHdr)
+                    endDt != null -> java.time.Duration.between(dt, endDt).toMinutes().toInt().coerceIn(0, 1440)
+                    durSecCol != null -> minutes(cell(r, durSecCol), "sec")
+                    else -> 0
+                }
+                val base = mk(
+                    dt, name, durMin, num(cell(r, kcalCol)), desc, occ, explicitId,
+                    type = workoutType(name), distanceKm = num(cell(r, distCol))
+                )
+                // Round-trip columns from our own export: exact start time, type and average heart rate.
+                val startTs = cell(r, startTsCol).toLongOrNull()?.takeIf { it > 0L }
+                val typeRaw = cell(r, typeCol).take(40)
+                out += base.copy(
+                    startTs = startTs ?: base.startTs,
+                    date = if (startTs != null) Instant.ofEpochMilli(startTs).atZone(ZoneId.systemDefault()).toLocalDate().toString() else base.date,
+                    type = typeRaw.ifBlank { base.type },
+                    avgHr = num(cell(r, avgHrCol)).coerceIn(0.0, 260.0)
                 )
             }
         } else {
@@ -249,28 +312,68 @@ object CsvImporter {
                 // Weights in lb are converted to kg so every volume, PR and suggestion uses one unit.
                 val wKg = if (unit == "lb") w * lbToKg else w
                 val ws = if (wKg % 1.0 == 0.0) wKg.toInt().toString() else String.format(Locale.US, "%.1f", wKg)
-                val set = when {
-                    wKg > 0 && reps > 0 -> "${ws}x${reps.toInt()}"
-                    reps > 0 -> "${reps.toInt()} reps"
-                    wKg > 0 -> ws
-                    else -> "set"
+                val setType = cell(r, setTypeCol).lowercase(Locale.ROOT)
+                val setNote = cell(r, setNoteCol).lowercase(Locale.ROOT)
+                val warmup = setType.contains("warm") || setType.contains("aufwaerm") ||
+                    setNote.contains("warm-up") || setNote.contains("warmup") || setNote.contains("warm up")
+                val rpeRaw = num(cell(r, rpeCol))
+                val rpe = rpeRaw.takeIf { isValidRpe(it) }
+                val repsInt = reps.toInt()
+                val distance = num(cell(r, distCol))
+                val rowSec = if (durSecCol != null) num(cell(r, durSecCol)) else 0.0
+                if (wKg > 0.0 || repsInt > 0) {
+                    val base = when {
+                        wKg > 0 && repsInt > 0 -> "${ws}x${repsInt}"
+                        repsInt > 0 -> "${repsInt} reps"
+                        else -> ws
+                    }
+                    // Set type, RPE and warm-up flag travel in the set token ("82.5x6 @8.5 W") and are parsed
+                    // back into structured WorkoutSet rows by Repo.saveWorkouts.
+                    val meta = setMetaSuffix(SetEntry(if (wKg > 0) wKg else 0.0, repsInt, rpe, warmup))
+                    g.exercises.getOrPut(exName) { mutableListOf() }.add(base + meta)
+                    if (!warmup) g.volume += wKg * repsInt
+                    g.hasStrength = true
+                    if (distance > 0.0) g.distanceKm += distance
+                } else if (distance > 0.0 || rowSec > 0.0) {
+                    // Cardio row (distance / seconds instead of weight x reps).
+                    g.cardioNames += exName
+                    if (distance > 0.0) g.distanceKm += distance
+                    if (rowSec > 0.0) g.durSec += rowSec.toInt()
                 }
-                g.exercises.getOrPut(exName) { mutableListOf() }.add(set)
-                g.volume += wKg * reps
-                val rowDur = if (durCol != null) minutes(cell(r, durCol), durHdr) else {
-                    val endDt = endCol?.let { parseDt(fmt, cell(r, it)) }
-                    if (endDt != null) java.time.Duration.between(dt, endDt).toMinutes().toInt().coerceIn(0, 600) else 0
+                val rowDur = when {
+                    durCol != null -> minutes(cell(r, durCol), durHdr)
+                    else -> {
+                        val endDt = endCol?.let { parseDt(fmt, cell(r, it)) }
+                        if (endDt != null) java.time.Duration.between(dt, endDt).toMinutes().toInt().coerceIn(0, 1440)
+                        else if (rowSec > 0.0) (rowSec / 60.0).roundToInt()
+                        else 0
+                    }
                 }
                 g.dur = max(g.dur, rowDur)
+                if (g.durSec > 0) g.dur = max(g.dur, (g.durSec / 60.0).roundToInt())
                 g.kcal = max(g.kcal, num(cell(r, kcalCol)))
                 val note = cell(r, descCol)
                 if (note.isNotBlank() && g.note.isBlank()) g.note = note
             }
             for (g in groups.values) {
-                val desc = g.exercises.entries.joinToString("; ") { (k, v) -> "$k: ${v.joinToString(", ")}" } +
-                    (if (g.volume > 0) "; total volume ${g.volume.roundToInt()} kg" else "") +
-                    (if (g.note.isNotBlank()) "; ${g.note}" else "")
-                out += mk(g.dt, g.name, g.dur, g.kcal, desc)
+                fun compact(v: Double): String =
+                    if (v % 1.0 == 0.0) v.toInt().toString() else String.format(Locale.US, "%.2f", v).trimEnd('0').trimEnd('.')
+                val parts = mutableListOf<String>()
+                val strengthDesc = g.exercises.entries.joinToString("; ") { (k, v) -> "$k: ${v.joinToString(", ")}" }
+                if (strengthDesc.isNotBlank()) parts += strengthDesc
+                if (g.cardioNames.isNotEmpty()) {
+                    val cardioBits = listOfNotNull(
+                        g.distanceKm.takeIf { it > 0.0 }?.let { "${compact(it)} km" },
+                        g.durSec.takeIf { it > 0 }?.let { "${(it / 60.0).roundToInt()} min" }
+                    ).joinToString(" · ")
+                    if (cardioBits.isNotBlank()) parts += g.cardioNames.joinToString(", ") + ": " + cardioBits
+                }
+                if (g.volume > 0) parts += "total volume ${g.volume.roundToInt()} kg"
+                if (g.note.isNotBlank()) parts += g.note
+                val desc = parts.joinToString("; ")
+                val type = workoutType(listOf(g.name, g.cardioNames.joinToString(" ")).joinToString(" "))
+                    .let { if (g.hasStrength && it == "WeightTraining") "WeightTraining" else it }
+                out += mk(g.dt, g.name, g.dur, g.kcal, desc, type = type, distanceKm = g.distanceKm)
             }
         }
 

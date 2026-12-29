@@ -47,6 +47,7 @@ object FoodCsvImporter {
         val sodium: Int?,
         val grams: Int?,
         val planned: Int?,
+        val dishId: Int?,
         val cronometer: Boolean,
         val normalized: List<String>,
         val nutritionCount: Int
@@ -115,13 +116,14 @@ object FoodCsvImporter {
                 !it.contains("protein") && !it.contains("carbs") && !it.contains("fat") && !it.contains("fiber") && !it.contains("sugar")
             }
             val planned = find(listOf("planned", "geplant"))
+            val dishId = h.indices.firstOrNull { it !in taken && (h[it] == "dishid" || h[it] == "dish id") }?.also { taken += it }
             val nutrition = listOf(kcal, protein, carbs, fat, fiber, sugar, sodium).count { it != null }
             // Food table: needs a date and either nutrition columns or an explicit food-name column.
             if (date == null || (nutrition == 0 && !explicitFood)) continue
             val cols = Columns(
                 headerRow = i, id = id, date = date, name = name, meal = meal, kcal = kcal, protein = protein,
                 carbs = carbs, fat = fat, fiber = fiber, sugar = sugar, sodium = sodium, grams = grams,
-                planned = planned, cronometer = h.any { it == "energy kcal" || it == "completed" }, normalized = h,
+                planned = planned, dishId = dishId, cronometer = h.any { it == "energy kcal" || it == "completed" }, normalized = h,
                 nutritionCount = nutrition
             )
             val s = score(cols)
@@ -221,7 +223,8 @@ object FoodCsvImporter {
                 kcal = dec(cols.kcal), protein = dec(cols.protein), carbs = dec(cols.carbs), fat = dec(cols.fat),
                 meal = meal, fiber = dec(cols.fiber), sugar = dec(cols.sugar),
                 sodium = dec(cols.sodium, if (sodiumToMg) 1000.0 else 1.0),
-                grams = int(cols.grams), planned = planned
+                grams = int(cols.grams), planned = planned,
+                dishId = cell(r, cols.dishId).toLongOrNull()?.takeIf { it > 0L } ?: 0L
             )
         }
         if (out.isEmpty()) return FoodCsvResult(emptyList(), ctx.getString(R.string.data_food_csv_no_valid_rows), skipped, recognized = true)

@@ -13,6 +13,9 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.time.LocalDate
 import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
+import java.util.Locale
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33], application = Application::class)
@@ -30,6 +33,10 @@ class ClinicianSummaryTest {
         }
         Tokens(ctx).put("water_goal", 2500L)
     }
+
+    /** Same localized date format the summary uses (e.g. Dec 18, 2026 or 18.12.2026). */
+    private fun fmtDate(iso: String): String =
+        LocalDate.parse(iso).format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(Locale.getDefault()))
 
     private fun body(date: String, kg: Double) = Body(
         ts = LocalDate.parse(date).atTime(8, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli(),
@@ -66,7 +73,7 @@ class ClinicianSummaryTest {
 
         assertTrue(text.contains("Health Coach"))
         assertTrue(text.contains("Alex, 38, office work"))
-        assertTrue(text.contains("2026-12-18 to 2026-12-24"))
+        assertTrue(text.contains("${fmtDate("2026-12-18")} to ${fmtDate("2026-12-24")}"))
         assertTrue(text.contains("Calories: 2000 kcal per day"))
         assertTrue(text.contains("Protein: 150 g per day"))
         assertTrue(text.contains("Water: 2500 ml per day"))
@@ -76,7 +83,7 @@ class ClinicianSummaryTest {
         assertTrue(text.contains("Water: 2000 ml (1 of 7 days logged)"))
         assertTrue(text.contains("Sleep: 7 h 30 min (1 of 7 nights logged)"))
         assertTrue(text.contains("Steps: 9000 per day (1 of 7 days logged)"))
-        assertTrue(text.contains("Weight change: -1.5 kg (80 kg on 2026-12-18 to 78.5 kg on 2026-12-24)"))
+        assertTrue(text.contains("Weight change: -1.5 kg (80 kg on ${fmtDate("2026-12-18")} to 78.5 kg on ${fmtDate("2026-12-24")})"))
         assertTrue(text.contains("1 sessions, 45 minutes"))
         assertTrue(text.contains("Structured volume: 1200 kg"))
         assertTrue(text.contains("Left shoulder pain"))
@@ -96,7 +103,7 @@ class ClinicianSummaryTest {
         assertTrue(text.contains("Profile: not set"))
         assertTrue(text.contains("Water: 2500 ml per day"))
         assertTrue(text.contains("No nutrition, water, sleep or step data"))
-        assertTrue(text.contains("Latest weight: 81.2 kg on 2026-12-20"))
+        assertTrue(text.contains("Latest weight: 81.2 kg on ${fmtDate("2026-12-20")}"))
         assertTrue(text.contains("No workouts in this period"))
         assertTrue(text.contains("None reported"))
         assertTrue(text.contains("No entries:"))

@@ -99,7 +99,9 @@ object FileUtil {
             var entry = zip.nextEntry
             while (entry != null) {
                 if (entry.name == "word/document.xml") {
-                    xml = zip.readBytes().toString(Charsets.UTF_8)
+                    // Bound the unpacked XML: a small DOCX can otherwise expand to hundreds of MB (zip bomb).
+                    val raw = zip.readAtMost(MAX_DOCX_XML + 1) ?: return@use
+                    if (raw.size <= MAX_DOCX_XML) xml = raw.toString(Charsets.UTF_8)
                     break
                 }
                 entry = zip.nextEntry
@@ -107,6 +109,8 @@ object FileUtil {
         }
         xml?.let { docxXmlToText(it) }?.ifBlank { null }
     }.getOrNull()
+
+    private const val MAX_DOCX_XML = 8 * 1024 * 1024
 
     private val textRun = Regex("<w:t[^>]*>(.*?)</w:t>", RegexOption.DOT_MATCHES_ALL)
     private val anyTag = Regex("<[^>]+>")

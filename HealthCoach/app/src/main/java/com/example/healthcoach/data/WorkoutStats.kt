@@ -35,10 +35,12 @@ fun workoutSummary(workouts: List<Workout>, today: LocalDate, weekGoal: Int = 3)
     var streak = 0
     while (cursor in weeksWithWorkouts) { streak++; cursor = cursor.minusWeeks(1) }
 
+    // Grouped case-insensitively so "Push" and "push" count as the same workout name.
     val top = workouts.map { it.name.trim() }.filter { it.isNotEmpty() }
-        .groupingBy { it }.eachCount()
-        .entries.sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key.lowercase() })
-        .firstOrNull()?.key
+        .groupBy { it.lowercase() }
+        .map { (_, names) -> names.first() to names.size }
+        .sortedWith(compareByDescending<Pair<String, Int>> { it.second }.thenBy { it.first.lowercase() })
+        .firstOrNull()?.first
 
     return WorkoutSummary(
         totalSessions = workouts.size,

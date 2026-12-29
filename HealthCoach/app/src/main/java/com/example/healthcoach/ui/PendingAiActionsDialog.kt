@@ -35,13 +35,13 @@ fun PendingAiActionsDialog(vm: MainViewModel) {
     if (list.isEmpty()) return
     AlertDialog(
         onDismissRequest = { vm.dismissPendingActions() },
-        title = { Text(stringResource(R.string.actions_dialog_title)) },
+        title = { Text(stringResource(R.string.coach2_actions_title)) },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text(stringResource(R.string.actions_dialog_note), color = Muted, fontSize = 12.sp)
+                Text(stringResource(R.string.coach2_actions_note), color = Muted, fontSize = 12.sp)
                 list.forEach { action ->
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Icon(Icons.Filled.Warning, null, tint = Warn, modifier = Modifier.size(18.dp))

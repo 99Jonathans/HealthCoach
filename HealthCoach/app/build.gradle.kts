@@ -29,9 +29,12 @@ android {
         // CI builds pass HC_VERSION_NAME (e.g. 1.5.<run>), so the in-app updater can show real version names.
         versionName = System.getenv("HC_VERSION_NAME")?.trim()?.takeIf { it.isNotBlank() } ?: "1.5"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        buildConfigField("String", "AI_API_KEY", "\"${p("AI_API_KEY")}\"")
+        // Never embed the API key in the APK: the key is entered in the app and stored encrypted on the phone.
+        buildConfigField("String", "AI_API_KEY", "\"\"")
         buildConfigField("String", "AI_BASE_URL", "\"${p("AI_BASE_URL", "https://generativelanguage.googleapis.com/v1beta/openai")}\"")
         buildConfigField("String", "AI_MODEL", "\"${p("AI_MODEL", "gemini-2.5-flash")}\"")
+        // App shortcuts need the real application id even when HC_APP_ID overrides it.
+        resValue("string", "shortcut_target_package", "\"$productAppId\"")
     }
     buildFeatures { compose = true; buildConfig = true }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }

@@ -1,8 +1,8 @@
 # Health Coach (Android)
 
-Kotlin + Jetpack Compose + Room (v18) + WorkManager + AlarmManager + Health Connect + Glance widget + CameraX/ML Kit + any OpenAI-compatible LLM (default: Gemini).
+Kotlin + Jetpack Compose + Room (v19) + WorkManager + AlarmManager + Health Connect + Glance widget + CameraX/ML Kit + any OpenAI-compatible LLM (default: Gemini).
 
-Version 1.5 (versionCode 6) plus the hardening & upgrade pass described below.
+Version 1.5 (versionCode 6) plus the hardening & upgrade passes described below. Runde 2 (28.12.2026): Room v19, App-Sperre gehärtet, Health-Connect-Rechte/Backfill erweitert, Backups sicherer (Geräteschlüssel getrennt, Cloud-Auto-Backup nur im WLAN), neue Auswertungen (adaptive Energie, 1RM, Muskelbalance), Verlaufsimport transaktional, CSV-Rundlauf, UI-/Barrierefreiheits-Fixes; Details in `CHANGELOG.md` und `PROJECT_STATE.md`.
 
 ## Run
 1. Android Studio Ladybug (2024.2) or newer -> File > Open -> `HealthCoach/`, wait for Gradle sync (JDK 17 = bundled JBR).
@@ -32,7 +32,7 @@ Signing details: `app/build.gradle.kts` signs `debug` builds with `HC_DEBUG_KEYS
 
 CLI build (with Gradle 8.9 and JDK 17): `gradle :app:assembleDebug`.
 Unit tests: `gradle :app:test`. Tests use JUnit 4 + Robolectric and run on the JVM.
-Tests include Room schema validation for every migration from v1 to v18 (`MigrationSchemaTest` for v2–v18, `MigrationV1Test` for v1) and EN/DE key parity for all string files (`StringParityTest`). On-device smoke tests (androidTest) are in `app/src/androidTest/`: startup (first-run onboarding and onboarded tabs), the pending-food confirmation card, live workout save with structured sets, and an in-memory Room DAO round-trip. Compile them with `gradle :app:assembleDebugAndroidTest` and run them on a connected device/emulator with `gradle :app:connectedDebugAndroidTest`.
+Tests include Room schema validation for every migration from v1 to v19 (`MigrationSchemaTest` for v2–v19, `MigrationV1Test` for v1) and EN/DE key parity for all string files (`StringParityTest`). On-device smoke tests (androidTest) are in `app/src/androidTest/`: startup (first-run onboarding and onboarded tabs), the pending-food confirmation card, live workout save with structured sets, and an in-memory Room DAO round-trip. Compile them with `gradle :app:assembleDebugAndroidTest` and run them on a connected device/emulator with `gradle :app:connectedDebugAndroidTest`.
 CI: both workflows live at the repository root in `.github/workflows/` and run in `working-directory: HealthCoach`. `apk.yml` builds the debug APK and publishes `HealthCoach.apk` and `version.json` in release `apk-latest` (see "Phone updates without Android Studio"); `android.yml` ("Android CI") runs unit tests, a debug and release build, and an API 34 emulator job for `connectedDebugAndroidTest`. Unit tests can also run locally with `gradle :app:test`; the connected tests need a device or emulator and were not run in the build VM.
 
 ## Language

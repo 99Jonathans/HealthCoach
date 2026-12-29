@@ -112,6 +112,12 @@ fun MuscleBalanceCard(
                 }
             }
         }
+        if (balance.unmapped.isNotEmpty()) {
+            Text(
+                stringResource(R.string.r2_muscle_unmapped, balance.unmapped.joinToString(", ")),
+                color = Muted, fontSize = 10.5.sp
+            )
+        }
         // Labels are resolved here because joinToString/let-lambdas are not composable contexts for map().
         val untrainedNames = balance.untrained.map { muscleGroupLabel(it) }.joinToString(", ")
         val highNames = balance.highVolume.map { muscleGroupLabel(it) }.joinToString(", ")

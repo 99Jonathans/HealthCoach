@@ -588,11 +588,13 @@ object ActionUndo {
     fun customJson(c: CustomFood): JsonObject = buildJsonObject {
         put("id", c.id); put("name", c.name); put("kcal", c.kcal); put("protein", c.protein)
         put("carbs", c.carbs); put("fat", c.fat); put("fiber", c.fiber); put("favorite", c.favorite)
+        put("sugar", c.sugar); put("sodium", c.sodium)
     }
     private fun customFrom(o: JsonObject): CustomFood = CustomFood(
         id = long(o, "id"), name = str(o, "name"), kcal = double(o, "kcal"), protein = double(o, "protein"),
         carbs = double(o, "carbs"), fat = double(o, "fat"), fiber = double(o, "fiber"),
-        favorite = o["favorite"]?.jsonPrimitive?.booleanOrNull ?: true
+        favorite = o["favorite"]?.jsonPrimitive?.booleanOrNull ?: true,
+        sugar = double(o, "sugar"), sodium = double(o, "sodium")
     )
     fun shoppingJson(s: ShoppingItem): JsonObject = buildJsonObject {
         put("id", s.id); put("name", s.name); put("amount", s.amount); put("done", s.done)
@@ -607,13 +609,15 @@ object ActionUndo {
         put("id", p.id); put("date", p.date); put("meal", p.meal); put("name", p.name)
         put("servingsX100", p.servingsX100); put("kcal", p.kcal); put("protein", p.protein)
         put("carbs", p.carbs); put("fat", p.fat); put("fiber", p.fiber); put("grams", p.grams)
+        put("sugar", p.sugar); put("sodium", p.sodium)
         put("recipe", p.recipe); put("ingredients", p.ingredients)
     }
     private fun planFrom(o: JsonObject): PlanEntry = PlanEntry(
         id = long(o, "id"), date = str(o, "date"), meal = str(o, "meal"), name = str(o, "name"),
         servingsX100 = int(o, "servingsX100").takeIf { it > 0 } ?: 100,
         kcal = double(o, "kcal"), protein = double(o, "protein"), carbs = double(o, "carbs"), fat = double(o, "fat"),
-        fiber = double(o, "fiber"), grams = int(o, "grams"), recipe = str(o, "recipe"), ingredients = str(o, "ingredients")
+        fiber = double(o, "fiber"), grams = int(o, "grams"), recipe = str(o, "recipe"), ingredients = str(o, "ingredients"),
+        sugar = double(o, "sugar"), sodium = double(o, "sodium")
     )
 
     /** Snapshot of token keys before an AI edit; restores exact presence (set/unset) and value on undo. */

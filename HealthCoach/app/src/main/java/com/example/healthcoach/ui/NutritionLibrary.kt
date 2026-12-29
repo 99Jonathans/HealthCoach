@@ -33,16 +33,18 @@ import com.example.healthcoach.data.MealTemplate
 import com.example.healthcoach.data.SavedRecipe
 import com.example.healthcoach.data.decodeItems
 import com.example.healthcoach.data.fmt1
+import com.example.healthcoach.data.hasStepHeading
 import com.example.healthcoach.data.input1
 import com.example.healthcoach.data.mealLabel
 import com.example.healthcoach.data.parseDecimal
 import com.example.healthcoach.data.parseRecipeIngredients
+import com.example.healthcoach.data.recipeStepsText
 import com.example.healthcoach.data.round1
 
 @Composable
 private fun LibraryRow(
     title: String, sub: String, onAdd: () -> Unit, onDelete: () -> Unit,
-    favorite: Boolean? = null, onToggleFavorite: (() -> Unit)? = null
+    favorite: Boolean? = null, onToggleFavorite: (() -> Unit)? = null, onEdit: (() -> Unit)? = null
 ) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
@@ -55,6 +57,9 @@ private fun LibraryRow(
                 stringResource(if (favorite == true) R.string.nut_favorite_remove else R.string.nut_favorite_add),
                 tint = if (favorite == true) Orange else Muted
             )
+        }
+        if (onEdit != null) IconButton(onClick = onEdit) {
+            Icon(Icons.Filled.Edit, stringResource(R.string.common_edit), tint = Muted)
         }
         IconButton(onClick = onAdd) { Icon(Icons.Filled.Add, stringResource(R.string.nut_cd_add_today), tint = Green) }
         IconButton(onClick = onDelete) { Icon(Icons.Filled.Delete, stringResource(R.string.common_delete), tint = Muted) }
@@ -90,6 +95,7 @@ fun MyFoodsDialog(
     onEditRecipe: (SavedRecipe) -> Unit = {}, onRestoreRecipe: (SavedRecipe) -> Unit = {},
     onApplyTemplate: (MealTemplate) -> Unit, onDeleteTemplate: (MealTemplate) -> Unit,
     onRestoreTemplate: (MealTemplate) -> Unit = {},
+    onSaveCustom: (CustomFood) -> Unit = {}, onRenameTemplate: (MealTemplate, String) -> Unit = { _, _ -> },
     onNewRecipe: () -> Unit, onNewRecipeAi: () -> Unit, onDismiss: () -> Unit
 ) {
     val ctx = LocalContext.current
@@ -97,6 +103,8 @@ fun MyFoodsDialog(
     var undoC by remember { mutableStateOf<CustomFood?>(null) }
     var undoT by remember { mutableStateOf<MealTemplate?>(null) }
     var undoR by remember { mutableStateOf<SavedRecipe?>(null) }
+    var editCustom by remember { mutableStateOf<CustomFood?>(null) }
+    var editTemplate by remember { mutableStateOf<MealTemplate?>(null) }
     AlertDialog(
         onDismissRequest = onDismiss,
         confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_close)) } },
@@ -163,7 +171,8 @@ fun MyFoodsDialog(
                             R.string.nut_template_sub,
                             mealLabel(ctx, t.meal), items.size, items.sumOf { it.kcal }.fmt1()
                         ),
-                        { onApplyTemplate(t) }, { undoC = null; undoT = t; onDeleteTemplate(t) }
+                        { onApplyTemplate(t) }, { undoC = null; undoT = t; onDeleteTemplate(t) },
+                        onEdit = { editTemplate = t }
                     )
                 }
                 HorizontalDivider()
@@ -183,12 +192,63 @@ fun MyFoodsDialog(
                             if (c.fiber > 0) " · " + stringResource(R.string.n2_fiber_short, c.fiber.fmt1()) else ""
                         LibraryRow(
                             c.name, macro, { onLogCustom(c) }, { undoT = null; undoC = c; onDeleteCustom(c) },
-                            favorite = c.favorite, onToggleFavorite = { onToggleFavorite(c) }
+                            favorite = c.favorite, onToggleFavorite = { onToggleFavorite(c) },
+                            onEdit = { editCustom = c }
                         )
                     }
                 }
             }
         }
+    )
+    editTemplate?.let { t ->
+        NameDialog(stringResource(R.string.r2_template_edit), t.name, onDismiss = { editTemplate = null }) { newName ->
+            onRenameTemplate(t, newName); editTemplate = null
+        }
+    }
+    editCustom?.let { c ->
+        CustomFoodEditDialog(c, onDismiss = { editCustom = null }) { updated ->
+            onSaveCustom(updated.copy(name = updated.name.trim().take(60))); editCustom = null
+        }
+    }
+}
+
+/** Edits a favorite food (name and all macro values), keeping its id and favorite flag. */
+@Composable
+private fun CustomFoodEditDialog(c: CustomFood, onDismiss: () -> Unit, onSave: (CustomFood) -> Unit) {
+    var name by remember(c.id) { mutableStateOf(c.name) }
+    var kcal by remember(c.id) { mutableStateOf(c.kcal.takeIf { it > 0 }?.input1() ?: "") }
+    var protein by remember(c.id) { mutableStateOf(c.protein.takeIf { it > 0 }?.input1() ?: "") }
+    var carbs by remember(c.id) { mutableStateOf(c.carbs.takeIf { it > 0 }?.input1() ?: "") }
+    var fat by remember(c.id) { mutableStateOf(c.fat.takeIf { it > 0 }?.input1() ?: "") }
+    var fiber by remember(c.id) { mutableStateOf(c.fiber.takeIf { it > 0 }?.input1() ?: "") }
+    var sugar by remember(c.id) { mutableStateOf(c.sugar.takeIf { it > 0 }?.input1() ?: "") }
+    var sodium by remember(c.id) { mutableStateOf(c.sodium.takeIf { it > 0 }?.input1() ?: "") }
+    fun n(s: String) = (parseDecimal(s) ?: 0.0).round1().coerceAtLeast(0.0)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.r2_favorite_edit)) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(name, { name = it.take(60) }, Modifier.fillMaxWidth(), singleLine = true, label = { Text(stringResource(R.string.common_name)) })
+                DecimalField(stringResource(R.string.nut_calories_kcal), kcal, Modifier.fillMaxWidth()) { kcal = it }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    DecimalField(stringResource(R.string.nut_protein_g), protein, Modifier.weight(1f)) { protein = it }
+                    DecimalField(stringResource(R.string.nut_carbs_g), carbs, Modifier.weight(1f)) { carbs = it }
+                    DecimalField(stringResource(R.string.nut_fat_g), fat, Modifier.weight(1f)) { fat = it }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    DecimalField(stringResource(R.string.nut_fiber_g_optional), fiber, Modifier.weight(1f)) { fiber = it }
+                    DecimalField(stringResource(R.string.nut_sugar_g_optional), sugar, Modifier.weight(1f)) { sugar = it }
+                }
+                DecimalField(stringResource(R.string.nut_sodium_mg_optional), sodium, Modifier.fillMaxWidth()) { sodium = it }
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = name.isNotBlank(), onClick = {
+                onSave(c.copy(name = name.trim(), kcal = n(kcal), protein = n(protein), carbs = n(carbs), fat = n(fat), fiber = n(fiber), sugar = n(sugar), sodium = n(sodium)))
+            }) { Text(stringResource(R.string.common_save)) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_cancel)) } }
     )
 }
 
@@ -206,9 +266,11 @@ fun NameDialog(title: String, initial: String, onDismiss: () -> Unit, onSave: (S
 
 private data class RecipeRowInput(
     val amount: String = "", val name: String = "",
-    val kcal: String = "", val protein: String = "", val carbs: String = "", val fat: String = "", val fiber: String = ""
+    val kcal: String = "", val protein: String = "", val carbs: String = "", val fat: String = "", val fiber: String = "",
+    val sugar: String = "", val sodium: String = ""
 ) {
-    val hasMacros: Boolean get() = listOf(kcal, protein, carbs, fat, fiber).any { it.isNotBlank() }
+    val hasMacros: Boolean get() = listOf(kcal, protein, carbs, fat).any { it.isNotBlank() }
+    val completeMacros: Boolean get() = kcal.isNotBlank() && protein.isNotBlank() && carbs.isNotBlank() && fat.isNotBlank()
 }
 
 /**
@@ -220,7 +282,7 @@ private data class RecipeRowInput(
 @Composable
 fun RecipeDialog(
     initial: SavedRecipe? = null, onDismiss: () -> Unit,
-    onSave: (String, Int, Double, Double, Double, Double, Double, String) -> Unit
+    onSave: (String, Int, Double, Double, Double, Double, Double, Double, Double, String) -> Unit
 ) {
     var name by remember(initial?.name) { mutableStateOf(initial?.name ?: "") }
     var servings by remember(initial?.name) { mutableStateOf((initial?.servings ?: 1).toString()) }
@@ -231,13 +293,19 @@ fun RecipeDialog(
             else parsed.forEach { add(RecipeRowInput(amount = it.amount, name = it.name)) }
         }
     }
+    // Preparation steps are kept as free text and are never parsed as ingredients.
+    var steps by remember(initial?.name) { mutableStateOf(initial?.text?.let { recipeStepsText(it) } ?: "") }
     var manualKcal by remember(initial?.name) { mutableStateOf(initial?.kcal?.takeIf { it > 0 }?.input1() ?: "") }
     var manualProtein by remember(initial?.name) { mutableStateOf(initial?.protein?.takeIf { it > 0 }?.input1() ?: "") }
     var manualCarbs by remember(initial?.name) { mutableStateOf(initial?.carbs?.takeIf { it > 0 }?.input1() ?: "") }
     var manualFat by remember(initial?.name) { mutableStateOf(initial?.fat?.takeIf { it > 0 }?.input1() ?: "") }
     var manualFiber by remember(initial?.name) { mutableStateOf(initial?.fiber?.takeIf { it > 0 }?.input1() ?: "") }
+    var manualSugar by remember(initial?.name) { mutableStateOf(initial?.sugar?.takeIf { it > 0 }?.input1() ?: "") }
+    var manualSodium by remember(initial?.name) { mutableStateOf(initial?.sodium?.takeIf { it > 0 }?.input1() ?: "") }
     val filled = rows.filter { it.name.isNotBlank() }
-    val byRows = filled.any { it.hasMacros }
+    // Only sum the ingredient rows when every row has complete macros; partial rows would silently count as 0.
+    val byRows = filled.isNotEmpty() && filled.all { it.completeMacros }
+    val partialRows = filled.any { it.hasMacros } && !byRows
     val n = (servings.toIntOrNull() ?: 1).coerceIn(1, 50)
     fun num(s: String) = parseDecimal(s) ?: 0.0
     fun perRow(sel: (RecipeRowInput) -> String) = (filled.sumOf { num(sel(it)) } / n).round1().coerceAtLeast(0.0)
@@ -246,10 +314,18 @@ fun RecipeDialog(
     val perCarbs = if (byRows) perRow { it.carbs } else num(manualCarbs).round1().coerceAtLeast(0.0)
     val perFat = if (byRows) perRow { it.fat } else num(manualFat).round1().coerceAtLeast(0.0)
     val perFiber = if (byRows) perRow { it.fiber } else num(manualFiber).round1().coerceAtLeast(0.0)
+    val perSugar = if (byRows) perRow { it.sugar } else num(manualSugar).round1().coerceAtLeast(0.0)
+    val perSodium = if (byRows) perRow { it.sodium } else num(manualSodium).round1().coerceAtLeast(0.0)
     fun rowUpdate(i: Int, f: (RecipeRowInput) -> RecipeRowInput) { if (i in rows.indices) rows[i] = f(rows[i]) }
     val lines = filled.joinToString("\n") { r ->
         listOf(r.amount.trim(), r.name.trim()).filter { it.isNotBlank() }.joinToString(" ")
     }
+    val stepsClean = steps.trim()
+    val stepsBlock = if (stepsClean.isBlank()) "" else if (hasStepHeading(stepsClean)) stepsClean else {
+        val heading = androidx.compose.ui.platform.LocalContext.current.getString(R.string.r2_recipe_steps_heading)
+        "$heading\n$stepsClean"
+    }
+    val fullText = listOf(lines, stepsBlock).filter { it.isNotBlank() }.joinToString("\n\n")
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(if (initial == null) R.string.nut_new_recipe_title else R.string.n2_recipe_edit)) },
@@ -282,6 +358,10 @@ fun RecipeDialog(
                             DecimalField(stringResource(R.string.nut_fat_g), row.fat, Modifier.weight(1f)) { v -> rowUpdate(i) { it.copy(fat = v) } }
                             DecimalField(stringResource(R.string.nut_fiber_g_optional), row.fiber, Modifier.weight(1f)) { v -> rowUpdate(i) { it.copy(fiber = v) } }
                         }
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            DecimalField(stringResource(R.string.nut_sugar_g_optional), row.sugar, Modifier.weight(1f)) { v -> rowUpdate(i) { it.copy(sugar = v) } }
+                            DecimalField(stringResource(R.string.nut_sodium_mg_optional), row.sodium, Modifier.weight(1f)) { v -> rowUpdate(i) { it.copy(sodium = v) } }
+                        }
                     }
                 }
                 TextButton(onClick = { rows.add(RecipeRowInput()) }, contentPadding = PaddingValues(0.dp)) {
@@ -290,6 +370,12 @@ fun RecipeDialog(
                     Text(stringResource(R.string.n2_add_ingredient))
                 }
                 Text(stringResource(R.string.n2_ingredient_hint), color = Muted, fontSize = 10.5.sp)
+                OutlinedTextField(
+                    steps, { steps = it.take(4000) }, Modifier.fillMaxWidth(), minLines = 2,
+                    label = { Text(stringResource(R.string.r2_recipe_steps), fontSize = 11.sp) }
+                )
+                Text(stringResource(R.string.r2_recipe_steps_hint), color = Muted, fontSize = 10.5.sp)
+                if (partialRows) Text(stringResource(R.string.r2_recipe_partial_macros), color = Warn, fontSize = 11.sp)
                 if (!byRows) {
                     SectionTitle(stringResource(R.string.n2_macros_per_serving))
                     DecimalField(stringResource(R.string.nut_calories_kcal), manualKcal, Modifier.fillMaxWidth()) { manualKcal = it }
@@ -298,7 +384,11 @@ fun RecipeDialog(
                         DecimalField(stringResource(R.string.nut_carbs_g), manualCarbs, Modifier.weight(1f)) { manualCarbs = it }
                         DecimalField(stringResource(R.string.nut_fat_g), manualFat, Modifier.weight(1f)) { manualFat = it }
                     }
-                    DecimalField(stringResource(R.string.nut_fiber_g_optional), manualFiber, Modifier.weight(1f)) { manualFiber = it }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        DecimalField(stringResource(R.string.nut_fiber_g_optional), manualFiber, Modifier.weight(1f)) { manualFiber = it }
+                        DecimalField(stringResource(R.string.nut_sugar_g_optional), manualSugar, Modifier.weight(1f)) { manualSugar = it }
+                    }
+                    DecimalField(stringResource(R.string.nut_sodium_mg_optional), manualSodium, Modifier.weight(1f)) { manualSodium = it }
                     Text(stringResource(R.string.n2_macros_per_serving_hint), color = Muted, fontSize = 10.5.sp)
                 }
                 Text(
@@ -313,7 +403,7 @@ fun RecipeDialog(
         },
         confirmButton = {
             TextButton(enabled = name.isNotBlank() && filled.isNotEmpty(), onClick = {
-                onSave(name.trim(), n, perKcal, perProtein, perCarbs, perFat, perFiber, lines); onDismiss()
+                onSave(name.trim(), n, perKcal, perProtein, perCarbs, perFat, perFiber, perSugar, perSodium, fullText); onDismiss()
             }) { Text(stringResource(R.string.common_save)) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_cancel)) } }

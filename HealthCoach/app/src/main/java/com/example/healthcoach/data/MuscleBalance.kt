@@ -39,7 +39,9 @@ data class MuscleBalance(
     /** Groups with clearly more volume than the weekly average. */
     val highVolume: List<MuscleGroup>,
     /** Suggested focus for the rest of the week, or null when the week looks balanced. */
-    val focus: MuscleGroup?
+    val focus: MuscleGroup?,
+    /** Exercises with working sets that matched no muscle group (shown for transparency). */
+    val unmapped: List<String> = emptyList()
 ) {
     val hasData: Boolean get() = totalSets > 0
 }
@@ -61,41 +63,52 @@ private fun normalizeExercise(name: String): String =
  */
 /** Words that only describe cardio or mobility work; a name made only of these never counts as strength. */
 private val CARDIO_WORDS = setOf(
-    "rowing", "rower", "indoor", "machine", "ergometer", "ruderergometer", "run", "running", "laufen", "jogging",
+    "rowing", "rower", "indoor", "machine", "ergometer", "ruderergometer", "rudern", "run", "running", "laufen", "jogging",
     "walk", "walking", "gehen", "spazieren", "ride", "riding", "bike", "cycling", "radfahren", "swim", "swimming",
     "schwimmen", "jump", "rope", "seilspringen", "hiit", "stretch", "stretching", "mobility", "yoga"
 )
 
+// Order matters: the first matching rule wins. Specific arm/leg/shoulder work is listed before the
+// broad chest and back patterns so "Incline Dumbbell Curl" is arms, "Incline Dumbbell Row" is back and
+// "Incline Dumbbell Press" stays chest.
 private val MUSCLE_RULES: List<Pair<List<String>, List<MuscleGroup>>> = listOf(
     listOf(
         "plank", "crunch", "sit up", "situp", "bauch", "russian twist", "leg raise", "beinheben",
         "dead bug", "hollow", "mountain climber", "toe touch", "ab wheel"
     ) to listOf(MuscleGroup.CORE),
-    // Close-grip bench is arm work, not chest (checked before the bench rule).
-    listOf("close grip bench", "closegrip bench", "close grip", "enger bankdruecken", "engbankdruecken") to listOf(MuscleGroup.ARMS),
+    // Close-grip bench and incline curls are arm work, not chest (checked before the chest rule).
+    listOf(
+        "close grip bench", "closegrip bench", "close grip", "enger bankdruecken", "engbankdruecken",
+        "incline dumbbell curl", "incline db curl", "incline curl", "schraegbankcurl"
+    ) to listOf(MuscleGroup.ARMS),
     listOf(
         "seated dumbbell press", "dumbbell shoulder press", "shoulder press", "schulterdruecken", "schulter",
-        "overhead press", "ohp", "military press", "lateral raise", "seitheben", "front raise", "frontheben",
+        "overhead press", "ohp", "military press", "lateral raise", "seitheben", "seitenheben", "front raise", "frontheben",
         "arnold press", "upright row", "aufrechtes rudern", "rear delt", "reverse fly", "reverse butterfly",
-        "face pull", "nackenheben", "shrug"
+        "face pull", "nackenheben", "nackendruecken", "landmine press", "shrug"
     ) to listOf(MuscleGroup.SHOULDERS),
+    // Farmer's walks: grip, forearms, traps and trunk.
+    listOf("farmer") to listOf(MuscleGroup.BACK, MuscleGroup.ARMS),
     listOf("dip") to listOf(MuscleGroup.CHEST, MuscleGroup.ARMS),
-    // Deadlifts (incl. Romanian / stiff-leg) hit back and legs; this rule is checked before the legs rule.
-    listOf("deadlift", "kreuzheben", "romanian", "rumaenisch", "stiff leg", "stiffleg") to listOf(MuscleGroup.BACK, MuscleGroup.LEGS),
+    // Deadlifts (incl. Romanian / stiff-leg / RDL) and good mornings hit back and legs; checked before legs/back.
     listOf(
-        "bench", "bankdruecken", "brustpresse", "chest press", "dumbbell press", "incline press", "incline dumbbell",
-        "incline db", "db press", "fly", "fliegende", "butterfly", "push up", "pushup",
+        "deadlift", "kreuzheben", "romanian", "rumaenisch", "stiff leg", "stiffleg", "rdl", "good morning"
+    ) to listOf(MuscleGroup.BACK, MuscleGroup.LEGS),
+    listOf(
+        "bench", "bankdruecken", "brustpresse", "chest press", "dumbbell press", "incline press", "incline dumbbell press",
+        "incline db press", "incline bench", "db press", "fly", "fliegende", "butterfly", "push up", "pushup",
         "liegestuetz", "crossover", "pec deck", "schraegbank", "brust"
     ) to listOf(MuscleGroup.CHEST),
     listOf(
-        "squat", "kniebeuge", "leg press", "beinpresse", "lunge", "ausfallschritt", "leg curl",
-        "beincurl", "leg extension", "beinstrecker", "calf", "wade", "hip thrust", "glute", "step up"
+        "squat", "kniebeuge", "leg press", "beinpresse", "lunge", "ausfallschritt", "leg curl", "beincurl",
+        "beinbeuger", "nordic curl", "nordic hamstring", "hamstring curl", "hamstring", "leg extension",
+        "beinstrecker", "calf", "wade", "hip thrust", "glute", "step up", "kettlebell swing", "kb swing"
     ) to listOf(MuscleGroup.LEGS),
     listOf(
         "pull up", "pullup", "chin up", "chinup", "klimmzug", "klimmzuege", "lat pulldown", "lat pull", "pulldown", "latzug",
         "row", "rudern", "back extension", "rueckenstrecken", "hyperextension", "t bar", "ruecken"
     ) to listOf(MuscleGroup.BACK),
-    // Arm isolation work last, so "Leg Curl" stays legs and "Upright Row" stays shoulders.
+    // Arm isolation work last, so "Leg Curl" stays legs, "Nordic Curl" stays legs and "Upright Row" stays shoulders.
     listOf(
         "curl", "bizeps", "biceps", "trizeps", "triceps", "pushdown", "push down", "skull", "tate",
         "kickback", "hammer"
@@ -141,27 +154,36 @@ fun weeklyMuscleBalance(
     }
     val setCounts = MuscleGroup.entries.associateWith { 0 }.toMutableMap()
     val names = MuscleGroup.entries.associateWith { LinkedHashSet<String>() }.toMutableMap()
+    val unmapped = LinkedHashSet<String>()
+    var uniqueSets = 0
     val ordered = inWeek.sortedWith(compareBy<Workout> { it.startTs }.thenBy { it.date }.thenBy { it.id })
     for (w in ordered) {
         for (ex in exercisesFor(w, setsByWorkout[w.id].orEmpty())) {
             // Warm-up sets are stored but do not count as hard working sets.
             val sets = ex.sets.count { it.reps > 0 && !it.warmup }
             if (sets <= 0) continue
-            for (g in muscleGroupsFor(ex.name)) {
+            uniqueSets += sets
+            val groups = muscleGroupsFor(ex.name)
+            if (groups.isEmpty()) {
+                unmapped += ex.name.trim()
+                continue
+            }
+            for (g in groups) {
                 setCounts[g] = (setCounts[g] ?: 0) + sets
                 names[g]?.add(ex.name.trim())
             }
         }
     }
     val groups = MuscleGroup.entries.map { g -> MuscleGroupSets(g, setCounts[g] ?: 0, names[g].orEmpty().toList()) }
-    val total = groups.sumOf { it.sets }
+    // totalSets counts each working set once (compound lifts were counted for two groups above).
+    val total = uniqueSets
     if (total == 0) {
-        return MuscleBalance(weekStart, weekEnd, groups, 0, 0.0, emptyList(), emptyList(), null)
+        return MuscleBalance(weekStart, weekEnd, groups, 0, 0.0, emptyList(), emptyList(), null, unmapped.toList())
     }
     val avg = total.toDouble() / MuscleGroup.entries.size
     val untrained = groups.filter { it.sets == 0 }.map { it.group }
     val high = groups.filter { it.sets >= 4 && it.sets >= avg * 2.0 }.sortedByDescending { it.sets }.map { it.group }
     val smallest = groups.minByOrNull { it.sets }
     val focus = untrained.firstOrNull() ?: smallest?.takeIf { it.sets < avg * 0.6 }?.group
-    return MuscleBalance(weekStart, weekEnd, groups, total, avg, untrained, high, focus)
+    return MuscleBalance(weekStart, weekEnd, groups, total, avg, untrained, high, focus, unmapped.toList())
 }

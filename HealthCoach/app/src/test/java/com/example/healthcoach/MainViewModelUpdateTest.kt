@@ -100,11 +100,13 @@ class MainViewModelUpdateTest {
         waitFor { vm.activeThread.value > 0L }
         vm.autoCheckUpdate()
         dispatcher.scheduler.advanceUntilIdle()
-        assertFalse(vm.update.value.checking)
+        waitFor { !vm.update.value.checking }
         assertFalse(vm.update.value.checked)
         assertNull(vm.update.value.error)
         vm.checkForUpdate(manual = true)
         dispatcher.scheduler.advanceUntilIdle()
+        waitFor { vm.update.value.error != null }
+        assertFalse(vm.update.value.checking)
         assertNotNull(vm.update.value.error)
     }
 

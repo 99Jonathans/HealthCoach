@@ -17,6 +17,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
@@ -31,6 +32,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -45,6 +47,7 @@ import com.example.healthcoach.data.WorkoutExercise
 import com.example.healthcoach.data.exercisesFromDescription
 import com.example.healthcoach.data.exercisesToDescription
 import com.example.healthcoach.data.formatWeight
+import com.example.healthcoach.data.parseRpe
 
 /** Editable exercise with text fields for its sets (manual workout and routine editors). */
 data class SetEditorExercise(val name: String, val sets: List<SetEditorSet>)
@@ -75,6 +78,25 @@ fun setEditorFromExercises(list: List<WorkoutExercise>): List<SetEditorExercise>
         )
     }
 
+/** True when the typed RPE is not blank and not a valid 1..10 value in 0.5 steps. */
+fun setEditorRpeInvalid(s: SetEditorSet): Boolean = s.rpe.isNotBlank() && parseRpe(s.rpe) == null
+
+/** True when the typed weight is not blank and not a number between 0 and 500 kg. */
+fun setEditorWeightInvalid(s: SetEditorSet): Boolean {
+    val t = s.weight.trim().replace(',', '.')
+    if (t.isEmpty()) return false
+    val v = t.toDoubleOrNull() ?: return true
+    return v < 0.0 || v > 500.0
+}
+
+/** True when the typed reps are not blank and not between 0 and 1000. */
+fun setEditorRepsInvalid(s: SetEditorSet): Boolean {
+    val t = s.reps.trim()
+    if (t.isEmpty()) return false
+    val v = t.toIntOrNull() ?: return true
+    return v !in 0..1000
+}
+
 private fun SetEditorExercise.toWorkoutExercise(): WorkoutExercise? {
     val clean = name.trim().take(60)
     if (clean.isEmpty()) return null
@@ -82,7 +104,7 @@ private fun SetEditorExercise.toWorkoutExercise(): WorkoutExercise? {
         val reps = s.reps.trim().toIntOrNull()?.coerceIn(0, 1000) ?: 0
         if (reps <= 0) return@mapNotNull null
         val weight = s.weight.trim().replace(',', '.').toDoubleOrNull()?.coerceIn(0.0, 1000.0) ?: 0.0
-        val rpe = s.rpe.trim().replace(',', '.').toDoubleOrNull()?.takeIf { it in 1.0..10.0 }
+        val rpe = parseRpe(s.rpe)
         SetEntry(weight, reps, rpe, s.warmup)
     }
     if (parsed.isEmpty()) return null
@@ -132,7 +154,7 @@ fun SetEditor(
     onChange: (List<SetEditorExercise>) -> Unit,
     knownExercises: List<String> = emptyList()
 ) {
-    var newName by remember { mutableStateOf("") }
+    var newName by rememberSaveable { mutableStateOf("") }
     fun update(index: Int, f: (SetEditorExercise) -> SetEditorExercise) {
         if (index in exercises.indices) {
             onChange(exercises.mapIndexed { i, e -> if (i == index) f(e) else e })
@@ -172,7 +194,8 @@ fun SetEditor(
                                 },
                                 Modifier.weight(1f), singleLine = true,
                                 label = { Text(stringResource(R.string.live_weight_kg), fontSize = 11.sp) },
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                isError = setEditorWeightInvalid(s)
                             )
                             Text("\u00D7", color = Muted, fontSize = 13.sp)
                             OutlinedTextField(
@@ -183,7 +206,8 @@ fun SetEditor(
                                 },
                                 Modifier.weight(1f), singleLine = true,
                                 label = { Text(stringResource(R.string.live_reps), fontSize = 11.sp) },
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                isError = setEditorRepsInvalid(s)
                             )
                             IconButton(
                                 onClick = { update(ei) { e -> e.copy(sets = e.sets.filterIndexed { i, _ -> i != si }) } },
@@ -201,7 +225,8 @@ fun SetEditor(
                                 },
                                 Modifier.width(92.dp), singleLine = true,
                                 label = { Text(stringResource(R.string.t2_set_rpe), fontSize = 10.sp) },
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                isError = setEditorRpeInvalid(s)
                             )
                             FilterChip(
                                 selected = s.warmup,
@@ -210,7 +235,27 @@ fun SetEditor(
                                 },
                                 label = { Text(stringResource(R.string.t2_set_warmup), fontSize = 11.sp) }
                             )
+                            Spacer(Modifier.weight(1f))
+                            IconButton(
+                                onClick = {
+                                    update(ei) { e ->
+                                        val next = e.sets.toMutableList()
+                                        next.add(si + 1, s.copy())
+                                        e.copy(sets = next)
+                                    }
+                                },
+                                modifier = Modifier.size(36.dp)
+                            ) {
+                                Icon(Icons.Filled.ContentCopy, stringResource(R.string.r2_duplicate_set), tint = Muted, modifier = Modifier.size(17.dp))
+                            }
                         }
+                        // Validation stays visible while typing instead of silently dropping the value on save.
+                        val errors = buildList<String> {
+                            if (setEditorRpeInvalid(s)) add(stringResource(R.string.r2_rpe_invalid))
+                            if (setEditorWeightInvalid(s)) add(stringResource(R.string.r2_weight_invalid))
+                            if (setEditorRepsInvalid(s)) add(stringResource(R.string.r2_reps_invalid))
+                        }
+                        if (errors.isNotEmpty()) Text(errors.joinToString(" · "), color = Warn, fontSize = 10.sp)
                     }
                 }
                 TextButton(

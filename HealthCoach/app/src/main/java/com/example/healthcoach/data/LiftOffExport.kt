@@ -73,7 +73,12 @@ object LiftOffExport {
 
     private class ExportWorkout(val w: Workout, val exercises: List<WorkoutExercise>)
 
-    /** Exportable workouts in a stable order; workouts without any completed set are skipped. */
+    private val CARDIO_TYPES = setOf("Run", "Ride", "Walk", "Swim", "Rowing", "Hike", "HIIT", "Cardio")
+
+    /** True for cardio workouts; they carry distance/seconds even without strength sets. */
+    private fun isCardio(w: Workout): Boolean = w.distanceKm > 0.0 || w.type in CARDIO_TYPES
+
+    /** Exportable workouts in a stable order; strength workouts without sets and plain notes are skipped. */
     private fun exportWorkouts(workouts: List<Workout>, setsByWorkout: Map<Long, List<WorkoutSet>>): List<ExportWorkout> =
         workouts.sortedWith(compareBy<Workout> { it.startTs }.thenBy { it.date }.thenBy { it.id })
             .mapNotNull { w ->
@@ -82,7 +87,11 @@ object LiftOffExport {
                         val sets = e.sets.filter { it.reps > 0 || it.weight > 0.0 }
                         if (e.name.isBlank() || sets.isEmpty()) null else WorkoutExercise(e.name, sets)
                     }
-                if (exercises.isEmpty()) null else ExportWorkout(w, exercises)
+                val exported = if (exercises.isNotEmpty()) exercises else if (isCardio(w)) {
+                    // Cardio without strength sets: one row per workout with distance and seconds.
+                    listOf(WorkoutExercise(w.name.ifBlank { "Cardio" }.take(60), listOf(SetEntry(0.0, 0))))
+                } else emptyList()
+                if (exported.isEmpty()) null else ExportWorkout(w, exported)
             }
 
     /**
@@ -99,10 +108,13 @@ object LiftOffExport {
             val duration = durationText(w.durationMin)
             val notes = notesOf(w)
             val name = w.name.ifBlank { "Workout" }
+            // Cardio workouts carry their distance and length in the Distance/Seconds columns.
+            val distance = if (w.distanceKm > 0.0) num(w.distanceKm.coerceIn(0.0, 1000.0)) else ""
+            val seconds = if (w.distanceKm > 0.0 && w.durationMin > 0) (w.durationMin.coerceIn(0, 1440) * 60).toString() else ""
             for (ex in ew.exercises) {
                 var order = 0
                 for (s in ex.sets) {
-                    if (s.reps <= 0 && s.weight <= 0.0) continue
+                    if (s.reps <= 0 && s.weight <= 0.0 && !isCardio(ew.w)) continue
                     order++
                     sb.append(start).append(',')
                         .append(text(name)).append(',')
@@ -111,7 +123,9 @@ object LiftOffExport {
                         .append(order).append(',')
                         .append(num(s.weight.coerceIn(0.0, 1000.0))).append(',')
                         .append(s.reps.coerceIn(0, 1000)).append(',')
-                        .append(",,,") // Distance, Seconds, Notes (set note)
+                        .append(distance).append(',') // Distance
+                        .append(seconds).append(',') // Seconds
+                        .append(if (s.warmup) "Warm-up" else "").append(',') // Notes (set note)
                         .append(text(notes)).append(',')
                         .append(s.rpe?.takeIf { it in 1.0..10.0 }?.let { num(it) }.orEmpty())
                         .append('\n')
@@ -137,10 +151,12 @@ object LiftOffExport {
             val end = endZ.format(HEVY_DT)
             val notes = notesOf(w)
             val title = w.name.ifBlank { "Workout" }
+            val distance = if (w.distanceKm > 0.0) num(w.distanceKm.coerceIn(0.0, 1000.0)) else ""
+            val seconds = if (w.distanceKm > 0.0 && w.durationMin > 0) (w.durationMin.coerceIn(0, 1440) * 60).toString() else ""
             for (ex in ew.exercises) {
                 var index = 0
                 for (s in ex.sets) {
-                    if (s.reps <= 0 && s.weight <= 0.0) continue
+                    if (s.reps <= 0 && s.weight <= 0.0 && !isCardio(ew.w)) continue
                     sb.append(text(title)).append(',')
                         .append(text(start)).append(',')
                         .append(text(end)).append(',')
@@ -151,7 +167,7 @@ object LiftOffExport {
                         .append(if (s.warmup) "warmup" else "normal").append(',')
                         .append(num(s.weight.coerceIn(0.0, 1000.0))).append(',')
                         .append(s.reps.coerceIn(0, 1000)).append(',')
-                        .append(",,") // distance_km, duration_seconds
+                        .append(distance).append(',').append(seconds).append(',') // distance_km, duration_seconds
                         .append(s.rpe?.takeIf { it in 1.0..10.0 }?.let { num(it) }.orEmpty())
                         .append('\n')
                 }

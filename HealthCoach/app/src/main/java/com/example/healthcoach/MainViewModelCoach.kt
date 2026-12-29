@@ -23,6 +23,15 @@ import java.time.LocalDate
 // ---- coach: personas, threads, messages ----
 private const val NUTRITION_DAY_KEY = "thread_nutrition_day"
 
+/** In-memory chat drafts per persona, so a half-typed message survives tab switches and rotation. */
+object ChatDrafts {
+    private val drafts = java.util.concurrent.ConcurrentHashMap<String, String>()
+    fun get(context: String): String = drafts[context].orEmpty()
+    fun set(context: String, text: String) {
+        if (text.isBlank()) drafts.remove(context) else drafts[context] = text
+    }
+}
+
 /** Localized title of the fresh daily nutrition chat, e.g. "Nutrition · 26.12.2026". */
 internal fun MainViewModel.dailyNutritionTitle(day: LocalDate): String =
     ctx.getString(R.string.chat_daily_title, day.format(java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy")))
@@ -102,6 +111,7 @@ fun MainViewModel.renameThread(id: Long, title: String) = viewModelScope.launch 
 fun MainViewModel.deleteThread(id: Long) = viewModelScope.launch {
     if (activeThread.value == id) { cancelReply(); sendJob?.join() }
     tokens.put("thread_mem_$id", "")
+    tokens.put("thread_mem_reset_$id", 0L)
     dao.deleteChatsOf(id)
     dao.deleteThread(id)
     ChatImageCleanup.cleanup(ctx)
@@ -354,11 +364,25 @@ fun MainViewModel.undoAiMessage(messageId: Long) = viewModelScope.launch {
 /** Structured memory of older messages in this thread (bullet lines), shown in the chat menu. */
 fun MainViewModel.threadMemory(threadId: Long): String = tokens.str("thread_mem_$threadId").orEmpty().trim()
 
-/** Forgets the saved thread memory; the next long reply rebuilds it from the remaining history. */
-fun MainViewModel.forgetThreadMemory(threadId: Long) {
+/** Forgets this thread for the coach: everything up to the newest message stays out of the model context. */
+fun MainViewModel.forgetThreadMemory(threadId: Long) = viewModelScope.launch {
+    val lastId = runCatching { dao.recentChat(threadId, 1).firstOrNull()?.id }.getOrNull() ?: 0L
     tokens.put("thread_mem_$threadId", "")
+    tokens.put("thread_mem_reset_$threadId", lastId)
     messages.tryEmit(ctx.getString(R.string.coach2_memory_forgotten))
 }
+
+/** Shared long-term facts (coach_facts) shown in the memory dialog. */
+fun MainViewModel.globalMemory(): String = tokens.str("coach_facts").orEmpty().trim()
+
+fun MainViewModel.clearGlobalMemory() {
+    tokens.remove("coach_facts")
+    messages.tryEmit(ctx.getString(R.string.coach2_global_memory_forgotten))
+}
+
+/** Model name and token usage of the last reply for the AI info dialog. */
+fun MainViewModel.aiModelName(): String = AiConfig.read(ctx).model
+fun MainViewModel.aiLastTokens(): Int? = tokens.long("ai_last_tokens").takeIf { it > 0 }?.toInt()
 
 fun MainViewModel.deleteMessage(m: Chat) = viewModelScope.launch {
     dao.deleteChat(m.id)
@@ -473,13 +497,31 @@ fun MainViewModel.pendingItemChoose(index: Int, candidate: LookupCandidate) {
     val m = list.getOrNull(index) ?: return
     setPending(list.toMutableList().also { it[index] = FoodLookup.select(m, candidate) })
 }
+fun MainViewModel.pendingItemMeal(index: Int, meal: String) {
+    val list = pendingItems.value ?: return
+    val m = list.getOrNull(index) ?: return
+    val clean = normalizeMeal(meal) ?: m.meal
+    if (clean == m.meal) return
+    setPending(list.toMutableList().also { it[index] = m.copy(meal = clean) })
+}
+fun MainViewModel.pendingItemDate(index: Int, date: String) {
+    val list = pendingItems.value ?: return
+    val m = list.getOrNull(index) ?: return
+    val parsed = runCatching { LocalDate.parse(date.trim()) }.getOrNull() ?: return
+    val today = LocalDate.now()
+    val maxFuture = if (m.planned) 30L else 0L
+    if (parsed.isAfter(today.plusDays(maxFuture))) return
+    if (parsed.toString() == m.date) return
+    setPending(list.toMutableList().also { it[index] = m.copy(date = parsed.toString()) })
+}
 fun MainViewModel.pendingItemRemove(index: Int) {
     val list = pendingItems.value ?: return
     if (index !in list.indices) return
     setPending(list.toMutableList().also { it.removeAt(index) })
 }
-fun MainViewModel.confirmPendingItems() = viewModelScope.launch {
-    val list = pendingItems.value ?: return@launch
+fun MainViewModel.confirmPendingItems(only: List<FoodMatch>? = null) = viewModelScope.launch {
+    val pending = pendingItems.value ?: return@launch
+    val list = only?.filter { it in pending } ?: pending
     clearPending()
     if (list.isEmpty()) return@launch
     val planned = list.count { it.planned }
@@ -518,6 +560,10 @@ fun MainViewModel.confirmPendingActions() = viewModelScope.launch {
     val list = pendingActions.value ?: return@launch
     clearPendingActions()
     if (list.isEmpty()) return@launch
+    if (coachMode.value == "chat") {
+        messages.tryEmit(ctx.getString(R.string.coach2_chat_mode_blocked))
+        return@launch
+    }
     val before = ActionLog.list(tokens).lastOrNull { it.undoable }
     val result = try {
         coach.applyActions(list.joinToString("\n") { it.tag }, "", null, confirmSensitive = true)

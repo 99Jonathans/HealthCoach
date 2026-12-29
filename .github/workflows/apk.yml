@@ -89,6 +89,9 @@ jobs:
           echo "HC_VERSION_CODE=$((1000 + GITHUB_RUN_NUMBER))" >> "$GITHUB_ENV"
           echo "HC_VERSION_NAME=1.5.$GITHUB_RUN_NUMBER" >> "$GITHUB_ENV"
 
+      - name: Unit-Tests
+        run: gradle :app:testDebugUnitTest --console=plain --no-daemon
+
       - name: APK bauen
         env:
           HC_DEBUG_KEYSTORE: ${{ runner.temp }}/debug.keystore

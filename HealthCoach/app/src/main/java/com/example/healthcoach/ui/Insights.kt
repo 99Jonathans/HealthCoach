@@ -123,11 +123,15 @@ fun readiness(ctx: Context, days: List<Daily>, workouts: List<Workout>, sleepGoa
     val logged = days.filter { it.sleepMin > 0 }.take(7)
     val debt = sleepDebtMin(days, need = goal)
     val debtScore = (100 - (debt / (logged.size * goal.toDouble())) / 0.25 * 100).roundToInt().coerceIn(0, 100)
-    val base = days.filter { it.date != last.date && it.minHr > 0 }.take(14).map { it.minHr.toDouble() }
+    // Prefer the resting heart rate (measured at rest) over the lowest nightly value when available.
+    val useResting = last.restingHr > 0L
+    fun hrOf(d: Daily): Long = if (useResting) d.restingHr else d.minHr
+    val hrToday = hrOf(last)
+    val base = days.filter { it.date != last.date && hrOf(it) > 0L }.take(14).map { hrOf(it).toDouble() }
     val hrScore: Int
     val hrDetail: String
-    if (last.minHr > 0 && base.size >= 3) {
-        val diff = last.minHr - base.average()
+    if (hrToday > 0L && base.size >= 3) {
+        val diff = hrToday - base.average()
         hrScore = (80 - diff * 6).roundToInt().coerceIn(20, 100)
         hrDetail = ctx.getString(R.string.insight_hr_vs_baseline, String.format(Locale.getDefault(), "%+.0f", diff))
     } else {
@@ -161,9 +165,12 @@ fun readinessHistory(ctx: Context, days: List<Daily>, workouts: List<Workout>, s
         val logged = sorted.filter { it.date <= d.date }.take(7)
         val debt = logged.sumOf { maxOf(0L, goal - it.sleepMin) }
         val debtScore = (100 - (debt / (logged.size * goal.toDouble())) / 0.25 * 100).roundToInt().coerceIn(0, 100)
-        val base = sorted.filter { it.date < d.date && it.minHr > 0 }.take(14).map { it.minHr.toDouble() }
-        val hrScore = if (d.minHr > 0 && base.size >= 3) {
-            (80 - (d.minHr - base.average()) * 6).roundToInt().coerceIn(20, 100)
+        val useResting = d.restingHr > 0L
+        fun hrOf(x: Daily): Long = if (useResting) x.restingHr else x.minHr
+        val base = sorted.filter { it.date < d.date && hrOf(it) > 0L }.take(14).map { hrOf(it).toDouble() }
+        val hrToday = hrOf(d)
+        val hrScore = if (hrToday > 0L && base.size >= 3) {
+            (80 - (hrToday - base.average()) * 6).roundToInt().coerceIn(20, 100)
         } else 70
         val dayDate = runCatching { LocalDate.parse(d.date) }.getOrNull()
         val load = if (dayDate != null) {

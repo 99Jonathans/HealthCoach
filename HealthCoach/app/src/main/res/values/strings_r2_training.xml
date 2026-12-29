@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="r2_rpe_invalid">RPE: 1–10 in 0.5 steps</string>
+    <string name="r2_weight_invalid">Weight out of range</string>
+    <string name="r2_reps_invalid">Reps: 0–1000</string>
+    <string name="r2_minutes_invalid">Minutes: 0–1440</string>
+    <string name="r2_kcal_invalid">Calories: 0–20000</string>
+    <string name="r2_distance_invalid">Distance: 0–1000 km</string>
+    <string name="r2_duplicate_set">Duplicate set</string>
+    <string name="r2_next_plan_title">Next session</string>
+    <string name="r2_muscle_unmapped">Not assigned to a muscle group: %1$s</string>
+    <string name="r2_plate_title">Plate calculator</string>
+    <string name="r2_plate_bar">Bar (%1$s)</string>
+    <string name="r2_plate_plates">Plates (%1$s, separated by spaces)</string>
+    <string name="r2_plate_target">Target weight (%1$s)</string>
+    <string name="r2_plate_bar_only">Only the bar (%1$s %2$s).</string>
+    <string name="r2_plate_result">Per side: %1$s %2$s</string>
+    <string name="r2_plate_result_left">Per side: %1$s %2$s · rest %3$s %2$s not possible</string>
+    <string name="r2_plate_note">Your bar and plates are remembered. Remainders are not possible with these plates.</string>
+    <string name="r2_orm_title">1RM calculator</string>
+    <string name="r2_orm_weight">Weight (%1$s)</string>
+    <string name="r2_orm_reps">Reps</string>
+    <string name="r2_orm_epley">Epley</string>
+    <string name="r2_orm_brzycki">Brzycki</string>
+    <string name="r2_orm_result">Estimated 1RM: %1$s %2$s</string>
+    <string name="r2_orm_invalid">Enter weight and reps (1–36 for Brzycki).</string>
+    <string name="r2_live_last_set">Last time: %1$s</string>
+</resources>

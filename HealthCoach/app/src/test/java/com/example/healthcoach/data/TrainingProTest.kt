@@ -73,22 +73,25 @@ class TrainingProTest {
     }
 
     @Test
-    fun exerciseGoalProgressUsesBestE1rmAndReps() {
+    fun exerciseGoalProgressChecksSetsRepsAndWeight() {
         val w = workout(1, "2026-12-20")
         val rows = setsFor(1, 0, "Bench Press", 80.0 to 8, 80.0 to 8) + setsFor(1, 1, "Pull-up", 0.0 to 10)
         val progress = ExerciseStats.build(listOf(w), mapOf(1L to rows))
         val bench = progress.exercises.first { it.name == "Bench Press" }
         val pull = progress.exercises.first { it.name == "Pull-up" }
         val goal = ExerciseGoal("Bench Press", 100.0, 8, 4)
-        // target e1RM = 100 * (1 + 8/30) = 126.67; best e1RM = 80 * (1 + 8/30) = 101.33 -> ~80 %.
-        assertEquals(0.80f, ExerciseGoals.progress(goal, bench), 0.01f)
+        // 2 sets at 80 x 8 vs 4 x 8 @ 100 kg: each set gives 80/100 x 8/8 = 0.8, sum 1.6 / 4 sets = 40 %.
+        assertEquals(0.40f, ExerciseGoals.progress(goal, bench), 0.01f)
         assertEquals(0.0f, ExerciseGoals.progress(goal, null), 0.0001f)
-        // Reached goal caps at 100 %.
-        assertEquals(1.0f, ExerciseGoals.progress(ExerciseGoal("Bench Press", 60.0, 8, 4), bench), 0.0001f)
-        // Bodyweight goal uses best set reps (10 of 12 -> ~83 %).
-        assertEquals(10f / 12f, ExerciseGoals.progress(ExerciseGoal("Pull-up", 0.0, 12, 3), pull), 0.01f)
+        // 2 x 8 @ 80 kg is complete for a 2 x 8 @ 80 kg goal, but not for 4 sets.
+        assertEquals(1.0f, ExerciseGoals.progress(ExerciseGoal("Bench Press", 80.0, 8, 2), bench), 0.0001f)
+        assertEquals(0.5f, ExerciseGoals.progress(ExerciseGoal("Bench Press", 80.0, 8, 4), bench), 0.0001f)
+        // Bodyweight goal: one set of 10 reps gives 10/12 of one set out of 3 required sets.
+        assertEquals((10f / 12f) / 3f, ExerciseGoals.progress(ExerciseGoal("Pull-up", 0.0, 12, 3), pull), 0.01f)
         assertEquals("4 × 8 @ 100 kg", ExerciseGoals.summary(goal))
         assertEquals("3 × 12", ExerciseGoals.summary(ExerciseGoal("Pull-up", 0.0, 12, 3)))
+        // lb display converts the stored kg weight.
+        assertEquals("4 × 8 @ 220.5 lb", ExerciseGoals.summary(ExerciseGoal("Bench Press", 100.0, 8, 4), "lb"))
     }
 
     @Test
@@ -239,6 +242,9 @@ class TrainingProTest {
         assertEquals("Squat: 20x5", parsePlanExerciseLine("Squat: 20x5 @ 100kg"))
         // Plain weight x reps with spaces is a single set.
         assertEquals("Bench Press: 60x5", parsePlanExerciseLine("Bench Press: 60 x 5"))
+        // Rep ranges use the midpoint; bodyweight ranges become bodyweight sets.
+        assertEquals("Bench Press: 60x10, 60x10, 60x10", parsePlanExerciseLine("Bench Press: 3x8-12 @ 60kg"))
+        assertEquals("Pull-up: x10, x10, x10", parsePlanExerciseLine("Pull-up: 3x8–12"))
     }
 
     @Test
@@ -274,7 +280,7 @@ class TrainingProTest {
         assertTrue(facts.contains("Best lifts (estimated 1RM)"))
         assertTrue(facts.contains("Bench Press"))
         assertTrue(facts.contains("Exercise goals"))
-        assertTrue(facts.contains("progress 80%"))
+        assertTrue(facts.contains("progress 40%"))
         val prompt = trainingAnalysisPrompt(facts, "German")
         assertTrue(prompt.contains("TRAINING FACTS"))
         assertTrue(prompt.contains("German"))

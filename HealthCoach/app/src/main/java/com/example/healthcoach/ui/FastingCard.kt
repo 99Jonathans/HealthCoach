@@ -2,6 +2,8 @@ package com.example.healthcoach.ui
 
 import android.text.format.DateFormat
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Edit
@@ -18,8 +20,10 @@ import com.example.healthcoach.R
 import com.example.healthcoach.data.Fast
 import com.example.healthcoach.data.fastGoalText
 import com.example.healthcoach.data.fastStats
+import com.example.healthcoach.data.parseFastDateTime
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
+import java.time.LocalDate
 import java.util.Date
 import java.util.Locale
 
@@ -47,13 +51,16 @@ private fun dateLabel(ts: Long): String =
 fun FastingCard(
     active: Fast?, history: List<Fast>, goalMin: Int,
     onStart: () -> Unit, onEnd: () -> Unit, onGoal: (Int) -> Unit, onDelete: (Fast) -> Unit,
-    onEdit: ((Fast, Long, Long?) -> Unit)? = null
+    onEdit: ((Fast, Long, Long?) -> Unit)? = null,
+    onAddManual: ((Long, Long?) -> Unit)? = null
 ) {
     var now by remember { mutableStateOf(System.currentTimeMillis()) }
     var showAllHistory by remember { mutableStateOf(false) }
     var showCustom by remember { mutableStateOf(false) }
     var deleteFor by remember { mutableStateOf<Fast?>(null) }
     var editFor by remember { mutableStateOf<Fast?>(null) }
+    var statsDays by remember { mutableStateOf(30) }
+    var addManual by remember { mutableStateOf(false) }
     val isCustomGoal = FAST_PRESETS.none { it.first == goalMin }
     LaunchedEffect(active?.id) {
         while (active != null) {
@@ -80,6 +87,9 @@ fun FastingCard(
                 }
             }
             FilledTonalButton(onClick = onStart, Modifier.fillMaxWidth()) { Text(stringResource(R.string.nut_fast_start)) }
+            if (onAddManual != null) TextButton(
+                onClick = { addManual = true }, modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(4.dp)
+            ) { Text(stringResource(R.string.r2_fast_add), fontSize = 12.sp) }
             if (history.isEmpty()) {
                 Text(stringResource(R.string.nut_fast_none), color = Muted, fontSize = 12.sp)
             } else {
@@ -108,7 +118,12 @@ fun FastingCard(
                         )
                     }
                 }
-                val stats = remember(history) { fastStats(history, System.currentTimeMillis()) }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(7, 14, 30).forEach { d ->
+                        FilterChip(selected = statsDays == d, onClick = { statsDays = d }, label = { Text(stringResource(R.string.r2_fast_stats_days, d), fontSize = 11.sp) })
+                    }
+                }
+                val stats = remember(history, statsDays) { fastStats(history, System.currentTimeMillis(), statsDays) }
                 if (stats.completed > 0) {
                     SectionTitle(stringResource(R.string.nut_fast_stats_title))
                     Text(
@@ -209,6 +224,44 @@ fun FastingCard(
             )
         }
     }
+    if (addManual && onAddManual != null) {
+        val yesterday = LocalDate.now().minusDays(1).toString()
+        val todayDate = LocalDate.now().toString()
+        var startDate by remember { mutableStateOf(yesterday) }
+        var startTime by remember { mutableStateOf("20:00") }
+        var endDate by remember { mutableStateOf(todayDate) }
+        var endTime by remember { mutableStateOf("12:00") }
+        val startTs = parseFastDateTime(startDate, startTime)
+        val endBlank = endDate.isBlank() && endTime.isBlank()
+        val endTs = if (endBlank) null else parseFastDateTime(endDate, endTime)
+        val valid = startTs != null && (endBlank || (endTs != null && endTs > startTs))
+        val badInput = startTs == null || (!endBlank && endTs == null)
+        AlertDialog(
+            onDismissRequest = { addManual = false },
+            title = { Text(stringResource(R.string.r2_fast_add_title)) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(stringResource(R.string.r2_fast_add_hint), color = Muted, fontSize = 12.sp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        OutlinedTextField(startDate, { startDate = it.take(10) }, Modifier.weight(1.3f), singleLine = true, label = { Text(stringResource(R.string.r2_fast_start_date), fontSize = 10.sp) })
+                        OutlinedTextField(startTime, { startTime = it.take(5) }, Modifier.weight(1f), singleLine = true, label = { Text(stringResource(R.string.r2_fast_start_time), fontSize = 10.sp) })
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        OutlinedTextField(endDate, { endDate = it.take(10) }, Modifier.weight(1.3f), singleLine = true, label = { Text(stringResource(R.string.r2_fast_end_date), fontSize = 10.sp) })
+                        OutlinedTextField(endTime, { endTime = it.take(5) }, Modifier.weight(1f), singleLine = true, label = { Text(stringResource(R.string.r2_fast_end_time), fontSize = 10.sp) })
+                    }
+                    if (badInput) Text(stringResource(R.string.r2_fast_time_invalid), color = Warn, fontSize = 11.sp)
+                    else if (!valid) Text(stringResource(R.string.r2_fast_invalid), color = Warn, fontSize = 11.sp)
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = valid, onClick = { onAddManual.invoke(startTs!!, endTs); addManual = false }) {
+                    Text(stringResource(R.string.common_save))
+                }
+            },
+            dismissButton = { TextButton(onClick = { addManual = false }) { Text(stringResource(R.string.common_cancel)) } }
+        )
+    }
     deleteFor?.let { f ->
         AlertDialog(
             onDismissRequest = { deleteFor = null },
@@ -239,7 +292,7 @@ fun FastingCard(
                 }
             },
             confirmButton = {
-                TextButton(enabled = total in 600..1380, onClick = { onGoal(total); showCustom = false }) {
+                TextButton(enabled = total in 600..1440, onClick = { onGoal(total); showCustom = false }) {
                     Text(stringResource(R.string.common_save))
                 }
             },

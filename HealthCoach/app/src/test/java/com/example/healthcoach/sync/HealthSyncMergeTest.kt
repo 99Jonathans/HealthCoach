@@ -92,8 +92,27 @@ class HealthSyncMergeTest {
         // Phone and watch recorded the same night: only the origin with more asleep time is kept.
         assertEquals(SleepPatch(420L, 90L, 100L, 220L, 10L), map[LocalDate.parse("2026-12-22")])
         assertEquals(400L, map[LocalDate.parse("2026-12-21")]!!.asleep)
-        // Two sessions of the same origin on one night are summed.
-        assertEquals(480L, map[LocalDate.parse("2026-12-23")]!!.asleep)
+        // A short second session/nap of the same origin is ignored; only the main sleep counts.
+        assertEquals(450L, map[LocalDate.parse("2026-12-23")]!!.asleep)
+    }
+
+    @Test
+    fun overlappingSessionsDoNotDoubleCountAndNapsAreIgnored() {
+        val zone = ZoneId.of("UTC")
+        fun ms(date: String, hour: Int, min: Int = 0) =
+            LocalDate.parse(date).atTime(hour, min).atZone(zone).toInstant().toEpochMilli()
+        val nightStart = ms("2026-12-23", 23)
+        val samples = listOf(
+            SleepSample("watch", ms("2026-12-24", 7), 420, 90, 100, 220, 10, startMs = nightStart),
+            // Same recording again, starting 5 minutes later and overlapping the first one.
+            SleepSample("watch", ms("2026-12-24", 7, 5), 415, 88, 98, 219, 10, startMs = nightStart + 5 * 60_000L),
+            // Afternoon nap on the same day: shorter, must not be added to the night.
+            SleepSample("watch", ms("2026-12-24", 15), 45, 0, 0, 45, 0, startMs = ms("2026-12-24", 14))
+        )
+        val map = sleepByDayFromSamples(samples, zone)
+        assertEquals(420L, map[LocalDate.parse("2026-12-24")]!!.asleep)
+        val times = sleepTimesFromSamples(samples, zone)
+        assertEquals((23 * 60) to (7 * 60), times[LocalDate.parse("2026-12-24")])
     }
 
     @Test

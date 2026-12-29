@@ -1,5 +1,6 @@
 package com.example.healthcoach.data
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
@@ -129,7 +130,9 @@ data class Routine(
 @Entity(tableName = "custom_food")
 data class CustomFood(
     @PrimaryKey(autoGenerate = true) val id: Long = 0, val name: String,
-    val kcal: Double, val protein: Double, val carbs: Double, val fat: Double, val fiber: Double = 0.0, val favorite: Boolean = true
+    val kcal: Double, val protein: Double, val carbs: Double, val fat: Double, val fiber: Double = 0.0, val favorite: Boolean = true,
+    @ColumnInfo(defaultValue = "0.0") val sugar: Double = 0.0,
+    @ColumnInfo(defaultValue = "0.0") val sodium: Double = 0.0
 )
 
 /** Quick-log meal template ("usual breakfast"); [items] = lines "name|kcal|protein|carbs|fat|fiber". */
@@ -160,7 +163,9 @@ data class PlanEntry(
     /** saved recipe this entry came from, "" for other foods */
     val recipe: String = "",
     /** recipe ingredient text used to build the shopping list */
-    val ingredients: String = ""
+    val ingredients: String = "",
+    @ColumnInfo(defaultValue = "0.0") val sugar: Double = 0.0,
+    @ColumnInfo(defaultValue = "0.0") val sodium: Double = 0.0
 )
 
 /** Checkable shopping list item, built from the meal plan or added by hand. */

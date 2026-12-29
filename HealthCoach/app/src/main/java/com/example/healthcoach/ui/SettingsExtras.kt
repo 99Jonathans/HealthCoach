@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.Uri
 import android.content.pm.PackageManager
 import android.os.Build
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
@@ -15,6 +16,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -157,9 +159,7 @@ fun LiftOffCard(vm: MainViewModel) {
                 color = Muted, fontSize = 11.sp
             )
             if (lastExport > 0L) {
-                val at = runCatching {
-                    Instant.ofEpochMilli(lastExport).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm"))
-                }.getOrDefault("")
+                val at = formatLocalDateTime(lastExport)
                 if (at.isNotBlank()) Text(stringResource(R.string.set_liftoff_last_export, at), color = Muted, fontSize = 11.sp)
             }
         }
@@ -344,7 +344,7 @@ fun ReminderCard(vm: MainViewModel) {
     var qe by remember(epoch) { mutableStateOf(ReminderControls.quietEnd(t)) }
     var cap by remember(epoch) { mutableStateOf(ReminderControls.dailyCap(t)) }
     val dayNames = remember { java.text.DateFormatSymbols.getInstance().shortWeekdays }
-    var picking by remember { mutableStateOf<String?>(null) }
+    var picking by rememberSaveable { mutableStateOf<String?>(null) }
     val notifPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     fun askNotifications() {
         if (Build.VERSION.SDK_INT >= 33 &&
@@ -474,6 +474,13 @@ fun ReminderCard(vm: MainViewModel) {
             }
         }
         Text(stringResource(R.string.x_rem_sent_today, ReminderControls.sentToday(t)), color = Muted, fontSize = 11.sp)
+        OutlinedButton(
+            onClick = {
+                if (!Reminders.sendTest(ctx)) {
+                    Toast.makeText(ctx, ctx.getString(R.string.r2d_reminder_test_failed), Toast.LENGTH_SHORT).show()
+                }
+            }, Modifier.fillMaxWidth()
+        ) { Text(stringResource(R.string.r2d_reminder_test_button)) }
     }
     picking?.let { key ->
         TimeDialog(

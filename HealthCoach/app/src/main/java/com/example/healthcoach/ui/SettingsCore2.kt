@@ -170,7 +170,7 @@ fun AiSettingsCard(vm: MainViewModel) {
 /** Help/FAQ, version, privacy note and "show introduction again". */
 @Composable
 fun HelpAboutCard(vm: MainViewModel) {
-    var open by remember { mutableStateOf<String?>(null) }
+    var open by rememberSaveable { mutableStateOf<String?>(null) }
     val ctx = LocalContext.current
     fun toggle(key: String) { open = if (open == key) null else key }
     val help = listOf(

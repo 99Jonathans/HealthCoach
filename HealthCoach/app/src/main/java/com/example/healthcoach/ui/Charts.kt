@@ -50,10 +50,11 @@ import kotlin.math.atan2
 import kotlin.math.hypot
 import kotlin.math.max
 
-val DeepColor = Color(0xFF6C5CE7)
-val RemColor = Blue
-val LightColor = Color(0xFFB9A7FF)
-val AwakeColor = Orange
+// Theme-aware sleep stage colors (follow light/dark mode and accent palettes).
+val DeepColor: Color get() = Purple
+val RemColor: Color get() = Blue
+val LightColor: Color get() = Purple.copy(alpha = 0.45f)
+val AwakeColor: Color get() = Orange
 
 class Slice(val label: String, val minutes: Long, val color: Color)
 class RingSpec(val progress: Float, val color: Color)
@@ -230,10 +231,12 @@ fun LineChart(
     values: List<Float?>, labels: List<String>, axisLabels: List<String>, color: Color,
     format: (Float) -> String, modifier: Modifier = Modifier, goal: Float? = null,
     zeroBased: Boolean = true, height: Dp = 140.dp, contentDescription: String? = null,
-    secondValues: List<Float?>? = null, secondColor: Color = Color(0xFF9AA0A6),
+    secondValues: List<Float?>? = null, secondColor: Color = Muted,
     secondFormat: ((Float) -> String)? = null, name: String? = null, secondName: String? = null
 ) {
     val haptic = LocalHapticFeedback.current
+    // Selection marker: a ring in the card background stays visible on light and dark themes.
+    val markerColor = Surf
     var sel by remember(values, secondValues) { mutableStateOf<Int?>(null) }
     val reveal = remember(values, secondValues) { Animatable(0f) }
     LaunchedEffect(values, secondValues) { reveal.animateTo(1f, tween(900, easing = FastOutSlowInEasing)) }
@@ -354,11 +357,11 @@ fun LineChart(
             sel?.let { i ->
                 values.getOrNull(i)?.let { v ->
                     drawLine(color.copy(alpha = 0.4f), Offset(px(i), 0f), Offset(px(i), size.height), 1.dp.toPx())
-                    drawCircle(Color.White, 6.5.dp.toPx(), Offset(px(i), py(v)))
+                    drawCircle(markerColor, 6.5.dp.toPx(), Offset(px(i), py(v)))
                     drawCircle(color, 4.2.dp.toPx(), Offset(px(i), py(v)))
                 }
                 if (hasSecond) secondValues?.getOrNull(i)?.let { v ->
-                    drawCircle(Color.White, 5.5.dp.toPx(), Offset(px(i), py(v)))
+                    drawCircle(markerColor, 5.5.dp.toPx(), Offset(px(i), py(v)))
                     drawCircle(secondColor, 3.6.dp.toPx(), Offset(px(i), py(v)))
                 }
             }
@@ -629,7 +632,9 @@ fun StackedMacroChart(
                 val off = key in hidden
                 Row(
                     Modifier.clip(RoundedCornerShape(50))
-                        .clickable { hidden = if (off) hidden - key else if (hidden.size >= 2) hidden else hidden + key }
+                        .clickable(role = androidx.compose.ui.semantics.Role.Checkbox) {
+                            hidden = if (off) hidden - key else if (hidden.size >= 2) hidden else hidden + key
+                        }
                         .padding(horizontal = 6.dp, vertical = 3.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {

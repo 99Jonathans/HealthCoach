@@ -407,6 +407,45 @@ object Repo {
         refreshWidget(ctx)
     }
 
+    // ---- transaction-safe helpers for HistoryImport (DB only; HC/LiftOff/widget run after the commit) ----
+    internal suspend fun deleteFoodRow(ctx: Context, f: Food) {
+        val dao = AppDb.get(ctx).dao()
+        val old = dao.foodById(f.id) ?: f
+        dao.deleteFood(f.id)
+        syncDish(dao, old.dishId)
+    }
+
+    internal suspend fun deleteWorkoutRow(ctx: Context, w: Workout) {
+        val dao = AppDb.get(ctx).dao()
+        dao.deleteWorkout(w.id)
+        dao.deleteSetsFor(w.id)
+    }
+
+    internal suspend fun saveFoodsRows(ctx: Context, foods: List<Food>) {
+        if (foods.isEmpty()) return
+        AppDb.get(ctx).dao().upsertFoods(foods.map { it.cleanForSave() })
+    }
+
+    internal suspend fun saveWorkoutsRows(ctx: Context, workouts: List<Workout>) {
+        if (workouts.isEmpty()) return
+        val dao = AppDb.get(ctx).dao()
+        dao.upsertWorkouts(workouts)
+        workouts.forEach { w -> setWorkoutSets(dao, w, null) }
+    }
+
+    /** Side effects after a committed history import (Health Connect records of replaced rows, widget, LiftOff CSV). */
+    internal suspend fun afterImport(
+        ctx: Context, removedFoods: List<Food>, removedWorkouts: List<Workout>, addedWorkouts: Int
+    ) {
+        removedFoods.forEach { runCatching { HcExport.removeFood(ctx, it) } }
+        removedWorkouts.forEach { runCatching { HcExport.removeWorkout(ctx, it) } }
+        refreshWidget(ctx)
+        if (addedWorkouts > 0) {
+            val dao = AppDb.get(ctx).dao()
+            syncLiftOff(ctx, dao)
+        }
+    }
+
     /**
      * Saves confirmed AI food items. Items that share a non-blank [FoodMatch.dishKey] become one dish
      * ([Dish] row plus ingredient rows with `dishId`). Every confirmed product is remembered for later lookups.
@@ -483,6 +522,15 @@ object Repo {
         dao.deleteWater(last.id)
         refreshWidget(ctx)
         return true
+    }
+
+    /** Re-adds a deleted water entry with a fresh id and exports it to Health Connect again. */
+    suspend fun restoreWater(ctx: Context, w: WaterEntry) {
+        val dao = AppDb.get(ctx).dao()
+        val copy = w.copy(id = 0, hcId = null)
+        val id = dao.addWater(copy)
+        HcExport.pushWater(ctx, dao, id, copy.copy(id = id))
+        refreshWidget(ctx)
     }
 
     /** Updates an existing water entry (amount/date) and keeps its Health Connect link in sync. */

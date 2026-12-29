@@ -178,8 +178,8 @@ object LocalReports {
     private fun changeKg(first: Double, last: Double): Double = ((last - first) * 10).roundToInt() / 10.0
 
     private fun sleepText(min: Long): String = "${min / 60}h${(min % 60).toString().padStart(2, '0')}"
-    private fun kg(v: Double): String = String.format(Locale.US, "%.1f", v)
-    private fun signedKg(v: Double): String = if (v > 0) String.format(Locale.US, "+%.1f", v) else String.format(Locale.US, "%.1f", v)
+    private fun kg(v: Double): String = String.format(Locale.getDefault(), "%.1f", v)
+    private fun signedKg(v: Double): String = if (v > 0) String.format(Locale.getDefault(), "+%.1f", v) else String.format(Locale.getDefault(), "%.1f", v)
     private fun signedInt(v: Int): String = if (v > 0) "+$v" else v.toString()
     private fun signedLong(v: Long): String = if (v > 0) "+$v" else v.toString()
 

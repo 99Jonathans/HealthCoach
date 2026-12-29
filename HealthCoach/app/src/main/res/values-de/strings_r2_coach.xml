@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="coach2_untrusted_action_blocked">Eine Änderung an Profil, Gedächtnis oder Einstellungen aus angehängtem Inhalt wurde ignoriert.</string>
+    <string name="coach2_action_profile">Profil ändern: %1$s</string>
+    <string name="coach2_action_memory">Langzeitgedächtnis ändern: %1$s</string>
+    <string name="coach2_action_app_settings">App-Einstellungen ändern: %1$s</string>
+    <string name="coach2_action_targets">Tagesziele ändern: %1$s</string>
+    <string name="coach2_action_goals">Ziele ändern: %1$s</string>
+    <string name="coach2_action_edit_food">Essenseintrag bearbeiten: %1$s</string>
+    <string name="coach2_action_edit_workout">Training bearbeiten: %1$s</string>
+    <string name="coach2_actions_title">Änderungen bestätigen</string>
+    <string name="coach2_actions_note">Diese Aktionen ändern oder löschen Daten, Profil, Gedächtnis oder Einstellungen. Nichts wird ausgeführt, bis du bestätigst.</string>
+    <string name="coach2_diet_conflict_skipped">%1$s wurde nicht eingetragen, weil es nicht zu deinem Diätprofil passt.</string>
+    <string name="coach2_allergy_conflict">Konflikt mit deinem Diätprofil: %1$s</string>
+    <string name="coach2_allergy_ack">Trotzdem eintragen</string>
+    <string name="coach2_items_macros">%1$s kcal · P %2$s g · C %3$s g · F %4$s g</string>
+    <string name="coach2_pending_per100">pro 100 g: %1$s kcal · P %2$s g · C %3$s g · F %4$s g</string>
+    <string name="coach2_source_ai_estimate">KI-Schätzung (nicht geprüft)</string>
+    <string name="coach2_select_all">Alle auswählen</string>
+    <string name="coach2_remove_all">Alle entfernen</string>
+    <string name="coach2_date">Datum</string>
+    <string name="coach2_date_error">JJJJ-MM-TT</string>
+    <string name="coach2_global_memory_title">Langzeitgedächtnis (global)</string>
+    <string name="coach2_global_memory_empty">Keine langfristigen Fakten gespeichert.</string>
+    <string name="coach2_global_memory_clear">Langzeitgedächtnis löschen</string>
+    <string name="coach2_global_memory_forgotten">Langzeitgedächtnis gelöscht</string>
+    <string name="coach2_info_menu">KI-Info und gesendete Daten</string>
+    <string name="coach2_info_title">KI-Verbindung und Daten</string>
+    <string name="coach2_info_model">Modell: %1$s</string>
+    <string name="coach2_info_tokens">Tokens in der letzten Antwort: %1$d</string>
+    <string name="coach2_info_tokens_none">Tokens in der letzten Antwort: nicht erfasst</string>
+    <string name="coach2_info_data">An den KI-Anbieter gesendet: dein Profil und deine Ziele, die letzten 30 Tage Essen, Wasser, Training, tägliche Gesundheitswerte und Körperdaten, gespeicherte Lebensmittel, Rezepte, Pläne und Erinnerungen, Einstellungen und die Nachrichten dieses Chat-Threads. Angehängte Dateien und Fotos der aktuellen Nachricht werden mitgesendet. Nie gesendet: dein KI-Schlüssel, Backups, App-Sperre und der Inhalt anderer Chat-Threads (außer du bittest den Coach, sie zu lesen).</string>
+    <string name="coach2_quick_menu_photo">Menü-Foto: Was passt zu mir?</string>
+    <string name="coach2_quick_menu_prompt">Analysiere die Speisekarte auf diesem Foto. Was passt zu meinen Restmakros, meinem Ziel und meinem Diätprofil? Schlage 2 bis 3 Gerichte mit grober Kalorien- und Proteinangabe vor.</string>
+    <string name="coach2_quick_cook">Was koche ich?</string>
+    <string name="coach2_quick_cook_prompt">Was kann ich heute aus meinen Restmakros und meinen üblichen Lebensmitteln kochen? Schlage 2 bis 3 einfache Gerichte mit Kalorien und Protein vor.</string>
+    <string name="coach2_quick_review">Wochenrückblick als Nachricht</string>
+    <string name="coach2_quick_review_prompt">Gib mir meinen Wochenrückblick auf Basis meiner echten Daten (Schlaf, Training, Gewichtstrend, Ernährung) mit kurzem Fazit und 3 konkreten Aktionen für nächste Woche.</string>
+    <string name="coach2_chat_mode_blocked">Aktionen sind im Nur-Chat-Modus aus. Nichts wurde geändert.</string>
+    <string name="coach2_too_many_actions">Nur die ersten %1$d Aktionen dieser Antwort wurden berücksichtigt.</string>
+    <string name="coach2_memory_reset_hint">Vergessene Nachrichten bleiben in diesem Thread außerhalb des Coach-Kontexts.</string>
+</resources>

@@ -360,6 +360,8 @@ class CoachRetryTest {
         assertNull(Coach(ctx, AiSettings("k", google, "gemini-2.5-pro")).tunedPayload(payload)["reasoning_effort"])
         assertNull(Coach(ctx, AiSettings("k", google, "gemini-3-flash")).tunedPayload(payload)["reasoning_effort"])
         assertNull(Coach(ctx, AiSettings("k", "https://api.openai.com/v1", "gemini-2.5-flash")).tunedPayload(payload)["reasoning_effort"])
+        // OpenRouter routes the same model to Google, so thinking is switched off there too.
+        assertEquals("none", Coach(ctx, AiSettings("k", "https://openrouter.ai/api/v1", "gemini-2.5-flash")).tunedPayload(payload)["reasoning_effort"].toString().trim('"'))
         // An explicit setting from a caller is never overwritten.
         val explicit = buildJsonObject { put("reasoning_effort", "low") }
         assertEquals("low", Coach(ctx, AiSettings("k", google, "gemini-2.5-flash")).tunedPayload(explicit)["reasoning_effort"].toString().trim('"'))

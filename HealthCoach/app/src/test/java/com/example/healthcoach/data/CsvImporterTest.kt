@@ -37,6 +37,29 @@ class CsvImporterTest {
     }
 
     @Test
+    fun ownExportRoundTripKeepsStartTimeTypeDistanceAvgHrAndRpeSets() {
+        val start = 1_797_630_000_000L // fixed instant; the local date is irrelevant here
+        val csv = "Date,Name,Type,Duration_min,Calories,Avg_hr,Description,Source,id,Sets,Start_ts,Distance_km\n" +
+            "2026-12-28,Morning Run,Run,32,310.5,142.0,\"Easy pace\",manual,77,\"Bench Press: 85x6 @8 W; 95x4\",$start,5.25\n"
+        val r = CsvImporter.parseText(csv, ctx)
+        assertEquals(1, r.workouts.size)
+        val w = r.workouts[0]
+        assertEquals(77L, w.id)
+        assertEquals(start, w.startTs)
+        assertEquals("Run", w.type)
+        assertEquals(32, w.durationMin)
+        assertEquals(310.5, w.kcal, 0.01)
+        assertEquals(142.0, w.avgHr, 0.01)
+        assertEquals(5.25, w.distanceKm, 0.001)
+        assertEquals("Bench Press: 85x6 @8 W; 95x4", w.description)
+        val sets = ExerciseStats.parseSets(w.description)
+        assertEquals(2, sets.size)
+        assertEquals(8.0, sets[0].rpe ?: 0.0, 0.001)
+        assertTrue(sets[0].warmup)
+        assertEquals(4, sets[1].reps)
+    }
+
+    @Test
     fun alternateHeadersSemicolonAndGermanDate() {
         val csv = "Datum;Workout;Dauer;Notiz;Kalorien\n" +
             "15.12.2026;Beine;1h 5m;Squat: 100x5;420\n"

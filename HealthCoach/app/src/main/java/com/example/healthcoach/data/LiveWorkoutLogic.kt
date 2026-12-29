@@ -62,9 +62,27 @@ fun parseLiveSet(text: String): LiveSet? {
 /** True for a standalone "RPE 8" line, which is a note and not an exercise. */
 private val RPE_LINE = Regex("""^RPE\s*\d{1,2}(?:[.,]\d)?$""", RegexOption.IGNORE_CASE)
 
+/** Words that identify a colon-less routine line as an exercise name instead of a day/group note. */
+private val EXERCISE_NAME_WORDS = listOf(
+    "press", "bench", "squat", "deadlift", "rdl", "curl", "row", "pulldown", "pull", "pullup", "chin", "dip",
+    "lunge", "raise", "extension", "pushdown", "fly", "plank", "crunch", "leg raise", "calf", "shrug", "hip thrust",
+    "kniebeuge", "bankdruecken", "kreuzheben", "rudern", "klimmzug", "klimmzue", "dips", "ausfallschritt", "beinpresse",
+    "beincurl", "beinbeuger", "beinstrecker", "wadenheben", "seitheben", "plank", "crunch", "run", "jog", "walk", "ride",
+    "bike", "swim", "rowing", "hiit", "sprint", "burpee", "push up", "pushup", "sit up", "situp"
+)
+
+/** True when a colon-less routine line looks like an exercise ("Pull-ups", "Plank"), not a note ("Push", "Beine"). */
+fun looksLikeExerciseName(line: String): Boolean {
+    val n = line.trim().lowercase().replace("ä", "ae").replace("ö", "oe").replace("ü", "ue").replace("ß", "ss")
+    if (n.isEmpty() || n.length > 60 || n.any { it in ".!?" }) return false
+    if (n.split(Regex("\\s+")).size > 4) return false
+    return EXERCISE_NAME_WORDS.any { n.contains(it) }
+}
+
 /**
- * Turns routine lines into live exercises. Lines without sets keep an empty set list only when they look
- * like a short exercise name; free-text notes ("Felt: strong today", "RPE 8", long sentences) are skipped.
+ * Turns routine lines into live exercises. Lines with sets are parsed; a line without sets only becomes
+ * an exercise when it looks like an exercise name ("Plank", "Pull-ups"). Notes and day labels such as
+ * "Push", "Beine" or "RPE 8" are skipped instead of creating an empty exercise.
  */
 fun routineToLiveExercises(items: String): List<LiveExercise> =
     items.lines().mapNotNull { line ->
@@ -80,8 +98,7 @@ fun routineToLiveExercises(items: String): List<LiveExercise> =
             // "Felt: strong today" has a colon but no valid set: keep it out of the exercise list.
             if (sets.isEmpty()) return@mapNotNull null
         } else {
-            val words = p.split(Regex("\\s+"))
-            if (words.size > 3 || p.any { it in ".!?" }) return@mapNotNull null
+            if (!looksLikeExerciseName(p)) return@mapNotNull null
             name = p.take(60)
             sets = emptyList()
         }
@@ -154,6 +171,19 @@ object RoutinePlanner {
         return if (clean.isEmpty()) schedule - routineId else schedule + (routineId to clean)
     }
 
+    /** Next planned routine after [today] (within the next 7 days), or null when nothing is scheduled. */
+    fun nextPlanned(tokens: Tokens, routines: List<Routine>, today: LocalDate): Pair<LocalDate, Routine>? {
+        val sched = schedule(tokens)
+        if (sched.isEmpty()) return null
+        val ordered = ordered(routines, order(tokens))
+        for (offset in 1..7) {
+            val date = today.plusDays(offset.toLong())
+            val weekday = date.dayOfWeek.value
+            ordered.firstOrNull { weekday in sched[it.id].orEmpty() }?.let { return date to it }
+        }
+        return null
+    }
+
     /** Routines planned for [today] in the saved routine order. */
     fun plannedForToday(tokens: Tokens, routines: List<Routine>, today: LocalDate): List<Routine> {
         val weekDay = today.dayOfWeek.value // 1 = Monday .. 7 = Sunday
@@ -209,6 +239,32 @@ val EXERCISE_LIBRARY: List<ExerciseLibraryGroup> = listOf(
     ExerciseLibraryGroup("core", listOf("Plank", "Side Plank", "Crunch", "Hanging Leg Raise", "Russian Twist", "Cable Crunch", "Ab Wheel")),
     ExerciseLibraryGroup("cardio", listOf("Run", "Walk", "Ride", "Rowing", "Jump Rope", "HIIT", "Stair Climber", "Swim"))
 )
+
+/** Plausible workout length in minutes from the live timer: at least 1, at most 24 hours. */
+fun liveWorkoutMinutes(startMs: Long, endMs: Long, maxMinutes: Int = 24 * 60): Int {
+    if (startMs < 0L || endMs <= startMs) return 1
+    val mins = kotlin.math.ceil((endMs - startMs) / 60_000.0).toInt()
+    return mins.coerceIn(1, maxMinutes.coerceAtLeast(1))
+}
+
+/** Standard plates in kg, largest first. */
+val DEFAULT_PLATES_KG: List<Double> = listOf(25.0, 20.0, 15.0, 10.0, 5.0, 2.5, 1.25)
+
+/** Plates per side for [targetKg] with a [barKg] bar and the available [platesKg] (largest first), plus remainder. */
+fun platesPerSide(
+    targetKg: Double, barKg: Double = 20.0, platesKg: List<Double> = DEFAULT_PLATES_KG
+): Pair<List<Double>, Double> {
+    if (targetKg <= barKg) return emptyList<Double>() to 0.0
+    var rem = (targetKg - barKg) / 2.0
+    val out = mutableListOf<Double>()
+    for (p in platesKg.filter { it > 0.0 }.sortedDescending()) {
+        while (rem >= p - 1e-6) {
+            out += p
+            rem -= p
+        }
+    }
+    return out to rem.coerceAtLeast(0.0)
+}
 
 /** Saved state of an active live workout, so closing the app or rotating does not lose it. */
 data class LiveWorkoutSnapshot(

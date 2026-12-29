@@ -624,6 +624,10 @@ private fun AddPlanDialog(
     val ctx = LocalContext.current
     var name by remember { mutableStateOf("") }
     var kcal by remember { mutableStateOf("") }
+    var protein by remember { mutableStateOf("") }
+    var carbs by remember { mutableStateOf("") }
+    var fat by remember { mutableStateOf("") }
+    var fiber by remember { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.plan_pick_title, mealLabel(ctx, meal))) },
@@ -657,7 +661,7 @@ private fun AddPlanDialog(
                     Text(stringResource(R.string.plan_pick_favorites).uppercase(), color = Gold, style = MaterialTheme.typography.labelSmall)
                     custom.take(12).forEach { c ->
                         Row(
-                            Modifier.fillMaxWidth().clickable { vm.addPlanEntry(c.name, c.kcal, c.protein, c.carbs, c.fat, fiber = c.fiber, date = date, meal = meal); onDismiss() }
+                            Modifier.fillMaxWidth().clickable { vm.addPlanEntry(c.name, c.kcal, c.protein, c.carbs, c.fat, fiber = c.fiber, date = date, meal = meal, sugar = c.sugar, sodium = c.sodium); onDismiss() }
                                 .padding(horizontal = 4.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -688,20 +692,34 @@ private fun AddPlanDialog(
                     value = name, { name = it.take(60) }, Modifier.fillMaxWidth(),
                     label = { Text(stringResource(R.string.plan_pick_name), fontSize = 12.sp) }, singleLine = true
                 )
+                fun decimalFilter(s: String) = s.filter { ch -> ch.isDigit() || ch == '.' || ch == ',' }.take(6)
                 OutlinedTextField(
-                    value = kcal, { kcal = it.filter { ch -> ch.isDigit() || ch == '.' || ch == ',' }.take(6) }, Modifier.fillMaxWidth(),
+                    value = kcal, { kcal = decimalFilter(it) }, Modifier.fillMaxWidth(),
                     label = { Text(stringResource(R.string.plan_pick_kcal), fontSize = 12.sp) }, singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
                 )
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedTextField(protein, { protein = decimalFilter(it) }, Modifier.weight(1f), singleLine = true,
+                        label = { Text(stringResource(R.string.nut_protein_g), fontSize = 11.sp) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+                    OutlinedTextField(carbs, { carbs = decimalFilter(it) }, Modifier.weight(1f), singleLine = true,
+                        label = { Text(stringResource(R.string.nut_carbs_g), fontSize = 11.sp) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+                    OutlinedTextField(fat, { fat = decimalFilter(it) }, Modifier.weight(1f), singleLine = true,
+                        label = { Text(stringResource(R.string.nut_fat_g), fontSize = 11.sp) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+                }
+                OutlinedTextField(fiber, { fiber = decimalFilter(it) }, Modifier.fillMaxWidth(), singleLine = true,
+                    label = { Text(stringResource(R.string.nut_fiber_g_optional), fontSize = 12.sp) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
             }
         },
         confirmButton = {
             TextButton(
                 onClick = {
-                    vm.addPlanEntry(name, parseDecimal(kcal) ?: 0.0, 0.0, 0.0, 0.0, date = date, meal = meal)
+                    vm.addPlanEntry(
+                        name, parseDecimal(kcal) ?: 0.0, parseDecimal(protein) ?: 0.0, parseDecimal(carbs) ?: 0.0,
+                        parseDecimal(fat) ?: 0.0, fiber = parseDecimal(fiber) ?: 0.0, date = date, meal = meal
+                    )
                     onDismiss()
                 },
-                enabled = name.isNotBlank() && (parseDecimal(kcal) ?: 0.0) > 0.0
+                enabled = name.isNotBlank() && ((parseDecimal(kcal) ?: 0.0) > 0.0 || (parseDecimal(protein) ?: 0.0) > 0.0)
             ) { Text(stringResource(R.string.plan_pick_add)) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_cancel)) } }

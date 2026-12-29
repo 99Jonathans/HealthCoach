@@ -35,6 +35,12 @@ object ReminderControls {
     /** True while the pause timestamp is in the future. */
     fun isPaused(t: Tokens, nowMs: Long = System.currentTimeMillis()): Boolean = t.long(PAUSE_UNTIL) > nowMs
 
+    /** Pauses all reminders for [durationMs] from [nowMs] (e.g. 1 hour, 24 hours, 1 week). */
+    fun pauseFor(ctx: Context, durationMs: Long, nowMs: Long = System.currentTimeMillis()) {
+        if (durationMs <= 0) return
+        Tokens(ctx).put(PAUSE_UNTIL, nowMs + durationMs)
+    }
+
     /** Pauses all reminders until the start of tomorrow in the phone's local time zone. */
     fun pauseUntilTomorrow(ctx: Context, now: Long = System.currentTimeMillis()) {
         val zone = ZoneId.systemDefault()

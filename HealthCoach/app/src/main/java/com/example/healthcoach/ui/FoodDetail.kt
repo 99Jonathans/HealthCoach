@@ -84,7 +84,7 @@ fun FoodDetailDialog(
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(f.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
             if (dish != null) Text(stringResource(R.string.food_detail_of_dish, dish.name), color = Gold, fontSize = 12.sp)
-            Text(listOf(f.date, mealLabel(ctx, normalizeMeal(f.meal) ?: f.meal)).joinToString(" · "), color = Muted, fontSize = 12.sp)
+            Text(listOf(f.date, mealLabel(ctx, meal)).joinToString(" · "), color = Muted, fontSize = 12.sp)
         }
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             MEALS.forEach { m -> FilterChip(selected = meal == m, onClick = { meal = m }, label = { Text(mealLabel(ctx, m)) }) }

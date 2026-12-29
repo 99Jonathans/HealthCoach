@@ -242,6 +242,8 @@ fun MainViewModel.restoreBackup(
 /** Deletes every table, setting and local file and shows the onboarding again. */
 fun MainViewModel.wipeAllData() = viewModelScope.launch {
     sendJob?.cancel(); sendJob?.join()
+    cancelUpdateDownload()
+    com.example.healthcoach.PlanUndo.clear()
     try {
         Backup.wipeAll(ctx, includeBackups = true)
     } catch (e: Exception) {

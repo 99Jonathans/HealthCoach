@@ -24,11 +24,10 @@ object AiConfig {
         return t.ifBlank { BuildConfig.AI_BASE_URL.trimEnd('/') }
     }
 
-    /** True when [raw] looks like a usable http(s) base URL. */
+    /** True when [raw] looks like a usable HTTPS base URL (the app blocks cleartext HTTP). */
     fun isValidBaseUrl(raw: String): Boolean {
         val t = normalizeBaseUrl(raw)
-        val http = t.startsWith("https://", ignoreCase = true) || t.startsWith("http://", ignoreCase = true)
-        return http && t.length > 8 && !t.contains(" ") && !t.contains("\n")
+        return t.startsWith("https://", ignoreCase = true) && t.length > 8 && !t.contains(" ") && !t.contains("\n")
     }
 
     fun read(ctx: Context): AiSettings {

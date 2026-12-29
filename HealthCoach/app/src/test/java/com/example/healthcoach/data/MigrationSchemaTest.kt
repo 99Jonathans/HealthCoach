@@ -19,10 +19,10 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /**
- * Room schema validation for every migration from v2 to v18 (v1 -> v18 is covered by [MigrationV1Test]).
+ * Room schema validation for every migration from v2 to v19 (v1 -> v19 is covered by [MigrationV1Test]).
  *
  * Each test builds a real SQLite database with the schema of an older app version (hexagonal history from the
- * v2 base tables plus the earlier migration SQL), inserts rows, and then opens it with Room at v18 and all
+ * v2 base tables plus the earlier migration SQL), inserts rows, and then opens it with Room at v19 and all
  * migrations. Room runs the remaining migration chain and checks the final tables, columns, defaults and
  * indices against the current entities ([AppDb]); a wrong or missing migration fails the test with
  * "Migration didn't properly handle ..." or "A migration from X to Y was required but not found".
@@ -35,7 +35,7 @@ class MigrationSchemaTest {
     private val migrations = listOf(
         MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8,
         MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14,
-        MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18
+        MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19
     )
 
     private val v2Schema = listOf(
@@ -156,4 +156,5 @@ class MigrationSchemaTest {
     @Test fun migrateFromV15() = verifyStart(15)
     @Test fun migrateFromV16() = verifyStart(16)
     @Test fun migrateFromV17() = verifyStart(17)
+    @Test fun migrateFromV18() = verifyStart(18)
 }

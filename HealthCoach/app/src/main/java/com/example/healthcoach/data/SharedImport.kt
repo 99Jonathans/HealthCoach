@@ -19,8 +19,10 @@ import kotlinx.serialization.json.longOrNull
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import kotlin.math.roundToInt
 
 /**
  * Best-effort LiftOff import from a shared text/JSON/CSV file or a watched folder.
@@ -39,6 +41,28 @@ object SharedImport {
             ?: DT_FORMATS.firstNotNullOfOrNull { f ->
                 runCatching { LocalDateTime.parse(t, DateTimeFormatter.ofPattern(f)).toLocalDate() }.getOrNull()
             }
+    }
+
+    /** Full date and time of day when the export has one (ISO instant, offset time or local date-time). */
+    private fun parseDateTime(s: String?): LocalDateTime? {
+        val t = s?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        runCatching { Instant.parse(t).atZone(ZoneId.systemDefault()).toLocalDateTime() }.getOrNull()?.let { return it }
+        runCatching { OffsetDateTime.parse(t).atZoneSameInstant(ZoneId.systemDefault()).toLocalDateTime() }.getOrNull()?.let { return it }
+        runCatching { LocalDateTime.parse(t, DateTimeFormatter.ISO_LOCAL_DATE_TIME) }.getOrNull()?.let { return it }
+        DT_FORMATS.firstNotNullOfOrNull { f ->
+            runCatching { LocalDateTime.parse(t, DateTimeFormatter.ofPattern(f)) }.getOrNull()
+        }?.let { return it }
+        return parseDate(t)?.atTime(12, 0)
+    }
+
+    /** Duration in minutes: explicit minute fields win; seconds fields or implausible large numbers are converted. */
+    private fun jsonDurationMinutes(o: JsonObject): Int {
+        objNum(o, "durationMin", "durationMinutes", "minutes")?.let { return it.roundToInt().coerceIn(0, 1440) }
+        objNum(o, "durationSeconds", "duration_seconds")?.let { return (it / 60.0).roundToInt().coerceIn(0, 1440) }
+        val d = objNum(o, "duration") ?: return 0
+        val unit = objStr(o, "durationUnit", "duration_unit")?.lowercase().orEmpty()
+        val seconds = d > 600 || unit.startsWith("sec") || unit.startsWith("s")
+        return (if (seconds) d / 60.0 else d).roundToInt().coerceIn(0, 1440)
     }
 
     private fun objStr(o: JsonObject, vararg keys: String): String? {
@@ -77,10 +101,13 @@ object SharedImport {
         val objs = mutableListOf<JsonObject>()
         collectWorkoutObjects(root, objs)
         val zone = ZoneId.systemDefault()
+        val keyCounts = HashMap<String, Int>()
         return objs.mapNotNull { o ->
             val name = objStr(o, "name", "title", "workout", "workoutName", "routine") ?: return@mapNotNull null
-            val date = parseDate(objStr(o, "date", "startTime", "startedAt", "start", "timestamp", "createdAt")) ?: LocalDate.now()
-            val dur = (objNum(o, "durationMin", "duration", "minutes")?.toInt() ?: 0).coerceIn(0, 600)
+            val dt = parseDateTime(objStr(o, "date", "startTime", "startedAt", "start", "timestamp", "createdAt"))
+                ?: LocalDate.now().atTime(12, 0)
+            val date = dt.toLocalDate()
+            val dur = jsonDurationMinutes(o)
             val kcal = objNum(o, "kcal", "calories", "energy") ?: 0.0
             val notes = buildString {
                 objStr(o, "description", "notes", "comment")?.let { append(it) }
@@ -95,17 +122,25 @@ object SharedImport {
                                 val so = s as? JsonObject ?: return@mapNotNull null
                                 val w = objNum(so, "weight", "kg", "load")
                                 val r = objNum(so, "reps", "repetitions")?.toInt()
-                                if (w != null && r != null) "${fmtW(w)}x$r" else r?.let { "$it reps" }
+                                val setType = objStr(so, "set_type", "setType", "type")?.lowercase().orEmpty()
+                                val warmup = setType.contains("warm")
+                                val rpe = objNum(so, "rpe")?.takeIf { isValidRpe(it) }
+                                val base = if (w != null && r != null) "${fmtW(w)}x$r" else r?.let { "$it reps" }
+                                base?.plus(setMetaSuffix(SetEntry(if (w != null && w > 0) w else 0.0, r ?: 0, rpe, warmup)))
                             }.joinToString(", ")
                             if (txt.isNotBlank()) append(if (isNotEmpty()) "; " else "").append("$en: $txt")
                         }
                     }
                 }
             }.take(2000)
-            val start = date.atTime(12, 0).atZone(zone).toInstant().toEpochMilli()
+            val start = dt.atZone(zone).toInstant().toEpochMilli()
+            val keyBase = "json|$start|$name"
+            val occ = keyCounts.getOrPut(keyBase) { 0 }
+            keyCounts[keyBase] = occ + 1
             Workout(
-                id = stableId("json|$date|$name"), date = date.toString(), startTs = start, name = name.take(80),
-                type = objStr(o, "type", "sport") ?: "WeightTraining", durationMin = dur, distanceKm = 0.0,
+                id = stableId(if (occ == 0) keyBase else "$keyBase#$occ"), date = date.toString(), startTs = start, name = name.take(80),
+                type = objStr(o, "type", "sport") ?: "WeightTraining", durationMin = dur,
+                distanceKm = (objNum(o, "distanceKm", "distance", "distance_km") ?: 0.0).coerceIn(0.0, 1000.0),
                 kcal = kcal, avgHr = objNum(o, "avgHr", "averageHeartRate") ?: 0.0, description = notes,
                 source = "liftoff"
             )

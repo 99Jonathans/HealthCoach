@@ -6,6 +6,8 @@ import com.example.healthcoach.Targets
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 import java.time.temporal.ChronoUnit
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -28,10 +30,10 @@ fun buildClinicianSummary(
     val waterIn = water.filter { it.date in fromS..toS }
     val workoutsIn = workouts.filter { it.date in fromS..toS }
     val waterGoal = waterGoalMl(ctx)
-    val generated = Instant.ofEpochMilli(generatedAtMs).atZone(ZoneId.systemDefault()).toLocalDate().toString()
+    val generated = prettyDate(Instant.ofEpochMilli(generatedAtMs).atZone(ZoneId.systemDefault()).toLocalDate().toString())
     val sb = StringBuilder()
     sb.appendLine(ctx.getString(R.string.clinician_title))
-    sb.appendLine(ctx.getString(R.string.clinician_generated, generated, fromS, toS))
+    sb.appendLine(ctx.getString(R.string.clinician_generated, generated, prettyDate(fromS), prettyDate(toS)))
     val cleanProfile = profile.replace(Regex("\\s+"), " ").trim().take(300)
     sb.appendLine(
         if (cleanProfile.isBlank()) ctx.getString(R.string.clinician_profile_none)
@@ -80,6 +82,26 @@ fun buildClinicianSummary(
     }
     sb.appendLine()
 
+    // Recovery values from Health Connect (HRV, SpO2, resting heart rate, breathing rate), if present.
+    sb.appendLine(ctx.getString(R.string.r2h_clinician_vitals_title))
+    val vitalDays = days.filter { it.hrvMs > 0.0 || it.spo2 > 0.0 || it.restingHr > 0L || it.respRate > 0.0 }
+    if (vitalDays.isEmpty()) sb.appendLine(ctx.getString(R.string.r2h_clinician_vitals_none))
+    else {
+        fun avg(f: (Daily) -> Double): String {
+            val v = vitalDays.map(f).filter { it > 0.0 && it.isFinite() }
+            return if (v.isEmpty()) "–" else String.format(Locale.getDefault(), "%.1f", v.average())
+        }
+        val rhr = vitalDays.filter { it.restingHr > 0L }.map { it.restingHr.toDouble() }
+        val rhrText = if (rhr.isEmpty()) "–" else String.format(Locale.getDefault(), "%.0f", rhr.average())
+        sb.appendLine(
+            "- " + ctx.getString(
+                R.string.r2h_clinician_vitals_line,
+                avg { it.hrvMs }, avg { it.spo2 }, rhrText, avg { it.respRate }, vitalDays.size
+            )
+        )
+    }
+    sb.appendLine()
+
     // Weight
     sb.appendLine(ctx.getString(R.string.clinician_weight_title))
     val weights = body.filter { it.ts > 0 && it.weightKg != null && bodyDate(it) in fromS..toS }
@@ -87,15 +109,15 @@ fun buildClinicianSummary(
     when {
         weights.isEmpty() -> sb.appendLine(ctx.getString(R.string.clinician_weight_none))
         weights.size == 1 -> sb.appendLine(
-            ctx.getString(R.string.clinician_weight_one, fmtNum(weights[0].second), bodyDate(weights[0].first))
+            ctx.getString(R.string.clinician_weight_one, fmtNum(weights[0].second), prettyDate(bodyDate(weights[0].first)))
         )
         else -> {
             val first = weights.first(); val last = weights.last()
             val diff = last.second - first.second
             sb.appendLine(
                 ctx.getString(
-                    R.string.clinician_weight_change, String.format(Locale.US, "%+.1f", diff),
-                    fmtNum(first.second), bodyDate(first.first), fmtNum(last.second), bodyDate(last.first)
+                    R.string.clinician_weight_change, String.format(Locale.getDefault(), "%+.1f", diff),
+                    fmtNum(first.second), prettyDate(bodyDate(first.first)), fmtNum(last.second), prettyDate(bodyDate(last.first))
                 )
             )
         }
@@ -142,5 +164,11 @@ fun buildClinicianSummary(
 private fun bodyDate(b: Body): String =
     Instant.ofEpochMilli(b.ts).atZone(ZoneId.systemDefault()).toLocalDate().toString()
 
+/** ISO date -> localized medium date (e.g. 28.12.2026 in German, Dec 28, 2026 in English). */
+private fun prettyDate(iso: String, loc: Locale = Locale.getDefault()): String {
+    val d = runCatching { LocalDate.parse(iso) }.getOrNull() ?: return iso
+    return d.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(loc))
+}
+
 private fun fmtNum(v: Double): String =
-    if (v % 1.0 == 0.0) v.toInt().toString() else String.format(Locale.US, "%.1f", v)
+    if (v % 1.0 == 0.0) v.toInt().toString() else String.format(Locale.getDefault(), "%.1f", v)

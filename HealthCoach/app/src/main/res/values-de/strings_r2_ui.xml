@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="r2ui_calc_title">Ziel schnell berechnen</string>
+    <string name="r2ui_calc_note">Trage Körperdaten ein, um Kalorien und Protein mit Mifflin-St Jeor zu schätzen.</string>
+    <string name="r2ui_calc_apply">Werte übernehmen</string>
+
+    <string name="r2ui_scan_torch_on">Taschenlampe einschalten</string>
+    <string name="r2ui_scan_torch_off">Taschenlampe ausschalten</string>
+    <string name="r2ui_scan_camera_unavailable">Kamera nicht verfügbar. Gib die Nummer unter dem Barcode ein.</string>
+    <string name="r2ui_scan_not_found">Produkt nicht gefunden? Gib die Nummer ein oder erfasse es als Foto im Tagebuch.</string>
+    <string name="r2ui_zoom_in">Vergrößern</string>
+    <string name="r2ui_zoom_out">Verkleinern</string>
+
+    <string name="r2ui_a11y_streak">Serie: %1$d Tage</string>
+    <string name="r2ui_focus_prev_done">Letzte Woche: %1$d von %2$d Zielen erreicht</string>
+
+    <string name="r2ui_today_customize">Karten anpassen</string>
+    <string name="r2ui_today_customize_note">Tippe einen Kartennamen, um ihn auf Heute aus- oder einzublenden.</string>
+    <string name="r2ui_card_usual">Übliche Mahlzeit</string>
+    <string name="r2ui_card_wellbeing">Befinden</string>
+    <string name="r2ui_card_evening">Abend-Snack</string>
+    <string name="r2ui_card_proactive">Proaktive Tipps</string>
+    <string name="r2ui_card_routine">Heutige Routine</string>
+    <string name="r2ui_hidden_count">%1$d ausgeblendet</string>
+
+    <string name="r2ui_fix">Beheben</string>
+    <string name="r2ui_stale">veraltet</string>
+    <string name="r2ui_later">Später</string>
+    <string name="r2ui_dismiss">Ausblenden</string>
+    <string name="r2ui_tip_swap">Tipp: Tippe im Tagebuch auf einen Eintrag, um das Produkt zu tauschen.</string>
+    <string name="r2d_reminder_test_button">Test-Erinnerung senden</string>
+    <string name="r2d_reminder_test_failed">Benachrichtigungen sind für Health Coach aus. Erlaube sie zuerst in den Systemeinstellungen.</string>
+</resources>

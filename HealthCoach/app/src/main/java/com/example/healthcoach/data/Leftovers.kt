@@ -17,7 +17,8 @@ internal fun onePortion(entry: PlanEntry): PlanEntry {
     fun s(v: Double) = (v * r).round1()
     return entry.copy(
         servingsX100 = 100, kcal = s(entry.kcal), protein = s(entry.protein), carbs = s(entry.carbs),
-        fat = s(entry.fat), fiber = s(entry.fiber), grams = (entry.grams * r).roundToInt()
+        fat = s(entry.fat), fiber = s(entry.fiber), sugar = s(entry.sugar), sodium = s(entry.sodium),
+        grams = (entry.grams * r).roundToInt()
     )
 }
 
@@ -84,9 +85,17 @@ private fun parseQty(raw: String): ParsedQty? {
 
 private fun formatQty(value: Double, unitText: String): String {
     val rounded = Math.round(value * 100.0) / 100.0
+    val loc = Locale.getDefault()
     val number = if (kotlin.math.abs(rounded - rounded.toLong().toDouble()) < 1e-9) rounded.toLong().toString()
-    else String.format(Locale.US, "%.2f", rounded).trimEnd('0').trimEnd('.')
+    else String.format(loc, "%.2f", rounded).trimEnd('0').trimEnd('.', ',')
     return listOf(number, unitText).filter { it.isNotBlank() }.joinToString(" ")
+}
+
+/** Scales a parsed shopping amount (e.g. "200 g" x 0.5 -> "100 g"); unknown formats stay unchanged. */
+internal fun scaleIngredientAmount(amount: String, factor: Double): String {
+    if (amount.isBlank() || factor == 1.0) return amount
+    val q = parseQty(amount) ?: return amount
+    return formatQty(q.base * factor / q.factor, q.unitText)
 }
 
 /** Adds two shopping amounts when their units are compatible (g/kg, ml/l, counts); null otherwise. */

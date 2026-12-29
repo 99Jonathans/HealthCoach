@@ -158,18 +158,33 @@ object AppUpdate {
      * Checks the downloaded file before it is handed to the installer: SHA-256 (when announced) and,
      * when the file parses as an APK, package name and version code must match this app and [info].
      */
+    @Suppress("DEPRECATION")
     fun validateDownloaded(ctx: Context, file: File, info: UpdateInfo) {
         if (!file.isFile || file.length() <= 0L) throw UpdateValidationException("Missing APK")
         if (info.sha256.isNotBlank() && !sha256(file).equals(info.sha256, ignoreCase = true)) {
             throw UpdateValidationException("APK hash mismatch")
         }
-        val archive = runCatching { ctx.packageManager.getPackageArchiveInfo(file.absolutePath, 0) }.getOrNull()
+        val flag = android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES
+        val archive = runCatching { ctx.packageManager.getPackageArchiveInfo(file.absolutePath, flag) }.getOrNull()
         // Unparseable files cannot be checked here; the hash check above and the installer reject them.
         if (archive != null) {
             if (archive.packageName != ctx.packageName) throw UpdateValidationException("APK package mismatch")
             val code = runCatching { archive.longVersionCode.toInt() }.getOrDefault(-1)
             if (info.versionCode > 0 && code > 0 && code != info.versionCode) {
                 throw UpdateValidationException("APK version mismatch")
+            }
+            // The update must be signed with the same key as the installed app, otherwise the installer fails late.
+            val newSigners = archive.signingInfo?.let { si ->
+                if (si.hasMultipleSigners()) si.apkContentsSigners else si.signingCertificateHistory
+            }?.map { it.toByteArray().contentHashCode() }?.toSet().orEmpty()
+            val own = runCatching {
+                val pi = ctx.packageManager.getPackageInfo(ctx.packageName, flag)
+                pi.signingInfo?.let { si ->
+                    if (si.hasMultipleSigners()) si.apkContentsSigners else si.signingCertificateHistory
+                }?.map { it.toByteArray().contentHashCode() }?.toSet().orEmpty()
+            }.getOrDefault(emptySet())
+            if (newSigners.isNotEmpty() && own.isNotEmpty() && newSigners != own) {
+                throw UpdateValidationException("APK signature mismatch")
             }
         }
     }

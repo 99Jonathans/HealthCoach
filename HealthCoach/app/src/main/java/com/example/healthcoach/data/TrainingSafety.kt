@@ -121,7 +121,8 @@ fun stalledLifts(
     val byExercise = LinkedHashMap<String, Pair<String, MutableList<Session>>>()
     relevant.sortedWith(compareBy<Workout> { it.date }.thenBy { it.startTs }).forEach { w ->
         exercisesFor(w, setsByWorkout[w.id].orEmpty()).forEach { ex ->
-            val best = ex.sets.filter { it.weight > 0.0 && it.reps > 0 }
+            // Warm-up sets never count for stall detection.
+            val best = ex.sets.filter { it.weight > 0.0 && it.reps > 0 && !it.warmup }
                 .maxOfOrNull { it.weight * (1.0 + it.reps / 30.0) } ?: return@forEach
             val key = ex.name.trim().lowercase(Locale.ROOT)
             if (key.isEmpty()) return@forEach

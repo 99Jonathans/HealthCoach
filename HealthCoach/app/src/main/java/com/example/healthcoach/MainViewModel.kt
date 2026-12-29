@@ -479,12 +479,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun refreshConnections() = viewModelScope.launch {
         val g = runCatching { hc.granted() }.getOrDefault(emptySet())
         connections.value = Connections(
-            hcAvailable = hc.available(), hc = g.containsAll(HealthConnectSource.REQUIRED),
+            // Connected as soon as any usable data type is allowed (partial permissions are supported).
+            hcAvailable = hc.available(), hc = g.any { it in HealthConnectSource.CORE && it !in HealthConnectSource.HISTORY },
             hcExercise = g.containsAll(HealthConnectSource.EXERCISE),
             hcBody = g.containsAll(HealthConnectSource.BODY),
             hcBg = g.containsAll(HealthConnectSource.BACKGROUND),
             error = tokens.str("err_hc")?.takeIf { it.isNotBlank() }
         )
+        // Background syncs (SyncWorker) write these tokens; refresh the UI state on every resume too.
+        status.value = tokens.str("last_sync") ?: ctx.getString(R.string.data_not_synced_yet)
+        lastSyncMs.value = tokens.long("last_sync_ms")
     }
 
     fun syncIfStale() {
@@ -505,8 +509,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             status.value = syncResult
             lastSyncMs.value = tokens.long("last_sync_ms")
             val detail = status.value.substringAfter("\u2014").trim()
+            val err = tokens.str("err_hc")?.takeIf { it.isNotBlank() }
             messages.tryEmit(
-                if (detail.contains("\u2717")) ctx.getString(R.string.data_sync_finished_errors, detail)
+                if (err != null || detail.contains("\u2717")) ctx.getString(R.string.data_sync_finished_errors, err ?: detail)
                 else ctx.getString(R.string.data_sync_complete, detail)
             )
         } finally {

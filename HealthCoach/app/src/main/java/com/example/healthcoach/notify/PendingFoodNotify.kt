@@ -44,6 +44,7 @@ object PendingFoodNotify {
 
     private fun show(ctx: Context, count: Int) {
         val nm = ctx.getSystemService(NotificationManager::class.java) ?: return
+        if (!nm.areNotificationsEnabled()) return
         nm.createNotificationChannel(
             NotificationChannel(CHANNEL, ctx.getString(R.string.notify_channel_pending_food), NotificationManager.IMPORTANCE_DEFAULT)
         )

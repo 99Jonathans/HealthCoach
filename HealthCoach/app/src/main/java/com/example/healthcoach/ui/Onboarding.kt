@@ -1,33 +1,42 @@
 package com.example.healthcoach.ui
 
 import android.os.Build
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.draw.clip
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FitnessCenter
 import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.health.connect.client.PermissionController
@@ -35,6 +44,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.healthcoach.BuildConfig
 import com.example.healthcoach.MainViewModel
 import com.example.healthcoach.R
+import com.example.healthcoach.data.ActivityLevel
+import com.example.healthcoach.data.EnergyGoal
+import com.example.healthcoach.data.EnergyInput
+import com.example.healthcoach.data.EnergyProfile
+import com.example.healthcoach.data.EnergyResult
+import com.example.healthcoach.data.Tokens
 import com.example.healthcoach.saveTargets
 import com.example.healthcoach.sync.HealthConnectSource
 
@@ -74,6 +89,18 @@ fun OnboardingScreen(vm: MainViewModel) {
     var workoutsGoal by rememberSaveable { mutableStateOf(workoutGoal.toString()) }
     var aiKey by rememberSaveable { mutableStateOf("") }
     var aiSaved by rememberSaveable { mutableStateOf(false) }
+    var showKey by rememberSaveable { mutableStateOf(false) }
+    val tokens = remember(ctx) { Tokens(ctx) }
+    // Quick target estimate (Mifflin-St Jeor) on the profile step.
+    val calcYear = remember { java.time.LocalDate.now().year }
+    var calcSex by rememberSaveable { mutableStateOf("m") }
+    var calcAge by rememberSaveable { mutableStateOf("") }
+    var calcHeight by rememberSaveable { mutableStateOf("") }
+    var calcWeight by rememberSaveable { mutableStateOf("") }
+    var calcActivity by rememberSaveable { mutableStateOf(ActivityLevel.MODERATE.ordinal) }
+    var calcGoal by rememberSaveable { mutableStateOf(EnergyGoal.MAINTAIN.ordinal) }
+    var calcResult by remember { mutableStateOf<EnergyResult?>(null) }
+    var calcError by rememberSaveable { mutableStateOf(false) }
 
     val bgPermLauncher = rememberLauncherForActivityResult(PermissionController.createRequestPermissionResultContract()) {
         vm.refreshConnections(); vm.sync()
@@ -111,6 +138,15 @@ fun OnboardingScreen(vm: MainViewModel) {
         }
     }
 
+    // Skip keeps everything that was already filled in; only the missing steps stay untouched.
+    fun skipOnboarding() {
+        saveProfileTargets(); saveGoalFields(); saveAiKey()
+        vm.completeOnboarding()
+    }
+
+    // System back goes one step back instead of closing the app.
+    BackHandler(enabled = step > 0) { step-- }
+
     Column(
         Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(20.dp)
             .statusBarsPadding().navigationBarsPadding(),
@@ -123,7 +159,7 @@ fun OnboardingScreen(vm: MainViewModel) {
                 Modifier.weight(1f), color = Muted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold
             )
             if (step < ONB_STEPS - 1) {
-                TextButton(onClick = { vm.completeOnboarding() }, contentPadding = PaddingValues(0.dp)) {
+                TextButton(onClick = { skipOnboarding() }, contentPadding = PaddingValues(0.dp)) {
                     Text(stringResource(R.string.onb_skip), fontSize = 12.sp)
                 }
             }
@@ -185,7 +221,15 @@ fun OnboardingScreen(vm: MainViewModel) {
                         aiKey, { aiKey = it.take(200); aiSaved = false }, Modifier.fillMaxWidth(), singleLine = true,
                         label = { Text(stringResource(R.string.t2_ai_key_label)) },
                         placeholder = { Text(stringResource(if (aiReady) R.string.set_ai_key_set else R.string.set_ai_key_missing)) },
-                        visualTransformation = PasswordVisualTransformation()
+                        visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
+                        trailingIcon = {
+                            IconButton(onClick = { showKey = !showKey }) {
+                                Icon(
+                                    if (showKey) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                                    stringResource(if (showKey) R.string.set_ai_hide_key else R.string.set_ai_show_key)
+                                )
+                            }
+                        }
                     )
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(
@@ -252,7 +296,7 @@ fun OnboardingScreen(vm: MainViewModel) {
                                 val selected = accent == id
                                 val shape = RoundedCornerShape(12.dp)
                                 Surface(
-                                    modifier = Modifier.weight(1f).clip(shape).clickable { vm.saveThemeColor(id) },
+                                    modifier = Modifier.weight(1f).clip(shape).selectable(selected = selected, role = Role.RadioButton) { vm.saveThemeColor(id) },
                                     shape = shape,
                                     color = if (selected) currentColors.primaryContainer else Surf2,
                                     border = BorderStroke(if (selected) 2.dp else 1.dp, if (selected) Green else Line)
@@ -280,7 +324,7 @@ fun OnboardingScreen(vm: MainViewModel) {
                             val selected = design == id
                             val shape = RoundedCornerShape(12.dp)
                             Surface(
-                                modifier = Modifier.weight(1f).clip(shape).clickable { vm.saveThemeDesign(id) },
+                                modifier = Modifier.weight(1f).clip(shape).selectable(selected = selected, role = Role.RadioButton) { vm.saveThemeDesign(id) },
                                 shape = shape,
                                 color = if (selected) currentColors.primaryContainer else Surf2,
                                 border = BorderStroke(if (selected) 2.dp else 1.dp, if (selected) Green else Line)
@@ -317,6 +361,82 @@ fun OnboardingScreen(vm: MainViewModel) {
                         label = { Text(stringResource(R.string.onb_profile_label)) },
                         placeholder = { Text(stringResource(R.string.onb_profile_placeholder)) }
                     )
+                    // Quick estimate instead of guessing calories and protein.
+                    HorizontalDivider()
+                    Text(stringResource(R.string.r2ui_calc_title), fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    Text(stringResource(R.string.r2ui_calc_note), color = Muted, fontSize = 11.sp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FilterChip(selected = calcSex == "m", onClick = { calcSex = "m"; calcResult = null; calcError = false }, label = { Text(stringResource(R.string.en_male), fontSize = 12.sp) })
+                        FilterChip(selected = calcSex == "f", onClick = { calcSex = "f"; calcResult = null; calcError = false }, label = { Text(stringResource(R.string.en_female), fontSize = 12.sp) })
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        NumField(stringResource(R.string.en_age), calcAge, Modifier.weight(1f)) { calcAge = it; calcResult = null; calcError = false }
+                        NumField(stringResource(R.string.en_height), calcHeight, Modifier.weight(1f)) { calcHeight = it; calcResult = null; calcError = false }
+                        OutlinedTextField(
+                            calcWeight,
+                            { calcWeight = it.replace(',', '.').filter { c -> c.isDigit() || c == '.' }.take(6); calcResult = null; calcError = false },
+                            Modifier.weight(1f), singleLine = true,
+                            label = { Text(stringResource(R.string.en_weight), maxLines = 1) },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
+                        )
+                    }
+                    Text(stringResource(R.string.en_activity), color = Muted, fontSize = 11.sp)
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        ActivityLevel.entries.forEachIndexed { i, a ->
+                            FilterChip(
+                                selected = calcActivity == i,
+                                onClick = { calcActivity = i; calcResult = null; calcError = false },
+                                label = { Text(stringResource(onbActivityLabel(a)), fontSize = 11.sp, maxLines = 1) }
+                            )
+                        }
+                    }
+                    Text(stringResource(R.string.en_goal), color = Muted, fontSize = 11.sp)
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        EnergyGoal.entries.forEachIndexed { i, g ->
+                            FilterChip(
+                                selected = calcGoal == i,
+                                onClick = { calcGoal = i; calcResult = null; calcError = false },
+                                label = { Text(stringResource(onbGoalLabel(g)), fontSize = 11.sp, maxLines = 1) }
+                            )
+                        }
+                    }
+                    Button(
+                        onClick = {
+                            val a = calcAge.toIntOrNull()
+                            val h = calcHeight.toIntOrNull()
+                            val w = calcWeight.replace(',', '.').toDoubleOrNull()
+                            val r = if (a != null && h != null && w != null)
+                                EnergyProfile.suggest(EnergyInput(calcSex, a, h, w, ActivityLevel.fromIndex(calcActivity), EnergyGoal.entries[calcGoal]))
+                            else null
+                            calcResult = r
+                            calcError = r == null
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text(stringResource(R.string.en_calc_button), fontSize = 12.sp) }
+                    if (calcError) Text(stringResource(R.string.en_invalid), color = Warn, fontSize = 11.sp)
+                    calcResult?.let { r ->
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                stringResource(R.string.en_result, r.kcal, r.protein, r.carbs, r.fat, r.fiber),
+                                color = Green, fontSize = 12.sp, fontWeight = FontWeight.SemiBold
+                            )
+                            FilledTonalButton(
+                                onClick = {
+                                    kcal = r.kcal.toString(); protein = r.protein.toString()
+                                    calcAge.toIntOrNull()?.takeIf { EnergyProfile.validAge(it) }?.let {
+                                        tokens.put("birth_year", EnergyProfile.birthYearFromAge(it, calcYear))
+                                    }
+                                    calcHeight.toIntOrNull()?.takeIf { EnergyProfile.validHeight(it) }?.let { vm.saveHeight(it) }
+                                    tokens.put("sex", calcSex)
+                                    tokens.put("activity_level", calcActivity.toLong())
+                                    tokens.put("energy_goal", calcGoal.toLong())
+                                    calcResult = null; calcError = false
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text(stringResource(R.string.r2ui_calc_apply), fontSize = 12.sp) }
+                        }
+                    }
+                    HorizontalDivider()
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         NumField(stringResource(R.string.onb_calories), kcal, Modifier.weight(1f)) { kcal = it }
                         NumField(stringResource(R.string.onb_protein), protein, Modifier.weight(1f)) { protein = it }
@@ -366,12 +486,26 @@ fun OnboardingScreen(vm: MainViewModel) {
             ) { Text(stringResource(if (step < ONB_STEPS - 1) R.string.t2_next else R.string.t2_finish)) }
         }
         if (step == ONB_STEPS - 1) {
-            TextButton(onClick = { vm.completeOnboarding() }, Modifier.fillMaxWidth()) {
+            TextButton(onClick = { skipOnboarding() }, Modifier.fillMaxWidth()) {
                 Text(stringResource(R.string.onb_skip))
             }
         }
         Spacer(Modifier.height(16.dp))
     }
+}
+
+private fun onbActivityLabel(a: ActivityLevel): Int = when (a) {
+    ActivityLevel.SEDENTARY -> R.string.en_act_sedentary
+    ActivityLevel.LIGHT -> R.string.en_act_light
+    ActivityLevel.MODERATE -> R.string.en_act_moderate
+    ActivityLevel.ACTIVE -> R.string.en_act_active
+    ActivityLevel.VERY_ACTIVE -> R.string.en_act_very
+}
+
+private fun onbGoalLabel(g: EnergyGoal): Int = when (g) {
+    EnergyGoal.LOSE -> R.string.en_goal_lose
+    EnergyGoal.MAINTAIN -> R.string.en_goal_maintain
+    EnergyGoal.GAIN -> R.string.en_goal_gain
 }
 
 private fun onbAccentLabel(id: String): Int = when (id) {

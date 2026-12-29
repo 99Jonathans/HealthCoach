@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="r2_rpe_invalid">RPE: 1–10 in 0,5-Schritten</string>
+    <string name="r2_weight_invalid">Gewicht außerhalb des Bereichs</string>
+    <string name="r2_reps_invalid">Wdh.: 0–1000</string>
+    <string name="r2_minutes_invalid">Minuten: 0–1440</string>
+    <string name="r2_kcal_invalid">Kalorien: 0–20000</string>
+    <string name="r2_distance_invalid">Distanz: 0–1000 km</string>
+    <string name="r2_duplicate_set">Satz duplizieren</string>
+    <string name="r2_next_plan_title">Nächste Einheit</string>
+    <string name="r2_muscle_unmapped">Keiner Muskelgruppe zugeordnet: %1$s</string>
+    <string name="r2_plate_title">Scheibenrechner</string>
+    <string name="r2_plate_bar">Stange (%1$s)</string>
+    <string name="r2_plate_plates">Scheiben (%1$s, mit Leerzeichen trennen)</string>
+    <string name="r2_plate_target">Zielgewicht (%1$s)</string>
+    <string name="r2_plate_bar_only">Nur die Stange (%1$s %2$s).</string>
+    <string name="r2_plate_result">Pro Seite: %1$s %2$s</string>
+    <string name="r2_plate_result_left">Pro Seite: %1$s %2$s · Rest %3$s %2$s nicht möglich</string>
+    <string name="r2_plate_note">Stange und Scheiben werden gemerkt. Reste sind mit diesen Scheiben nicht möglich.</string>
+    <string name="r2_orm_title">1RM-Rechner</string>
+    <string name="r2_orm_weight">Gewicht (%1$s)</string>
+    <string name="r2_orm_reps">Wdh.</string>
+    <string name="r2_orm_epley">Epley</string>
+    <string name="r2_orm_brzycki">Brzycki</string>
+    <string name="r2_orm_result">Geschätztes 1RM: %1$s %2$s</string>
+    <string name="r2_orm_invalid">Gewicht und Wdh. eingeben (1–36 für Brzycki).</string>
+    <string name="r2_live_last_set">Zuletzt: %1$s</string>
+</resources>

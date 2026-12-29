@@ -67,6 +67,13 @@ fun ReportsDialog(vm: MainViewModel, reports: List<Report>, onDelete: (Long) -> 
     val ctx = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val fmt = DateTimeFormatter.ofPattern("d MMM yyyy")
+    // Shared PDF copies live in cacheDir/exports; clear leftovers so health data is not kept in the cache.
+    LaunchedEffect(Unit) {
+        withContext(Dispatchers.IO) { runCatching { File(ctx.cacheDir, "exports").listFiles()?.forEach { it.delete() } } }
+    }
+    fun cleanExports(keep: File? = null) {
+        runCatching { File(ctx.cacheDir, "exports").listFiles()?.forEach { if (it != keep) it.delete() } }
+    }
     val doctorTitle = stringResource(R.string.x_doctor_title)
     // The summary's first line is the document heading; the rest is the PDF body.
     fun pdfParts(text: String): Pair<String, String> {
@@ -101,6 +108,7 @@ fun ReportsDialog(vm: MainViewModel, reports: List<Report>, onDelete: (Long) -> 
                 runCatching {
                     val dir = File(ctx.cacheDir, "exports").apply { mkdirs() }
                     val file = File(dir, "healthcoach-summary-${LocalDate.now()}.pdf")
+                    cleanExports(keep = file)
                     file.outputStream().use { out ->
                         if (!writeClinicianPdf(ctx, out, heading, body)) error("pdf")
                     }

@@ -10,10 +10,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -31,6 +33,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.healthcoach.MainViewModel
 import com.example.healthcoach.R
 import com.example.healthcoach.logWorkout
+import com.example.healthcoach.data.DEFAULT_PLATES_KG
 import com.example.healthcoach.data.EXERCISE_LIBRARY
 import com.example.healthcoach.data.ExerciseGoal
 import com.example.healthcoach.data.ExerciseGoals
@@ -39,20 +42,25 @@ import com.example.healthcoach.data.ExerciseStats
 import com.example.healthcoach.data.LiveExercise
 import com.example.healthcoach.data.LiveSet
 import com.example.healthcoach.data.LiveWorkoutSnapshot
+import com.example.healthcoach.data.Tokens
 import com.example.healthcoach.data.decodeLiveSnapshot
 import com.example.healthcoach.data.encodeLiveSnapshot
+import com.example.healthcoach.data.formatSet
 import com.example.healthcoach.data.formatWeight
 import com.example.healthcoach.data.liveDescription
 import com.example.healthcoach.data.liveSetCount
 import com.example.healthcoach.data.liveToExercises
 import com.example.healthcoach.data.liveVolume
+import com.example.healthcoach.data.liveWorkoutMinutes
+import com.example.healthcoach.data.parseRpe
+import com.example.healthcoach.data.platesPerSide
 import com.example.healthcoach.data.routineToLiveExercises
 import com.example.healthcoach.data.warmupSets
 import com.example.healthcoach.notify.RestTimer
 import kotlinx.coroutines.delay
 import java.time.LocalDate
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
-import kotlin.math.ceil
 import kotlin.math.roundToInt
 
 private const val LB_PER_KG = 2.20462262
@@ -70,7 +78,7 @@ private data class SetInput(
             weightKg = kg.coerceIn(0.0, 500.0),
             reps = reps.toIntOrNull()?.coerceIn(0, 1000) ?: 0,
             done = done,
-            rpe = rpe.trim().replace(',', '.').toDoubleOrNull()?.takeIf { it in 1.0..10.0 },
+            rpe = parseRpe(rpe),
             warmup = warmup
         )
     }
@@ -97,18 +105,24 @@ private fun convertWeightText(text: String, from: String, to: String): String {
     return formatWeight((out * 10).roundToInt() / 10.0)
 }
 
-/** Plates per side for the standard 20 kg bar (largest first) plus the unused remainder per side. */
-private fun platesPerSide(targetKg: Double, barKg: Double = 20.0): Pair<List<Double>, Double> {
-    if (targetKg <= barKg) return emptyList<Double>() to 0.0
-    var rem = (targetKg - barKg) / 2.0
-    val out = mutableListOf<Double>()
-    for (p in listOf(25.0, 20.0, 15.0, 10.0, 5.0, 2.5, 1.25)) {
-        while (rem >= p - 1e-6) {
-            out += p
-            rem -= p
-        }
-    }
-    return out to rem.coerceAtLeast(0.0)
+/** Parses a plate list like "25 20 15 10 5 2.5 1.25" (spaces or semicolons; decimal comma allowed per value). */
+private fun parsePlates(text: String): List<Double> =
+    text.split(Regex("[;\\s]+")).mapNotNull { it.trim().replace(',', '.').toDoubleOrNull()?.takeIf { v -> v > 0.0 && v <= 500.0 } }
+        .distinct().sortedDescending()
+
+/** Weight input text is not blank and not a valid number within the display-unit limit. */
+private fun liveWeightInvalid(text: String, unit: String): Boolean {
+    val t = text.trim().replace(',', '.')
+    if (t.isEmpty()) return false
+    val v = t.toDoubleOrNull() ?: return true
+    return v < 0.0 || v > (if (unit == "lb") 1100.0 else 500.0)
+}
+
+private fun liveRepsInvalid(text: String): Boolean {
+    val t = text.trim()
+    if (t.isEmpty()) return false
+    val v = t.toIntOrNull() ?: return true
+    return v !in 0..1000
 }
 
 @Composable
@@ -140,8 +154,8 @@ fun LiveWorkoutDialog(
     val haptic = LocalHapticFeedback.current
     val prefs = remember { ctx.getSharedPreferences("live_workout", android.content.Context.MODE_PRIVATE) }
     val saved = remember { decodeLiveSnapshot(prefs.getString("state", null))?.takeIf { it.exercises.isNotEmpty() } }
-    // A saved session from routine A must not silently replace a freshly tapped routine B.
-    val hasConflict = saved != null && saved.hasContent && prefillName.isNotBlank() && saved.name.trim() != prefillName.trim()
+    // A saved session must not silently replace a freshly started workout (routine or empty start).
+    val hasConflict = saved != null && saved.hasContent && (prefillName.isBlank() || saved.name.trim() != prefillName.trim())
     var showConflict by remember { mutableStateOf(hasConflict) }
     var unit by remember { mutableStateOf(saved?.unit ?: prefs.getString("unit", "kg").takeIf { it == "kg" || it == "lb" } ?: "kg") }
     val exercises = remember {
@@ -178,8 +192,20 @@ fun LiveWorkoutDialog(
     var libGroup by remember { mutableStateOf(0) }
     var confirmDiscard by remember { mutableStateOf(false) }
     var confirmDrop by remember { mutableStateOf(false) }
-    var plateTarget by remember { mutableStateOf("") }
-    var startMs by remember { mutableStateOf(saved?.startMs?.takeIf { it > 0 } ?: System.currentTimeMillis()) }
+    var plateTarget by rememberSaveable { mutableStateOf("") }
+    val plateTokens = remember { Tokens(ctx) }
+    var plateBarText by rememberSaveable {
+        mutableStateOf(plateTokens.str("plate_bar_kg")?.toDoubleOrNull()?.takeIf { it in 1.0..100.0 }?.let { formatWeight(it) } ?: "20")
+    }
+    var platePlatesText by rememberSaveable {
+        mutableStateOf(
+            plateTokens.str("plate_plates_kg")?.takeIf { it.isNotBlank() }
+                ?: DEFAULT_PLATES_KG.joinToString(" ") { formatWeight(it) }
+        )
+    }
+    // A saved session from an earlier day starts its timer fresh today instead of counting overnight hours.
+    val dayStartMs = remember { LocalDate.now().atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli() }
+    var startMs by remember { mutableStateOf(saved?.startMs?.takeIf { it > 0L && it >= dayStartMs } ?: System.currentTimeMillis()) }
     var now by remember { mutableStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
         RestTimer.restore(ctx)
@@ -189,7 +215,7 @@ fun LiveWorkoutDialog(
         }
     }
     val rest by RestTimer.state.collectAsStateWithLifecycle()
-    val elapsedSec = ((now - startMs) / 1000).toInt().coerceAtLeast(0)
+    val elapsedSec = ((now - startMs) / 1000).toInt().coerceIn(0, 24 * 3600)
 
     fun updateExercise(idx: Int, f: (ExerciseInput) -> ExerciseInput) {
         if (idx in exercises.indices) exercises[idx] = f(exercises[idx])
@@ -223,12 +249,20 @@ fun LiveWorkoutDialog(
         prefs.edit().remove("state").putInt("rest", restSec).putString("unit", unit).apply()
     }
     fun finish() {
-        val minutes = ceil((System.currentTimeMillis() - startMs) / 60_000.0).toInt().coerceAtLeast(1)
+        val minutes = liveWorkoutMinutes(startMs, System.currentTimeMillis())
         val finalName = name.trim().ifBlank { ctx.getString(R.string.live_default_name) }
         clearSaved()
         RestTimer.reset(ctx)
         vm.logWorkout(finalName, minutes, kcal.toIntOrNull() ?: 0, liveDescription(live), 0, exercises = liveToExercises(live))
         onDismiss()
+    }
+
+    // Remember the user's bar and plate set in Tokens (included in backups).
+    LaunchedEffect(plateBarText, platePlatesText) {
+        val bar = plateBarText.trim().replace(',', '.').toDoubleOrNull()
+        if (bar != null && bar in 0.0..500.0) plateTokens.put("plate_bar_kg", bar.toString())
+        val plates = parsePlates(platePlatesText)
+        if (plates.isNotEmpty()) plateTokens.put("plate_plates_kg", plates.joinToString(" "))
     }
 
     // Persist the active session on every change so rotation or a process kill never loses it.
@@ -264,10 +298,11 @@ fun LiveWorkoutDialog(
 
                 val sets = liveSetCount(live)
                 val volume = liveVolume(live)
+                val volumeShown = if (unit == "lb") (volume * LB_PER_KG).roundToInt() else volume
                 AppCard {
                     Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
                         Stat(stringResource(R.string.live_stat_sets), "$sets")
-                        Stat(stringResource(R.string.live_stat_volume), if (volume > 0) "%,d kg".format(volume) else "\u2014")
+                        Stat(stringResource(R.string.live_stat_volume), if (volume > 0) "%,d $unit".format(volumeShown) else "\u2014")
                         Stat(stringResource(R.string.live_stat_time), fmtElapsed(elapsedSec))
                     }
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -340,14 +375,18 @@ fun LiveWorkoutDialog(
                                     onClick = {
                                         updateExercise(ei) {
                                             it.copy(sets = hint.last.sets.map { st ->
-                                                SetInput(weightText(st.weight, unit), st.reps.toString())
+                                                // RPE and warm-up marks stay attached; a warm-up set never turns into a hard set.
+                                                SetInput(
+                                                    weightText(st.weight, unit), st.reps.toString(),
+                                                    rpe = st.rpe?.let { r -> formatWeight(r) } ?: "", warmup = st.warmup
+                                                )
                                             })
                                         }
                                     },
                                     contentPadding = PaddingValues(horizontal = 6.dp)
                                 ) { Text(stringResource(R.string.live_use_last), fontSize = 11.sp) }
                             }
-                            Text(ExerciseStats.suggest(ctx, hint), color = Green, fontSize = 11.sp)
+                            Text(ExerciseStats.suggest(ctx, hint, unit), color = Green, fontSize = 11.sp)
                         }
                         goals[ExerciseGoals.keyOf(ex.name)]?.let { g ->
                             Text(
@@ -374,7 +413,8 @@ fun LiveWorkoutDialog(
                                         },
                                         Modifier.weight(1f), singleLine = true,
                                         label = { Text(unit, fontSize = 11.sp, maxLines = 1) },
-                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                        isError = liveWeightInvalid(s.weight, unit)
                                     )
                                     Text("\u00D7", color = Muted, fontSize = 13.sp)
                                     OutlinedTextField(
@@ -382,7 +422,8 @@ fun LiveWorkoutDialog(
                                         { v -> updateSet(ei, si) { it.copy(reps = v.filter(Char::isDigit).take(4)) } },
                                         Modifier.weight(1f), singleLine = true,
                                         label = { Text(stringResource(R.string.live_reps), fontSize = 11.sp, maxLines = 1) },
-                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                        isError = liveRepsInvalid(s.reps)
                                     )
                                     if (ex.sets.size > 1) {
                                         IconButton(
@@ -420,12 +461,40 @@ fun LiveWorkoutDialog(
                                         { v -> updateSet(ei, si) { it.copy(rpe = v.filter { c -> c.isDigit() || c == '.' || c == ',' }.take(4)) } },
                                         Modifier.width(92.dp), singleLine = true,
                                         label = { Text(stringResource(R.string.t2_set_rpe), fontSize = 10.sp, maxLines = 1) },
-                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                        isError = s.rpe.isNotBlank() && parseRpe(s.rpe) == null
                                     )
                                     FilterChip(
                                         selected = s.warmup,
                                         onClick = { updateSet(ei, si) { it.copy(warmup = !it.warmup) } },
                                         label = { Text(stringResource(R.string.t2_set_warmup), fontSize = 11.sp) }
+                                    )
+                                    Spacer(Modifier.weight(1f))
+                                    IconButton(
+                                        onClick = {
+                                            updateExercise(ei) { e ->
+                                                val next = e.sets.toMutableList()
+                                                next.add(si + 1, s.copy(done = false))
+                                                e.copy(sets = next)
+                                            }
+                                        },
+                                        modifier = Modifier.size(36.dp)
+                                    ) {
+                                        Icon(Icons.Filled.ContentCopy, stringResource(R.string.r2_duplicate_set), tint = Muted, modifier = Modifier.size(17.dp))
+                                    }
+                                }
+                                // Validation messages stay visible instead of silently dropping the value.
+                                val errors = buildList {
+                                    if (s.rpe.isNotBlank() && parseRpe(s.rpe) == null) add(stringResource(R.string.r2_rpe_invalid))
+                                    if (liveWeightInvalid(s.weight, unit)) add(stringResource(R.string.r2_weight_invalid))
+                                    if (liveRepsInvalid(s.reps)) add(stringResource(R.string.r2_reps_invalid))
+                                }
+                                if (errors.isNotEmpty()) Text(errors.joinToString(" \u00B7 "), color = Warn, fontSize = 10.sp)
+                                // Previous performance for this set position (Hevy/Strong style), with RPE/warm-up marks.
+                                hint?.last?.sets?.getOrNull(si)?.let { prev ->
+                                    Text(
+                                        stringResource(R.string.r2_live_last_set, formatSet(prev)),
+                                        color = Muted, fontSize = 10.sp
                                     )
                                 }
                             }
@@ -460,32 +529,49 @@ fun LiveWorkoutDialog(
                     }
                 }
 
-                // Small plate calculator for a 20 kg bar.
-                AppCard(stringResource(R.string.t2_plate_title), Purple) {
+                // Plate calculator with the user's own bar and plates, shown in the selected unit.
+                AppCard(stringResource(R.string.r2_plate_title), Purple) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(
                             plateTarget,
                             { v -> plateTarget = v.filter { c -> c.isDigit() || c == '.' || c == ',' }.take(6) },
                             Modifier.weight(1f), singleLine = true,
-                            label = { Text(stringResource(R.string.t2_plate_target), maxLines = 1, fontSize = 12.sp) },
+                            label = { Text(stringResource(R.string.r2_plate_target, "kg"), maxLines = 1, fontSize = 12.sp) },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
+                        )
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            plateBarText,
+                            { v -> plateBarText = v.filter { c -> c.isDigit() || c == '.' || c == ',' }.take(5) },
+                            Modifier.weight(0.7f), singleLine = true,
+                            label = { Text(stringResource(R.string.r2_plate_bar, "kg"), maxLines = 1, fontSize = 11.sp) },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
+                        )
+                        OutlinedTextField(
+                            platePlatesText,
+                            { v -> platePlatesText = v.filter { c -> c.isDigit() || c == '.' || c == ',' || c == ' ' || c == ';' }.take(60) },
+                            Modifier.weight(1.3f), singleLine = true,
+                            label = { Text(stringResource(R.string.r2_plate_plates, "kg"), maxLines = 1, fontSize = 11.sp) }
                         )
                     }
                     val target = plateTarget.trim().replace(',', '.').toDoubleOrNull()
                     if (target != null && target > 0.0) {
-                        val (plates, left) = platesPerSide(target)
+                        val barKg = (plateBarText.trim().replace(',', '.').toDoubleOrNull()?.takeIf { it in 1.0..500.0 } ?: 20.0)
+                        val plateList = parsePlates(platePlatesText).ifEmpty { DEFAULT_PLATES_KG }
+                        val (plates, left) = platesPerSide(target, barKg, plateList)
                         val text = when {
-                            target <= 20.0 -> stringResource(R.string.t2_plate_bar_only)
+                            target <= barKg -> stringResource(R.string.r2_plate_bar_only, formatWeight(barKg), "kg")
                             plates.isEmpty() -> stringResource(R.string.t2_plate_none)
                             else -> {
                                 val list = plates.joinToString(" + ") { formatWeight(it) }
-                                if (left > 0.01) stringResource(R.string.t2_plate_result_left, list, formatWeight((left * 100).roundToInt() / 100.0))
-                                else stringResource(R.string.t2_plate_result, list)
+                                if (left > 0.01) stringResource(R.string.r2_plate_result_left, list, "kg", formatWeight((left * 100).roundToInt() / 100.0))
+                                else stringResource(R.string.r2_plate_result, list, "kg")
                             }
                         }
                         Text(text, color = Muted, fontSize = 12.sp)
                     }
-                    Text(stringResource(R.string.t2_plate_note), color = Muted, fontSize = 10.5.sp)
+                    Text(stringResource(R.string.r2_plate_note), color = Muted, fontSize = 10.5.sp)
                 }
 
                 AppCard(stringResource(R.string.live_add_exercise), Purple) {

@@ -43,8 +43,10 @@ fun nutritionStats(
         .mapValues { (_, list) -> list.sumOf { it.amountMl } }
         .filterValues { it > 0 }
 
-    val high = kcalByDay.maxByOrNull { it.value }?.let { DayValue(it.key, it.value.roundToInt()) }
-    val low = kcalByDay.minByOrNull { it.value }?.let { DayValue(it.key, it.value.roundToInt()) }
+    // The current day is still in progress and would almost always count as the lowest day.
+    val completedDays = kcalByDay.filterKeys { it != today.toString() }.ifEmpty { kcalByDay }
+    val high = completedDays.maxByOrNull { it.value }?.let { DayValue(it.key, it.value.roundToInt()) }
+    val low = completedDays.minByOrNull { it.value }?.let { DayValue(it.key, it.value.roundToInt()) }
 
     val topMeal = inFood.groupBy { normalizeMeal(it.meal) ?: "snack" }
         .map { (meal, list) -> MealValue(meal, list.sumOf { it.kcal }.roundToInt(), list.size) }

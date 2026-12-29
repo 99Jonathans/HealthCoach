@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="r2ui_calc_title">Quick target estimate</string>
+    <string name="r2ui_calc_note">Enter body data to estimate calories and protein with Mifflin-St Jeor.</string>
+    <string name="r2ui_calc_apply">Use values</string>
+
+    <string name="r2ui_scan_torch_on">Turn flashlight on</string>
+    <string name="r2ui_scan_torch_off">Turn flashlight off</string>
+    <string name="r2ui_scan_camera_unavailable">Camera not available. Enter the number below the barcode.</string>
+    <string name="r2ui_scan_not_found">Product not found? Enter the number or log it as a photo in the diary.</string>
+    <string name="r2ui_zoom_in">Zoom in</string>
+    <string name="r2ui_zoom_out">Zoom out</string>
+
+    <string name="r2ui_a11y_streak">Streak: %1$d days</string>
+    <string name="r2ui_focus_prev_done">Last week: %1$d of %2$d goals met</string>
+
+    <string name="r2ui_today_customize">Customize cards</string>
+    <string name="r2ui_today_customize_note">Tap a card name to show or hide it on Today.</string>
+    <string name="r2ui_card_usual">Usual meal</string>
+    <string name="r2ui_card_wellbeing">Check-in</string>
+    <string name="r2ui_card_evening">Evening snack</string>
+    <string name="r2ui_card_proactive">Proactive tips</string>
+    <string name="r2ui_card_routine">Today\'s routine</string>
+    <string name="r2ui_hidden_count">%1$d hidden</string>
+
+    <string name="r2ui_fix">Fix</string>
+    <string name="r2ui_stale">stale</string>
+    <string name="r2ui_later">Later</string>
+    <string name="r2ui_dismiss">Dismiss</string>
+    <string name="r2ui_tip_swap">Tip: tap a diary entry to swap the product.</string>
+    <string name="r2d_reminder_test_button">Send test reminder</string>
+    <string name="r2d_reminder_test_failed">Notifications are off for Health Coach. Allow them in the system settings first.</string>
+</resources>

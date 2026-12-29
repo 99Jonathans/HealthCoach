@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="coach2_untrusted_action_blocked">A profile, memory or settings change from attached content was ignored.</string>
+    <string name="coach2_action_profile">Change profile: %1$s</string>
+    <string name="coach2_action_memory">Change long-term memory: %1$s</string>
+    <string name="coach2_action_app_settings">Change app settings: %1$s</string>
+    <string name="coach2_action_targets">Change daily targets: %1$s</string>
+    <string name="coach2_action_goals">Change goals: %1$s</string>
+    <string name="coach2_action_edit_food">Edit food entry: %1$s</string>
+    <string name="coach2_action_edit_workout">Edit workout: %1$s</string>
+    <string name="coach2_actions_title">Confirm changes</string>
+    <string name="coach2_actions_note">These actions change or delete data, profile, memory or settings. Nothing is applied until you confirm.</string>
+    <string name="coach2_diet_conflict_skipped">%1$s was not logged because it conflicts with your diet profile.</string>
+    <string name="coach2_allergy_conflict">Conflict with your diet profile: %1$s</string>
+    <string name="coach2_allergy_ack">I still want to log this</string>
+    <string name="coach2_items_macros">%1$s kcal · P %2$s g · C %3$s g · F %4$s g</string>
+    <string name="coach2_pending_per100">per 100 g: %1$s kcal · P %2$s g · C %3$s g · F %4$s g</string>
+    <string name="coach2_source_ai_estimate">AI estimate (not verified)</string>
+    <string name="coach2_select_all">Select all</string>
+    <string name="coach2_remove_all">Remove all</string>
+    <string name="coach2_date">Date</string>
+    <string name="coach2_date_error">YYYY-MM-DD</string>
+    <string name="coach2_global_memory_title">Long-term memory (shared)</string>
+    <string name="coach2_global_memory_empty">No long-term facts saved.</string>
+    <string name="coach2_global_memory_clear">Clear long-term memory</string>
+    <string name="coach2_global_memory_forgotten">Long-term memory cleared</string>
+    <string name="coach2_info_menu">AI info and data sent</string>
+    <string name="coach2_info_title">AI connection and data</string>
+    <string name="coach2_info_model">Model: %1$s</string>
+    <string name="coach2_info_tokens">Tokens in the last reply: %1$d</string>
+    <string name="coach2_info_tokens_none">Tokens in the last reply: not recorded</string>
+    <string name="coach2_info_data">Sent to the AI provider: your profile and goals, the last 30 days of food, water, workouts, daily health values and body data, saved foods, recipes, plans and reminders, settings and the messages of this chat thread. The attached files and photos of the current message are sent too. Never sent: your AI key, backups, app lock and the content of other chat threads (unless you ask the coach to read them).</string>
+    <string name="coach2_quick_menu_photo">Menu photo: what fits me?</string>
+    <string name="coach2_quick_menu_prompt">Analyze the menu in this photo. What fits my remaining macros, my goal and my diet profile? Suggest 2 to 3 dishes with rough calories and protein.</string>
+    <string name="coach2_quick_cook">What can I cook?</string>
+    <string name="coach2_quick_cook_prompt">What can I cook today from my remaining macros and the foods I usually eat? Suggest 2 to 3 simple dishes with calories and protein.</string>
+    <string name="coach2_quick_review">Weekly review as message</string>
+    <string name="coach2_quick_review_prompt">Give me my weekly review based on my real data (sleep, training, weight trend, nutrition) with a short verdict and 3 concrete actions for next week.</string>
+    <string name="coach2_chat_mode_blocked">Actions are off in chat-only mode. Nothing was changed.</string>
+    <string name="coach2_too_many_actions">Only the first %1$d actions of this reply were considered.</string>
+    <string name="coach2_memory_reset_hint">Forgotten messages stay out of the coach context for this thread.</string>
+</resources>

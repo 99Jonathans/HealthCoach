@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -36,6 +37,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -80,6 +82,24 @@ internal fun openAppSettings(ctx: Context) {
 internal fun normalizeSettingText(raw: String): String = raw.lowercase(java.util.Locale.ROOT)
     .replace("ä", "a").replace("ö", "o").replace("ü", "u").replace("ß", "ss")
 
+/** Search words of a settings query, normalized (case, umlauts) and AND-combined. */
+internal fun settingSearchWords(query: String): List<String> =
+    normalizeSettingText(query).trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+
+/** True when every word of [query] occurs in the title, keywords, id or group title of a settings card. */
+internal fun settingEntryMatches(query: String, title: String, keywords: String, id: String, groupTitle: String = ""): Boolean {
+    val words = settingSearchWords(query)
+    if (words.isEmpty()) return true
+    val hay = normalizeSettingText("$title $keywords $id $groupTitle")
+    return words.all { hay.contains(it) }
+}
+
+/** True when the encrypted token store is not used and the plain fallback preferences exist. */
+internal fun tokenFallbackUsed(ctx: Context): Boolean = runCatching {
+    val dir = ctx.applicationInfo.dataDir + "/shared_prefs"
+    java.io.File(dir, "secure_prefs_fallback.xml").exists() && !java.io.File(dir, "secure_prefs.xml").exists()
+}.getOrDefault(false)
+
 /** One searchable card inside a settings group. [keywords] are plain search terms in English and German. */
 private class SettingsEntry(
     val id: String, val title: String, val keywords: String, val content: @Composable () -> Unit
@@ -119,7 +139,7 @@ fun SettingsScreen(vm: MainViewModel) {
     val status by vm.status.collectAsStateWithLifecycle()
     val profile by vm.profile.collectAsStateWithLifecycle()
     var draft by rememberSaveable(profile) { mutableStateOf(profile) }
-    var profileSaved by remember { mutableStateOf(false) }
+    var profileSaved by rememberSaveable { mutableStateOf(false) }
     val permLauncher = rememberLauncherForActivityResult(PermissionController.createRequestPermissionResultContract()) {
         vm.refreshConnections(); vm.sync()
     }
@@ -183,7 +203,7 @@ fun SettingsScreen(vm: MainViewModel) {
             "ai", stringResource(R.string.settings_group_ai), listOf(
                 SettingsEntry(
                     "ai_settings", stringResource(R.string.set_ai_title),
-                    "ai connection key model base url api schlussel modell verbindung"
+                    "ai ki connection key model base url api schlussel modell verbindung"
                 ) { AiSettingsCard(vm) },
                 SettingsEntry(
                     "web_lookup", stringResource(R.string.set_web_lookup_title),
@@ -195,15 +215,15 @@ fun SettingsScreen(vm: MainViewModel) {
                 ) { CachedProductsCard() },
                 SettingsEntry(
                     "autopilot", stringResource(R.string.set_autopilot_title),
-                    "proactive copilot suggestions vorschlage benachrichtigungen autopilot"
+                    "proactive copilot ki suggestions vorschlage benachrichtigungen autopilot"
                 ) { AutopilotCard(vm) },
                 SettingsEntry(
                     "memory", stringResource(R.string.set_memory_title),
-                    "coach memory memory gedachtnis fakten known about me"
+                    "coach memory ki memory gedachtnis fakten known about me"
                 ) { CoachMemoryCard(vm) },
                 SettingsEntry(
                     "ai_actions", stringResource(R.string.set_actions_title),
-                    "ai action history undo verlauf ruckgangig aktionen"
+                    "ai ki action history undo verlauf ruckgangig aktionen"
                 ) { AiActionsCard(vm) }
             )
         ),
@@ -211,7 +231,7 @@ fun SettingsScreen(vm: MainViewModel) {
             "data", stringResource(R.string.settings_group_data), listOf(
                 SettingsEntry(
                     "import", stringResource(R.string.set_import_title),
-                    "import csv json pdf word history verlauf dateien food workouts"
+                    "import csv json pdf word history verlauf dateien food workouts rezept rezepte"
                 ) {
                     Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = Surf)) {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -226,7 +246,7 @@ fun SettingsScreen(vm: MainViewModel) {
                 },
                 SettingsEntry(
                     "backup", stringResource(R.string.set_backup_title),
-                    "backup restore csv export sicherung wiederherstellen auto backup"
+                    "backup restore csv export sicherung wiederherstellen auto backup passwort password verschlusselung verschlusselt hcb"
                 ) { BackupCard(vm) },
                 SettingsEntry(
                     "export_hc", stringResource(R.string.set_hc_export_title),
@@ -252,7 +272,7 @@ fun SettingsScreen(vm: MainViewModel) {
                 ) { ClearChatCard(vm) },
                 SettingsEntry(
                     "wipe", stringResource(R.string.set_wipe_title),
-                    "delete all data wipe daten loschen reset"
+                    "delete all data wipe daten loschen reset passwort backup"
                 ) { WipeCard(vm) }
             )
         ),
@@ -279,7 +299,7 @@ fun SettingsScreen(vm: MainViewModel) {
                                 )
                                 Button(
                                     onClick = { requestIgnoreBatteryOptimization(ctx) }, Modifier.fillMaxWidth(),
-                                    colors = ButtonDefaults.buttonColors(containerColor = Warn, contentColor = Color.Black)
+                                    colors = ButtonDefaults.buttonColors(containerColor = Warn, contentColor = currentColors.onError)
                                 ) { Text(stringResource(R.string.set_bg_button)) }
                                 TextButton(onClick = { openAppSettings(ctx) }, contentPadding = PaddingValues(0.dp)) {
                                     Text(stringResource(R.string.set_autostart_link), fontSize = 12.sp)
@@ -295,7 +315,7 @@ fun SettingsScreen(vm: MainViewModel) {
                 },
                 SettingsEntry(
                     "health_connect", stringResource(R.string.set_hc_label),
-                    "health connect permissions berechtigungen verbinden"
+                    "health connect hc permissions berechtigungen verbinden daten freigabe"
                 ) {
                     val hcNote = if (!c.hcAvailable) stringResource(R.string.set_hc_unavailable)
                     else stringResource(R.string.set_hc_note) +
@@ -321,15 +341,15 @@ fun SettingsScreen(vm: MainViewModel) {
                 },
                 SettingsEntry(
                     "app_lock", stringResource(R.string.app_lock_title),
-                    "app lock pin biometric passwort sperre sicherheit fingerprint"
+                    "app lock pin biometric passwort muster sperre sicherheit fingerprint biometrie"
                 ) { AppLockCard(vm) },
                 SettingsEntry(
                     "update", stringResource(R.string.set_update_title),
-                    "update aktualisieren version app neu update"
+                    "update aktualisieren version app neu update wlan wifi mobile daten daten sparen internet handy"
                 ) { UpdateCard(vm) },
                 SettingsEntry(
                     "diagnostics", stringResource(R.string.set_diag_title),
-                    "diagnostics diagnose status sync widget prefs"
+                    "diagnostics diagnose status sync widget prefs backup fehler fallback sicher sicherheit"
                 ) { DiagnosticsCard(vm) }
             )
         ),
@@ -337,7 +357,7 @@ fun SettingsScreen(vm: MainViewModel) {
             "about", stringResource(R.string.settings_group_about), listOf(
                 SettingsEntry(
                     "help", stringResource(R.string.set_about_title),
-                    "help about hilfe uber version language sprache onboarding"
+                    "help about hilfe uber version language sprache onboarding deutsch english english german"
                 ) { HelpAboutCard(vm) },
                 SettingsEntry(
                     "privacy", stringResource(R.string.set_privacy_title),
@@ -347,11 +367,9 @@ fun SettingsScreen(vm: MainViewModel) {
         )
     )
 
-    val qWords = normalizeSettingText(query).trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
-    fun SettingsEntry.matches(): Boolean = qWords.isEmpty() || qWords.all { w ->
-        normalizeSettingText(title).contains(w) || normalizeSettingText(keywords).contains(w) ||
-            normalizeSettingText(id).contains(w)
-    }
+    val qWords = settingSearchWords(query)
+    fun SettingsEntry.matches(groupTitle: String): Boolean = settingEntryMatches(query, title, keywords, id, groupTitle)
+    val fallbackUsed = remember { tokenFallbackUsed(ctx) }
 
     Column(Modifier.fillMaxSize().imePadding()) {
         OutlinedTextField(
@@ -368,11 +386,22 @@ fun SettingsScreen(vm: MainViewModel) {
             Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            if (fallbackUsed) item(key = "fallback_warning") {
+                Card(
+                    Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp),
+                    colors = CardDefaults.cardColors(containerColor = Warn.copy(alpha = 0.14f))
+                ) {
+                    Text(
+                        stringResource(R.string.set_diag_prefs_fallback), Modifier.padding(12.dp),
+                        color = Warn, fontSize = 12.sp
+                    )
+                }
+            }
             if (qWords.isNotEmpty()) {
-                val any = groups.any { g -> g.entries.any { it.matches() } }
+                val any = groups.any { g -> g.entries.any { it.matches(g.title) } }
                 if (!any) item { Text(stringResource(R.string.settings_search_empty), color = Muted, fontSize = 13.sp) }
                 groups.forEach { g ->
-                    val matching = g.entries.filter { it.matches() }
+                    val matching = g.entries.filter { it.matches(g.title) }
                     if (matching.isNotEmpty()) {
                         item(key = "search_head_${g.key}") { SettingsGroupHeader(g.title, matching.size, true, null) }
                         items(matching, key = { "search_${g.key}_${it.id}" }) { e -> e.content() }
@@ -478,7 +507,7 @@ private fun AppearanceCard(vm: MainViewModel) {
                     FilterChip(
                         selected = mode == value,
                         onClick = { vm.saveThemeMode(value) },
-                        label = { Text(stringResource(label), maxLines = 1, fontSize = 13.sp) },
+                        label = { Text(stringResource(label), maxLines = 2, fontSize = 12.sp) },
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -499,7 +528,7 @@ private fun AppearanceCard(vm: MainViewModel) {
                         val selected = accent == id
                         val shape = RoundedCornerShape(12.dp)
                         Surface(
-                            modifier = Modifier.weight(1f).clip(shape).clickable { vm.saveThemeColor(id) },
+                            modifier = Modifier.weight(1f).clip(shape).selectable(selected = selected, role = Role.RadioButton) { vm.saveThemeColor(id) },
                             shape = shape,
                             color = if (selected) currentColors.primaryContainer else Surf2,
                             border = BorderStroke(if (selected) 2.dp else 1.dp, if (selected) Green else Line)
@@ -535,7 +564,7 @@ private fun AppearanceCard(vm: MainViewModel) {
                 val selected = design == id
                 val shape = RoundedCornerShape(12.dp)
                 Surface(
-                    modifier = Modifier.weight(1f).clip(shape).clickable { vm.saveThemeDesign(id) },
+                    modifier = Modifier.weight(1f).clip(shape).selectable(selected = selected, role = Role.RadioButton) { vm.saveThemeDesign(id) },
                     shape = shape,
                     color = if (selected) currentColors.primaryContainer else Surf2,
                     border = BorderStroke(if (selected) 2.dp else 1.dp, if (selected) Green else Line)
@@ -666,12 +695,7 @@ private fun DiagnosticsCard(vm: MainViewModel) {
         ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
     }.getOrDefault(false)
     val aiReady = AiConfig.read(ctx).hasKey
-    val fallbackPrefs = remember(refresh) {
-        runCatching {
-            val dir = ctx.applicationInfo.dataDir + "/shared_prefs"
-            java.io.File(dir, "secure_prefs_fallback.xml").exists() && !java.io.File(dir, "secure_prefs.xml").exists()
-        }.getOrDefault(false)
-    }
+    val fallbackPrefs = remember(refresh) { tokenFallbackUsed(ctx) }
     val exactOk = remember(refresh) {
         if (Build.VERSION.SDK_INT < 31) true else runCatching {
             (ctx.getSystemService(Context.ALARM_SERVICE) as AlarmManager).canScheduleExactAlarms()

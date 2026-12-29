@@ -24,6 +24,18 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.healthcoach.R
 
+/**
+ * Process-scoped unlock state. It survives rotation (same process) but is reset when Android starts a new
+ * process, so a restored activity can never skip the lock after the app was killed in the background.
+ */
+internal object AppLockSession {
+    @Volatile var unlocked: Boolean = false
+    /** Counts system UI started by this activity (pickers, Health Connect, share sheet, settings). */
+    @Volatile var externalUiDepth: Int = 0
+    /** True after returning from such system UI until the app is in the foreground again. */
+    @Volatile var skipLockOnce: Boolean = false
+}
+
 /** Full-screen cover shown instead of the app content while the optional app lock is waiting for the device credential. */
 @Composable
 fun AppLockScreen(onUnlock: () -> Unit) {

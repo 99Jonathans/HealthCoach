@@ -15,20 +15,47 @@ suspend fun MainViewModel.aiTrainingPlan(req: AiPlanRequest): List<AiPlanRoutine
     return parseAiPlan(text)
 }
 
-/** Saves generated routines, appends them to the routine order and applies their weekdays. */
+/**
+ * Saves generated routines. An existing routine with the same name (case-insensitive) is updated instead of
+ * creating a duplicate. When two routines claim the same weekday, the newly saved plan wins and the day is
+ * removed from the other routine, so every weekday has at most one planned routine.
+ */
 fun MainViewModel.saveAiPlan(routines: List<AiPlanRoutine>) = viewModelScope.launch {
     if (routines.isEmpty()) return@launch
     val t = Tokens(ctx)
-    val order = RoutinePlanner.order(t).toMutableList()
-    var schedule = RoutinePlanner.schedule(t)
+    val existing = runCatching { dao.allRoutines() }.getOrDefault(emptyList())
+    val currentOrder = RoutinePlanner.order(t)
+    val order = RoutinePlanner.ordered(existing, currentOrder).map { it.id }.toMutableList()
+    val byName = existing.associateBy { it.name.trim().lowercase() }.toMutableMap()
+    var schedule = RoutinePlanner.schedule(t).toMutableMap()
     var saved = 0
     for (r in routines) {
         val name = r.name.trim().take(60)
         val items = r.items.lines().map { it.trim() }.filter { it.isNotEmpty() }.joinToString("\n")
         if (name.isEmpty() || items.isEmpty()) continue
-        val id = dao.addRoutine(Routine(name = name, createdTs = System.currentTimeMillis(), items = items))
-        order += id
-        if (r.days.isNotEmpty()) schedule = schedule + (id to r.days)
+        val key = name.lowercase()
+        val same = byName[key]
+        val id = if (same != null) {
+            dao.updateRoutine(same.id, name, items)
+            byName[key] = same.copy(name = name, items = items)
+            same.id
+        } else {
+            val newId = dao.addRoutine(Routine(name = name, createdTs = System.currentTimeMillis(), items = items))
+            byName[key] = Routine(newId, name, System.currentTimeMillis(), items)
+            if (newId !in order) order += newId
+            newId
+        }
+        // Only one routine per weekday: remove the new weekdays from every other routine's plan.
+        val days = r.days.filter { it in 1..7 }.toSet()
+        if (days.isNotEmpty()) {
+            for ((otherId, otherDays) in schedule.toList()) {
+                if (otherId != id) {
+                    val left = otherDays - days
+                    if (left.isEmpty()) schedule.remove(otherId) else schedule[otherId] = left
+                }
+            }
+            schedule[id] = days
+        }
         saved++
     }
     RoutinePlanner.saveOrder(t, order)

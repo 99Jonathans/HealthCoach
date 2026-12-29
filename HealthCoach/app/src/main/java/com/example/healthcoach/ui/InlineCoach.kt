@@ -47,6 +47,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.healthcoach.ChatDrafts
 import com.example.healthcoach.MainViewModel
 import com.example.healthcoach.R
 import com.example.healthcoach.deleteMessage
@@ -130,7 +131,7 @@ fun InlineCoach(
     val nutritionWater by vm.water.collectAsStateWithLifecycle()
     val waterGoal by vm.waterGoal.collectAsStateWithLifecycle()
 
-    var input by remember { mutableStateOf("") }
+    var input by remember(context) { mutableStateOf(ChatDrafts.get(context)) }
     var image by remember { mutableStateOf<Uri?>(null) }
     var file by remember { mutableStateOf<PickedFile?>(null) }
     var expanded by rememberSaveable(context) { mutableStateOf(false) }
@@ -148,8 +149,9 @@ fun InlineCoach(
         if (text.isBlank() && image == null && file == null) return
         activate()
         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-        if (image != null || file != null || !vm.runQuickCommand(text)) vm.send(text, null, image, file?.uri, dateOverride)
-        input = ""; image = null; file = null; expanded = true
+        val quickDay = dateOverride?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: LocalDate.now()
+        if (image != null || file != null || !vm.runQuickCommand(text, quickDay, null)) vm.send(text, null, image, file?.uri, dateOverride)
+        input = ""; ChatDrafts.set(context, ""); image = null; file = null; expanded = true
     }
 
     val gallery = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
@@ -353,7 +355,7 @@ fun InlineCoach(
                 }
             }
             OutlinedTextField(
-                value = input, onValueChange = { input = it }, modifier = Modifier.weight(1f),
+                value = input, onValueChange = { input = it; ChatDrafts.set(context, it) }, modifier = Modifier.weight(1f),
                 placeholder = { Text(stringResource(placeholderFor(context)), fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 maxLines = 4, shape = RoundedCornerShape(22.dp),
                 textStyle = MaterialTheme.typography.bodyMedium,

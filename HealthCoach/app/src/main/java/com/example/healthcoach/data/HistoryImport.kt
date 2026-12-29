@@ -320,11 +320,12 @@ object HistoryImport {
         val db = AppDb.get(ctx)
         val dao = db.dao()
         // One Room transaction: a failure rolls back deletions and inserts, never leaving half-imported data.
-        return db.withTransaction {
+        // Network/file/widget side effects (Health Connect, LiftOff CSV, widget) run only after the commit.
+        val removedFoods = ArrayList<Food>()
+        val removedWorkouts = ArrayList<Workout>()
+        val result = db.withTransaction {
             val foods = ArrayList<Food>()
             val workouts = ArrayList<Workout>()
-            val removedFoods = ArrayList<Food>()
-            val removedWorkouts = ArrayList<Workout>()
             val removedSets = ArrayList<WorkoutSet>()
             var replaced = 0
             var kept = 0
@@ -338,12 +339,12 @@ object HistoryImport {
                     for (ex in c.existing) when (ex) {
                         is Entry.FoodEntry -> {
                             removedFoods += ex.food
-                            Repo.deleteFood(ctx, ex.food)
+                            Repo.deleteFoodRow(ctx, ex.food)
                         }
                         is Entry.WorkoutEntry -> {
                             removedWorkouts += ex.workout
                             removedSets += dao.setsFor(ex.workout.id)
-                            Repo.deleteWorkout(ctx, ex.workout)
+                            Repo.deleteWorkoutRow(ctx, ex.workout)
                         }
                     }
                     replaced++
@@ -356,8 +357,8 @@ object HistoryImport {
             // Rows without a fixed id get an auto id from SQLite; record the real ids so undo can find them.
             val foodIdsBefore = if (foods.any { it.id <= 0L }) dao.allFood().map { it.id }.toSet() else emptySet()
             val workoutIdsBefore = if (workouts.any { it.id <= 0L }) dao.allWorkoutsList().map { it.id }.toSet() else emptySet()
-            Repo.saveFoods(ctx, foods)
-            Repo.saveWorkouts(ctx, workouts)
+            Repo.saveFoodsRows(ctx, foods)
+            Repo.saveWorkoutsRows(ctx, workouts)
             val addedFoodIds = foods.map { it.id }.filter { it > 0L }.toMutableList()
             if (foods.any { it.id <= 0L }) addedFoodIds += dao.allFood().map { it.id }.filter { it !in foodIdsBefore }
             val addedWorkoutIds = workouts.map { it.id }.filter { it > 0L }.toMutableList()
@@ -368,6 +369,8 @@ object HistoryImport {
                 removedFoods = removedFoods, removedWorkouts = removedWorkouts, removedSets = removedSets
             )
         }
+        runCatching { Repo.afterImport(ctx, removedFoods, removedWorkouts, result.addedWorkouts) }
+        return result
     }
 
     /**

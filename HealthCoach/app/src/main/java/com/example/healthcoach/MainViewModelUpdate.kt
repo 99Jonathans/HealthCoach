@@ -8,8 +8,10 @@ import com.example.healthcoach.data.AppUpdate
 import com.example.healthcoach.data.UpdateInfo
 import com.example.healthcoach.data.UpdateValidationException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 
@@ -85,7 +87,7 @@ fun MainViewModel.checkForUpdate(manual: Boolean = false) = viewModelScope.launc
     val prev = update.value.copy(wifiOnly = tokens.long(TOKEN_WIFI_ONLY) == 1L)
     update.value = prev.copy(checking = true, error = null)
     try {
-        val info = AppUpdate.check(BuildConfig.VERSION_CODE)
+        val info = withContext(Dispatchers.IO) { AppUpdate.check(BuildConfig.VERSION_CODE) }
         val now = System.currentTimeMillis()
         tokens.put(TOKEN_LAST_CHECK, now)
         if (info == null) {
@@ -100,7 +102,8 @@ fun MainViewModel.checkForUpdate(manual: Boolean = false) = viewModelScope.launc
             )
         } else {
             val sameVersion = prev.info?.versionCode == info.versionCode
-            val ready = prev.readyFile?.takeIf { sameVersion && it.isFile && AppUpdate.matchesInfo(it, info) }
+            val candidate = prev.readyFile?.takeIf { sameVersion && it.isFile }
+            val ready = if (candidate != null && withContext(Dispatchers.IO) { AppUpdate.matchesInfo(candidate, info) }) candidate else null
             update.value = applyVersionFlags(
                 prev.copy(
                     checking = false, checked = true, info = info, readyFile = ready,
@@ -149,14 +152,16 @@ fun MainViewModel.downloadUpdate() {
     )
     val job = viewModelScope.launch {
         try {
-            val file = AppUpdate.download(AppUpdate.updateDir(ctx), info) { read, total ->
-                val size = if (total > 0) total else info.apkSize
-                val pct = if (size > 0) ((read * 100) / size).toInt().coerceIn(0, 100) else 0
-                update.value = update.value.copy(
-                    progressPct = pct, progressRead = read, progressTotal = if (size > 0) size else 0L
-                )
+            val file = withContext(Dispatchers.IO) {
+                AppUpdate.download(AppUpdate.updateDir(ctx), info) { read, total ->
+                    val size = if (total > 0) total else info.apkSize
+                    val pct = if (size > 0) ((read * 100) / size).toInt().coerceIn(0, 100) else 0
+                    update.value = update.value.copy(
+                        progressPct = pct, progressRead = read, progressTotal = if (size > 0) size else 0L
+                    )
+                }
             }
-            AppUpdate.validateDownloaded(ctx, file, info)
+            withContext(Dispatchers.IO) { AppUpdate.validateDownloaded(ctx, file, info) }
             update.value = update.value.copy(
                 downloading = false, progressPct = 100, progressRead = file.length(),
                 progressTotal = if (info.apkSize > 0) info.apkSize else file.length(), readyFile = file, error = null

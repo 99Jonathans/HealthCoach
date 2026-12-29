@@ -14,6 +14,12 @@ import kotlin.math.roundToInt
 object PlanUndo {
     var lastEaten: Pair<PlanEntry, Long>? by mutableStateOf(null)
     var lastShopping: ShoppingItem? by mutableStateOf(null)
+
+    /** Drops undo state after a restore/wipe so old entries cannot be brought back into restored data. */
+    fun clear() {
+        lastEaten = null
+        lastShopping = null
+    }
 }
 
 // ---- weekly meal plan + shopping list ----
@@ -22,67 +28,50 @@ fun MainViewModel.closePlan() { planOpen.value = false }
 fun MainViewModel.shiftPlanWeek(delta: Int) { planWeekStart.value = planWeekStart.value.plusWeeks(delta.toLong()) }
 fun MainViewModel.planWeekToday() { planWeekStart.value = weekStart(LocalDate.now()) }
 
-private suspend fun MainViewModel.addShoppingFromRecipe(text: String) {
-    val parsed = parseRecipeIngredients(text)
-    if (parsed.isEmpty()) return
-    val open = dao.allShopping().filter { !it.done }.toMutableList()
+/**
+ * Rebuilds every plan-derived shopping item from the current meal plan: portions scale the ingredient
+ * amounts (½ portion = half the amount), repeated ingredients merge, deleted plan entries disappear and
+ * calling it twice never doubles amounts. Checked plan items keep their state while their amount is unchanged;
+ * hand-added items are never touched.
+ */
+suspend fun MainViewModel.rebuildPlanShopping() {
+    val needs = planShoppingNeeds(runCatching { dao.allPlan() }.getOrDefault(emptyList()))
+    val current = runCatching { dao.allShopping() }.getOrDefault(emptyList())
+    // Remember which plan lines were already checked off (only while the required amount stays the same).
+    val checkedAmounts = current.filter { it.fromPlan && it.done }.associate { it.name.lowercase() to it.amount }
+    val manualOpenNames = current.filter { !it.fromPlan && !it.done }.map { it.name.lowercase() }.toSet()
+    current.filter { it.fromPlan }.forEach { dao.deleteShopping(it.id) }
     val now = System.currentTimeMillis()
-    parsed.forEach { ing ->
-        val key = ing.name.lowercase()
-        val existing = open.firstOrNull { it.name.lowercase() == key }
-        if (existing == null) {
-            val item = ShoppingItem(name = ing.name, amount = ing.amount, createdTs = now, fromPlan = true)
-            val id = dao.addShopping(item)
-            open += item.copy(id = id)
-        } else if (existing.id > 0) {
-            if (ing.amount.isBlank()) {
-                // Ingredient without an amount: the open line already covers it, never add a second line.
-                return@forEach
-            }
-            if (existing.amount.isBlank()) {
-                val updated = existing.copy(amount = ing.amount)
-                dao.upsertShopping(updated)
-                val idx = open.indexOf(existing)
-                if (idx >= 0) open[idx] = updated
-            } else {
-                // Same ingredient with compatible units (e.g. 1 kg + 500 g) is merged into one open line.
-                val merged = mergeShoppingAmount(existing.amount, ing.amount)
-                if (merged != null) {
-                    if (merged != existing.amount) {
-                        val updated = existing.copy(amount = merged)
-                        dao.upsertShopping(updated)
-                        val idx = open.indexOf(existing)
-                        if (idx >= 0) open[idx] = updated
-                    }
-                } else {
-                    // Incompatible units: keep both lines so no needed amount is dropped.
-                    val item = ShoppingItem(name = ing.name, amount = ing.amount, createdTs = now, fromPlan = true)
-                    val id = dao.addShopping(item)
-                    open += item.copy(id = id)
-                }
-            }
-        }
+    for (n in needs) {
+        if (n.name.lowercase() in manualOpenNames) continue
+        val checked = checkedAmounts[n.name.lowercase()]
+        dao.addShopping(
+            ShoppingItem(
+                name = n.name, amount = n.amount, done = checked != null && checked == n.amount,
+                createdTs = now, fromPlan = true
+            )
+        )
     }
 }
 
-/** Adds [portions] servings of a saved recipe to the plan and its ingredients to the shopping list. */
+/** Adds [portions] servings of a saved recipe to the plan and syncs the shopping list. */
 fun MainViewModel.addPlanFromRecipe(r: SavedRecipe, date: LocalDate, meal: String, portions: Double = 1.0) = viewModelScope.launch {
     val s = r.scaled(portions)
     dao.addPlan(
         PlanEntry(
             date = date.toString(), meal = normalizeMeal(meal) ?: meal, name = r.name,
             servingsX100 = (portions * 100).roundToInt(), kcal = s.kcal, protein = s.protein, carbs = s.carbs,
-            fat = s.fat, fiber = s.fiber, recipe = r.name, ingredients = r.text
+            fat = s.fat, fiber = s.fiber, sugar = s.sugar, sodium = s.sodium, recipe = r.name, ingredients = r.text
         )
     )
-    addShoppingFromRecipe(r.text)
+    rebuildPlanShopping()
     messages.tryEmit(ctx.getString(R.string.plan_added, r.name))
 }
 
 /** Adds a food (favorite, recipe or custom entry) to the plan on [date] for [meal]. */
 fun MainViewModel.addPlanEntry(
     name: String, kcal: Double, protein: Double, carbs: Double, fat: Double, fiber: Double = 0.0, grams: Int = 0,
-    date: LocalDate, meal: String
+    date: LocalDate, meal: String, sugar: Double = 0.0, sodium: Double = 0.0
 ) = viewModelScope.launch {
     val n = name.trim().take(80)
     if (n.isBlank() || kcal <= 0.0 && protein <= 0.0) return@launch
@@ -90,16 +79,20 @@ fun MainViewModel.addPlanEntry(
         PlanEntry(
             date = date.toString(), meal = normalizeMeal(meal) ?: meal, name = n, kcal = kcal.dec1(),
             protein = protein.dec1(), carbs = carbs.dec1(), fat = fat.dec1(),
-            fiber = fiber.dec1(), grams = grams.coerceIn(0, 5000)
+            fiber = fiber.dec1(), sugar = sugar.dec1(), sodium = sodium.dec1(), grams = grams.coerceIn(0, 5000)
         )
     )
 }
 
-fun MainViewModel.deletePlanEntry(p: PlanEntry) = viewModelScope.launch { dao.deletePlan(p.id) }
+fun MainViewModel.deletePlanEntry(p: PlanEntry) = viewModelScope.launch {
+    dao.deletePlan(p.id)
+    rebuildPlanShopping()
+}
 
 /** Adds a logged food (history/diary) to the plan on [date] for [meal]. */
 fun MainViewModel.addPlanFromFood(f: Food, date: LocalDate, meal: String) = addPlanEntry(
-    f.text, f.kcal, f.protein, f.carbs, f.fat, fiber = f.fiber, grams = f.grams, date = date, meal = meal
+    f.text, f.kcal, f.protein, f.carbs, f.fat, fiber = f.fiber, grams = f.grams, date = date, meal = meal,
+    sugar = f.sugar, sodium = f.sodium
 )
 
 /** Copies all entries of one day to [toDate] (optionally into one meal). */
@@ -110,6 +103,7 @@ fun MainViewModel.copyPlanDay(fromDate: LocalDate, toDate: LocalDate, toMeal: St
     src.forEach { p ->
         dao.addPlan(p.copy(id = 0, date = toDate.toString(), meal = toMeal?.let { normalizeMeal(it) ?: it } ?: p.meal))
     }
+    rebuildPlanShopping()
     messages.tryEmit(ctx.getString(R.string.n2_plan_copied, src.size))
 }
 
@@ -121,6 +115,7 @@ fun MainViewModel.copyPlanMeal(fromDate: LocalDate, meal: String, toDate: LocalD
     val src = dao.planBetween(fromDate.toString(), fromDate.toString()).first().filter { it.meal == m }
     if (src.isEmpty()) { messages.tryEmit(ctx.getString(R.string.n2_plan_copy_none)); return@launch }
     src.forEach { dao.addPlan(it.copy(id = 0, date = toDate.toString(), meal = target)) }
+    rebuildPlanShopping()
     messages.tryEmit(ctx.getString(R.string.n2_plan_copied, src.size))
 }
 
@@ -130,6 +125,7 @@ fun MainViewModel.clearPlanWeek() = viewModelScope.launch {
     val count = dao.planBetween(ws.toString(), ws.plusDays(6).toString()).first().size
     if (count == 0) { messages.tryEmit(ctx.getString(R.string.plan_clear_none)); return@launch }
     dao.deletePlanBetween(ws.toString(), ws.plusDays(6).toString())
+    rebuildPlanShopping()
     messages.tryEmit(ctx.getString(R.string.plan_clear_done, count))
 }
 
@@ -148,6 +144,7 @@ fun MainViewModel.copyPreviousPlanWeek() = viewModelScope.launch {
         dao.addPlan(p.copy(id = 0, date = d.toString()))
         added++
     }
+    rebuildPlanShopping()
     messages.tryEmit(if (added > 0) ctx.getString(R.string.plan_copy_done, added) else ctx.getString(R.string.plan_copy_none))
 }
 
@@ -157,11 +154,12 @@ fun MainViewModel.planEntryEaten(p: PlanEntry) = viewModelScope.launch {
         ctx,
         Food(
             date = p.date, text = p.name, kcal = p.kcal, protein = p.protein, carbs = p.carbs, fat = p.fat,
-            fiber = p.fiber, meal = p.meal, grams = p.grams, planned = false
+            fiber = p.fiber, sugar = p.sugar, sodium = p.sodium, meal = p.meal, grams = p.grams, planned = false
         )
     )
     dao.deletePlan(p.id)
     PlanUndo.lastEaten = p to id
+    rebuildPlanShopping()
     refreshDataIssues()
     messages.tryEmit(ctx.getString(R.string.plan_marked_eaten, p.name))
 }
@@ -172,11 +170,12 @@ fun MainViewModel.undoPlanEntryEaten() = viewModelScope.launch {
     PlanUndo.lastEaten = null
     dao.foodById(foodId)?.let { Repo.deleteFood(ctx, it) }
     dao.addPlan(p.copy(id = 0))
+    rebuildPlanShopping()
     refreshDataIssues()
     messages.tryEmit(ctx.getString(R.string.n2_plan_undo_done))
 }
 
-/** Changes the servings of a plan entry (0.5, 1, 2 ...) and rescales its values. */
+/** Changes the servings of a plan entry (0.5, 1, 2 ...), rescales its values and updates the shopping list. */
 fun MainViewModel.updatePlanServings(p: PlanEntry, servings: Double) = viewModelScope.launch {
     val base = p.servingsX100.coerceAtLeast(1)
     val factor = servings / (base / 100.0)
@@ -186,10 +185,12 @@ fun MainViewModel.updatePlanServings(p: PlanEntry, servings: Double) = viewModel
         listOf(
             p.copy(
                 servingsX100 = (servings * 100).roundToInt(), kcal = s(p.kcal), protein = s(p.protein),
-                carbs = s(p.carbs), fat = s(p.fat), fiber = s(p.fiber), grams = gi(p.grams).coerceAtLeast(0)
+                carbs = s(p.carbs), fat = s(p.fat), fiber = s(p.fiber), sugar = s(p.sugar), sodium = s(p.sodium),
+                grams = gi(p.grams).coerceAtLeast(0)
             )
         )
     )
+    rebuildPlanShopping()
 }
 
 /** Fills empty lunch and dinner slots of the shown week with recipes (or stops when none exist). */
@@ -212,13 +213,14 @@ fun MainViewModel.autoFillPlanWeek() = viewModelScope.launch {
             dao.addPlan(
                 PlanEntry(
                     date = d.toString(), meal = meal, name = pick.name, servingsX100 = 100, kcal = s.kcal,
-                    protein = s.protein, carbs = s.carbs, fat = s.fat, fiber = s.fiber, recipe = pick.name, ingredients = pick.text
+                    protein = s.protein, carbs = s.carbs, fat = s.fat, fiber = s.fiber, sugar = s.sugar,
+                    sodium = s.sodium, recipe = pick.name, ingredients = pick.text
                 )
             )
-            addShoppingFromRecipe(pick.text)
             added++
         }
     }
+    rebuildPlanShopping()
     messages.tryEmit(if (added > 0) ctx.getString(R.string.plan_autofill_done, added) else ctx.getString(R.string.plan_autofill_none))
 }
 
@@ -250,10 +252,8 @@ fun MainViewModel.clearPlanShopping() = viewModelScope.launch {
     dao.clearPlanShopping()
     messages.tryEmit(ctx.getString(R.string.shop_clear_planned_done))
 }
-/** Adds the ingredients of every planned recipe of the shown week to the shopping list. */
+/** Adds the ingredients of every planned recipe of the shown week to the shopping list (idempotent). */
 fun MainViewModel.fillShoppingFromPlan() = viewModelScope.launch {
-    val ws = planWeekStart.value
-    val entries = dao.planBetween(ws.toString(), ws.plusDays(6).toString()).first()
-    entries.forEach { if (it.ingredients.isNotBlank()) addShoppingFromRecipe(it.ingredients) }
+    rebuildPlanShopping()
     messages.tryEmit(ctx.getString(R.string.shop_filled_from_plan))
 }

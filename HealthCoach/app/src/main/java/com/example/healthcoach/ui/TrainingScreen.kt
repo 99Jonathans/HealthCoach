@@ -48,6 +48,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.healthcoach.MainViewModel
 import com.example.healthcoach.R
@@ -91,6 +93,7 @@ import com.example.healthcoach.data.sortWorkouts
 import com.example.healthcoach.data.workoutMatchesSource
 import com.example.healthcoach.data.workoutSummary
 import com.example.healthcoach.notify.RestTimer
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.DayOfWeek
 import java.time.LocalDate
@@ -155,26 +158,32 @@ fun TrainingScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: (
     var editRoutine by remember { mutableStateOf<Routine?>(null) }
     var showLive by remember { mutableStateOf(false) }
     var liveRoutine by remember { mutableStateOf<Routine?>(null) }
-    var query by remember { mutableStateOf("") }
-    var sort by remember { mutableStateOf(WorkoutSort.NEWEST) }
+    var query by rememberSaveable { mutableStateOf("") }
+    var sort by rememberSaveable { mutableStateOf(WorkoutSort.NEWEST) }
     var sourceFilter by remember { mutableStateOf<String?>(null) }
     // Secondary training cards stay one tap away so the overview shows the sessions first.
-    var showTools by remember { mutableStateOf(false) }
-    var showStats by remember { mutableStateOf(false) }
+    var showTools by rememberSaveable { mutableStateOf(false) }
+    var showStats by rememberSaveable { mutableStateOf(false) }
     var showAiPlan by remember { mutableStateOf(false) }
     var showAnalysis by remember { mutableStateOf(false) }
     // Exercise goals live in Tokens; saving updates this map right away, restores reload it.
     var goals by remember { mutableStateOf(ExerciseGoals.load(tokens)) }
     val dataEpoch by vm.dataEpoch.collectAsStateWithLifecycle()
-    LaunchedEffect(dataEpoch) { goals = ExerciseGoals.load(tokens) }
+    LaunchedEffect(dataEpoch) {
+        goals = ExerciseGoals.load(tokens)
+        // Restore/backup can change routine order and weekday plan: reload them as well.
+        routineOrder = RoutinePlanner.order(tokens)
+        routineSchedule = RoutinePlanner.schedule(tokens)
+    }
 
     // ---- rest timer (state lives in a singleton; shows a countdown notification with Skip) ----
     val rest by RestTimer.state.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { RestTimer.restore(ctx) }
-    val exactAlarmBlocked = remember {
+    fun exactAlarmBlockedNow(): Boolean =
         Build.VERSION.SDK_INT >= 31 &&
             ctx.getSystemService(AlarmManager::class.java)?.canScheduleExactAlarms() == false
-    }
+    var exactAlarmBlocked by remember { mutableStateOf(exactAlarmBlockedNow()) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { exactAlarmBlocked = exactAlarmBlockedNow() }
     val notifPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) RestTimer.refreshNotification(ctx)
     }
@@ -197,7 +206,16 @@ fun TrainingScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: (
     val knownExercises = remember(workouts, setsByWorkout) { exerciseNamesFromHistory(workouts, setsByWorkout) }
     val progress = remember(workouts, setsByWorkout) { ExerciseStats.build(workouts, setsByWorkout) }
     var openEx by remember { mutableStateOf<ExerciseHistory?>(null) }
-    val today = LocalDate.now()
+    // Today and the current time are live state: recovery, weekday plan and "trained today" roll over without a restart.
+    val todayKey by vm.todayKey.collectAsStateWithLifecycle()
+    val today = remember(todayKey) { runCatching { LocalDate.parse(todayKey) }.getOrDefault(LocalDate.now()) }
+    var nowMs by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(60_000L)
+            nowMs = System.currentTimeMillis()
+        }
+    }
     val thisWeek = weekStart(today.toString())
     val stalls = remember(workouts, setsByWorkout, today) { stalledLifts(workouts, setsByWorkout, today = today) }
     val offerLighter = remember(stalls, flags, today) { offerLighterWeek(flags, stalls, today) }
@@ -227,8 +245,9 @@ fun TrainingScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: (
 
     val lastWorkout = remember(workouts) { workouts.maxByOrNull { it.startTs } }
     val habits = remember(workouts, setsByWorkout, today, workoutGoal) { trainingHabits(workouts, setsByWorkout, today, workoutGoal) }
-    val recovery = remember(workouts, setsByWorkout) { muscleRecovery(workouts, setsByWorkout) }
+    val recovery = remember(workouts, setsByWorkout, nowMs) { muscleRecovery(workouts, setsByWorkout, nowMs = nowMs) }
     val plannedToday = remember(routines, routineSchedule, today) { RoutinePlanner.plannedForToday(tokens, routines, today) }
+    val nextPlan = remember(routines, routineSchedule, today) { RoutinePlanner.nextPlanned(tokens, routines, today) }
     val trainedToday = workouts.any { it.date == today.toString() }
 
     fun deleteWorkout(w: Workout) {
@@ -267,6 +286,8 @@ fun TrainingScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: (
             }
             if (plannedToday.isNotEmpty()) item {
                 TodayPlanCard(plannedToday, trainedToday) { r -> liveRoutine = r; showLive = true }
+            } else if (nextPlan != null) item {
+                NextPlanCard(nextPlan.first.format(SHORT_FMT), nextPlan.second) { r -> liveRoutine = r; showLive = true }
             }
             // Repeat the most recent workout with one tap (opens a prefilled copy for today).
             if (lastWorkout != null) item {
@@ -436,12 +457,18 @@ fun TrainingScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: (
                                         Icon(Icons.Filled.ContentCopy, stringResource(R.string.train_copy_routine), tint = Muted, modifier = Modifier.size(18.dp))
                                     }
                                     IconButton(onClick = {
+                                        // Keep the old position and weekdays so Undo brings the routine back exactly as it was.
+                                        val prevOrder = routineOrder
+                                        val prevSchedule = routineSchedule
                                         vm.deleteRoutine(r)
-                                        routineSchedule = routineSchedule - r.id
-                                        routineOrder = routineOrder - r.id
+                                        routineSchedule = prevSchedule - r.id
+                                        routineOrder = prevOrder - r.id
                                         scope.launch {
-                                            if (snackbar.showSnackbar(ctx.getString(R.string.train_deleted_routine, r.name), actionLabel = ctx.getString(R.string.common_undo), duration = SnackbarDuration.Short) == SnackbarResult.ActionPerformed)
-                                                vm.restoreRoutine(r)
+                                            if (snackbar.showSnackbar(ctx.getString(R.string.train_deleted_routine, r.name), actionLabel = ctx.getString(R.string.common_undo), duration = SnackbarDuration.Short) == SnackbarResult.ActionPerformed) {
+                                                vm.restoreRoutine(r, prevOrder, prevSchedule)
+                                                routineOrder = prevOrder
+                                                routineSchedule = prevSchedule
+                                            }
                                         }
                                     }, modifier = Modifier.size(40.dp)) { Icon(Icons.Filled.Delete, stringResource(R.string.train_delete_routine), tint = Muted, modifier = Modifier.size(20.dp)) }
                                 }
@@ -810,22 +837,30 @@ private fun LogWorkoutDialog(
     }
     val parsedDate = remember(dateText) { runCatching { LocalDate.parse(dateText.trim()) }.getOrNull() }
     val dateValid = parsedDate != null && !parsedDate.isAfter(today)
+    val minutesVal = minutes.trim().toIntOrNull()
+    val minutesValid = minutes.isBlank() || (minutesVal != null && minutesVal in 0..1440)
+    val kcalVal = kcal.trim().toIntOrNull()
+    val kcalValid = kcal.isBlank() || (kcalVal != null && kcalVal in 0..20_000)
+    val distVal = distance.trim().replace(',', '.').toDoubleOrNull()
+    val distanceValid = distance.isBlank() || (distVal != null && distVal in 0.0..1000.0)
+    val rpeTextVal = rpe.trim().toIntOrNull()
+    val rpeValid = rpe.isBlank() || (rpeTextVal != null && rpeTextVal in 1..10)
     AppSheet(
         title = stringResource(if (initial != null) R.string.train_edit_workout else R.string.train_log_workout),
         onDismiss = onDismiss,
-        confirmEnabled = name.isNotBlank() && dateValid,
+        confirmEnabled = name.isNotBlank() && dateValid && minutesValid && kcalValid && distanceValid && rpeValid,
         onConfirm = {
             val date = parsedDate
             if (date != null) {
                 val base = listOf(setEditorToText(exercises), notes.trim()).filter { it.isNotBlank() }.joinToString("\n")
-                val rpeVal = rpe.toIntOrNull()?.takeIf { it in 1..10 }
+                val rpeVal = rpeTextVal?.takeIf { it in 1..10 }
                 val fullNotes = base.trim().let { b ->
                     if (rpeVal != null) (if (b.isBlank()) "RPE $rpeVal" else "$b; RPE $rpeVal") else b
                 }
-                val dist = distance.trim().replace(',', '.').toDoubleOrNull()?.coerceIn(0.0, 1000.0) ?: 0.0
+                val dist = (distVal ?: 0.0).coerceIn(0.0, 1000.0)
                 onSave(
-                    name.trim(), minutes.toIntOrNull() ?: 0, kcal.toIntOrNull() ?: 0, fullNotes, dist, date,
-                    setEditorToExercises(exercises)
+                    name.trim(), (minutesVal ?: 0).coerceIn(0, 1440), (kcalVal ?: 0).coerceIn(0, 20_000),
+                    fullNotes, dist, date, setEditorToExercises(exercises)
                 )
             }
         }
@@ -857,6 +892,15 @@ private fun LogWorkoutDialog(
             NumField(stringResource(R.string.train_minutes), minutes, Modifier.weight(1f)) { minutes = it }
             NumField(stringResource(R.string.train_calories), kcal, Modifier.weight(1f)) { kcal = it }
         }
+        if (!minutesValid || !kcalValid) {
+            Text(
+                listOfNotNull(
+                    if (!minutesValid) stringResource(R.string.r2_minutes_invalid) else null,
+                    if (!kcalValid) stringResource(R.string.r2_kcal_invalid) else null
+                ).joinToString(" \u00B7 "),
+                color = Warn, fontSize = 11.sp
+            )
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(
                 distance, { v -> distance = v.filter { c -> c.isDigit() || c == '.' || c == ',' }.take(6) },
@@ -868,7 +912,17 @@ private fun LogWorkoutDialog(
                 rpe, { v -> rpe = v.filter(Char::isDigit).take(2) },
                 Modifier.weight(1f), singleLine = true,
                 label = { Text(stringResource(R.string.train_rpe_opt), maxLines = 1, fontSize = 12.sp) },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                isError = !rpeValid
+            )
+        }
+        if (!distanceValid || !rpeValid) {
+            Text(
+                listOfNotNull(
+                    if (!distanceValid) stringResource(R.string.r2_distance_invalid) else null,
+                    if (!rpeValid) stringResource(R.string.r2_rpe_invalid) else null
+                ).joinToString(" \u00B7 "),
+                color = Warn, fontSize = 11.sp
             )
         }
         Text(stringResource(R.string.train_sets_title), color = Muted, fontSize = 12.sp)

@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="r2h_sync_partial_error">Einige Daten konnten nicht gelesen werden: %1$s</string>
+    <string name="r2h_sync_other">weitere Daten</string>
+    <string name="r2h_hc_body_auto_note">Neue manuelle Gewichts- und Körperfettwerte werden beim nächsten Sync automatisch übertragen. Schreibberechtigung nötig.</string>
+    <string name="r2h_height_invalid">Bitte eine Größe zwischen 100 und 250 cm eingeben.</string>
+    <string name="r2h_goal_exceeded">Ziel um %1$s kg übertroffen</string>
+    <string name="r2h_photo_delete_title">Fortschrittsfoto löschen?</string>
+    <string name="r2h_photo_delete_text">Das Foto vom %1$s wird endgültig gelöscht.</string>
+    <string name="r2h_photo_date_hint">Datum: JJJJ-MM-TT oder TT.MM.JJJJ</string>
+    <string name="r2h_reminder_test_title">Test-Erinnerung</string>
+    <string name="r2h_reminder_test_text">Erinnerungen funktionieren.</string>
+    <string name="r2h_wellbeing_history_title">Befinden-Verlauf</string>
+    <string name="r2h_wellbeing_energy">Energie</string>
+    <string name="r2h_wellbeing_mood">Stimmung</string>
+    <string name="r2h_wellbeing_stress">Stress</string>
+    <string name="r2h_adaptive_title">Geschätzter Energieverbrauch</string>
+    <string name="r2h_adaptive_value">%1$d kcal / Tag</string>
+    <string name="r2h_adaptive_note">Aus Gewichtstrend und geloggter Zufuhr der letzten %1$d Tage (Näherung).</string>
+    <string name="r2h_adaptive_trend">Gewichtstrend: %1$s kg pro Woche</string>
+    <string name="r2h_adaptive_missing">Nötig sind mindestens 8 Tage mit Essenseinträgen und 3 Gewichtswerte über 14 Tage.</string>
+    <string name="r2h_clinician_vitals_title">Erholungswerte (Health Connect)</string>
+    <string name="r2h_clinician_vitals_none">Keine Erholungswerte in diesem Zeitraum.</string>
+    <string name="r2h_clinician_vitals_line">HRV %1$s ms, SpO2 %2$s %%, Ruhepuls %3$s bpm, Atemfrequenz %4$s/min (%5$d Tage mit Daten)</string>
+    <string name="r2h_water_history_title">Wasser-Verlauf</string>
+    <string name="r2h_water_value">%1$d ml</string>
+    <string name="r2h_water_avg">Schnitt %1$s pro geloggtem Tag (%2$d Tage)</string>
+</resources>
