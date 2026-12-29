@@ -1,5 +1,40 @@
 # Changelog
 
+## Unreleased — Training 3.0: Kompletter Trainingsbereich neu (29.12.2026)
+
+### Aufbau
+- **4 Bereiche im Training-Tab:** Start, Verlauf, Fortschritt und Tools. Der Start-Tab bündelt KI-Coach, aktives Training, Hero mit Wochenring/Streak/Volumen, Heute-/Nächstes-Plan, Routinen, „Letztes wiederholen“ und letzte Einheiten.
+- **Startpläne ohne KI:** Push/Pull/Legs (3 Tage), Upper/Lower (4 Tage) und Full Body (2 Tage) werden mit einem Tipp als Routinen angelegt und auf Wochentage verteilt; überlappende Tage wandern zum neuen Plan. Vorlagen-Dialog mit Übungsvorschau.
+- **Routinen-Karten:** geschätzte Dauer, Arbeitssätze, Muskelgruppen, geplante Wochentage, letzte passende Einheit sowie Menü für Plan, Bearbeiten, Duplizieren, Verschieben und Löschen (mit Undo).
+
+### Live-Training
+- **Fokussierter Vollbild-Bildschirm:** Kopf mit Name/Optionen, Summary-Strip (Zeit, Sätze, Volumen), Fortschrittsbalken, feste Aktionsleiste und automatisches Speichern inkl. Notizen.
+- **Pausen-Karte:** Ring-Countdown, +15 s/−15 s, Pause/Fortsetzen und Überspringen; „Pause vorbei“-Banner. Der Pausentimer unterstützt jetzt auch `extend()` für ±15 s.
+- **Übungen:** Vorwerte aus dem letzten Training, „Letztes übernehmen“, Auto-Befüllung beim Hinzufügen, progressive Vorschläge, Ziel-Chip, Live-PR-Badge sobald ein Satz einen alten Rekord schlägt, Aufwärm-Ramp und Übungs-Menü (Aufwärmen/Entfernen).
+- **Sätze:** Gewicht-/Wiederholungsfelder mit Platzhaltern der Vorwerte, Validierung, Satz-Menü (RPE, Aufwärmen, Duplizieren, Löschen), Abhaken mit Haptik und Pausenstart; Warnung bei gefüllten, nicht abgehakten Sätzen.
+- **Übung hinzufügen:** Schnellzugriff aus dem Verlauf und durchsuchbare Übungsbibliothek (nach Muskelgruppen und zuletzt verwendet).
+- **Details & Notizen:** einklappbarer Bereich für Name, Kalorien und Notizen; Optionen-Sheet für kg/lb, Pausenpresets und Scheibenrechner.
+- **Abschluss:** Speichern zeigt eine Zusammenfassung mit Dauer, Arbeitssätzen (plus Aufwärmsätzen), Volumen, Wiederholungen, neuen Rekorden, Muskelgruppen und Übungen. Bestehende Konflikt-, Verwerfen- und Abschluss-Dialoge bleiben erhalten.
+
+### Verlauf, Fortschritt & Tools
+- **Verlauf:** Suche, Quellenfilter, Sortierung, Wochenabschnitte und aufklappbare Karten mit Tages-Badge, PR-Markern, Arbeitssätzen, Ø-RPE, Übungen, Notizen sowie Wiederholen/Bearbeiten/Löschen mit Undo.
+- **Fortschritt:** neues Insights-Board (28-Tage-Konsistenz, Ø-Dauer, Ø-RPE, Ø-Sätze, PR-Anzahl, beste Woche, aktivster Tag, stärkster Fortschritt, Top-Lift), Wochen-Chart, Muskelbalance, Erholung, Übungen, Rekorde, Gewohnheiten und All-Time.
+- **Tools:** Pausentimer mit ±15 s und Presets, Scheibenrechner, 1RM-Rechner, Vorlagen, KI-Plan, KI-Analyse, Sicherheit und Verlaufsimport.
+
+### Logik & Tests
+- Neue reine Logik in `data/TrainingPremium.kt` (Pausenpresets, Routinen-Schätzung, Startpläne, Trends, Insights, Live-PR- und Abschlusszusammenfassung, Arbeitssätze, Ø-RPE, aktive Tage). `LiveWorkoutSnapshot` speichert Notizen; `MainViewModel.saveStarterPlan` legt Vorlagen an; neue Strings `strings_training5.xml` EN/DE.
+- `TrainingPremiumTest` (8 Tests) deckt Pausenänderungen, Startpläne, Routinen-Helfer, Snapshot-Roundtrip, Live-Zusammenfassung/PRs, Insights und Satz-Helfer ab; `LiveWorkoutSaveTest` nutzt die neuen Test-Tags und die feste Aktionsleiste; zwei ältere AndroidTests wurden auf `Double`-Nährwerte aktualisiert, damit `compileDebugAndroidTestKotlin` wieder läuft.
+- **Verifikation:** Voller Lauf `:app:testDebugUnitTest` grün (**773 Tests, 112 Klassen, 0 Fehler/übersprungen**), `:app:assembleDebug` grün, `:app:compileDebugAndroidTestKotlin` grün.
+- **Grenzen:** Kein Emulator/Gerät in der VM. Compose-UI, Gesten und Pausenbenachrichtigung wurden nicht live ausgeführt oder visuell geprüft; die AndroidTests sind nur kompiliert, nicht auf einem Gerät gelaufen.
+
+### Review-Fixes (29.12.2026)
+- **Live-Snapshot:** Nur ein Snapshot mit Inhalt gilt als angefangenes Training. Leere oder unvollständige Snapshots blockieren keine Routinen mehr und lösen keinen Konflikt aus. „Neu starten“ im Konflikt-Dialog setzt den alten Pausentimer zurück; Zurück im Konflikt-Dialog behält das gespeicherte Training.
+- **Tastatur im Live-Training:** Summary-Leiste und „Pause vorbei“-Banner werden beim Tippen ausgeblendet, die Pausen-Karte zeigt dann nur Ring, Zeit und Überspringen. So bleiben die Satzfelder sichtbar.
+- **Layout:** Hero-Kennzahlen stehen in einer eigenen Zeile unter dem Ring und laufen nicht mehr in die Ring-Spalte; Kennzahlen, Übungsnamen und Verlaufszeilen kürzen mit Ellipse. Beim Löschen eines Satzes schließt sich die aufgeklappte RPE-Zeile.
+- **Pausenende:** Der Ticker beendet die Pause selbst, bricht den End-Alarm ab und zeigt die „Pause vorbei“-Benachrichtigung genau einmal (Schutz gegen Doppelklingeln). Auch blockierte exakte Alarme verzögern sie nicht mehr.
+- **Planung & Zähler:** Heute-/Nächstes-Plan aktualisiert sich nach dem Umsortieren von Routinen. Übungszähler zählt auch Körpergewichts-Übungen ohne Sätze (z. B. „Plank“). Ein Volumen-Rekord in lb wird korrekt umgerechnet; reine Aufwärm-Übungen erzeugen keine „0 Sätze“-Zeile im Abschluss. Scheibenrechner: Stange einheitlich 0–500 kg.
+- **Tests:** `TrainingPremiumTest` prüft zusätzlich `routineExerciseTotal` und die Aufwärm-Zusammenfassung.
+
 ## Unreleased — Runde 2: Review-Punkte abgearbeitet (28.12.2026)
 
 ### Datenverlust & Sicherheit

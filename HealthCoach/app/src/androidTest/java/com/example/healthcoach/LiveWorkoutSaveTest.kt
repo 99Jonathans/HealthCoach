@@ -1,9 +1,9 @@
 package com.example.healthcoach
 
 import android.content.Context
-import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -67,16 +67,16 @@ class LiveWorkoutSaveTest {
         compose.onNodeWithTag("tab_training").performClick()
         await { compose.onAllNodesWithContentDescription(ctx.getString(R.string.live_title)).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithContentDescription(ctx.getString(R.string.live_title)).performClick()
-        await { compose.onAllNodesWithText(ctx.getString(R.string.live_finish)).fetchSemanticsNodes().isNotEmpty() }
+        await { compose.onAllNodesWithTag("live_finish_button").fetchSemanticsNodes().isNotEmpty() }
 
-        // Empty live workout: fields are [new exercise], [workout name], [calories].
-        compose.onAllNodes(hasSetTextAction())[0].performScrollTo().performTextInput("Bench Press")
-        compose.onNodeWithText(ctx.getString(R.string.live_add)).performScrollTo().performClick()
-        await { compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().size >= 6 }
-        // Added exercise: fields are [exercise name], [weight], [reps], [new exercise], [workout name], [calories].
-        compose.onAllNodes(hasSetTextAction())[1].performScrollTo().performTextInput("80")
-        compose.onAllNodes(hasSetTextAction())[2].performScrollTo().performTextInput("8")
-        compose.onNodeWithText(ctx.getString(R.string.live_finish)).performScrollTo().performClick()
+        compose.onNodeWithTag("live_new_exercise").performScrollTo().performTextInput("Bench Press")
+        compose.onNodeWithTag("live_add_exercise_button").performScrollTo().performClick()
+        await { compose.onAllNodesWithTag("live_set_weight_0_0").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("live_set_weight_0_0").performScrollTo().performTextInput("80")
+        compose.onNodeWithTag("live_set_reps_0_0").performScrollTo().performTextInput("8")
+        compose.waitForIdle()
+        // The finish button lives in the fixed bottom bar and does not need a scroll.
+        compose.onNodeWithTag("live_finish_button").performClick()
 
         val end = System.currentTimeMillis() + 10_000
         while (runBlocking { AppDb.get(ctx).dao().allWorkoutsList().isEmpty() }) {
@@ -91,5 +91,11 @@ class LiveWorkoutSaveTest {
         assertEquals("Bench Press", sets.single().exercise)
         assertEquals(80.0, sets.single().weightKg, 0.001)
         assertEquals(8, sets.single().reps)
+        // After saving, the completion summary is shown and the live screen is closed.
+        await { compose.onAllNodesWithText(ctx.getString(R.string.t5_complete_done)).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitForIdle()
+        val liveClosed = compose.onAllNodesWithTag("live_finish_button").fetchSemanticsNodes().isEmpty()
+        assertEquals("Live screen must close after saving", true, liveClosed)
+        compose.onNodeWithText(ctx.getString(R.string.t5_complete_done)).performClick()
     }
 }

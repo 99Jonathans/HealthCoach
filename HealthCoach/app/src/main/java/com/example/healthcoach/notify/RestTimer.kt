@@ -12,6 +12,7 @@ import android.content.pm.PackageManager
 import android.media.AudioAttributes
 import android.media.RingtoneManager
 import android.os.Build
+import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.example.healthcoach.R
@@ -107,6 +108,27 @@ object RestTimer {
         launchTicker(ctx.applicationContext)
     }
 
+    /** Adds or removes seconds while the timer runs or is paused; stops the timer when it reaches zero. */
+    fun extend(ctx: Context, deltaSec: Int) {
+        val app = ctx.applicationContext
+        val s = _state.value ?: return
+        val (total, remaining) = com.example.healthcoach.data.adjustedRest(s.totalSec, s.remainingSec, deltaSec)
+        if (remaining <= 0) {
+            skip(app)
+            return
+        }
+        if (s.running) {
+            endAtMs = System.currentTimeMillis() + remaining * 1000L
+            _state.value = s.copy(totalSec = total, remainingSec = remaining, running = true)
+            persist(app)
+            RestTimerNotifier.show(app, endAtMs, total)
+            launchTicker(app)
+        } else {
+            _state.value = s.copy(totalSec = total, remainingSec = remaining, running = false)
+            persist(app)
+        }
+    }
+
     /** Reset or Skip: stops the timer and removes the notification. */
     fun skip(ctx: Context) {
         ticker?.cancel()
@@ -132,7 +154,8 @@ object RestTimer {
                 if (left <= 0) {
                     _state.value = null
                     clearPersisted(app)
-                    // The exact end alarm replaces the countdown with the "rest finished" notification.
+                    // End now even when exact alarms are blocked; finish() cancels the alarm so it rings once.
+                    RestTimerNotifier.finish(app)
                     _done.tryEmit(Unit)
                     return@launch
                 }
@@ -203,6 +226,22 @@ object RestTimerNotifier {
             .setContentIntent(open)
             .build()
         nm.notify(NOTIF_ID, notification)
+    }
+
+    @Volatile
+    private var lastDoneAtMs = 0L
+
+    /**
+     * Rest finished: cancels the pending end alarm and posts the "rest finished" notification once.
+     * Called by the ticker and by the end alarm, so it must be idempotent (no double ring).
+     */
+    fun finish(ctx: Context) {
+        val app = ctx.applicationContext
+        cancelEnd(app)
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastDoneAtMs < 1500L) return
+        lastDoneAtMs = now
+        showDone(app)
     }
 
     fun show(ctx: Context, endAtMs: Long, totalSec: Int) {
@@ -277,8 +316,8 @@ class RestTimerReceiver : BroadcastReceiver() {
         when (intent.action) {
             RestTimerNotifier.ACTION_SKIP -> RestTimer.skip(context)
             RestTimerNotifier.ACTION_END -> {
-                // If the app is still alive the ticker already finished; the notification must ring either way.
-                RestTimerNotifier.showDone(context.applicationContext)
+                // If the app is still alive the ticker already finished; finish() rings only once.
+                RestTimerNotifier.finish(context.applicationContext)
             }
         }
     }

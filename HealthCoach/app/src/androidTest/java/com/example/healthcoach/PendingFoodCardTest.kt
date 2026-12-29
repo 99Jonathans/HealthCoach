@@ -51,14 +51,14 @@ class PendingFoodCardTest {
     }
 
     private fun queuedMatch(name: String): FoodMatch {
-        val q = LookupQuery(desc = name, grams = 80, estKcal = 300, estProtein = 10, estCarbs = 54, estFat = 6)
+        val q = LookupQuery(desc = name, grams = 80, estKcal = 300.0, estProtein = 10.0, estCarbs = 54.0, estFat = 6.0)
         val c = LookupCandidate(
             name = name, source = LOOKUP_SOURCE_ESTIMATE, sourceLabel = "Estimate",
             kcal100 = 375.0, protein100 = 12.5, carbs100 = 67.5, fat100 = 7.5
         )
         val base = FoodMatch(
             query = q, date = LocalDate.now().toString(), meal = "breakfast", planned = false,
-            chosen = c, alternatives = listOf(c), grams = 80, kcal = 0, protein = 0, carbs = 0, fat = 0
+            chosen = c, alternatives = listOf(c), grams = 80, kcal = 0.0, protein = 0.0, carbs = 0.0, fat = 0.0
         )
         return FoodLookup.recalc(base, 80, c)
     }

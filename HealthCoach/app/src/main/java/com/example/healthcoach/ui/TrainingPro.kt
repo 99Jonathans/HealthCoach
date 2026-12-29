@@ -10,6 +10,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.FitnessCenter
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -24,6 +25,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.healthcoach.MainViewModel
@@ -73,63 +75,112 @@ fun planDaysText(days: Set<Int>): String {
     return labels.joinToString(", ")
 }
 
-/** Weekly overview with progress ring, streak, volume and the three main training actions. */
+/** Weekly overview: gradient hero with progress ring, streak, volume and the main training actions. */
 @Composable
 fun TrainingHeroCard(
     summary: WorkoutSummary, habits: TrainingHabits,
     onStartLive: () -> Unit, onOpenPlan: () -> Unit, onOpenAnalysis: () -> Unit
 ) {
-    AppCard(title = stringResource(R.string.tp_hero_title), accent = Orange) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            val progress = if (habits.weekGoal > 0) habits.weekSessions.toFloat() / habits.weekGoal else 0f
-            Ring(
-                progress = progress, color = if (habits.goalMetThisWeek) Green else Orange,
-                modifier = Modifier.size(96.dp), stroke = 10.dp,
-                contentDescription = stringResource(R.string.tp_hero_ring_a11y, habits.weekSessions, habits.weekGoal)
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("${habits.weekSessions}/${habits.weekGoal}", fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                    Text(stringResource(R.string.tp_hero_week), color = Muted, fontSize = 10.sp)
+    val progress = if (habits.weekGoal > 0) habits.weekSessions.toFloat() / habits.weekGoal else 0f
+    val remaining = (habits.weekGoal - habits.weekSessions).coerceAtLeast(0)
+    val doneColor = if (habits.goalMetThisWeek) Green else Orange
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = CardShape,
+        colors = CardDefaults.cardColors(containerColor = Color.Transparent),
+        border = androidx.compose.foundation.BorderStroke(1.dp, Orange.copy(alpha = 0.24f)),
+        elevation = CardDefaults.cardElevation(defaultElevation = Elevation.low)
+    ) {
+        Column(
+            Modifier.fillMaxWidth()
+                .background(
+                    androidx.compose.ui.graphics.Brush.linearGradient(
+                        listOf(Orange.copy(alpha = 0.17f), Surf, Purple.copy(alpha = 0.10f))
+                    )
+                )
+                .padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.width(3.dp).height(12.dp).background(Orange, RoundedCornerShape(2.dp)))
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    stringResource(R.string.tp_hero_title),
+                    Modifier.weight(1f), color = Orange, style = MaterialTheme.typography.labelSmall
+                )
+                if (habits.streakWeeks > 1) {
+                    Surface(shape = RoundedCornerShape(50), color = Orange.copy(alpha = 0.16f)) {
+                        Text(
+                            pluralStringResource(R.plurals.train_streak_weeks, habits.streakWeeks, habits.streakWeeks),
+                            Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            color = Orange, fontSize = 11.sp, fontWeight = FontWeight.SemiBold
+                        )
+                    }
                 }
             }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                val remaining = (habits.weekGoal - habits.weekSessions).coerceAtLeast(0)
-                Text(
-                    when {
-                        habits.goalMetThisWeek && habits.weekSessions > 0 -> stringResource(R.string.tp_hero_goal_done)
-                        habits.weekSessions > 0 -> pluralStringResource(R.plurals.tp_hero_goal_progress, remaining, remaining)
-                        else -> stringResource(R.string.tp_hero_goal_none)
-                    },
-                    fontWeight = FontWeight.SemiBold, fontSize = 14.sp
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    if (habits.weekVolumeKg > 0) Stat(stringResource(R.string.train_stat_volume), "%,d kg".format(habits.weekVolumeKg))
-                    Stat(stringResource(R.string.tp_hero_sets), "${habits.weekSets}")
-                    Stat(stringResource(R.string.train_stat_sessions), "${summary.weekSessions}")
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                Ring(
+                    progress = progress, color = doneColor,
+                    modifier = Modifier.size(104.dp), stroke = 11.dp,
+                    contentDescription = stringResource(R.string.tp_hero_ring_a11y, habits.weekSessions, habits.weekGoal)
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("${habits.weekSessions}/${habits.weekGoal}", fontSize = 25.sp, fontWeight = FontWeight.Bold)
+                        Text(stringResource(R.string.tp_hero_week), color = Muted, fontSize = 10.sp)
+                    }
                 }
-                if (habits.streakWeeks > 1) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                     Text(
-                        pluralStringResource(R.plurals.train_streak_weeks, habits.streakWeeks, habits.streakWeeks),
-                        color = Orange, fontSize = 12.sp, fontWeight = FontWeight.SemiBold
+                        when {
+                            habits.goalMetThisWeek && habits.weekSessions > 0 -> stringResource(R.string.tp_hero_goal_done)
+                            habits.weekSessions > 0 -> pluralStringResource(R.plurals.tp_hero_goal_progress, remaining, remaining)
+                            else -> stringResource(R.string.tp_hero_goal_none)
+                        },
+                        fontWeight = FontWeight.SemiBold, fontSize = 15.sp, lineHeight = 20.sp
                     )
                 }
             }
+            // Full-width row: never squeezed next to the ring on narrow screens.
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+                if (habits.weekVolumeKg > 0) {
+                    HeroMetric("%,d kg".format(habits.weekVolumeKg), stringResource(R.string.train_stat_volume))
+                }
+                HeroMetric("${habits.weekSets}", stringResource(R.string.tp_hero_sets))
+                HeroMetric("${summary.weekSessions}", stringResource(R.string.train_stat_sessions))
+            }
+            Button(
+                onClick = onStartLive, modifier = Modifier.fillMaxWidth().height(50.dp),
+                shape = RoundedCornerShape(15.dp)
+            ) {
+                Icon(Icons.Filled.PlayArrow, null, Modifier.size(21.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(stringResource(R.string.tp_start_live), fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilledTonalButton(
+                    onClick = onOpenPlan, modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp), shape = RoundedCornerShape(13.dp)
+                ) {
+                    Icon(Icons.Filled.AutoAwesome, null, Modifier.size(15.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text(stringResource(R.string.tp_ai_plan), maxLines = 1, fontSize = 12.sp)
+                }
+                OutlinedButton(
+                    onClick = onOpenAnalysis, modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp), shape = RoundedCornerShape(13.dp)
+                ) {
+                    Text(stringResource(R.string.tp_ai_analysis), maxLines = 1, fontSize = 12.sp)
+                }
+            }
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = onStartLive, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp)) {
-                Icon(Icons.Filled.PlayArrow, null, Modifier.size(18.dp))
-                Spacer(Modifier.width(3.dp))
-                Text(stringResource(R.string.tp_start_live), maxLines = 1, fontSize = 12.sp)
-            }
-            FilledTonalButton(onClick = onOpenPlan, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp)) {
-                Icon(Icons.Filled.AutoAwesome, null, Modifier.size(15.dp))
-                Spacer(Modifier.width(3.dp))
-                Text(stringResource(R.string.tp_ai_plan), maxLines = 1, fontSize = 12.sp)
-            }
-            OutlinedButton(onClick = onOpenAnalysis, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp)) {
-                Text(stringResource(R.string.tp_ai_analysis), maxLines = 1, fontSize = 12.sp)
-            }
-        }
+    }
+}
+
+@Composable
+private fun HeroMetric(value: String, label: String) {
+    Column {
+        Text(value, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(label, color = Muted, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -142,22 +193,34 @@ fun TodayPlanCard(planned: List<Routine>, trainedToday: Boolean, onStartLive: (R
             Text(stringResource(R.string.tp_today_done), color = Green, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
         }
         planned.forEach { r ->
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            val count = com.example.healthcoach.data.routineExerciseTotal(r.items)
+            val minutes = com.example.healthcoach.data.routineEstimatedMinutes(r.items)
+            Row(
+                Modifier.fillMaxWidth().background(Surf2.copy(alpha = 0.45f), RoundedCornerShape(14.dp)).padding(10.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Box(
+                    Modifier.size(38.dp).background(Orange.copy(alpha = 0.16f), RoundedCornerShape(12.dp)),
+                    contentAlignment = Alignment.Center
+                ) { Icon(Icons.Filled.FitnessCenter, null, tint = Orange, modifier = Modifier.size(19.dp)) }
                 Column(Modifier.weight(1f)) {
-                    Text(r.name, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 1)
                     Text(
-                        pluralStringResource(
-                            R.plurals.train_exercises_count,
-                            com.example.healthcoach.data.routineExerciseCount(r.items),
-                            com.example.healthcoach.data.routineExerciseCount(r.items)
-                        ),
-                        color = Muted, fontSize = 12.sp
+                        r.name, fontWeight = FontWeight.SemiBold, fontSize = 15.sp,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        pluralStringResource(R.plurals.train_exercises_count, count, count) +
+                            if (minutes > 0) " · " + stringResource(R.string.t5_routine_estimated, minutes) else "",
+                        color = Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
                     )
                 }
-                FilledTonalButton(onClick = { onStartLive(r) }) {
+                FilledTonalButton(
+                    onClick = { onStartLive(r) },
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp), shape = RoundedCornerShape(12.dp)
+                ) {
                     Icon(Icons.Filled.PlayArrow, null, Modifier.size(16.dp))
                     Spacer(Modifier.width(2.dp))
-                    Text(stringResource(R.string.live_start), fontSize = 12.sp)
+                    Text(stringResource(R.string.t5_routine_start), fontSize = 12.sp, maxLines = 1)
                 }
             }
         }
@@ -167,20 +230,30 @@ fun TodayPlanCard(planned: List<Routine>, trainedToday: Boolean, onStartLive: (R
 /** Small card with the next planned routine after today (weekday plan). */
 @Composable
 fun NextPlanCard(dateLabel: String, routine: Routine, onStartLive: (Routine) -> Unit) {
-    val count = com.example.healthcoach.data.routineExerciseCount(routine.items)
+    val count = com.example.healthcoach.data.routineExerciseTotal(routine.items)
+    val minutes = com.example.healthcoach.data.routineEstimatedMinutes(routine.items)
     AppCard(title = stringResource(R.string.r2_next_plan_title), accent = Orange) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Box(
+                Modifier.size(38.dp).background(Orange.copy(alpha = 0.14f), RoundedCornerShape(12.dp)),
+                contentAlignment = Alignment.Center
+            ) { Icon(Icons.Filled.PlayArrow, null, tint = Orange, modifier = Modifier.size(20.dp)) }
             Column(Modifier.weight(1f)) {
-                Text(routine.name, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 1)
                 Text(
-                    dateLabel + " \u00B7 " + pluralStringResource(R.plurals.train_exercises_count, count, count),
+                    routine.name, fontWeight = FontWeight.SemiBold, fontSize = 15.sp,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    dateLabel + " · " + pluralStringResource(R.plurals.train_exercises_count, count, count) +
+                        if (minutes > 0) " · " + stringResource(R.string.t5_routine_estimated, minutes) else "",
                     color = Muted, fontSize = 12.sp
                 )
             }
-            FilledTonalButton(onClick = { onStartLive(routine) }) {
-                Icon(Icons.Filled.PlayArrow, null, Modifier.size(16.dp))
-                Spacer(Modifier.width(2.dp))
-                Text(stringResource(R.string.live_start), fontSize = 12.sp)
+            FilledTonalButton(
+                onClick = { onStartLive(routine) },
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp), shape = RoundedCornerShape(12.dp)
+            ) {
+                Text(stringResource(R.string.t5_routine_start), fontSize = 12.sp, maxLines = 1)
             }
         }
     }

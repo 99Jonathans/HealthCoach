@@ -271,14 +271,16 @@ data class LiveWorkoutSnapshot(
     val name: String = "", val kcal: String = "", val restSec: Int = 90, val startMs: Long = 0L,
     val exercises: List<LiveExercise> = emptyList(),
     /** weight unit currently shown in the live dialog: "kg" or "lb" */
-    val unit: String = "kg"
+    val unit: String = "kg",
+    /** optional workout notes typed during the live session */
+    val notes: String = ""
 ) {
     val hasContent: Boolean get() = exercises.any { e -> e.name.isNotBlank() && e.sets.any { it.reps > 0 } }
 }
 
 fun encodeLiveSnapshot(s: LiveWorkoutSnapshot): String = buildJsonObject {
     put("v", 1); put("name", s.name); put("kcal", s.kcal); put("restSec", s.restSec); put("startMs", s.startMs)
-    put("unit", s.unit)
+    put("unit", s.unit); put("notes", s.notes)
     put("exercises", buildJsonArray {
         s.exercises.forEach { e ->
             add(buildJsonObject {
@@ -322,7 +324,8 @@ fun decodeLiveSnapshot(text: String?): LiveWorkoutSnapshot? {
             restSec = (o["restSec"]?.jsonPrimitive?.intOrNull ?: 90).coerceIn(15, 600),
             startMs = o["startMs"]?.jsonPrimitive?.longOrNull ?: 0L,
             exercises = exercises,
-            unit = o["unit"]?.jsonPrimitive?.contentOrNull?.takeIf { it == "kg" || it == "lb" } ?: "kg"
+            unit = o["unit"]?.jsonPrimitive?.contentOrNull?.takeIf { it == "kg" || it == "lb" } ?: "kg",
+            notes = o["notes"]?.jsonPrimitive?.contentOrNull.orEmpty().take(1000)
         )
     }.getOrNull()
 }

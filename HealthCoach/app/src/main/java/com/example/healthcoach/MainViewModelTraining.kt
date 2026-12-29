@@ -87,6 +87,48 @@ fun MainViewModel.duplicateRoutine(r: Routine) = viewModelScope.launch {
     messages.tryEmit(ctx.getString(R.string.data_routine_saved, candidate.take(40)))
 }
 
+/**
+ * Adds all routines of a starter plan (with localized names) and schedules its weekdays. Existing
+ * routines keep their data; overlapping weekdays move to the new plan so each day has one routine.
+ */
+fun MainViewModel.saveStarterPlan(planId: String, names: List<String>) = viewModelScope.launch {
+    val plan = starterPlan(planId) ?: return@launch
+    val templates = starterPlanRoutines(planId, names, System.currentTimeMillis())
+    if (templates.isEmpty()) return@launch
+    val existing = runCatching { dao.allRoutines() }.getOrDefault(emptyList())
+    val t = Tokens(ctx)
+    val order = RoutinePlanner.ordered(existing, RoutinePlanner.order(t)).map { it.id }.toMutableList()
+    val schedule = RoutinePlanner.schedule(t).toMutableMap()
+    val usedNames = existing.map { it.name.trim().lowercase() }.toMutableSet()
+    var added = 0
+    templates.forEachIndexed { i, raw ->
+        var name = raw.name
+        var n = 2
+        while (name.lowercase() in usedNames && n < 1000) {
+            name = "${raw.name} $n".take(60)
+            n++
+        }
+        usedNames += name.lowercase()
+        val id = dao.addRoutine(raw.copy(name = name))
+        order += id
+        val days = plan.routines.getOrNull(i)?.days.orEmpty().filter { it in 1..7 }.toSet()
+        if (days.isNotEmpty()) {
+            for ((otherId, otherDays) in schedule.toList()) {
+                if (otherId != id) {
+                    val left = otherDays - days
+                    if (left.isEmpty()) schedule.remove(otherId) else schedule[otherId] = left
+                }
+            }
+            schedule[id] = days
+        }
+        added++
+    }
+    RoutinePlanner.saveOrder(t, order)
+    RoutinePlanner.saveSchedule(t, schedule)
+    dataEpoch.value += 1
+    messages.tryEmit(ctx.getString(R.string.t5_template_added, added))
+}
+
 /** Moves a routine up (-1) or down (+1), saves the new order and returns it for the UI state. */
 fun MainViewModel.moveRoutine(routines: List<Routine>, order: List<Long>, r: Routine, direction: Int): List<Long> {
     val next = RoutinePlanner.move(routines, order, r.id, direction)

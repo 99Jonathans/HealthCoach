@@ -39,7 +39,7 @@ class HealthDaoSmokeTest {
     fun foodWaterAndWorkoutRoundTrip() = runBlocking {
         val today = "2026-12-23"
         val foodId = dao.addFood(
-            Food(date = today, text = "Oats", kcal = 300, protein = 10, carbs = 54, fat = 6, meal = "breakfast", grams = 80)
+            Food(date = today, text = "Oats", kcal = 300.0, protein = 10.0, carbs = 54.0, fat = 6.0, meal = "breakfast", grams = 80)
         )
         dao.addWater(WaterEntry(date = today, amountMl = 250, ts = 1L))
         dao.upsertWorkouts(
