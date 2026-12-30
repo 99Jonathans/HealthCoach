@@ -309,6 +309,7 @@ fun Root(vm: MainViewModel) {
     // While the keyboard is open the bottom bar hides and its space goes to the chat history and input.
     val imeVisible = WindowInsets.isImeVisible
     val onboarded by vm.onboarded.collectAsStateWithLifecycle()
+    val lookIntroDone by vm.lookIntroDone.collectAsStateWithLifecycle()
     val pendingTab by vm.pendingTab.collectAsStateWithLifecycle()
     val pendingChat by vm.pendingChat.collectAsStateWithLifecycle()
     val planOpen by vm.planOpen.collectAsStateWithLifecycle()
@@ -486,6 +487,15 @@ fun Root(vm: MainViewModel) {
             tabChat -> tabChat = false
             else -> tab = 0
         }
+    }
+
+    // One-time Look intro: full-screen when the Look tab is opened, before the tab content appears.
+    if (tab == 4 && !lookIntroDone) {
+        Box(Modifier.fillMaxSize().background(AppGradient)) {
+            LookIntro(vm)
+            SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding())
+        }
+        return
     }
 
     // Full-screen weekly meal plan & shopping list (opened from Today, Nutrition or the app shortcut).

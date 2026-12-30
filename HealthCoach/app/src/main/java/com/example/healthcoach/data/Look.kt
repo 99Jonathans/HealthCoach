@@ -379,6 +379,18 @@ object LookHabitStore {
         if (next.isEmpty()) map.remove(key) else map[key] = next
         return save(tokens, map)
     }
+
+    /** Sets one habit explicitly ([done] = true/false); no-op when it already has that state. */
+    fun setDone(tokens: Tokens, date: LocalDate, id: String, done: Boolean): Map<String, Set<String>> {
+        val key = date.toString()
+        val cur = load(tokens)
+        val today = cur[key].orEmpty()
+        if ((id in today) == done) return cur
+        val next = if (done) today + id else today - id
+        val map = cur.toMutableMap()
+        if (next.isEmpty()) map.remove(key) else map[key] = next
+        return save(tokens, map)
+    }
 }
 
 data class SkinDiaryEntry(val date: String, val condition: Int, val note: String = "", val ts: Long = 0L)
@@ -461,6 +473,14 @@ data class LookAdvice(
     val createdTs: Long = 0L,
     /** Fingerprint of the profile and latest analysis this advice was made for; blank = unknown (older data). */
     val sourceKey: String = ""
+)
+
+/** One message of the in-memory Look assistant chat. */
+data class LookAiMessage(
+    val role: String, // user | assistant
+    val text: String,
+    val changes: List<String> = emptyList(),
+    val error: Boolean = false
 )
 
 /** Stable fingerprint of the inputs used for AI advice; changes when the profile or latest analysis changes. */
@@ -1418,7 +1438,7 @@ fun lookPalette(undertone: String): LookPalette = when (undertone) {
             ColorSwatch(0xFFF0529C, "Neon pink", "Neonpink")
         ),
         "Warm, earthy colors make your skin glow. Keep cool grey, icy blue and neon away from the face.",
-        "Warme, erdige Farben lassen deine Haut leuchten. Schwarz und Eisblau lieber nicht direkt am Gesicht."
+        "Warme, erdige Farben lassen deine Haut leuchten. Kaltgrau, Eisblau und Neon lieber nicht direkt am Gesicht."
     )
     "cool" -> LookPalette(
         "cool",
@@ -1455,7 +1475,7 @@ fun lookPalette(undertone: String): LookPalette = when (undertone) {
         "Olivfarbene Haut harmoniert mit Erdtönen und tiefen Kontrasten. Creme und Marineblau sind deine Basis."
     )
     else -> LookPalette(
-        if (undertone == "neutral") "neutral" else "neutral",
+        "neutral",
         listOf(
             ColorSwatch(0xFFF3EFE6, "Ivory", "Elfenbein"), ColorSwatch(0xFF22364F, "Navy", "Marineblau"),
             ColorSwatch(0xFFA79684, "Taupe", "Taupe"), ColorSwatch(0xFF34383D, "Charcoal", "Anthrazit")

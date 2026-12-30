@@ -2,11 +2,14 @@ package com.example.healthcoach
 
 import android.net.Uri
 import androidx.lifecycle.viewModelScope
+import com.example.healthcoach.ai.LookAssistantAction
 import com.example.healthcoach.ai.LookPhotoUnusable
 import com.example.healthcoach.ai.analyzeLookFace
 import com.example.healthcoach.ai.lookAdvice
+import com.example.healthcoach.ai.lookAssistant
 import com.example.healthcoach.data.ImageUtil
 import com.example.healthcoach.data.LookAdviceStore
+import com.example.healthcoach.data.LookAiMessage
 import com.example.healthcoach.data.LookCustomStepStore
 import com.example.healthcoach.data.LookDraftStore
 import com.example.healthcoach.data.LookAnalysis
@@ -21,7 +24,9 @@ import com.example.healthcoach.data.LookFavoriteStore
 import com.example.healthcoach.data.SkinDiaryEntry
 import com.example.healthcoach.data.SkinDiaryStore
 import com.example.healthcoach.data.cleanLookProfile
+import com.example.healthcoach.data.groomingChecks
 import com.example.healthcoach.data.isGermanLanguage
+import com.example.healthcoach.data.skinRoutine
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -88,6 +93,7 @@ private fun MainViewModel.lookErrorMessage(e: Exception): String {
         return ctx.getString(R.string.look_photo_unusable, reason)
     }
     val m = e.message.orEmpty().lowercase()
+    if (m.contains("no look answer")) return ctx.getString(R.string.look_error_no_answer)
     if (m.contains("no face analysis") || m.contains("no usable face scores") || m.contains("no advice")) {
         return ctx.getString(if (m.contains("advice")) R.string.look_error_no_advice else R.string.look_error_no_analysis)
     }
@@ -223,4 +229,157 @@ fun MainViewModel.requestLookAdvice(kind: String) = viewModelScope.launch {
 /** Removes one saved advice card (e.g. after the profile changed). */
 fun MainViewModel.removeLookAdvice(kind: String) {
     lookAdvice.value = LookAdviceStore.remove(tokens, kind)
+}
+
+/** Marks the one-time Look intro as seen (stored locally in the encrypted token store). */
+fun MainViewModel.completeLookIntro() {
+    tokens.put("look_intro_done", 1L)
+    lookIntroDone.value = true
+}
+
+private fun resolveLookAssistantDate(raw: String, today: LocalDate): LocalDate? {
+    val t = raw.trim()
+    if (t.isEmpty()) return today
+    val d = runCatching { LocalDate.parse(t) }.getOrNull() ?: return null
+    return d.takeIf { !it.isAfter(today) }
+}
+
+private fun MainViewModel.applyLookProfileAction(a: LookAssistantAction.Profile): Boolean {
+    val cur = lookProfile.value
+    var p = cur
+    a.fields.forEach { (key, value) ->
+        p = when (key) {
+            "faceShape" -> p.copy(faceShape = value)
+            "skinType" -> p.copy(skinType = value)
+            "hairTexture" -> p.copy(hairTexture = value)
+            "hairLength" -> p.copy(hairLength = value)
+            "hairEffort" -> p.copy(hairEffort = value)
+            "styleGoal" -> p.copy(styleGoal = value)
+            "undertone" -> p.copy(undertone = value)
+            "beard" -> p.copy(beard = value)
+            "notes" -> p.copy(notes = value.take(300))
+            else -> p
+        }
+    }
+    if (a.glasses != null) p = p.copy(glasses = a.glasses)
+    val concerns = (p.concerns - a.removeConcerns.toSet() + a.addConcerns).distinct()
+    if (concerns != p.concerns) p = p.copy(concerns = concerns)
+    val clean = cleanLookProfile(p)
+    if (clean == cur) return false
+    lookProfile.value = LookProfileStore.save(tokens, clean)
+    return true
+}
+
+/** Applies validated assistant actions in order. Returns localized change notes and the skipped count. */
+private fun MainViewModel.applyLookActions(
+    actions: List<LookAssistantAction>, today: LocalDate
+): Pair<List<String>, Int> {
+    val changes = ArrayList<String>()
+    var skipped = 0
+    actions.forEach { a ->
+        val applied = when (a) {
+            is LookAssistantAction.Profile -> {
+                if (applyLookProfileAction(a)) changes += ctx.getString(R.string.look_ai_change_profile)
+                true
+            }
+            is LookAssistantAction.Diary -> {
+                val date = resolveLookAssistantDate(a.date, today)
+                if (date == null || a.condition !in 1..5) false
+                else {
+                    val existing = lookDiary.value.firstOrNull { it.date == date.toString() }
+                    val note = a.note ?: existing?.note.orEmpty()
+                    lookDiary.value = SkinDiaryStore.save(
+                        tokens, SkinDiaryEntry(date.toString(), a.condition, note, System.currentTimeMillis())
+                    )
+                    changes += ctx.getString(R.string.look_ai_change_diary, date.toString())
+                    true
+                }
+            }
+            is LookAssistantAction.Measure -> {
+                val date = resolveLookAssistantDate(a.date, today)
+                val vals = a.values.filterValues { it.isFinite() && it in 20.0..300.0 }
+                if (date == null || vals.isEmpty()) false
+                else {
+                    addMeasurement(date, vals["waist"], vals["hip"], vals["chest"], vals["neck"], vals["arm"])
+                    changes += ctx.getString(R.string.look_ai_change_measure, date.toString())
+                    true
+                }
+            }
+            is LookAssistantAction.Weight -> {
+                if (!a.kg.isFinite() || a.kg !in 30.0..400.0) false
+                else {
+                    addWeight(a.kg, a.fatPct?.takeIf { it in 3.0..70.0 })
+                    changes += ctx.getString(R.string.look_ai_change_weight)
+                    true
+                }
+            }
+            is LookAssistantAction.CustomStep -> {
+                val old = lookCustomSteps.value
+                val next = LookCustomStepStore.add(tokens, a.period, a.title, a.note)
+                if (next == old) false
+                else {
+                    lookCustomSteps.value = next
+                    changes += ctx.getString(R.string.look_ai_change_custom, a.title)
+                    true
+                }
+            }
+            is LookAssistantAction.Habit -> {
+                val date = resolveLookAssistantDate(a.date, today)
+                if (date == null) false
+                else {
+                    val p = lookProfile.value
+                    val validIds = (skinRoutine(p, lookCustomSteps.value).map { it.id } + groomingChecks(p).map { it.id }).toSet()
+                    if (a.id !in validIds) false
+                    else {
+                        val old = lookHabits.value
+                        val next = LookHabitStore.setDone(tokens, date, a.id, a.done)
+                        lookHabits.value = next
+                        if (next != old) {
+                            changes += ctx.getString(
+                                if (a.done) R.string.look_ai_change_habit_on else R.string.look_ai_change_habit_off,
+                                date.toString()
+                            )
+                        }
+                        true
+                    }
+                }
+            }
+        }
+        if (!applied) skipped++
+    }
+    return changes to skipped
+}
+
+/**
+ * Sends one message to the Look assistant (answers questions, makes explicit changes to profile,
+ * skin diary, measurements, weight, custom routine steps and habit ticks). Result stays in memory.
+ */
+fun MainViewModel.sendLookAiMessage(raw: String) = viewModelScope.launch {
+    val text = raw.trim().take(600)
+    if (text.isEmpty() || lookBusy.value != null) return@launch
+    lookError.value = null
+    lookBusy.value = "assistant"
+    val history = lookAiChat.value
+    lookAiChat.value = (history + LookAiMessage("user", text)).takeLast(24)
+    try {
+        val today = LocalDate.now()
+        val reply = coach.lookAssistant(
+            message = text, history = history, profile = lookProfile.value, analyses = lookAnalyses.value,
+            diary = lookDiary.value, habits = lookHabits.value, measurements = measurements.value,
+            body = body.value, customSteps = lookCustomSteps.value, german = isGermanLanguage(ctx), today = today
+        )
+        val (changes, skipped) = applyLookActions(reply.actions, today)
+        var answer = listOf(
+            reply.answer.trim(),
+            if (skipped > 0) ctx.getString(R.string.look_ai_skipped, skipped) else ""
+        ).filter { it.isNotBlank() }.joinToString("\n\n")
+        if (answer.isBlank()) answer = ctx.getString(R.string.look_ai_action_done)
+        lookAiChat.value = (lookAiChat.value + LookAiMessage("assistant", answer, changes)).takeLast(24)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        lookAiChat.value = (lookAiChat.value + LookAiMessage("assistant", lookErrorMessage(e), error = true)).takeLast(24)
+    } finally {
+        if (lookBusy.value == "assistant") lookBusy.value = null
+    }
 }

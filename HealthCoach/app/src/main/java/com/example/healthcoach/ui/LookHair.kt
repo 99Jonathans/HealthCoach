@@ -127,13 +127,6 @@ fun LookHairSection(vm: MainViewModel, onEditProfile: () -> Unit) {
         profile.hairLength.isNotBlank() || profile.hairEffort.isNotBlank() || profile.styleGoal.isNotBlank()
     val latest = analyses.firstOrNull()
     val recStyles = remember(latest?.id, latest?.hairRecommended) { matchHairNames(latest?.hairRecommended.orEmpty()) }
-    val copy = { text: String ->
-        runCatching {
-            val cm = ctx.getSystemService(android.content.ClipboardManager::class.java)
-            cm?.setPrimaryClip(android.content.ClipData.newPlainText("barber", text))
-        }
-        vm.say(ctx.getString(R.string.look_copied))
-    }
 
     LazyColumn(
         Modifier.fillMaxSize().imePadding(),
@@ -220,22 +213,7 @@ fun LookHairSection(vm: MainViewModel, onEditProfile: () -> Unit) {
                         }
                     }
                     if (latest.barberTip.isNotBlank()) {
-                        Surface(shape = RoundedCornerShape(12.dp), color = Surf2.copy(alpha = 0.6f)) {
-                            Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    SectionTitle(stringResource(R.string.look_face_barber), modifier = Modifier.weight(1f))
-                                    TextButton(
-                                        onClick = { copy(latest.barberTip) },
-                                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
-                                    ) {
-                                        Icon(Icons.Filled.ContentCopy, null, Modifier.size(14.dp))
-                                        Spacer(Modifier.width(4.dp))
-                                        Text(stringResource(R.string.look_copy), fontSize = 11.sp)
-                                    }
-                                }
-                                Text(latest.barberTip, fontSize = 12.5.sp, lineHeight = 18.sp)
-                            }
-                        }
+                        LookBarberTip(latest.barberTip) { copyLookText(ctx, vm, latest.barberTip) }
                     }
                     Text(stringResource(R.string.look_face_result_disclaimer), color = Muted, fontSize = 10.5.sp, lineHeight = 15.sp)
                 }
@@ -290,7 +268,8 @@ fun LookHairSection(vm: MainViewModel, onEditProfile: () -> Unit) {
     if (openStyle != null) {
         LookHairDetailDialog(
             match = openStyle, german = german, favorite = openStyle.style.id in favorites,
-            onToggleFav = { vm.toggleLookFavorite(openStyle.style.id) }, onCopy = { copy(it) }, onDismiss = { openStyleId = null }
+            onToggleFav = { vm.toggleLookFavorite(openStyle.style.id) },
+            onCopy = { copyLookText(ctx, vm, it) }, onDismiss = { openStyleId = null }
         )
     }
 }
@@ -385,22 +364,7 @@ private fun LookHairDetailDialog(
                         s.avoidFaces.forEach { LookTag(lookOptionLabel("face", it), Orange) }
                     }
                 }
-                Surface(shape = RoundedCornerShape(12.dp), color = Purple.copy(alpha = 0.08f), border = BorderStroke(1.dp, Purple.copy(alpha = 0.2f))) {
-                    Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            SectionTitle(stringResource(R.string.look_face_barber), modifier = Modifier.weight(1f))
-                            TextButton(
-                                onClick = { onCopy(s.barberText(german)) },
-                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
-                            ) {
-                                Icon(Icons.Filled.ContentCopy, null, Modifier.size(14.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text(stringResource(R.string.look_copy), fontSize = 11.sp)
-                            }
-                        }
-                        Text(s.barberText(german), fontSize = 12.5.sp, lineHeight = 18.sp)
-                    }
-                }
+                LookBarberTip(s.barberText(german)) { onCopy(s.barberText(german)) }
                 SectionTitle(stringResource(R.string.look_hair_care_title))
                 Text(s.careText(german), fontSize = 12.5.sp, lineHeight = 18.sp)
                 Text(stringResource(R.string.look_hair_detail_note), color = Muted, fontSize = 10.5.sp, lineHeight = 15.sp)

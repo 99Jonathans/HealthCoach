@@ -5,10 +5,15 @@ import android.content.Context
 import android.util.Base64
 import androidx.test.core.app.ApplicationProvider
 import com.example.healthcoach.data.AiSettings
+import com.example.healthcoach.data.Body
+import com.example.healthcoach.data.LookAiMessage
 import com.example.healthcoach.data.LookAnalysis
+import com.example.healthcoach.data.LookCustomStep
 import com.example.healthcoach.data.LookProfile
 import com.example.healthcoach.data.LookScores
 import com.example.healthcoach.data.LookTip
+import com.example.healthcoach.data.Measurement
+import com.example.healthcoach.data.SkinDiaryEntry
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -23,6 +28,7 @@ import okhttp3.Request
 import okio.Buffer
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -468,5 +474,132 @@ class LookAiTest {
         assertTrue(e2 is IllegalArgumentException)
         assertTrue(e2.message!!.contains("no advice"))
         assertNotNull(capturedBody)
+    }
+
+    // ---- Look assistant ------------------------------------------------
+
+    @Test
+    fun parseAssistantReadsAnswerAndValidatesActions() {
+        val raw = """
+            ```json
+            {"answer": "<b>Alles klar</b>   gespeichert", "actions": [
+              {"type":"profile","set":{"faceShape":"Rund","skinType":"trocken","hairTexture":"lockig","beard":"none","notes":"<i>mag Blau</i>"},"addConcerns":["Rötung","bogus"],"removeConcerns":["pores"],"glasses":true},
+              {"type":"skin_diary","date":"2026-12-29","condition":4,"note":"wenig Rötung"},
+              {"type":"measurement","date":"2026-12-30","waist":84,"waistCm":90,"hip":0,"chest":101.5},
+              {"type":"weight","kg":78.5,"fatPct":20},
+              {"type":"custom_step","period":"evening","title":"Retinol","note":"2x pro Woche"},
+              {"type":"habit","id":"AM_SPF","date":"2026-12-30","done":false},
+              {"type":"skin_diary","condition":9},
+              {"type":"measurement","waist":5},
+              {"type":"weight","kg":10},
+              {"type":"custom_step","title":"   "},
+              {"type":"habit","id":""},
+              {"type":"other","x":1}
+            ]}
+            ```
+        """.trimIndent()
+        val r = parseLookAssistant(raw)
+        assertEquals("Alles klar gespeichert", r.answer)
+        assertEquals(6, r.actions.size)
+        val p = r.actions[0] as LookAssistantAction.Profile
+        assertEquals("round", p.fields["faceShape"])
+        assertEquals("dry", p.fields["skinType"])
+        assertFalse(p.fields.containsKey("hairTexture"))
+        assertEquals("none", p.fields["beard"])
+        assertEquals("mag Blau", p.fields["notes"])
+        assertEquals(listOf("redness"), p.addConcerns)
+        assertEquals(listOf("pores"), p.removeConcerns)
+        assertEquals(true, p.glasses)
+        assertEquals(LookAssistantAction.Diary("2026-12-29", 4, "wenig Rötung"), r.actions[1])
+        val m = r.actions[2] as LookAssistantAction.Measure
+        assertEquals(mapOf("waist" to 84.0, "chest" to 101.5), m.values)
+        assertEquals(LookAssistantAction.Weight(78.5, 20.0), r.actions[3])
+        assertEquals(LookAssistantAction.CustomStep("pm", "Retinol", "2x pro Woche"), r.actions[4])
+        assertEquals(LookAssistantAction.Habit("am_spf", "2026-12-30", false), r.actions[5])
+
+        // Action cap, clearing a profile field with an empty string, and empty-answer error.
+        val many = buildJsonObject {
+            put("actions", buildJsonArray {
+                repeat(12) { add(buildJsonObject { put("type", "weight"); put("kg", 70) }) }
+            })
+        }.toString()
+        assertEquals(8, parseLookAssistant(many).actions.size)
+        val clear = parseLookAssistant("""{"answer":"","actions":[{"type":"profile","set":{"faceShape":""}}]}""")
+        assertEquals("", (clear.actions.single() as LookAssistantAction.Profile).fields["faceShape"])
+        for (bad in listOf("Keine Antwort", """{"answer":"","actions":[]}""", """{"actions":[{"type":"unknown"}]}""")) {
+            val e = callFailure { parseLookAssistant(bad) }
+            assertTrue(e is IllegalArgumentException)
+            assertTrue(e.message!!.contains("no look answer"))
+        }
+    }
+
+    @Test
+    fun assistantRequestSendsSnapshotHistoryAndParsesReply() {
+        answer = """{"answer": "Notiert.", "actions": [{"type":"skin_diary","date":"2026-12-30","condition":4,"note":"wenig Rötung"}]}"""
+        val profile = LookProfile(
+            faceShape = "round", skinType = "dry", concerns = listOf("redness"),
+            hairTexture = "curly", hairEffort = "low", undertone = "warm"
+        )
+        val history = listOf(
+            LookAiMessage("user", "Hallo"), LookAiMessage("assistant", "Hi"),
+            LookAiMessage("assistant", "Fehler", error = true)
+        )
+        val res = runBlocking {
+            coach.lookAssistant(
+                message = "Haut heute 4, wenig Rötung", history = history, profile = profile,
+                analyses = listOf(analysis()), diary = listOf(SkinDiaryEntry("2026-12-29", 3, "trocken")),
+                habits = mapOf("2026-12-30" to setOf("am_spf")),
+                measurements = listOf(Measurement(id = 1, date = "2026-12-30", ts = 10, waistCm = 84.0)),
+                body = listOf(Body(ts = 100, weightKg = 78.5, fatPct = null, muscleKg = null)),
+                customSteps = listOf(LookCustomStep("cs_1", "pm", "Retinol", "2x")),
+                german = true, today = today
+            )
+        }
+        assertEquals(1, calls)
+        val messages = capturedBody!!["messages"]!!.jsonArray
+        assertEquals(4, messages.size)
+        val system = messages[0].jsonObject["content"]!!.jsonPrimitive.content
+        assertTrue(system.contains("Look assistant"))
+        assertTrue(system.contains("All text fields MUST be written in German"))
+        assertTrue(system.contains("skin_diary") && system.contains("custom_step"))
+        assertEquals("user", messages[1].jsonObject["role"]!!.jsonPrimitive.content)
+        assertEquals("Hallo", messages[1].jsonObject["content"]!!.jsonPrimitive.content)
+        assertEquals("assistant", messages[2].jsonObject["role"]!!.jsonPrimitive.content)
+        assertEquals("Hi", messages[2].jsonObject["content"]!!.jsonPrimitive.content)
+        val user = messages[3].jsonObject["content"]!!.jsonPrimitive.content
+        assertTrue(user.contains("User request:\nHaut heute 4, wenig Rötung"))
+        assertTrue(user.contains("today: 2026-12-30"))
+        assertTrue(user.contains("face_shape: round"))
+        assertTrue(user.contains("condition 3/5, note: trocken"))
+        assertTrue(user.contains("routine_ids: am_cleanse="))
+        assertTrue(user.contains("am_spf="))
+        assertTrue(user.contains("grooming_ids: gr_teeth="))
+        assertTrue(user.contains("waist=84.0cm"))
+        assertTrue(user.contains("latest_weight: 78.5 kg on"))
+        assertTrue(user.contains("custom_steps: cs_1=Retinol (pm)"))
+        assertEquals("Notiert.", res.answer)
+        assertEquals(listOf(LookAssistantAction.Diary("2026-12-30", 4, "wenig Rötung")), res.actions)
+    }
+
+    @Test
+    fun assistantFailsWithoutKeyAndOnUnusableReply() {
+        val noKey = Coach(ctx, AiSettings("", "https://ai.test/v1", "test-model"))
+        val e = callFailure {
+            noKey.lookAssistant(
+                "Hi", emptyList(), LookProfile(), emptyList(), emptyList(), emptyMap(), emptyList(),
+                emptyList(), emptyList(), false, today
+            )
+        }
+        assertTrue(e.message!!.contains("No AI_API_KEY"))
+        assertEquals(0, calls)
+
+        answer = "Keine Antwort."
+        val e2 = callFailure {
+            coach.lookAssistant(
+                "Hi", emptyList(), LookProfile(), emptyList(), emptyList(), emptyMap(), emptyList(),
+                emptyList(), emptyList(), true, today
+            )
+        }
+        assertTrue(e2.message!!.contains("no look answer"))
     }
 }

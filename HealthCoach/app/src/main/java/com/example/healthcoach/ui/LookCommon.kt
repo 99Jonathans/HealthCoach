@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -38,10 +39,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.Face
 import androidx.compose.material.icons.filled.FitnessCenter
 import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.filled.WaterDrop
 import androidx.compose.material3.Button
@@ -81,6 +85,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -392,9 +397,10 @@ fun LookProfileChips(profile: LookProfile, modifier: Modifier = Modifier, onEdit
     }
 }
 
+/** Single/multi-select chip group for profile fields (shared by profile sheet and intro). */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ProfileChipGroup(title: String, group: String, ids: List<String>, selected: Set<String>, onToggle: (String) -> Unit) {
+fun ProfileChipGroup(title: String, group: String, ids: List<String>, selected: Set<String>, onToggle: (String) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         SectionTitle(title)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(0.dp)) {
@@ -608,5 +614,84 @@ fun LookMiniStat(label: String, value: String, modifier: Modifier = Modifier) {
 fun LookLinkButton(text: String, onClick: () -> Unit) {
     TextButton(onClick = onClick, contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp)) {
         Text(text, fontSize = 12.sp)
+    }
+}
+
+/** Copies a Look text (e.g. barber instructions) to the clipboard and shows the confirmation snackbar. */
+fun copyLookText(ctx: android.content.Context, vm: MainViewModel, text: String) {
+    runCatching {
+        val cm = ctx.getSystemService(android.content.ClipboardManager::class.java)
+        cm?.setPrimaryClip(android.content.ClipData.newPlainText("barber", text))
+    }
+    vm.say(ctx.getString(R.string.look_copied))
+}
+
+/** Barber/stylist instruction box with a copy button (shared by face and hair results). */
+@Composable
+fun LookBarberTip(text: String, onCopy: () -> Unit) {
+    Surface(shape = RoundedCornerShape(12.dp), color = Surf2.copy(alpha = 0.6f)) {
+        Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                SectionTitle(stringResource(R.string.look_face_barber), modifier = Modifier.weight(1f))
+                TextButton(
+                    onClick = onCopy, contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
+                ) {
+                    Icon(Icons.Filled.ContentCopy, null, Modifier.size(14.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text(stringResource(R.string.look_copy), fontSize = 11.sp)
+                }
+            }
+            Text(text, fontSize = 12.5.sp, lineHeight = 18.sp)
+        }
+    }
+}
+
+/** Front/side photo slot with camera + gallery buttons (shared by Face tab and intro). */
+@Composable
+fun LookPhotoSlot(
+    title: String, optional: Boolean, path: String, source: LookPhotoSource, busy: Boolean,
+    onRemove: () -> Unit, modifier: Modifier = Modifier
+) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(title.uppercase(), color = Muted, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            if (optional) Text(stringResource(R.string.look_face_optional), color = Muted, fontSize = 9.5.sp)
+        }
+        Box(Modifier.fillMaxWidth().aspectRatio(0.82f)) {
+            Surface(
+                shape = RoundedCornerShape(14.dp), color = Surf2,
+                border = BorderStroke(1.dp, if (path.isBlank()) Line else Green.copy(alpha = 0.4f)),
+                modifier = Modifier.fillMaxSize()
+            ) {
+                LookPhotoFrame(path, Modifier.fillMaxSize(), maxPx = 520)
+            }
+            if (path.isNotBlank()) {
+                IconButton(
+                    onClick = onRemove, enabled = !busy,
+                    modifier = Modifier.align(Alignment.TopEnd).padding(3.dp).size(27.dp)
+                        .background(Color.Black.copy(alpha = 0.48f), CircleShape)
+                ) {
+                    Icon(Icons.Filled.Close, stringResource(R.string.look_face_remove_photo), tint = Color.White, modifier = Modifier.size(15.dp))
+                }
+            }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+            OutlinedButton(
+                onClick = source.openCamera, enabled = !busy,
+                contentPadding = PaddingValues(horizontal = 3.dp, vertical = 0.dp), modifier = Modifier.weight(1f).height(36.dp)
+            ) {
+                Icon(Icons.Filled.PhotoCamera, null, modifier = Modifier.size(14.dp))
+                Spacer(Modifier.width(2.dp))
+                Text(stringResource(R.string.look_photo_camera), fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            OutlinedButton(
+                onClick = source.openGallery, enabled = !busy,
+                contentPadding = PaddingValues(horizontal = 3.dp, vertical = 0.dp), modifier = Modifier.weight(1f).height(36.dp)
+            ) {
+                Icon(Icons.Filled.PhotoLibrary, null, modifier = Modifier.size(14.dp))
+                Spacer(Modifier.width(2.dp))
+                Text(stringResource(R.string.look_photo_gallery), fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
     }
 }

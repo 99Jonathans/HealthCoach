@@ -85,11 +85,18 @@ fun LookFaceSection(vm: MainViewModel, onEditProfile: () -> Unit, onOpenSection:
     val error by vm.lookError.collectAsStateWithLifecycle()
     var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
     var askDelete by remember { mutableStateOf<LookAnalysis?>(null) }
+    val latestId = analyses.firstOrNull()?.id
+    // Only a NEW latest analysis resets an older selection; rotation keeps the restored selection.
+    var lastLatestId by rememberSaveable { mutableStateOf(latestId) }
+    LaunchedEffect(latestId) {
+        if (latestId != lastLatestId) {
+            selectedId = null
+            lastLatestId = latestId
+        }
+    }
     val selected = analyses.firstOrNull { it.id == selectedId } ?: analyses.firstOrNull()
     val selectedIndex = if (selected != null) analyses.indexOfFirst { it.id == selected.id } else -1
     val previous = analyses.getOrNull(selectedIndex + 1)
-    // A newly saved analysis (or a changed latest entry) becomes the shown result instead of an older selection.
-    LaunchedEffect(analyses.firstOrNull()?.id) { selectedId = null }
 
     val denied = { vm.say(ctx.getString(R.string.look_camera_permission)) }
     val frontSource = rememberLookPhotoSource(onPicked = { vm.setLookDraftPhoto(it, side = false) }, onDenied = denied)
@@ -307,28 +314,7 @@ fun LookFaceSection(vm: MainViewModel, onEditProfile: () -> Unit, onOpenSection:
                             }
                         }
                         if (selected.barberTip.isNotBlank()) {
-                            Surface(shape = RoundedCornerShape(12.dp), color = Surf2.copy(alpha = 0.6f)) {
-                                Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        SectionTitle(stringResource(R.string.look_face_barber), modifier = Modifier.weight(1f))
-                                        TextButton(
-                                            onClick = {
-                                                runCatching {
-                                                    val cm = ctx.getSystemService(android.content.ClipboardManager::class.java)
-                                                    cm?.setPrimaryClip(android.content.ClipData.newPlainText("barber", selected.barberTip))
-                                                }
-                                                vm.say(ctx.getString(R.string.look_copied))
-                                            },
-                                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
-                                        ) {
-                                            Icon(Icons.Filled.ContentCopy, null, Modifier.size(14.dp))
-                                            Spacer(Modifier.width(4.dp))
-                                            Text(stringResource(R.string.look_copy), fontSize = 11.sp)
-                                        }
-                                    }
-                                    Text(selected.barberTip, fontSize = 12.5.sp, lineHeight = 18.sp)
-                                }
-                            }
+                            LookBarberTip(selected.barberTip) { copyLookText(ctx, vm, selected.barberTip) }
                         }
                     }
                 }
@@ -399,54 +385,5 @@ fun LookFaceSection(vm: MainViewModel, onEditProfile: () -> Unit, onOpenSection:
             },
             dismissButton = { TextButton(onClick = { askDelete = null }) { Text(stringResource(R.string.common_cancel)) } }
         )
-    }
-}
-
-@Composable
-private fun LookPhotoSlot(
-    title: String, optional: Boolean, path: String, source: LookPhotoSource, busy: Boolean,
-    onRemove: () -> Unit, modifier: Modifier = Modifier
-) {
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(title.uppercase(), color = Muted, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-            if (optional) Text(stringResource(R.string.look_face_optional), color = Muted, fontSize = 9.5.sp)
-        }
-        Box(Modifier.fillMaxWidth().aspectRatio(0.82f)) {
-            Surface(
-                shape = RoundedCornerShape(14.dp), color = Surf2,
-                border = BorderStroke(1.dp, if (path.isBlank()) Line else Green.copy(alpha = 0.4f)),
-                modifier = Modifier.fillMaxSize()
-            ) {
-                LookPhotoFrame(path, Modifier.fillMaxSize(), maxPx = 520)
-            }
-            if (path.isNotBlank()) {
-                IconButton(
-                    onClick = onRemove, enabled = !busy,
-                    modifier = Modifier.align(Alignment.TopEnd).padding(3.dp).size(27.dp)
-                        .background(Color.Black.copy(alpha = 0.48f), CircleShape)
-                ) {
-                    Icon(Icons.Filled.Close, stringResource(R.string.look_face_remove_photo), tint = Color.White, modifier = Modifier.size(15.dp))
-                }
-            }
-        }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-            OutlinedButton(
-                onClick = source.openCamera, enabled = !busy,
-                contentPadding = PaddingValues(horizontal = 3.dp, vertical = 0.dp), modifier = Modifier.weight(1f).height(36.dp)
-            ) {
-                Icon(Icons.Filled.PhotoCamera, null, modifier = Modifier.size(14.dp))
-                Spacer(Modifier.width(2.dp))
-                Text(stringResource(R.string.look_photo_camera), fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            OutlinedButton(
-                onClick = source.openGallery, enabled = !busy,
-                contentPadding = PaddingValues(horizontal = 3.dp, vertical = 0.dp), modifier = Modifier.weight(1f).height(36.dp)
-            ) {
-                Icon(Icons.Filled.PhotoLibrary, null, modifier = Modifier.size(14.dp))
-                Spacer(Modifier.width(2.dp))
-                Text(stringResource(R.string.look_photo_gallery), fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-        }
     }
 }

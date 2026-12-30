@@ -187,6 +187,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val lookAdvice = MutableStateFlow(LookAdviceStore.load(tokens))
     val lookCustomSteps = MutableStateFlow(LookCustomStepStore.load(tokens))
     val lookDraft = MutableStateFlow(LookDraftStore.load(tokens))
+    /** One-time Look intro shown on first open (persisted locally, not in backups). */
+    val lookIntroDone = MutableStateFlow(tokens.long("look_intro_done") == 1L)
+    /** In-memory Look assistant chat; older messages are dropped, reload/wipe clears it. */
+    val lookAiChat = MutableStateFlow<List<LookAiMessage>>(emptyList())
     /** Unsaved skin diary editor text; lives in memory only so leaving the tab does not lose it (cleared on data reload). */
     var lookDiaryDraft: SkinDiaryDraft? = null
     /** "photo" while a draft is saved, "analyze" during face analysis, or the advice kind ("hair"/"skin"/"style"). */

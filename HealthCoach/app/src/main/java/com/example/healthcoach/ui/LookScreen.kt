@@ -77,15 +77,19 @@ import com.example.healthcoach.toggleLookHabit
 import java.time.LocalDate
 import kotlin.math.abs
 
-/** Host of the Look tab: header, sub-tab bar and the six sections. */
+/** Host of the Look tab: header, sub-tab bar and the six sections (the intro runs before this in Root). */
 @Composable
 fun LookScreen(vm: MainViewModel) {
     var sectionName by rememberSaveable { mutableStateOf(LookSection.OVERVIEW.name) }
     val section = LookSection.entries.firstOrNull { it.name == sectionName } ?: LookSection.OVERVIEW
-    var showProfile by remember { mutableStateOf(false) }
+    var showProfile by rememberSaveable { mutableStateOf(false) }
+    var showAi by rememberSaveable { mutableStateOf(false) }
     Column(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp)) {
             ScreenHeader(stringResource(R.string.look_title), stringResource(R.string.look_subtitle)) {
+                IconButton(onClick = { showAi = true }, modifier = Modifier.testTag("look_ai_open")) {
+                    Icon(Icons.Filled.AutoAwesome, stringResource(R.string.look_assistant_title))
+                }
                 IconButton(onClick = { showProfile = true }, modifier = Modifier.testTag("look_profile_open")) {
                     Icon(Icons.Filled.Person, stringResource(R.string.look_profile_edit))
                 }
@@ -96,7 +100,8 @@ fun LookScreen(vm: MainViewModel) {
         }
         when (section) {
             LookSection.OVERVIEW -> LookOverviewSection(
-                vm, onOpenSection = { sectionName = it.name }, onEditProfile = { showProfile = true }
+                vm, onOpenSection = { sectionName = it.name }, onEditProfile = { showProfile = true },
+                onOpenAi = { showAi = true }
             )
             LookSection.FACE -> LookFaceSection(
                 vm, onEditProfile = { showProfile = true }, onOpenSection = { sectionName = it.name }
@@ -110,13 +115,14 @@ fun LookScreen(vm: MainViewModel) {
         }
     }
     if (showProfile) LookProfileSheet(vm, onDismiss = { showProfile = false })
+    if (showAi) LookAssistantSheet(vm, onDismiss = { showAi = false })
     // Back from a sub-section returns to the overview instead of leaving the app.
-    BackHandler(enabled = section != LookSection.OVERVIEW && !showProfile) { sectionName = LookSection.OVERVIEW.name }
+    BackHandler(enabled = section != LookSection.OVERVIEW && !showProfile && !showAi) { sectionName = LookSection.OVERVIEW.name }
 }
 
 @Composable
 private fun LookOverviewSection(
-    vm: MainViewModel, onOpenSection: (LookSection) -> Unit, onEditProfile: () -> Unit
+    vm: MainViewModel, onOpenSection: (LookSection) -> Unit, onEditProfile: () -> Unit, onOpenAi: () -> Unit
 ) {
     val ctx = LocalContext.current
     val german = remember(ctx) { isGermanLanguage(ctx) }
@@ -194,8 +200,18 @@ private fun LookOverviewSection(
         }
         item("today") {
             LookTodayCard(
-                vm, german, today, customSteps, onOpenSkin = { onOpenSection(LookSection.SKIN) }
+                vm, german, today, profile, habits, customSteps, onOpenSkin = { onOpenSection(LookSection.SKIN) }
             )
+        }
+        item("ai") {
+            AppCard(stringResource(R.string.look_assistant_title), Purple) {
+                Text(stringResource(R.string.look_assistant_card_note), color = Muted, fontSize = 12.5.sp, lineHeight = 18.sp)
+                OutlinedButton(onClick = onOpenAi, modifier = Modifier.testTag("look_ai_card_open")) {
+                    Icon(Icons.Filled.AutoAwesome, null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(stringResource(R.string.look_assistant_open), fontSize = 13.sp)
+                }
+            }
         }
         item("daily_tip") {
             val tip = remember(today) { dailyLookTip(today) }
@@ -343,10 +359,9 @@ private fun LookMetricTile(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun LookTodayCard(
-    vm: MainViewModel, german: Boolean, today: LocalDate, customSteps: List<LookCustomStep>, onOpenSkin: () -> Unit
+    vm: MainViewModel, german: Boolean, today: LocalDate, profile: com.example.healthcoach.data.LookProfile,
+    habits: Map<String, Set<String>>, customSteps: List<LookCustomStep>, onOpenSkin: () -> Unit
 ) {
-    val profile by vm.lookProfile.collectAsStateWithLifecycle()
-    val habits by vm.lookHabits.collectAsStateWithLifecycle()
     val steps = remember(profile, customSteps) { skinRoutine(profile, customSteps) }
     val grooming = remember(profile) { groomingChecks(profile) }
     val done = lookHabitsDoneOn(habits, today)

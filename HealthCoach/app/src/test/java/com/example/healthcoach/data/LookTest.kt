@@ -880,6 +880,9 @@ class LookTest {
             }
         }
         val warm = lookPalette("warm")
+        // The warm rule names the same avoid colours as the swatch list (no unrelated "black").
+        assertTrue(warm.ruleDe.contains("Kaltgrau") && warm.ruleDe.contains("Eisblau") && warm.ruleDe.contains("Neon"))
+        assertFalse(warm.ruleDe.contains("Schwarz"))
         assertEquals(listOf("Creme", "Camel", "Schokobraun", "Oliv"), warm.base.map { it.nameDe })
         assertEquals("Terrakotta", warm.accent.first().nameDe)
         assertEquals("neutral", lookPalette("").undertone)
@@ -920,6 +923,23 @@ class LookTest {
         assertEquals(0.0, measurementValue(m, "unknown"), 0.0)
         assertEquals(setOf("am_spf"), lookHabitsDoneOn(mapOf("2026-12-30" to setOf("am_spf")), today))
         assertTrue(lookHabitsDoneOn(emptyMap(), today).isEmpty())
+    }
+
+    @Test
+    fun habitSetDoneIsExplicitIdempotentAndPersists() {
+        var map = LookHabitStore.setDone(tokens, today, "am_spf", true)
+        assertEquals(setOf("am_spf"), map[today.toString()])
+        assertEquals(map, LookHabitStore.load(tokens))
+        // Setting the same state again keeps the stored data unchanged.
+        assertEquals(map, LookHabitStore.setDone(tokens, today, "am_spf", true))
+        map = LookHabitStore.setDone(tokens, today, "gr_teeth", true)
+        assertEquals(setOf("am_spf", "gr_teeth"), map[today.toString()])
+        map = LookHabitStore.setDone(tokens, today, "am_spf", false)
+        assertEquals(setOf("gr_teeth"), map[today.toString()])
+        assertEquals(map, LookHabitStore.load(tokens))
+        map = LookHabitStore.setDone(tokens, today, "gr_teeth", false)
+        assertTrue(map.isEmpty())
+        assertTrue(LookHabitStore.load(tokens).isEmpty())
     }
 
     // ---- backup/wipe cleanup --------------------------------------------

@@ -448,12 +448,17 @@ class MainViewModelLookTest {
         val photo = lookFile("face_wipe.jpg", "X")
         vm.lookDraft.value = LookDraft(photo.absolutePath)
         LookDraftStore.save(tokens, vm.lookDraft.value)
+        vm.completeLookIntro()
+        vm.lookAiChat.value = listOf(com.example.healthcoach.data.LookAiMessage("user", "Hallo"))
 
         vm.wipeAllData()
         waitFor {
             vm.lookProfile.value == LookProfile() && vm.lookHabits.value.isEmpty() &&
                 vm.lookCustomSteps.value.isEmpty() && !LookPhotos.dir(ctx).exists()
         }
+        assertFalse(vm.lookIntroDone.value)
+        assertTrue(vm.lookAiChat.value.isEmpty())
+        assertEquals(0L, tokens.long("look_intro_done"))
         assertTrue(vm.lookAnalyses.value.isEmpty())
         assertTrue(vm.lookDiary.value.isEmpty())
         assertTrue(vm.lookFavorites.value.isEmpty())
@@ -607,6 +612,132 @@ class MainViewModelLookTest {
         assertEquals(full.size - 1, vm.lookCustomSteps.value.size)
         assertEquals(full.size - 1, newVm().lookCustomSteps.value.size)
         job.cancel()
+    }
+
+    // ---- intro & Look assistant ------------------------------------------
+
+    @Test
+    fun lookIntroIsShownOncePersistsAndClearsWithReloadAndWipe() {
+        val vm = newVm()
+        assertFalse(vm.lookIntroDone.value)
+        vm.completeLookIntro()
+        assertTrue(vm.lookIntroDone.value)
+        assertEquals(1L, tokens.long("look_intro_done"))
+        assertTrue(newVm().lookIntroDone.value)
+
+        vm.lookAiChat.value = listOf(com.example.healthcoach.data.LookAiMessage("user", "Hallo"))
+        vm.reloadFromTokens()
+        assertTrue(vm.lookIntroDone.value)
+        assertTrue(vm.lookAiChat.value.isEmpty())
+
+        vm.wipeAllData()
+        waitFor { !vm.lookIntroDone.value && vm.lookAiChat.value.isEmpty() }
+        assertEquals(0L, tokens.long("look_intro_done"))
+        assertFalse(newVm().lookIntroDone.value)
+    }
+
+    @Test
+    fun lookAssistantAppliesValidatedChangesAndSkipsInvalidActions() {
+        val vm = newVm()
+        // Subscribe to the DB-backed flows so the StateFlows update after the assistant writes measurements/weight.
+        val measureJob = CoroutineScope(SupervisorJob() + dispatcher).launch { vm.measurements.collect {} }
+        val bodyJob = CoroutineScope(SupervisorJob() + dispatcher).launch { vm.body.collect {} }
+        dispatcher.scheduler.advanceUntilIdle()
+        val assistantJson = """
+            {"answer":"Alles gespeichert.","actions":[
+              {"type":"profile","set":{"faceShape":"oval","skinType":"dry","hairTexture":"wavy","beard":"none","notes":"mag Blau"},"addConcerns":["redness","pores"],"glasses":true},
+              {"type":"skin_diary","date":"$todayKey","condition":4,"note":"wenig Rötung"},
+              {"type":"habit","id":"am_spf","date":"$todayKey","done":true},
+              {"type":"custom_step","period":"pm","title":"Retinol","note":"2x pro Woche"},
+              {"type":"measurement","date":"$todayKey","waist":84.5,"hip":0,"chest":101},
+              {"type":"weight","kg":78.5,"fatPct":20},
+              {"type":"habit","id":"not_real","date":"$todayKey","done":true}
+            ]}
+        """.trimIndent()
+        responder = { _, body -> if (body.contains("User request:")) assistantJson else ANALYSIS_OK }
+        val ask = "Profil ändern, Haut 4, Taille 84.5, Gewicht 78.5, Routine"
+
+        vm.sendLookAiMessage(ask)
+        waitFor { vm.lookAiChat.value.size == 2 && vm.lookBusy.value == null }
+        waitFor { vm.measurements.value.isNotEmpty() && vm.body.value.any { it.weightKg == 78.5 } }
+
+        assertTrue(lastBody.contains("Current look data"))
+        assertTrue(lastBody.contains(ask))
+        val (user, assistant) = vm.lookAiChat.value
+        assertEquals("user", user.role)
+        assertEquals(ask, user.text)
+        assertEquals("assistant", assistant.role)
+        assertFalse(assistant.error)
+        assertEquals(6, assistant.changes.size)
+        assertTrue(assistant.text.startsWith("Alles gespeichert."))
+        assertTrue(assistant.text.contains(ctx.getString(R.string.look_ai_skipped, 1)))
+
+        val profile = vm.lookProfile.value
+        assertEquals("oval", profile.faceShape)
+        assertEquals("dry", profile.skinType)
+        assertEquals("wavy", profile.hairTexture)
+        assertEquals("none", profile.beard)
+        assertTrue(profile.glasses)
+        assertEquals(listOf("redness", "pores"), profile.concerns)
+        assertEquals("mag Blau", profile.notes)
+        assertEquals(profile, LookProfileStore.load(tokens))
+        val diary = vm.lookDiary.value.single()
+        assertEquals(todayKey, diary.date)
+        assertEquals(4, diary.condition)
+        assertEquals("wenig Rötung", diary.note)
+        assertEquals("Retinol", vm.lookCustomSteps.value.single().title)
+        assertEquals("pm", vm.lookCustomSteps.value.single().period)
+        assertEquals(setOf("am_spf"), lookHabitsDoneOn(vm.lookHabits.value, today))
+        val m = vm.measurements.value.single()
+        assertEquals(84.5, m.waistCm, 0.0)
+        assertEquals(101.0, m.chestCm, 0.0)
+        assertEquals(0.0, m.hipCm, 0.0)
+        val w = vm.body.value.first { it.weightKg != null }
+        assertEquals(78.5, w.weightKg!!, 0.0)
+        assertEquals(20.0, w.fatPct!!, 0.0)
+
+        // A pure question returns text without changes or mutations.
+        responder = { _, _ -> """{"answer":"Textured Crop passt gut.","actions":[]}""" }
+        vm.sendLookAiMessage("Welche Frisur passt?")
+        waitFor { vm.lookAiChat.value.size == 4 && vm.lookBusy.value == null }
+        val answer2 = vm.lookAiChat.value.last()
+        assertEquals("assistant", answer2.role)
+        assertEquals("Textured Crop passt gut.", answer2.text)
+        assertTrue(answer2.changes.isEmpty())
+        assertEquals(profile, vm.lookProfile.value)
+
+        // While busy, new messages are ignored without a new AI call.
+        val callsBefore = aiCalls
+        vm.lookBusy.value = "assistant"
+        vm.sendLookAiMessage("Noch etwas?")
+        dispatcher.scheduler.advanceUntilIdle()
+        assertEquals(callsBefore, aiCalls)
+        assertEquals(4, vm.lookAiChat.value.size)
+        vm.lookBusy.value = null
+        measureJob.cancel()
+        bodyJob.cancel()
+    }
+
+    @Test
+    fun lookAssistantFailureShowsErrorBubbleAndKeepsErrorOutOfHistory() {
+        val vm = newVm()
+        responder = { _, _ -> "Das ist keine JSON-Antwort." }
+        vm.sendLookAiMessage("Hallo")
+        waitFor { vm.lookAiChat.value.size == 2 && vm.lookBusy.value == null }
+        val err = vm.lookAiChat.value.last()
+        assertTrue(err.error)
+        assertEquals(ctx.getString(R.string.look_error_no_answer), err.text)
+        assertEquals("user", vm.lookAiChat.value.first().role)
+
+        // A later valid answer works; the error bubble is not sent back to the model as history.
+        responder = { _, _ -> """{"answer":"Hallo! Wie kann ich helfen?","actions":[]}""" }
+        vm.sendLookAiMessage("Frage")
+        waitFor { vm.lookAiChat.value.size == 4 && vm.lookBusy.value == null }
+        assertTrue(lastBody.contains("Frage"))
+        assertFalse(lastBody.contains("Das ist keine JSON-Antwort."))
+        assertFalse(lastBody.contains("Hallo! Wie kann ich helfen?"))
+        assertFalse(vm.lookAiChat.value.last().error)
+        assertEquals("Hallo! Wie kann ich helfen?", vm.lookAiChat.value.last().text)
     }
 
     companion object {
