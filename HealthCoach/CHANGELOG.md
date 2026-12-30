@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased — Runde 1aj: Look-Intro wiederholbar (30.12.2026)
+
+- **Intro-Knopf:** Info-Icon im Look-Header (`look_intro_open`, Text `look_intro_reopen` EN/DE) öffnet das Intro erneut als Vollbild; der automatische Erststart bleibt einmalig über `look_intro_done`. Beim erneuten Öffnen startet das Intro mit dem aktuellen Profil als Entwurf. Speichern und Überspringen schließen es über `onDone`; die Zurück-Taste geht schrittweise zurück und schließt auf Schritt 0 (während der KI-Analyse gesperrt). Root hält `showLookIntro` über `rememberSaveable`, setzt es bei Tab-Wechsel/Wipe zurück und deaktiviert den globalen Zurück-Handler, solange das Intro offen ist.
+- **Daten & Datenschutz:** Token `look_intro_done` unverändert lokal und nicht im Backup; kein Room-Schema-Wechsel (v19).
+- **Tests:** `:app:compileDebugKotlin` + `StringParityTest` grün (neuer Key EN/DE). Kein Emulator/Gerät: der neue Knopf und der erneute Intro-Durchlauf sind nur kompiliert, nicht visuell/live geprüft.
+
 ## Unreleased — Runde 1ai: Look-Intro, Look-KI & Frischblick-Review (30.12.2026)
 
 - **Einmaliges Intro:** `LookIntro` erscheint beim ersten Öffnen des Look-Tabs (Token `look_intro_done`, lokal, nicht im Backup) als Vollbild vor dem Tab und erklärt kurz alle Funktionen. Vier Schritte: Übersicht → optionale Foto-Schätzung (nutzt den bestehenden Analyse-Ablauf `analyzeLook`, übernimmt Gesichtsform/Hauttyp/Unterton in den Entwurf und springt weiter; Fehler bleiben auf dem Schritt) → Gesicht & Haut → Haar & Stil → Profil speichern. „Überspringen“ geht jederzeit; Zurück-Taste schrittweise, während der Analyse gesperrt; Fortschritt bleibt bei Drehung erhalten. Root zeigt das Intro vor dem Scaffold, damit Tab-Wechsel den Fortschritt nicht verwerfen.

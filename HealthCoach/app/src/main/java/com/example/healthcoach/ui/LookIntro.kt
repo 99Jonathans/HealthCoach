@@ -102,11 +102,12 @@ private val LookProfileSaver = listSaver<LookProfile, Any>(
 )
 
 /**
- * One-time Look intro: short feature overview, optional AI photo estimate, then guided
- * face/skin and hair/style questions that fill the appearance profile.
+ * Look intro: short feature overview, optional AI photo estimate, then guided face/skin and
+ * hair/style questions that fill the appearance profile. Runs on the first visit to the Look tab
+ * and can be reopened any time from the Look tab header. [onDone] closes the full-screen intro.
  */
 @Composable
-fun LookIntro(vm: MainViewModel) {
+fun LookIntro(vm: MainViewModel, onDone: () -> Unit = {}) {
     val ctx = LocalContext.current
     val profile by vm.lookProfile.collectAsStateWithLifecycle()
     val draftPhotos by vm.lookDraft.collectAsStateWithLifecycle()
@@ -144,8 +145,17 @@ fun LookIntro(vm: MainViewModel) {
     val frontSource = rememberLookPhotoSource(onPicked = { vm.setLookDraftPhoto(it, side = false) }, onDenied = denied)
     val sideSource = rememberLookPhotoSource(onPicked = { vm.setLookDraftPhoto(it, side = true) }, onDenied = denied)
 
-    // Back steps through the intro; while the AI runs it only consumes the gesture.
-    BackHandler(enabled = step > 0) { if (busy == null) step-- }
+    fun close() {
+        vm.completeLookIntro()
+        onDone()
+    }
+
+    // Back steps through the intro; on the first step it closes, while the AI runs it does nothing.
+    BackHandler {
+        if (busy == null) {
+            if (step > 0) step-- else close()
+        }
+    }
 
     Column(
         Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState())
@@ -162,7 +172,7 @@ fun LookIntro(vm: MainViewModel) {
                 stringResource(R.string.look_intro_title), style = MaterialTheme.typography.titleLarge,
                 modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis
             )
-            TextButton(onClick = { vm.completeLookIntro() }, enabled = busy == null) {
+            TextButton(onClick = { close() }, enabled = busy == null) {
                 Text(stringResource(R.string.look_intro_skip), fontSize = 12.sp)
             }
         }
@@ -311,7 +321,7 @@ fun LookIntro(vm: MainViewModel) {
                 Button(
                     onClick = {
                         if (draft != profile) vm.saveLookProfile(draft)
-                        vm.completeLookIntro()
+                        close()
                     },
                     modifier = Modifier.fillMaxWidth()
                 ) {

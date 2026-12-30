@@ -390,6 +390,7 @@
 
     <!-- Intro & Look AI -->
     <string name="look_intro_title">Look intro</string>
+    <string name="look_intro_reopen">View intro again</string>
     <string name="look_intro_skip">Skip</string>
     <string name="look_intro_step">Step %1$d of %2$d</string>
     <string name="look_intro_welcome_title">Welcome to the Look tab</string>

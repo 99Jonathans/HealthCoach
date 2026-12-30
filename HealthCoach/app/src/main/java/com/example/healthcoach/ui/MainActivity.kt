@@ -303,6 +303,8 @@ fun Root(vm: MainViewModel) {
     /** True while the persona chat of Nutrition/Training/Health is open as an overlay inside its tab. */
     var tabChat by rememberSaveable { mutableStateOf(false) }
     var showSettings by rememberSaveable { mutableStateOf(false) }
+    /** True when the user reopens the Look intro after it was already completed. */
+    var showLookIntro by rememberSaveable { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
     val haptic = LocalHapticFeedback.current
     val ctx = LocalContext.current
@@ -322,7 +324,7 @@ fun Root(vm: MainViewModel) {
     val lockReq by vm.lockRequests.collectAsStateWithLifecycle()
 
     LaunchedEffect(pendingTab) {
-        pendingTab?.let { tab = it.coerceIn(0, TABS.lastIndex); tabChat = false; showSettings = false; vm.consumeTab() }
+        pendingTab?.let { tab = it.coerceIn(0, TABS.lastIndex); tabChat = false; showSettings = false; showLookIntro = false; vm.consumeTab() }
     }
     LaunchedEffect(pendingChat) {
         pendingChat?.let { c ->
@@ -334,7 +336,7 @@ fun Root(vm: MainViewModel) {
         }
     }
     // After a wipe or a replayed intro, finish on the Today tab, not on the old Settings screen.
-    LaunchedEffect(onboarded) { if (!onboarded) { showSettings = false; tabChat = false; tab = 0 } }
+    LaunchedEffect(onboarded) { if (!onboarded) { showSettings = false; tabChat = false; showLookIntro = false; tab = 0 } }
     // Every tab has exactly one AI persona: Today = general coach inline, Nutrition = dietitian,
     // Training = trainer, Health = sleep coach, Coach = general chat only.
     LaunchedEffect(tab, showSettings) {
@@ -481,7 +483,10 @@ fun Root(vm: MainViewModel) {
         return
     }
 
-    BackHandler(enabled = showSettings || tabChat || tab != 0) {
+    // Full-screen Look intro: automatically on the first visit to the Look tab, again on demand.
+    val introOpen = tab == 4 && (!lookIntroDone || showLookIntro)
+
+    BackHandler(enabled = !introOpen && (showSettings || tabChat || tab != 0)) {
         when {
             showSettings -> showSettings = false
             tabChat -> tabChat = false
@@ -489,10 +494,9 @@ fun Root(vm: MainViewModel) {
         }
     }
 
-    // One-time Look intro: full-screen when the Look tab is opened, before the tab content appears.
-    if (tab == 4 && !lookIntroDone) {
+    if (introOpen) {
         Box(Modifier.fillMaxSize().background(AppGradient)) {
-            LookIntro(vm)
+            LookIntro(vm, onDone = { showLookIntro = false })
             SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding())
         }
         return
@@ -609,7 +613,7 @@ fun Root(vm: MainViewModel) {
                     1 -> NutritionScreen(vm, snackbar, onAskCoach = { tabChat = true })
                     2 -> TrainingScreen(vm, snackbar, onAskCoach = { tabChat = true })
                     3 -> HealthScreen(vm, onAskCoach = { tabChat = true }, onOpenSettings = { showSettings = true })
-                    4 -> LookScreen(vm)
+                    4 -> LookScreen(vm, onOpenIntro = { showLookIntro = true })
                     11 -> ChatScreen(vm, fixedContext = "nutrition", onClose = { tabChat = false })
                     12 -> ChatScreen(vm, fixedContext = "training", onClose = { tabChat = false })
                     13 -> ChatScreen(vm, fixedContext = "health", onClose = { tabChat = false })

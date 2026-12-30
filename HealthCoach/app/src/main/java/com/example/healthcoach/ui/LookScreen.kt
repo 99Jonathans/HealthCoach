@@ -25,6 +25,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
@@ -77,9 +78,9 @@ import com.example.healthcoach.toggleLookHabit
 import java.time.LocalDate
 import kotlin.math.abs
 
-/** Host of the Look tab: header, sub-tab bar and the six sections (the intro runs before this in Root). */
+/** Host of the Look tab: header, sub-tab bar and the six sections. The intro runs before this in Root. */
 @Composable
-fun LookScreen(vm: MainViewModel) {
+fun LookScreen(vm: MainViewModel, onOpenIntro: () -> Unit) {
     var sectionName by rememberSaveable { mutableStateOf(LookSection.OVERVIEW.name) }
     val section = LookSection.entries.firstOrNull { it.name == sectionName } ?: LookSection.OVERVIEW
     var showProfile by rememberSaveable { mutableStateOf(false) }
@@ -87,6 +88,9 @@ fun LookScreen(vm: MainViewModel) {
     Column(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp)) {
             ScreenHeader(stringResource(R.string.look_title), stringResource(R.string.look_subtitle)) {
+                IconButton(onClick = onOpenIntro, modifier = Modifier.testTag("look_intro_open")) {
+                    Icon(Icons.Filled.Info, stringResource(R.string.look_intro_reopen))
+                }
                 IconButton(onClick = { showAi = true }, modifier = Modifier.testTag("look_ai_open")) {
                     Icon(Icons.Filled.AutoAwesome, stringResource(R.string.look_assistant_title))
                 }

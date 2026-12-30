@@ -390,6 +390,7 @@
 
     <!-- Intro & Look-KI -->
     <string name="look_intro_title">Look-Intro</string>
+    <string name="look_intro_reopen">Intro erneut ansehen</string>
     <string name="look_intro_skip">Überspringen</string>
     <string name="look_intro_step">Schritt %1$d von %2$d</string>
     <string name="look_intro_welcome_title">Willkommen im Look-Tab</string>
