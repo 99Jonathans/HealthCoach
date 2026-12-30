@@ -113,7 +113,6 @@ import com.example.healthcoach.data.workoutMatchesSource
 import com.example.healthcoach.data.workoutSummary
 import com.example.healthcoach.data.workoutWorkingSetCount
 import com.example.healthcoach.notify.RestTimer
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.DayOfWeek
 import java.time.LocalDate
@@ -212,10 +211,8 @@ fun TrainingScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: (
     var activeSnapshot by remember {
         mutableStateOf(decodeLiveSnapshot(livePrefs.getString("state", null))?.takeIf { it.hasContent })
     }
-    var activeNow by remember { mutableStateOf(System.currentTimeMillis()) }
     fun refreshActive() {
         activeSnapshot = decodeLiveSnapshot(livePrefs.getString("state", null))?.takeIf { it.hasContent }
-        activeNow = System.currentTimeMillis()
     }
     LaunchedEffect(showLive, dataEpoch) { refreshActive() }
     val todayKey by vm.todayKey.collectAsStateWithLifecycle()
@@ -223,12 +220,8 @@ fun TrainingScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: (
     val liveDayStart = remember(todayKey) {
         today.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
     }
-    LaunchedEffect(activeSnapshot) {
-        while (activeSnapshot != null) {
-            delay(1000)
-            activeNow = System.currentTimeMillis()
-        }
-    }
+    // Only ticks once per second while a live workout is active and the screen is in the foreground.
+    val activeNow = rememberStartedClock(1000L, activeSnapshot != null)
     val activeStart = activeSnapshot?.startMs?.takeIf { it >= liveDayStart } ?: activeNow
     val activeElapsedSec = ((activeNow - activeStart) / 1000).toInt().coerceIn(0, 24 * 3600)
 
@@ -265,13 +258,6 @@ fun TrainingScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: (
     val knownExercises = remember(workouts, setsByWorkout) { exerciseNamesFromHistory(workouts, setsByWorkout) }
     val progress = remember(workouts, setsByWorkout) { ExerciseStats.build(workouts, setsByWorkout) }
     var openEx by remember { mutableStateOf<ExerciseHistory?>(null) }
-    var nowMs by remember { mutableStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            delay(60_000L)
-            nowMs = System.currentTimeMillis()
-        }
-    }
     val thisWeek = weekStart(today.toString())
     val stalls = remember(workouts, setsByWorkout, today) { stalledLifts(workouts, setsByWorkout, today = today) }
     val offerLighter = remember(stalls, flags, today) { offerLighterWeek(flags, stalls, today) }
@@ -301,7 +287,9 @@ fun TrainingScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: (
 
     val lastWorkout = remember(workouts) { workouts.maxByOrNull { it.startTs } }
     val habits = remember(workouts, setsByWorkout, today, workoutGoal) { trainingHabits(workouts, setsByWorkout, today, workoutGoal) }
-    val recovery = remember(workouts, setsByWorkout, nowMs) { muscleRecovery(workouts, setsByWorkout, nowMs = nowMs) }
+    // Recovery changes slowly and is only shown in the analysis section, so it refreshes every 5 minutes there.
+    val recoveryNow = rememberStartedClock(5 * 60_000L, section == TrainingSection.ANALYTICS)
+    val recovery = remember(workouts, setsByWorkout, recoveryNow) { muscleRecovery(workouts, setsByWorkout, nowMs = recoveryNow) }
     val insights = remember(workouts, setsByWorkout, progress, today) {
         trainingInsights(workouts, setsByWorkout, progress, today)
     }
@@ -309,6 +297,8 @@ fun TrainingScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: (
     // Order is part of the keys: reordering routines also updates the Today and Next cards.
     val plannedToday = remember(routines, routineOrder, routineSchedule, today) { RoutinePlanner.plannedForToday(tokens, routines, today) }
     val nextPlan = remember(routines, routineOrder, routineSchedule, today) { RoutinePlanner.nextPlanned(tokens, routines, today) }
+    // Without a matching weekly plan, still propose the current training day: next routine after the last workout.
+    val suggestedRoutine = remember(routines, routineOrder, workouts) { RoutinePlanner.suggestedNext(routines, routineOrder, workouts) }
     val trainedToday = workouts.any { it.date == today.toString() }
 
     fun openLive(
@@ -400,6 +390,8 @@ fun TrainingScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: (
                     TodayPlanCard(plannedToday, trainedToday) { r -> openLive(r) }
                 } else if (nextPlan != null) item {
                     NextPlanCard(nextPlan.first.format(SHORT_FMT), nextPlan.second) { r -> openLive(r) }
+                } else if (suggestedRoutine != null) item {
+                    TodayPlanCard(listOf(suggestedRoutine), trainedToday) { r -> openLive(r) }
                 }
                 item {
                     TrainingSectionHeader(stringResource(R.string.t5_section_routines), Green) {

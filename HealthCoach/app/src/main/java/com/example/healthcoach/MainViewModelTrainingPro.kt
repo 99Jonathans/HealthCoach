@@ -60,6 +60,8 @@ fun MainViewModel.saveAiPlan(routines: List<AiPlanRoutine>) = viewModelScope.lau
     }
     RoutinePlanner.saveOrder(t, order)
     RoutinePlanner.saveSchedule(t, schedule)
+    // Reload the order and weekly plan in the Training tab right away, so today's routine is suggested at once.
+    dataEpoch.value += 1
     if (saved > 0) messages.tryEmit(ctx.getString(R.string.tp_plan_saved, saved))
 }
 

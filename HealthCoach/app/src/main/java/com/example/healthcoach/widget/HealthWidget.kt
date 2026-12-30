@@ -88,11 +88,14 @@ class HealthWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val dao = AppDb.get(context).dao()
         val t = Tokens(context)
-        val today = LocalDate.now().toString()
+        val todayDate = LocalDate.now()
+        val today = todayDate.toString()
         val food = dao.foodOnList(today)
         val eaten = food.filter { !it.planned }
+        // One workout query serves both the protein target and the readiness line below.
+        val allWorkouts = runCatching { dao.allWorkoutsList() }.getOrDefault(emptyList())
         // Same protein rule as the app: a logged workout today raises the protein target.
-        val trainingToday = runCatching { dao.allWorkoutsList().any { it.date == today } }.getOrDefault(false)
+        val trainingToday = allWorkouts.any { it.date == today }
         val proteinTarget = t.readTargets().forTrainingDay(trainingToday).protein
         // The widget text resources use %d; Snap keeps whole numbers (the app itself tracks one decimal).
         val s = Snap(
@@ -119,15 +122,17 @@ class HealthWidget : GlanceAppWidget() {
         else context.getString(R.string.widget_protein, s.protein)
         val logFoodLabel = context.getString(R.string.shortcut_log_food)
         val addWaterLabel = context.getString(R.string.widget_add_water)
-        val todayDate = LocalDate.now()
         val from = todayDate.minusDays(29).toString()
-        val usual = habitFoods(dao.foodSince(from), suggestedMeal(), from, 1, com.example.healthcoach.data.DietProfileStore.load(t)).firstOrNull()
-        val usualLine = usual?.let {
-            context.getString(R.string.widget_usual_label, it.text + if (it.grams > 0) " (${it.grams} g)" else "")
-        }
-        val usualBtn = context.getString(R.string.widget_usual_btn)
         // A saved personal shortcut replaces the usual-food row, so one tap logs the exact saved portion.
+        // The 30-day food history is only read when no shortcut exists.
         val shortcut = runCatching { FoodShortcuts.load(t).firstOrNull() }.getOrNull()
+        val usualLine = if (shortcut == null) {
+            val usual = habitFoods(dao.foodSince(from), suggestedMeal(), from, 1, com.example.healthcoach.data.DietProfileStore.load(t)).firstOrNull()
+            usual?.let {
+                context.getString(R.string.widget_usual_label, it.text + if (it.grams > 0) " (${it.grams} g)" else "")
+            }
+        } else null
+        val usualBtn = context.getString(R.string.widget_usual_btn)
         val quickLine = shortcut?.let { context.getString(R.string.x_shortcut_widget_label, it.phrase) } ?: usualLine
         val quickBtn = if (shortcut != null) context.getString(R.string.x_shortcut_widget_btn) else usualBtn
         val plannedLine = if (s.plannedKcal > 0) context.getString(R.string.widget_planned, s.plannedKcal) else null
@@ -135,10 +140,10 @@ class HealthWidget : GlanceAppWidget() {
         val waterRing = ringBitmap(if (s.waterGoal > 0) s.water.toFloat() / s.waterGoal else 0f, pal.blue.toArgb(), 120)
         // Readiness only when a fresh night exists, otherwise the next enabled reminder time.
         val readinessLine = runCatching {
-            val day = LocalDate.now()
+            val day = todayDate
             // Both readiness and latestFreshSleep accept any list order (dao.dailySince() is ascending).
             val daily = dao.dailySince(day.minusDays(14).toString())
-            val workouts = dao.allWorkoutsList().filter { it.date >= day.minusDays(1).toString() }
+            val workouts = allWorkouts.filter { it.date >= day.minusDays(1).toString() }
             // Same freshness rule as the Health tab: an old night must never show today's readiness.
             val sleep = latestFreshSleep(daily, day)
             if (sleep != null) {
@@ -167,8 +172,10 @@ class HealthWidget : GlanceAppWidget() {
         /** Hourly refresh; the widget is also refreshed whenever food, water, workouts or appearance change. */
         fun schedule(ctx: Context) {
             WorkManager.getInstance(ctx).enqueueUniquePeriodicWork(
-                "widget_update", ExistingPeriodicWorkPolicy.KEEP,
-                PeriodicWorkRequestBuilder<WidgetUpdateWorker>(1, TimeUnit.HOURS).build()
+                "widget_update", ExistingPeriodicWorkPolicy.UPDATE,
+                PeriodicWorkRequestBuilder<WidgetUpdateWorker>(1, TimeUnit.HOURS)
+                    .setConstraints(androidx.work.Constraints.Builder().setRequiresBatteryNotLow(true).build())
+                    .build()
             )
             scheduleMidnight(ctx)
         }

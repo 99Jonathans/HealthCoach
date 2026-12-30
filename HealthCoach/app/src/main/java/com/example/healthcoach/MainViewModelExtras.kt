@@ -130,12 +130,15 @@ fun MainViewModel.createWeeklyFocus(today: LocalDate = LocalDate.now()) = viewMo
 private fun MainViewModel.hiddenIssueIds(): Set<String> =
     tokens.str("data_check_hidden").orEmpty().split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet()
 
-fun MainViewModel.refreshDataIssues() = viewModelScope.launch(Dispatchers.IO) {
-    val hidden = hiddenIssueIds()
-    val list = runCatching {
-        findDataIssues(dao.allBody(), dao.allWorkoutsList(), dao.allFood(), hidden)
-    }.getOrDefault(emptyList())
-    dataIssues.value = list
+fun MainViewModel.refreshDataIssues() {
+    lastDataIssuesRefreshMs = System.currentTimeMillis()
+    viewModelScope.launch(Dispatchers.IO) {
+        val hidden = hiddenIssueIds()
+        val list = runCatching {
+            findDataIssues(dao.allBody(), dao.allWorkoutsList(), dao.allFood(), hidden)
+        }.getOrDefault(emptyList())
+        dataIssues.value = list
+    }
 }
 
 /** Hides one warning until the user clears app data. */

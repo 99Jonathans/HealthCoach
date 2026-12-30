@@ -202,6 +202,7 @@
     <string name="nut_copy_prev_short">Vortag</string>
     <string name="nut_sheet_title">Essen erfassen</string>
     <string name="nut_sheet_sub">Wähle, wie du es eintragen möchtest.</string>
+    <string name="nut_sheet_sub_meal">Zielmahlzeit: %1$s. Wähle, wie du es eintragen möchtest.</string>
 
     <!-- Vorschläge, Portionen, geplante Mahlzeiten, Etikettfoto -->
     <string name="nut_action_label">Etikett</string>

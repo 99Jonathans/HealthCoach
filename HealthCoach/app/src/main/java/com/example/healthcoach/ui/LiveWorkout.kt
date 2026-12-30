@@ -268,14 +268,9 @@ fun LiveWorkoutDialog(
     var startMs by remember {
         mutableStateOf(saved?.startMs?.takeIf { it > 0L && it >= dayStartMs } ?: System.currentTimeMillis())
     }
-    var now by remember { mutableStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(Unit) {
-        RestTimer.restore(ctx)
-        while (true) {
-            delay(1000)
-            now = System.currentTimeMillis()
-        }
-    }
+    // Ticks once per second only while the workout dialog is in the foreground.
+    val now = rememberStartedClock(1000L)
+    LaunchedEffect(Unit) { RestTimer.restore(ctx) }
     LaunchedEffect(Unit) {
         RestTimer.done.collect {
             restDone = true

@@ -202,6 +202,7 @@
     <string name="nut_copy_prev_short">Previous day</string>
     <string name="nut_sheet_title">Log food</string>
     <string name="nut_sheet_sub">Pick how you want to add it.</string>
+    <string name="nut_sheet_sub_meal">Target meal: %1$s. Pick how you want to add it.</string>
 
     <!-- Suggestions, portions, planned meals, label photo -->
     <string name="nut_action_label">Label</string>

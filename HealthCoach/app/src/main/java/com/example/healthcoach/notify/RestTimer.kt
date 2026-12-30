@@ -164,8 +164,9 @@ object RestTimer {
                     _done.tryEmit(Unit)
                     return@launch
                 }
-                _state.value = s.copy(remainingSec = left)
-                delay(200)
+                // Update once per second (not 5x) and only when the shown second changed; the end alarm is exact.
+                if (s.remainingSec != left) _state.value = s.copy(remainingSec = left)
+                delay(1000)
             }
         }
     }

@@ -46,7 +46,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import com.example.healthcoach.MainViewModel
 import com.example.healthcoach.R
 import com.example.healthcoach.Targets
@@ -82,7 +84,7 @@ import com.example.healthcoach.data.mealLabel
 import com.example.healthcoach.data.parsedWorkout
 import com.example.healthcoach.data.suggestedMeal
 import com.example.healthcoach.data.wellbeingInsight
-import com.example.healthcoach.data.routineExerciseCount
+import com.example.healthcoach.data.routineExerciseTotal
 import com.example.healthcoach.data.suggestTargetAdjustment
 import com.example.healthcoach.data.weeklyRecap
 import com.example.healthcoach.data.weightTrend
@@ -182,10 +184,17 @@ fun DashboardScreen(vm: MainViewModel, onNavigate: (Int) -> Unit, onOpenSettings
         tokens.put("today_hidden", next.joinToString(","))
     }
     var tipSeen by rememberSaveable { mutableStateOf(tokens.long("tip_swap_seen") == 1L) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            hour = LocalTime.now().hour
-            delay(30_000L)
+    // Refreshes the hour at each full hour and only while the screen is in the foreground.
+    val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(lifecycleOwner) {
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                val now = LocalTime.now()
+                hour = now.hour
+                val waitMs = ((60 - now.minute) * 60_000L - now.second * 1000L - now.nano / 1_000_000L)
+                    .coerceAtLeast(1_000L) + 500L
+                delay(waitMs)
+            }
         }
     }
     LaunchedEffect(today) { vm.refreshFocusSuggestion(today) }
@@ -195,6 +204,12 @@ fun DashboardScreen(vm: MainViewModel, onNavigate: (Int) -> Unit, onOpenSettings
     val todays = workouts.filter { it.date == todayStr }
     // Routines planned for this weekday (Training tab -> Planen); shown as a small hint until a workout is logged.
     val plannedRoutines = runCatching { RoutinePlanner.plannedForToday(tokens, routines, today) }.getOrDefault(emptyList())
+    // Without a matching weekly plan, still show the current training day from the rotation after the last workout.
+    val shownRoutines = remember(routines, plannedRoutines, workouts) {
+        plannedRoutines.ifEmpty {
+            listOfNotNull(runCatching { RoutinePlanner.suggestedNext(routines, RoutinePlanner.order(tokens), workouts) }.getOrNull())
+        }
+    }
     val weekStart = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)).toString()
     val weekSessions = workouts.count { it.date in weekStart..todayStr }
     val weight = body.firstOrNull { it.weightKg != null }?.weightKg
@@ -475,13 +490,13 @@ fun DashboardScreen(vm: MainViewModel, onNavigate: (Int) -> Unit, onOpenSettings
             item { InlineCoach(vm, "general", Green, onOpenFull = { onNavigate(4) }) }
 
             // Routine hint for today (from the weekly routine plan on the Training tab)
-            if ("routine" !in hiddenCards && plannedRoutines.isNotEmpty() && todays.isEmpty()) item {
+            if ("routine" !in hiddenCards && shownRoutines.isNotEmpty() && todays.isEmpty()) item {
                 AppCard(stringResource(R.string.t3_today_routine_title), Orange) {
-                    plannedRoutines.forEach { r ->
+                    shownRoutines.forEach { r ->
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
                                 Text(r.name, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1)
-                                val exCount = routineExerciseCount(r.items)
+                                val exCount = routineExerciseTotal(r.items)
                                 Text(pluralStringResource(R.plurals.train_exercises_count, exCount, exCount), color = Muted, fontSize = 12.sp)
                             }
                             TextButton(onClick = { vm.requestTab(2) }) { Text(stringResource(R.string.t3_today_routine_open), fontSize = 12.sp) }

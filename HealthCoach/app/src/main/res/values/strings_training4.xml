@@ -70,7 +70,7 @@
     <string name="tp_plan_eq_gym">Gym</string>
     <string name="tp_plan_eq_db">Dumbbells</string>
     <string name="tp_plan_eq_home">Home</string>
-    <string name="tp_plan_notes">Notes (injuries, time, preferences)</string>
+    <string name="tp_plan_notes">Your normal exercises, injuries, time, preferences</string>
     <string name="tp_plan_generate">Create plan</string>
     <string name="tp_plan_generating">Creating plan…</string>
     <string name="tp_plan_save">Save plan</string>

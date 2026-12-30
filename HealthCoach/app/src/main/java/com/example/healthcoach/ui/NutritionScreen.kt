@@ -280,7 +280,7 @@ fun NutritionScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: 
     // ---- voice logging (system speech recognizer) -> Dietitian ----
     val voice = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
         val text = r.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
-        if (r.resultCode == Activity.RESULT_OK && !text.isNullOrBlank()) vm.aiLogText(text)
+        if (r.resultCode == Activity.RESULT_OK && !text.isNullOrBlank()) vm.aiLogText(text, lastMeal)
     }
     fun startVoice() {
         try {
@@ -487,7 +487,7 @@ fun NutritionScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: 
             items(MEALS, key = { it }) { meal ->
                 MealCard(
                     meal, food.filter { (normalizeMeal(it.meal) ?: "snack") == meal }, dishes,
-                    onAdd = { lastMeal = meal; editor = Editor(null, meal) },
+                    onAdd = { lastMeal = meal; fabSheet = true },
                     onAddDish = { lastMeal = meal; dishEditor = null to meal },
                     onOpenFood = { detailFood = it },
                     onOpenDish = { g ->
@@ -622,7 +622,7 @@ fun NutritionScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: 
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(stringResource(R.string.nut_sheet_title), style = MaterialTheme.typography.titleLarge)
-                Text(stringResource(R.string.nut_sheet_sub), color = Muted, fontSize = 12.sp)
+                Text(stringResource(R.string.nut_sheet_sub_meal, mealLabel(ctx, lastMeal)), color = Muted, fontSize = 12.sp)
                 val actions = listOf(
                     SheetAction(Icons.Filled.AutoAwesome, stringResource(R.string.nut_ai_log_short), Pink) { aiLogPrefill = ""; aiLogOpen = true },
                     SheetAction(Icons.Filled.Search, stringResource(R.string.nut_action_search), Green) { showSearch = true },
@@ -923,7 +923,7 @@ fun NutritionScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: 
     }
     if (aiLogOpen) {
         AiLogSheet(
-            vm = vm, initialText = aiLogPrefill, date = date,
+            vm = vm, initialText = aiLogPrefill, date = date, defaultMeal = lastMeal,
             onDismiss = { aiLogOpen = false; aiLogPrefill = "" },
             onLog = { text, meal -> vm.aiLogText(text, meal, date); meal?.let { lastMeal = it } }
         )

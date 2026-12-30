@@ -21,7 +21,6 @@ import com.example.healthcoach.data.Fast
 import com.example.healthcoach.data.fastGoalText
 import com.example.healthcoach.data.fastStats
 import com.example.healthcoach.data.parseFastDateTime
-import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.time.LocalDate
 import java.util.Date
@@ -54,7 +53,8 @@ fun FastingCard(
     onEdit: ((Fast, Long, Long?) -> Unit)? = null,
     onAddManual: ((Long, Long?) -> Unit)? = null
 ) {
-    var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    // Ticks once per second only while a fast is running and the card is on screen in the foreground.
+    val now = rememberStartedClock(1000L, active != null)
     var showAllHistory by remember { mutableStateOf(false) }
     var showCustom by remember { mutableStateOf(false) }
     var deleteFor by remember { mutableStateOf<Fast?>(null) }
@@ -62,12 +62,6 @@ fun FastingCard(
     var statsDays by remember { mutableStateOf(30) }
     var addManual by remember { mutableStateOf(false) }
     val isCustomGoal = FAST_PRESETS.none { it.first == goalMin }
-    LaunchedEffect(active?.id) {
-        while (active != null) {
-            now = System.currentTimeMillis()
-            delay(1000)
-        }
-    }
     AppCard(stringResource(R.string.nut_fast_title), Purple) {
         if (active == null) {
             Text(stringResource(R.string.nut_fast_sub), color = Muted, fontSize = 13.sp)

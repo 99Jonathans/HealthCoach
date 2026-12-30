@@ -17,7 +17,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.TextUnit
 import kotlinx.coroutines.delay
@@ -46,6 +51,26 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 fun hm(min: Long) = "${min / 60}h ${min % 60}m"
+
+/**
+ * Wall-clock timestamp that refreshes every [intervalMs] only while the screen is at least STARTED
+ * (no wakeups in the background). With [enabled] = false the ticker does not run at all.
+ */
+@Composable
+fun rememberStartedClock(intervalMs: Long = 1000L, enabled: Boolean = true): Long {
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    val owner = LocalLifecycleOwner.current
+    LaunchedEffect(owner, intervalMs, enabled) {
+        if (!enabled) return@LaunchedEffect
+        owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                now = System.currentTimeMillis()
+                delay(intervalMs)
+            }
+        }
+    }
+    return now
+}
 
 // ---- Locale-aware date and time formatting (no hard-coded dd.MM. / HH:mm patterns) ----
 

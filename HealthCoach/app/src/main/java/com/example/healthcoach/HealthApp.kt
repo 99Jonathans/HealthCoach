@@ -69,7 +69,7 @@ class HealthApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        SyncManager.schedule(this)   // hourly Health Connect sync
+        SyncManager.schedule(this)   // 2-hourly Health Connect sync (only while connected)
         HealthWidget.schedule(this)  // hourly widget refresh
         Reminders.reschedule(this)   // re-arm exact reminder alarms (BootReceiver restores them after reboot)
         ProactiveNotify.schedule(this) // hourly local co-pilot suggestions (when autopilot is on)

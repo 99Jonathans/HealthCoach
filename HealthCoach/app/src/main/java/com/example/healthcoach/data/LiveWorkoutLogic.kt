@@ -13,6 +13,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 import java.time.LocalDate
+import java.util.Locale
 import kotlin.math.roundToInt
 
 /** One live-workout set: weight in kg (0 = bodyweight), reps, done flag, optional RPE and warm-up flag. */
@@ -78,15 +79,43 @@ private val EXERCISE_NAME_WORDS = listOf(
     "press", "bench", "squat", "deadlift", "rdl", "curl", "row", "pulldown", "pull", "pullup", "chin", "dip",
     "lunge", "raise", "extension", "pushdown", "fly", "plank", "crunch", "leg raise", "calf", "shrug", "hip thrust",
     "kniebeuge", "bankdruecken", "kreuzheben", "rudern", "klimmzug", "klimmzue", "dips", "ausfallschritt", "beinpresse",
-    "beincurl", "beinbeuger", "beinstrecker", "wadenheben", "seitheben", "plank", "crunch", "run", "jog", "walk", "ride",
+    "beincurl", "beinbeuger", "beinstrecker", "wadenheben", "seitheben", "schulterdruecken", "trizepsdruecken",
+    "latzug", "kabelzug", "butterfly", "upright", "plank", "crunch", "run", "jog", "walk", "ride",
     "bike", "swim", "rowing", "hiit", "sprint", "burpee", "push up", "pushup", "sit up", "situp"
 )
 
-/** True when a colon-less routine line looks like an exercise ("Pull-ups", "Plank"), not a note ("Push", "Beine"). */
+/** Day/group labels and note words that must never become an exercise on a colon-less routine line. */
+private val ROUTINE_NOTE_WORDS = setOf(
+    "push", "pull", "legs", "beine", "oberkoerper", "unterkoerper", "upper", "lower", "ganzkoerper", "full body",
+    "fullbody", "push day", "pull day", "leg day", "legs day", "upper day", "lower day", "training day", "ruhetag",
+    "rest day", "brust", "ruecken", "schultern", "arme", "bizeps", "trizeps", "core", "bauch", "cardio", "kraft",
+    "ausdauer", "mobility", "aufwaermen", "warm up", "warmup", "cooldown", "cool down", "pause", "notiz", "notizen",
+    "hinweis", "hinweise", "tipp", "tipps", "fazit", "training", "workout", "einheit", "tag", "tage", "woche",
+    "progression", "intensitaet", "fokus"
+)
+private val ROUTINE_NOTE_START = Regex(
+    """^(rpe|hinweis|notiz|tipp|fazit|pause|aufwärm|aufwaerm|warm-?up|cooldown|progression|woche|ruhetag|rest day|fühl|fuehl|danach|anschließend|anschliessend)\b""",
+    RegexOption.IGNORE_CASE
+)
+private val ROUTINE_NOTE_WORD = Regex("""\b(satz|sätze|saetze|sets|wdh|min|minuten|stunden)\b""", RegexOption.IGNORE_CASE)
+
+/** True for a routine line that is a day/group label, a note or a standalone RPE note, not an exercise. */
+fun isRoutineNoteLine(line: String): Boolean {
+    val p = line.trim().trim('-', '*', '•').trim()
+    if (p.isEmpty() || RPE_LINE.matches(p)) return true
+    val n = p.lowercase(Locale.ROOT).replace("ä", "ae").replace("ö", "oe").replace("ü", "ue").replace("ß", "ss")
+    if (n in ROUTINE_NOTE_WORDS || ROUTINE_NOTE_START.containsMatchIn(n)) return true
+    if (n.length > 60 || n.split(Regex("\\s+")).size > 6) return true
+    if (n.any { it in ".!?" }) return true
+    // A bare number, time or set count ("10 min", "3 Sätze") is a note, not an exercise.
+    if (n.firstOrNull()?.isDigit() == true || ROUTINE_NOTE_WORD.containsMatchIn(n)) return true
+    return false
+}
+
+/** True when a line looks like an exercise ("Pull-ups", "Schulterdrücken"), not a day label or note ("Push", "Beine"). */
 fun looksLikeExerciseName(line: String): Boolean {
-    val n = line.trim().lowercase().replace("ä", "ae").replace("ö", "oe").replace("ü", "ue").replace("ß", "ss")
-    if (n.isEmpty() || n.length > 60 || n.any { it in ".!?" }) return false
-    if (n.split(Regex("\\s+")).size > 4) return false
+    if (isRoutineNoteLine(line)) return false
+    val n = line.trim().lowercase(Locale.ROOT).replace("ä", "ae").replace("ö", "oe").replace("ü", "ue").replace("ß", "ss")
     return EXERCISE_NAME_WORDS.any { n.contains(it) }
 }
 
@@ -97,7 +126,7 @@ fun looksLikeExerciseName(line: String): Boolean {
  */
 fun routineToLiveExercises(items: String): List<LiveExercise> =
     items.lines().mapNotNull { line ->
-        val p = line.trim()
+        val p = line.trim().trim('-', '*', '•').trim()
         if (p.isEmpty() || RPE_LINE.matches(p)) return@mapNotNull null
         val name: String
         val sets: List<LiveSet>
@@ -107,9 +136,11 @@ fun routineToLiveExercises(items: String): List<LiveExercise> =
             // Split on commas that are not between two digits, so "12,5x10" stays one decimal set.
             sets = p.substring(colon + 1).split(Regex(";|(?<!\\d),|,(?!\\d)")).mapNotNull { parseLiveSet(it) }
             // "Felt: strong today" has a colon but no valid set: keep it out of the exercise list.
-            if (sets.isEmpty()) return@mapNotNull null
+            // An exercise without parseable sets stays in the list so no normal exercise is lost.
+            if (sets.isEmpty() && !looksLikeExerciseName(name)) return@mapNotNull null
         } else {
-            if (!looksLikeExerciseName(p)) return@mapNotNull null
+            // Every normal exercise name counts; only day labels, notes and RPE lines are skipped.
+            if (isRoutineNoteLine(p)) return@mapNotNull null
             name = p.take(60)
             sets = emptyList()
         }
@@ -200,6 +231,26 @@ object RoutinePlanner {
         val weekDay = today.dayOfWeek.value // 1 = Monday .. 7 = Sunday
         val sched = schedule(tokens)
         return ordered(routines, order(tokens)).filter { weekDay in sched[it.id].orEmpty() }
+    }
+
+    /**
+     * Routine for the current training day when no weekly plan matches: the next routine in saved
+     * order after the routine of the most recent workout, wrapping around at the end. Without any
+     * matching workout the first routine is proposed. Null when there are no routines.
+     */
+    fun suggestedNext(routines: List<Routine>, order: List<Long>, workouts: List<Workout>): Routine? {
+        val ordered = ordered(routines, order)
+        if (ordered.isEmpty()) return null
+        val last = workouts.maxWithOrNull(compareBy<Workout> { it.startTs }.thenBy { it.date }.thenBy { it.id })
+            ?: return ordered.first()
+        val lastKey = last.name.trim().lowercase(Locale.ROOT)
+        if (lastKey.isEmpty()) return ordered.first()
+        val exact = ordered.indexOfFirst { it.name.trim().lowercase(Locale.ROOT) == lastKey }
+        val idx = if (exact >= 0) exact else ordered.indexOfFirst {
+            val rk = it.name.trim().lowercase(Locale.ROOT)
+            rk.isNotEmpty() && (rk.contains(lastKey) || lastKey.contains(rk))
+        }
+        return if (idx >= 0) ordered[(idx + 1) % ordered.size] else ordered.first()
     }
 
     /** Removes a deleted routine from the saved order and weekly plan. */

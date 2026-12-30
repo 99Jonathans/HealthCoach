@@ -340,17 +340,22 @@ fun aiPlanSystemPrompt(language: String): String =
         "Lateral Raise, Face Pull, Bicep Curl, Triceps Pushdown, Calf Raise, Plank) so the app can map them to muscle groups. " +
         "Use realistic weights in kg (2.5 kg steps, 1.25 kg for small muscles), 4-8 exercises per routine, 3-4 sets each, " +
         "compound lifts first, 6-15 reps. Write bodyweight exercises as 'Pull-up: x8' (no @ weight). " +
+        "If the notes name the user's normal exercises or a routine, keep ALL of them with their exact names in the matching " +
+        "routines; never omit, rename or replace an exercise the user listed, only add the exercises still missing. " +
+        "Write every exercise as its own line with sets and reps. " +
         "Routine names and any text must be in ${language}. Keep the whole answer short (no blank lines inside a block)."
 
 fun aiPlanPrompt(req: AiPlanRequest, language: String = "German"): String {
     val days = req.daysPerWeek.coerceIn(1, 7)
-    val notes = req.notes.trim().take(300).ifBlank { "(none)" }
+    val notes = req.notes.trim().take(800).ifBlank { "(none)" }
     return "Create a weekly training plan with exactly $days training day(s) per week.\n" +
         "Goal: ${req.goal.ifBlank { "general fitness" }}\n" +
         "Preferred split: ${req.split.ifBlank { "coach decides" }}\n" +
         "Equipment: ${req.equipment.ifBlank { "gym" }}\n" +
         "Notes: $notes\n" +
         "Language for routine names: $language\n" +
+        "If the notes name exercises or a routine, include ALL of them in the matching routines (exact names, plus any " +
+        "missing exercises) and keep the user's training days.\n" +
         "Spread the routines over the week (for example 3 days: Mo, Mi, Fr).\n" +
         "Reply only with the ROUTINE blocks in the required format."
 }
@@ -361,6 +366,12 @@ private val PLAN_DAYS_LINE = Regex("""^(?:tage|days|wochentage)\s*[:–\-]\s*(.+
 private val PLAN_PARENS = Regex("""^(.*?)\s*[\(\[]([^\)\]]+)[\)\]]\s*$""")
 private val PLAN_COUNT_WEIGHT = Regex("""^(\d{1,2})\s*[x×]\s*(\d{1,3})(?:\s*[-–]\s*(\d{1,3}))?\s*@\s*(\d+(?:[.,]\d+)?)\s*(kg|lb)?$""", RegexOption.IGNORE_CASE)
 private val PLAN_COUNT_ONLY = Regex("""^(\d{1,2})\s*[x×]\s*(\d{1,3})(?:\s*[-–]\s*(\d{1,3}))?$""", RegexOption.IGNORE_CASE)
+private val PLAN_SET_PREFIX = Regex("""^(\d{1,2})\s*(?:s[aä]tze|satz|sets?)\s*(?:x|×|je|of)?\s*""", RegexOption.IGNORE_CASE)
+private val PLAN_SET_NOISE = Regex("""\b(?:wdh|wiederholungen?|wiederholung|reps?)\b\.?""", RegexOption.IGNORE_CASE)
+private val PLAN_NOTE_START = Regex(
+    """^(rpe|tage|days|wochentage|hinweis|hinweise|note|notes|notiz|notizen|tipp|tipps|fazit|progression|woche|warm-?up|aufwärm|aufwaerm|cooldown)\b""",
+    RegexOption.IGNORE_CASE
+)
 
 /** Parses weekday short names or numbers ("Mo, Do", "1,4", "Montag und Donnerstag"); unknown words are ignored. */
 fun parsePlanDays(text: String): Set<Int> {
@@ -437,7 +448,10 @@ fun parsePlanExerciseLine(line: String): String? {
             // A range like "8-12" becomes its midpoint (10) so the routine has one concrete target.
             return ((a + b) / 2).coerceIn(1, 100)
         }
-        val m = PLAN_COUNT_WEIGHT.matchEntire(seg)
+        // Common AI wording: "4 Sätze x 8-12 @ 60 kg" / "3 x 10 Wdh." become "4x8-12 @ 60 kg" / "3 x 10".
+        val clean = seg.replace(PLAN_SET_PREFIX, "$1x").replace(PLAN_SET_NOISE, " ")
+            .replace(Regex("\\s+"), " ").trim()
+        val m = PLAN_COUNT_WEIGHT.matchEntire(clean)
         if (m != null) {
             val count = m.groupValues[1].toIntOrNull() ?: continue
             val reps = repTarget(m.groupValues[2], m.groupValues[3])
@@ -450,15 +464,15 @@ fun parsePlanExerciseLine(line: String): String? {
                     if (sets.size < 10) sets += if (rounded > 0.0) "${formatWeight(rounded)}x$reps" else "x$reps"
                 }
             } else {
-                // "60x8 @ 60kg": treat the part before @ as a normal weight x reps set.
-                val live = parseLiveSet(seg.substringBefore('@').trim()) ?: continue
+                // "60x8 @ 60kg": the part before @ is a normal weight x reps set.
+                val live = parseLiveSet(clean.substringBefore('@').trim()) ?: continue
                 val rounded = ((live.weightKg.coerceIn(0.0, 500.0)) * 4).roundToInt() / 4.0
                 sets += if (rounded > 0.0) "${formatWeight(rounded)}x${live.reps}" else "x${live.reps}"
             }
             continue
         }
         // "3x8-12" / "Pull-up: 3x10" without weight -> bodyweight sets.
-        val body = PLAN_COUNT_ONLY.matchEntire(seg)
+        val body = PLAN_COUNT_ONLY.matchEntire(clean)
         if (body != null) {
             val count = body.groupValues[1].toIntOrNull() ?: continue
             val reps = repTarget(body.groupValues[2], body.groupValues[3])
@@ -467,7 +481,7 @@ fun parsePlanExerciseLine(line: String): String? {
                 continue
             }
         }
-        val live = parseLiveSet(seg) ?: continue
+        val live = parseLiveSet(clean) ?: continue
         val rounded = ((live.weightKg.coerceIn(0.0, 500.0)) * 4).roundToInt() / 4.0
         sets += if (rounded > 0.0) "${formatWeight(rounded)}x${live.reps}" else "x${live.reps}"
     }
@@ -476,9 +490,44 @@ fun parsePlanExerciseLine(line: String): String? {
 }
 
 /**
+ * Keeps a plain exercise line ("Bankdrücken", "Pull-ups: 3x8-12" with unusual wording) so an AI answer
+ * never loses one of the user's normal exercises. Prose, notes and day lines return null.
+ */
+private fun parsePlanPlainExercise(line: String): String? {
+    val clean = line.trim().trim('-', '*', '•').trim()
+    if (clean.isEmpty() || clean.length > 80) return null
+    if (clean.any { it == '!' || it == '?' } || clean.endsWith(".")) return null
+    if (PLAN_NOTE_START.containsMatchIn(clean)) return null
+    if (':' !in clean) {
+        // "Bankdrücken 4x8-12" without colon: split the name from the trailing set block.
+        val digit = clean.indexOfFirst { it.isDigit() }
+        if (digit > 0) {
+            val pre = clean.substring(0, digit).trim().trim('*', '-').trim()
+            val tail = clean.substring(digit).trim()
+            if (pre.isNotEmpty() && pre.length <= 60 && pre.split(Regex("\\s+")).size <= 6 &&
+                !isRoutineNoteLine(pre) && tail.isNotEmpty()
+            ) {
+                parsePlanExerciseLine("$pre: $tail")?.let { return it }
+            }
+        }
+    }
+    val head = clean.substringBefore(':').trim().trim('*', '-').trim()
+    if (head.isEmpty() || head.length > 60 || isRoutineNoteLine(head)) return null
+    if (head.split(Regex("\\s+")).size > 6) return null
+    if (':' in clean) {
+        // Keep colon lines only with a set/rep hint after the colon, not prose like "Felt: strong today".
+        val tail = clean.substringAfter(':').lowercase(Locale.ROOT)
+        val hasSetHint = tail.any { it.isDigit() } || listOf("satz", "sätze", "saetze", "wdh", "rep", "min", "x").any { it in tail }
+        if (!hasSetHint) return null
+    }
+    return head.replace(':', '\u00B7').replace(';', ',').take(60)
+}
+
+/**
  * Parses an AI answer into routines. Accepts the requested format ("ROUTINE: Push | Mo, Do" + exercise
  * lines), markdown headings ("## Push (Mo, Do)") and a separate "Tage: Mo, Do" line below the header.
- * Unknown lines are skipped; at most 8 routines with 12 exercises each are kept.
+ * Exercise lines without parseable sets are kept by name so no normal exercise is lost; prose is skipped.
+ * At most 8 routines with 16 exercises each are kept.
  */
 fun parseAiPlan(text: String): List<AiPlanRoutine> {
     val out = mutableListOf<AiPlanRoutine>()
@@ -511,8 +560,8 @@ fun parseAiPlan(text: String): List<AiPlanRoutine> {
             return@forEach
         }
         if (curName == null) return@forEach
-        val exLine = parsePlanExerciseLine(line)
-        if (exLine != null && curLines.size < 12) curLines += exLine
+        val exLine = parsePlanExerciseLine(line) ?: parsePlanPlainExercise(line)
+        if (exLine != null && curLines.size < 16) curLines += exLine
     }
     flush()
     return out

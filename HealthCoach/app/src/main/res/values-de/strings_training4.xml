@@ -70,7 +70,7 @@
     <string name="tp_plan_eq_gym">Studio</string>
     <string name="tp_plan_eq_db">Kurzhanteln</string>
     <string name="tp_plan_eq_home">Zuhause</string>
-    <string name="tp_plan_notes">Hinweise (Verletzungen, Zeit, Vorlieben)</string>
+    <string name="tp_plan_notes">Deine normalen Übungen, Verletzungen, Zeit, Vorlieben</string>
     <string name="tp_plan_generate">Plan erstellen</string>
     <string name="tp_plan_generating">Plan wird erstellt…</string>
     <string name="tp_plan_save">Plan speichern</string>

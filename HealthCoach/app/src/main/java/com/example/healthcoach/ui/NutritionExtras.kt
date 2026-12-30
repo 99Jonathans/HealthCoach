@@ -341,11 +341,13 @@ fun PortionDialog(
 @Composable
 fun AiLogSheet(
     vm: MainViewModel, initialText: String = "", date: LocalDate = LocalDate.now(),
+    defaultMeal: String? = null,
     onDismiss: () -> Unit, onLog: (String, String?) -> Unit
 ) {
     val ctx = LocalContext.current
     var text by remember(initialText) { mutableStateOf(initialText) }
-    var meal by remember { mutableStateOf<String?>(null) }
+    // Preselects the meal that was tapped, so logging from a meal card goes into that meal.
+    var meal by remember(defaultMeal) { mutableStateOf(normalizeMeal(defaultMeal)) }
     val voice = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
         val heard = r.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
         if (r.resultCode == Activity.RESULT_OK && !heard.isNullOrBlank()) {

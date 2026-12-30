@@ -68,12 +68,20 @@ class MainActivity : ComponentActivity() {
     private val dayHandler = Handler(Looper.getMainLooper())
     /** Intent that arrived while the app lock was closed; handled right after a successful unlock. */
     private var pendingLockedIntent: android.content.Intent? = null
-    /** Foreground minute ticker: the Today/Nutrition data rolls over at midnight without leaving the app. */
+    /** Foreground day rollover: refreshes Today/Nutrition exactly at midnight without leaving the app. */
     private val dayTick = object : Runnable {
         override fun run() {
             vm.refreshToday()
-            dayHandler.postDelayed(this, 60_000L)
+            scheduleDayTick()
         }
+    }
+
+    private fun scheduleDayTick() {
+        dayHandler.removeCallbacks(dayTick)
+        val now = java.time.ZonedDateTime.now()
+        val nextMidnight = now.toLocalDate().plusDays(1).atStartOfDay(now.zone)
+        val waitMs = java.time.Duration.between(now, nextMidnight).toMillis().coerceAtLeast(1_000L) + 500L
+        dayHandler.postDelayed(dayTick, waitMs)
     }
 
     // System UI we start ourselves (pickers, Health Connect, share sheet, settings) must not trigger the lock.
@@ -119,9 +127,15 @@ class MainActivity : ComponentActivity() {
             val design by vm.themeDesign.collectAsStateWithLifecycle()
             val textScale by vm.textScale.collectAsStateWithLifecycle()
             val contrast by vm.textContrast.collectAsStateWithLifecycle()
-            // Re-evaluated every 20 s so "Auto" (dark 20:00-07:00) switches without leaving the app.
-            val clock by produceState(LocalTime.now()) {
-                while (true) { delay(20_000L); value = LocalTime.now() }
+            // "Auto" (dark 20:00-07:00) ticks only at the next switch (07:00 or 20:00) while in the foreground.
+            val autoMode = mode == "auto"
+            val clock by produceState(LocalTime.now(), autoMode) {
+                value = LocalTime.now()
+                if (!autoMode) return@produceState
+                while (true) {
+                    delay(msUntilNextAutoThemeSwitch(LocalTime.now()) + 250L)
+                    value = LocalTime.now()
+                }
             }
             val dark = themeIsDark(mode, androidx.compose.foundation.isSystemInDarkTheme(), clock.hour * 60 + clock.minute)
             // Status and navigation bar icons follow the in-app theme choice, not only the system theme.
@@ -230,14 +244,25 @@ class MainActivity : ComponentActivity() {
         vm.checkUpdateOnResume()
         vm.refreshConnections()
         vm.syncIfStale()
-        dayHandler.removeCallbacks(dayTick)
-        dayHandler.postDelayed(dayTick, 60_000L)
+        scheduleDayTick()
     }
 
     override fun onPause() {
         super.onPause()
         dayHandler.removeCallbacks(dayTick)
     }
+}
+
+/** Milliseconds until the next automatic theme switch: 07:00 (light) or 20:00 (dark). */
+internal fun msUntilNextAutoThemeSwitch(now: LocalTime): Long {
+    val minute = now.hour * 60 + now.minute
+    val nextMinute = when {
+        minute >= AUTO_DARK_END_MINUTE && minute < AUTO_DARK_START_MINUTE -> AUTO_DARK_START_MINUTE
+        minute < AUTO_DARK_END_MINUTE -> AUTO_DARK_END_MINUTE
+        else -> AUTO_DARK_START_MINUTE + 24 * 60
+    }
+    val nowMs = minute * 60_000L + now.second * 1000L + now.nano / 1_000_000L
+    return (nextMinute * 60_000L - nowMs).coerceAtLeast(1_000L)
 }
 
 private class TabDef(@StringRes val labelRes: Int, val icon: ImageVector)

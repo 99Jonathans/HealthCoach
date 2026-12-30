@@ -45,6 +45,7 @@ import com.example.healthcoach.data.RecoveryStatus
 import com.example.healthcoach.data.Routine
 import com.example.healthcoach.data.TrainingHabits
 import com.example.healthcoach.data.WorkoutSummary
+import com.example.healthcoach.data.routineExerciseNames
 import com.example.healthcoach.saveAiPlan
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -195,6 +196,7 @@ fun TodayPlanCard(planned: List<Routine>, trainedToday: Boolean, onStartLive: (R
         planned.forEach { r ->
             val count = com.example.healthcoach.data.routineExerciseTotal(r.items)
             val minutes = com.example.healthcoach.data.routineEstimatedMinutes(r.items)
+            val names = remember(r.items) { routineExerciseNames(r.items) }
             Row(
                 Modifier.fillMaxWidth().background(Surf2.copy(alpha = 0.45f), RoundedCornerShape(14.dp)).padding(10.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -213,6 +215,11 @@ fun TodayPlanCard(planned: List<Routine>, trainedToday: Boolean, onStartLive: (R
                             if (minutes > 0) " · " + stringResource(R.string.t5_routine_estimated, minutes) else "",
                         color = Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
                     )
+                    if (names.isNotEmpty()) {
+                        Text(
+                            names.joinToString(" · "), color = Muted, fontSize = 11.sp, lineHeight = 14.sp
+                        )
+                    }
                 }
                 FilledTonalButton(
                     onClick = { onStartLive(r) },
@@ -232,6 +239,7 @@ fun TodayPlanCard(planned: List<Routine>, trainedToday: Boolean, onStartLive: (R
 fun NextPlanCard(dateLabel: String, routine: Routine, onStartLive: (Routine) -> Unit) {
     val count = com.example.healthcoach.data.routineExerciseTotal(routine.items)
     val minutes = com.example.healthcoach.data.routineEstimatedMinutes(routine.items)
+    val names = remember(routine.items) { routineExerciseNames(routine.items) }
     AppCard(title = stringResource(R.string.r2_next_plan_title), accent = Orange) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Box(
@@ -248,6 +256,9 @@ fun NextPlanCard(dateLabel: String, routine: Routine, onStartLive: (Routine) -> 
                         if (minutes > 0) " · " + stringResource(R.string.t5_routine_estimated, minutes) else "",
                     color = Muted, fontSize = 12.sp
                 )
+                if (names.isNotEmpty()) {
+                    Text(names.joinToString(" · "), color = Muted, fontSize = 11.sp, lineHeight = 14.sp)
+                }
             }
             FilledTonalButton(
                 onClick = { onStartLive(routine) },
@@ -533,7 +544,7 @@ fun AiPlanDialog(vm: MainViewModel, onDismiss: () -> Unit) {
                         }
                     }
                     OutlinedTextField(
-                        notes, { notes = it.take(300) }, Modifier.fillMaxWidth(), minLines = 2,
+                        notes, { notes = it.take(800) }, Modifier.fillMaxWidth(), minLines = 3,
                         label = { Text(stringResource(R.string.tp_plan_notes), fontSize = 12.sp) }
                     )
                     if (loading) {

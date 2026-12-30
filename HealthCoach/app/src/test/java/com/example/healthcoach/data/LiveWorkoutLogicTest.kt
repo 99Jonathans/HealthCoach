@@ -4,6 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
+
 class LiveWorkoutLogicTest {
     @Test
     fun formatsWeightsAndSets() {
@@ -73,5 +74,40 @@ class LiveWorkoutLogicTest {
         assertEquals(listOf("Bench Press", "Incline DB Press", "Lat Pulldown"), exerciseNamesFromHistory(workouts).take(3))
         assertEquals(3, exerciseNamesFromHistory(workouts).size)
         assertEquals(emptyList<String>(), exerciseNamesFromHistory(emptyList()))
+    }
+
+    @Test
+    fun routineKeepsGermanExerciseNamesAndSkipsDayLabelsAndNotes() {
+        val items = "Schulterdrücken: 30x8, 30x10\nLatzug\nSeitheben\nTrizepsdrücken: 4 Sätze x 12\n" +
+            "Push\nBeine\nOberkörper\nRPE 8\n10 Minuten Aufwärmen\nFühl mich stark."
+        val ex = routineToLiveExercises(items)
+        val expected = listOf("Schulterdrücken", "Latzug", "Seitheben", "Trizepsdrücken")
+        assertEquals(expected, ex.map { it.name })
+        assertEquals(listOf(LiveSet(30.0, 8), LiveSet(30.0, 10)), ex[0].sets)
+        assertEquals(emptyList<LiveSet>(), ex[1].sets)
+        assertEquals(emptyList<LiveSet>(), ex[3].sets)
+        assertEquals(expected, routineExerciseNames(items))
+        assertEquals(4, routineExerciseTotal(items))
+    }
+
+    @Test
+    fun suggestedNextFollowsRotationAfterLastWorkoutAndWrapsAround() {
+        val routines = listOf(
+            Routine(id = 1, name = "Push", createdTs = 1, items = "Bankdrücken"),
+            Routine(id = 2, name = "Pull", createdTs = 2, items = "Latzug"),
+            Routine(id = 3, name = "Beine", createdTs = 3, items = "Squat")
+        )
+        fun w(id: Long, name: String, ts: Long) = Workout(
+            id = id, date = "2026-12-01", startTs = ts, name = name, type = "WeightTraining", durationMin = 45,
+            distanceKm = 0.0, kcal = 0.0, avgHr = 0.0, description = "", source = "manual"
+        )
+        val order = listOf(1L, 2L, 3L)
+        assertEquals("Push", RoutinePlanner.suggestedNext(routines, order, emptyList())?.name)
+        assertEquals("Push", RoutinePlanner.suggestedNext(routines, order, listOf(w(1, "Beine", 1000)))?.name)
+        assertEquals("Pull", RoutinePlanner.suggestedNext(routines, order, listOf(w(2, "Push", 2000)))?.name)
+        assertEquals("Beine", RoutinePlanner.suggestedNext(routines, order, listOf(w(3, "Pull", 2500)))?.name)
+        assertEquals("Pull", RoutinePlanner.suggestedNext(routines, order, listOf(w(3, "Push Day", 3000)))?.name)
+        assertEquals("Push", RoutinePlanner.suggestedNext(routines, order, listOf(w(4, "Other", 4000)))?.name)
+        assertNull(RoutinePlanner.suggestedNext(emptyList(), emptyList(), emptyList()))
     }
 }

@@ -248,6 +248,34 @@ class TrainingProTest {
     }
 
     @Test
+    fun parseAiPlanKeepsAllNormalExercisesAndSetWordings() {
+        val text = """
+            ROUTINE: Push | Mo, Do
+            Bankdrücken: 4 Sätze x 8-12 @ 60 kg
+            Schulterdrücken: 3 x 8-12 @ 30 kg
+            Latzug: 3x10
+            Seitheben
+            Trizepsdrücken: 3 Sätze × 12 Wdh.
+            Bankdrücken 3x8
+            - Fühl dich gut.
+        """.trimIndent()
+        val plan = parseAiPlan(text)
+        assertEquals(1, plan.size)
+        val lines = plan.single().items.lines()
+        assertEquals(6, lines.size)
+        assertEquals("Bankdrücken: 60x10, 60x10, 60x10, 60x10", lines[0])
+        assertEquals("Schulterdrücken: 30x10, 30x10, 30x10", lines[1])
+        assertEquals("Latzug: x10, x10, x10", lines[2])
+        assertEquals("Seitheben", lines[3])
+        assertEquals("Trizepsdrücken: x12, x12, x12", lines[4])
+        assertEquals("Bankdrücken: x8, x8, x8", lines[5])
+        assertEquals(
+            listOf("Bankdrücken", "Schulterdrücken", "Latzug", "Seitheben", "Trizepsdrücken", "Bankdrücken"),
+            routineExerciseNames(plan.single().items)
+        )
+    }
+
+    @Test
     fun aiPlanPromptsContainRequestFormatAndLanguage() {
         val req = AiPlanRequest("Build muscle", 4, "Push / Pull / Legs", "Gym", "shoulder pain on incline")
         val prompt = aiPlanPrompt(req, "German")
@@ -256,6 +284,8 @@ class TrainingProTest {
         assertTrue(prompt.contains("Push / Pull / Legs"))
         assertTrue(prompt.contains("shoulder pain on incline"))
         assertTrue(prompt.contains("German"))
+        assertTrue(prompt.contains("include ALL of them"))
+        assertTrue(aiPlanSystemPrompt("German").contains("never omit, rename or replace"))
         val sys = aiPlanSystemPrompt("German")
         assertTrue(sys.contains("ROUTINE:"))
         assertTrue(sys.contains("Mo, Di, Mi, Do, Fr, Sa, So"))

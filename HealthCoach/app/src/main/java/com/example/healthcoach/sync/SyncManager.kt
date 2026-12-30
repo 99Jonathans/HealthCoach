@@ -23,6 +23,8 @@ object SyncManager {
     const val KEY_BODY_TYPES = "hc_body_types"
     /** Data source ("all" or package name) the last backfill ran for. */
     const val KEY_SOURCE = "hc_source_synced"
+    /** 1 when Health Connect has at least one usable permission, 0 when not connected. */
+    const val KEY_ENABLED = "hc_sync_enabled"
 
     /**
      * Syncs Health Connect (sleep, steps, calories, HR, workouts, weight, body fat) with the granted
@@ -43,6 +45,12 @@ object SyncManager {
             tokens.put("err_hc", m)
             tokens.put(KEY_STATE, "error")
             emptySet()
+        }
+        if (grantErr == null) {
+            // Background sync only runs while Health Connect is connected; schedule/cancel accordingly.
+            val connectedNow = granted.any { it in HealthConnectSource.CORE && it !in HealthConnectSource.HISTORY }
+            tokens.put(KEY_ENABLED, if (connectedNow) 1L else 0L)
+            runCatching { schedule(ctx) }
         }
         if (granted.any { it in HealthConnectSource.CORE && it !in HealthConnectSource.HISTORY }) {
             parts += try {
@@ -146,8 +154,16 @@ object SyncManager {
     fun state(tokens: Tokens): String = tokens.str(KEY_STATE).orEmpty()
 
     fun schedule(ctx: Context) {
-        // Health Connect is local, so hourly sync must also run offline, but only when the battery is not low.
-        val req = PeriodicWorkRequestBuilder<SyncWorker>(1, TimeUnit.HOURS)
+        val wm = runCatching { WorkManager.getInstance(ctx) }.getOrNull() ?: return
+        val t = Tokens(ctx)
+        // Without granted Health Connect permissions the periodic worker is cancelled: no hourly wakeups.
+        val enabled = if (t.has(KEY_ENABLED)) t.long(KEY_ENABLED) == 1L else t.long("last_sync_ms") > 0L
+        if (!enabled) {
+            runCatching { wm.cancelUniqueWork("auto_sync") }
+            return
+        }
+        // Health Connect is local, so the sync also runs offline; every 2 hours keeps battery use low.
+        val req = PeriodicWorkRequestBuilder<SyncWorker>(2, TimeUnit.HOURS)
             .setConstraints(
                 Constraints.Builder()
                     .setRequiredNetworkType(NetworkType.NOT_REQUIRED)
@@ -155,7 +171,7 @@ object SyncManager {
                     .build()
             )
             .build()
-        WorkManager.getInstance(ctx).enqueueUniquePeriodicWork("auto_sync", ExistingPeriodicWorkPolicy.UPDATE, req)
+        wm.enqueueUniquePeriodicWork("auto_sync", ExistingPeriodicWorkPolicy.UPDATE, req)
     }
 }
 

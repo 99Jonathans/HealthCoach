@@ -51,7 +51,16 @@ fun Tokens.readTargets(): Targets = Targets(
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class MainViewModel(app: Application) : AndroidViewModel(app) {
-    companion object { private const val STALE_MS = 15 * 60_000L }
+    companion object {
+        private const val STALE_MS = 15 * 60_000L
+        private const val DATA_ISSUES_MIN_GAP_MS = 2_000L
+        private const val CHAT_CLEANUP_GAP_MS = 6 * 60 * 60_000L
+    }
+    /** Last time the data check ran; avoids repeating it on every resume right after a change. */
+    internal var lastDataIssuesRefreshMs = 0L
+    private var lastChatCleanupMs = 0L
+    /** Last time the stale-sync permission check ran, so an unconnected app is not checked on every resume. */
+    private var lastSyncCheckMs = 0L
 
     internal val ctx: Context = app.applicationContext
     internal val dao = AppDb.get(ctx).dao()
@@ -151,7 +160,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val importReview = MutableStateFlow<HistoryImport.Review?>(null)
     val backupFolder = MutableStateFlow(tokens.str("backup_tree"))
     val backupPasswordSet = MutableStateFlow(!tokens.str("backup_pw").isNullOrBlank())
-    val lastBackupMs = MutableStateFlow(AutoBackup.lastMs(ctx))
+    // Read the saved timestamp from Tokens right away; the backup folder listing is refreshed off the main thread.
+    val lastBackupMs = MutableStateFlow(tokens.long("auto_backup_last"))
     /** Preview of the backup picked for restore; never changes the database. */
     val restorePreview = MutableStateFlow<RestorePreviewState?>(null)
     internal var restorePreviewJob: Job? = null
@@ -264,10 +274,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     init {
         syncWeeklyFocus()
         refreshFocusSuggestion()
-        refreshConnections(); syncIfStale(); openContext("general")
+        // Connections and a stale sync are checked on resume; doing both here too doubled the startup work.
+        openContext("general")
         loadPendingFromStore()
         refreshDataIssues()
-        viewModelScope.launch { ChatImageCleanup.cleanup(ctx) }
+        // The backup check lists local/SAF folders, so it runs off the main thread.
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { lastBackupMs.value = AutoBackup.lastMs(ctx) }
+        }
     }
 
     private fun computeStreak(days: List<String>, today: LocalDate): Int {
@@ -457,8 +471,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun onResumed() {
         refreshToday()
         loadPendingFromStore()
-        refreshDataIssues()
-        viewModelScope.launch { ChatImageCleanup.cleanup(ctx) }
+        val now = System.currentTimeMillis()
+        if (now - lastDataIssuesRefreshMs > DATA_ISSUES_MIN_GAP_MS) refreshDataIssues()
+        // Orphaned chat images are only cleaned every few hours, not on every resume.
+        if (now - lastChatCleanupMs > CHAT_CLEANUP_GAP_MS) {
+            lastChatCleanupMs = now
+            viewModelScope.launch(Dispatchers.IO) { ChatImageCleanup.cleanup(ctx) }
+        }
     }
 
     /**
@@ -506,9 +525,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun syncIfStale() {
-        if (System.currentTimeMillis() - tokens.long("last_sync_ms") <= STALE_MS) return
-        // Only start an automatic sync when Health Connect is really connected; otherwise every
-        // resume would show a "not connected" snackbar.
+        val now = System.currentTimeMillis()
+        if (now - tokens.long("last_sync_ms") <= STALE_MS) return
+        // Skip the Health Connect permission check for a while after it found no connection, so
+        // resuming the app without Health Connect does no repeated provider calls.
+        if (now - lastSyncCheckMs < STALE_MS) return
+        lastSyncCheckMs = now
         viewModelScope.launch {
             val g = runCatching { hc.granted() }.getOrDefault(emptySet())
             val connected = g.any { it in HealthConnectSource.CORE && it !in HealthConnectSource.HISTORY }
