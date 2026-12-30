@@ -9,6 +9,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.LunchDining
@@ -24,6 +27,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -41,6 +45,8 @@ import com.example.healthcoach.data.per100
 import com.example.healthcoach.data.portionScales
 import com.example.healthcoach.data.scaledTo
 import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import kotlin.math.roundToInt
 
 @Composable
@@ -63,12 +69,18 @@ fun FoodDetailDialog(
     f: Food, dish: Dish?, onDismiss: () -> Unit, onSave: (Food) -> Unit,
     onEdit: () -> Unit, onDelete: () -> Unit, onEaten: () -> Unit,
     onSwap: (() -> Unit)? = null,
+    onMove: ((Food) -> Unit)? = null,
     onSaveShortcut: ((Food, String) -> Unit)? = null
 ) {
     val ctx = LocalContext.current
     var gramsText by remember(f.id) { mutableStateOf(f.grams.takeIf { it > 0 }?.toString() ?: "") }
     var meal by remember(f.id) { mutableStateOf(normalizeMeal(f.meal) ?: f.meal) }
     var planned by remember(f.id) { mutableStateOf(f.planned) }
+    val today = LocalDate.now()
+    var moveOpen by remember(f.id) { mutableStateOf(false) }
+    var moveDate by remember(f.id) {
+        mutableStateOf(runCatching { LocalDate.parse(f.date) }.getOrElse { today })
+    }
     var shortcutOpen by remember(f.id) { mutableStateOf(false) }
     var phrase by remember(f.id) { mutableStateOf(FoodShortcuts.normalizePhrase(f.text).take(40)) }
     val current = remember(f, gramsText, meal, planned) {
@@ -134,6 +146,45 @@ fun FoodDetailDialog(
                 Icon(Icons.Filled.SwapVert, null, Modifier.size(16.dp))
                 Spacer(Modifier.width(6.dp))
                 Text(stringResource(R.string.food_detail_swap), fontSize = 13.sp)
+            }
+        }
+        if (onMove != null) {
+            OutlinedButton(
+                onClick = {
+                    moveDate = runCatching { LocalDate.parse(f.date) }.getOrElse { today }
+                    moveOpen = !moveOpen
+                },
+                modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+            ) {
+                Icon(Icons.Filled.CalendarMonth, null, Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(stringResource(R.string.fn_food_move), fontSize = 13.sp)
+            }
+            if (moveOpen) {
+                Surface(shape = RoundedCornerShape(12.dp), color = Surf2.copy(alpha = 0.55f)) {
+                    Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(stringResource(R.string.fn_food_move_title), fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            IconButton(onClick = { moveDate = moveDate.minusDays(1) }, modifier = Modifier.size(34.dp)) {
+                                Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, stringResource(R.string.nut_prev_day))
+                            }
+                            Text(
+                                moveDate.format(DateTimeFormatter.ofPattern("EEE, d. MMM yyyy", Locale.getDefault())),
+                                Modifier.weight(1f), fontSize = 13.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center
+                            )
+                            IconButton(
+                                onClick = { if (moveDate.isBefore(today)) moveDate = moveDate.plusDays(1) },
+                                enabled = moveDate.isBefore(today), modifier = Modifier.size(34.dp)
+                            ) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, stringResource(R.string.nut_next_day)) }
+                        }
+                        Text(stringResource(R.string.fn_food_move_hint), color = Muted, fontSize = 11.sp)
+                        Button(
+                            onClick = { onMove(current.copy(date = moveDate.toString())); moveOpen = false },
+                            enabled = moveDate.toString() != f.date, modifier = Modifier.fillMaxWidth(),
+                            contentPadding = PaddingValues(vertical = 8.dp)
+                        ) { Text(stringResource(R.string.fn_food_move_confirm), fontSize = 13.sp) }
+                    }
+                }
             }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {

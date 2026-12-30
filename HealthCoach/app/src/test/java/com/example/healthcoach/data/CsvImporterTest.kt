@@ -51,7 +51,8 @@ class CsvImporterTest {
         assertEquals(310.5, w.kcal, 0.01)
         assertEquals(142.0, w.avgHr, 0.01)
         assertEquals(5.25, w.distanceKm, 0.001)
-        assertEquals("Bench Press: 85x6 @8 W; 95x4", w.description)
+        // Free-text notes from Description survive next to the structured sets.
+        assertEquals("Bench Press: 85x6 @8 W; 95x4; Easy pace", w.description)
         val sets = ExerciseStats.parseSets(w.description)
         assertEquals(2, sets.size)
         assertEquals(8.0, sets[0].rpe ?: 0.0, 0.001)

@@ -258,7 +258,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Today's targets: the protein target is raised on days with a logged workout. */
     val targetsToday = combine(targets, allWorkouts, todayKey) { t, w, day -> t.forTrainingDay(w.any { it.date == day }) }
         .state(readTargets())
-    internal fun readWeightGoal(): Double? = tokens.long("weight_goal").takeIf { it in 300..4000 }?.let { it / 10.0 }
+    internal fun readWeightGoal(): Double? = tokens.long("weight_goal").takeIf { it in 200..4000 }?.let { it / 10.0 }
     internal fun readFastGoal(): Int = fastGoalMinutes(ctx)
 
     init {
@@ -404,29 +404,38 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val v = ml.coerceIn(500, 10000)
         tokens.put("water_goal", v.toLong()); waterGoal.value = v
         viewModelScope.launch { Repo.refreshWidget(ctx) }
+        refreshFocusSuggestion()
     }
     fun saveStepGoal(steps: Int) {
         val v = steps.coerceIn(1000, 50000)
         tokens.put("step_goal", v.toLong()); stepGoal.value = v
+        viewModelScope.launch { Repo.refreshWidget(ctx) }
+        refreshFocusSuggestion()
     }
     fun saveSleepGoal(min: Int) {
         val v = min.coerceIn(300, 720)
         tokens.put("sleep_goal", v.toLong()); sleepGoal.value = v
+        // The home widget shows readiness against the sleep goal.
+        viewModelScope.launch { Repo.refreshWidget(ctx) }
+        refreshFocusSuggestion()
     }
     fun saveHeight(cm: Int?) {
         if (cm == null || cm !in 100..250) { tokens.put("height_cm", 0L); heightCm.value = null }
         else { tokens.put("height_cm", cm.toLong()); heightCm.value = cm }
+        viewModelScope.launch { Repo.refreshWidget(ctx) }
     }
     fun saveWorkoutGoal(perWeek: Int) {
         val v = perWeek.coerceIn(1, 14)
         tokens.put("workout_goal", v.toLong()); workoutGoal.value = v
+        refreshFocusSuggestion()
     }
 
     /** Adds water to [date] and shows one snackbar with an immediate Undo. */
     fun addWaterUndoable(ml: Int, date: String = LocalDate.now().toString()) = viewModelScope.launch {
-        Repo.addWater(ctx, ml, date)
+        // Undo targets the exact row that was added, not just the newest water row of the day.
+        val id = Repo.addWater(ctx, ml, date)
         undoBars.tryEmit(UndoBar(ctx.getString(R.string.data_water_added, ml), ctx.getString(R.string.common_undo)) {
-            viewModelScope.launch { Repo.undoWater(ctx, date) }
+            viewModelScope.launch { Repo.undoWaterById(ctx, id) }
         })
     }
 
@@ -435,6 +444,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (text.isBlank()) return@launch
         val today = LocalDate.now()
         val from = today.minusDays((days.coerceIn(1, 365) - 1).toLong()).toString()
+        // Saving again replaces today's summary (same or another range) and yesterday's duplicate instead of
+        // stacking overlapping doctor reports; older reports stay in the history.
+        val yesterdayStartTs = today.minusDays(1).atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+        dao.deleteReportsSince("clinician", yesterdayStartTs)
+        dao.deleteReportByDay("clinician", from)
         dao.addReport(Report(weekStart = from, createdTs = System.currentTimeMillis(), text = text, kind = "clinician"))
         messages.tryEmit(ctx.getString(R.string.t2_doctor_report_saved))
     }
@@ -492,39 +506,65 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun syncIfStale() {
-        if (System.currentTimeMillis() - tokens.long("last_sync_ms") > STALE_MS) sync()
+        if (System.currentTimeMillis() - tokens.long("last_sync_ms") <= STALE_MS) return
+        // Only start an automatic sync when Health Connect is really connected; otherwise every
+        // resume would show a "not connected" snackbar.
+        viewModelScope.launch {
+            val g = runCatching { hc.granted() }.getOrDefault(emptySet())
+            val connected = g.any { it in HealthConnectSource.CORE && it !in HealthConnectSource.HISTORY }
+            if (connected && System.currentTimeMillis() - tokens.long("last_sync_ms") > STALE_MS) sync()
+        }
     }
 
-    fun sync() = viewModelScope.launch {
-        if (syncing.value) return@launch
-        syncing.value = true
-        try {
-            val syncResult = try {
-                SyncManager.syncAll(ctx) { syncStep.value = it }
-            } catch (e: Exception) {
-                val reason = e.message?.take(160) ?: "sync failed"
-                tokens.put("err_hc", reason)
-                ctx.getString(R.string.data_sync_finished_errors, reason)
+    /** Set when another sync is requested while one runs; one re-run follows. */
+    internal var pendingSync = false
+
+    fun sync() {
+        if (syncing.value) { pendingSync = true; return }
+        viewModelScope.launch {
+            syncing.value = true
+            try {
+                val syncResult = try {
+                    SyncManager.syncAll(ctx) { syncStep.value = it }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    val reason = e.message?.take(160) ?: "sync failed"
+                    tokens.put("err_hc", reason)
+                    ctx.getString(R.string.data_sync_finished_errors, reason)
+                }
+                status.value = syncResult
+                lastSyncMs.value = tokens.long("last_sync_ms")
+                val detail = status.value.substringAfter("\u2014").trim()
+                val err = tokens.str("err_hc")?.takeIf { it.isNotBlank() }
+                messages.tryEmit(
+                    if (err != null || detail.contains("\u2717")) ctx.getString(R.string.data_sync_finished_errors, err ?: detail)
+                    else ctx.getString(R.string.data_sync_complete, detail)
+                )
+            } finally {
+                syncing.value = false
+                syncStep.value = ""
             }
-            status.value = syncResult
-            lastSyncMs.value = tokens.long("last_sync_ms")
-            val detail = status.value.substringAfter("\u2014").trim()
-            val err = tokens.str("err_hc")?.takeIf { it.isNotBlank() }
-            messages.tryEmit(
-                if (err != null || detail.contains("\u2717")) ctx.getString(R.string.data_sync_finished_errors, err ?: detail)
-                else ctx.getString(R.string.data_sync_complete, detail)
-            )
-        } finally {
-            syncing.value = false
-            syncStep.value = ""
+            refreshConnections()
+            // A source change requested during the run is applied right after it, not dropped.
+            if (pendingSync) { pendingSync = false; sync() }
         }
-        refreshConnections()
+    }
+
+    /** Keeps one local import-history entry for a shared file/text import (counts really written). */
+    private fun recordSharedImport(name: String, s: SharedImport.ImportSummary) {
+        if (s.kind.isBlank() || (s.added <= 0 && s.updated <= 0)) return
+        ImportHistoryStore.record(ctx, name, s.kind, s.added, s.updated, 0)
     }
 
     /** Imports workouts shared from LiftOff (or any app) as text / JSON / CSV. */
     fun importSharedText(text: String) = viewModelScope.launch {
         val msg = try {
-            withContext(Dispatchers.IO) { SharedImport.importInto(ctx, text) }
+            val summary = withContext(Dispatchers.IO) { SharedImport.importSummary(ctx, text) }
+            recordSharedImport(ctx.getString(R.string.fc_core_shared_text), summary)
+            summary.message
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             ctx.getString(R.string.data_share_import_failed, e.message?.take(100).orEmpty())
         }
@@ -535,12 +575,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Imports a shared file (EXTRA_STREAM content URI) as CSV / JSON / plain text. */
     fun importSharedUri(uri: Uri) = viewModelScope.launch {
         val msg = try {
-            withContext(Dispatchers.IO) {
+            val (name, summary) = withContext(Dispatchers.IO) {
+                val displayName = FileUtil.displayName(ctx, uri)
                 // Encoding-aware read (UTF-8/UTF-16/Windows-1252), so shared CSV files from Excel keep their umlauts.
                 val text = CsvText.read(ctx.contentResolver, uri, 4 * 1024 * 1024)
                     ?: error(ctx.getString(R.string.data_could_not_open_shared_file))
-                SharedImport.importInto(ctx, text)
+                displayName to SharedImport.importSummary(ctx, text)
             }
+            recordSharedImport(name, summary)
+            summary.message
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             ctx.getString(R.string.data_share_import_failed, e.message?.take(100).orEmpty())
         }
@@ -583,6 +628,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Clears every chat thread (used by Settings). */
     fun clearChat() = viewModelScope.launch {
         cancelReply(); sendJob?.join()
+        // Cards waiting for confirmation belong to the deleted chats and must not be confirmable later.
+        clearPending(); clearPendingActions()
         dao.allThreads().forEach { runCatching { tokens.put("thread_mem_${it.id}", "") } }
         dao.clearChat()
         dao.clearThreads()

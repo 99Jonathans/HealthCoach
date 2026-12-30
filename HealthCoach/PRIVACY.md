@@ -23,6 +23,7 @@ Kurzfassung: Health Coach speichert deine Gesundheitsdaten nur auf deinem Handy.
 - **Wellbeing check-in.** Energy, mood and stress ratings are stored locally in the encrypted settings store and included in your backups. The sleep/training correlations on Today are calculated on the phone.
 - **Live workout and training plans.** The running live workout (including notes), rest settings, exercise goals and routines are stored locally on the phone only (the active session is kept in app-private preferences so it survives a restart). Built-in starter plans and templates are calculated on the phone; nothing is uploaded.
 - **Doctor/dietitian PDF.** Summaries are created on the phone. Saving writes the PDF where you choose; sharing puts a temporary copy in the app cache (`cacheDir/exports`) and hands it only to the app you pick in the share sheet.
+- **Diagnostics copy.** "Copy diagnostics" in Settings builds a plain-text summary (app and device info, data counts, last error) on the phone and only copies it to the clipboard when you tap it; nothing is sent automatically. AI token counters per month are stored locally in the encrypted settings store.
 
 ## Deutsch
 
@@ -43,3 +44,4 @@ Kurzfassung: Health Coach speichert deine Gesundheitsdaten nur auf deinem Handy.
 - **Live-Training und Trainingspläne.** Das laufende Live-Training (inkl. Notizen), Pauseneinstellungen, Übungsziele und Routinen liegen nur lokal auf dem Handy (die aktive Einheit bleibt in app-privaten Einstellungen gespeichert, damit sie einen Neustart übersteht). Eingebaute Startpläne und Vorlagen werden auf dem Handy berechnet; nichts wird hochgeladen.
 - **Befinden-Check-in.** Angaben zu Energie, Stimmung und Stress liegen lokal im verschlüsselten Einstellungsspeicher und sind in deinen Backups enthalten. Die Zusammenhänge mit Schlaf und Training im Heute-Tab werden auf dem Handy berechnet.
 - **Arzt-/Diätexperten-PDF.** Zusammenfassungen entstehen auf dem Handy. Beim Speichern landet die PDF am gewählten Ort; beim Teilen legt die App eine temporäre Kopie im App-Cache (`cacheDir/exports`) an und gibt sie nur an die App weiter, die du im Teilen-Dialog wählst.
+- **Diagnose kopieren.** „Diagnose kopieren“ in den Einstellungen erstellt auf dem Handy eine Textzusammenfassung (App- und Geräteinfos, Datenmengen, letzter Fehler) und kopiert sie nur auf Knopfdruck in die Zwischenablage; nichts wird automatisch gesendet. KI-Token-Zähler pro Monat liegen lokal im verschlüsselten Einstellungsspeicher.

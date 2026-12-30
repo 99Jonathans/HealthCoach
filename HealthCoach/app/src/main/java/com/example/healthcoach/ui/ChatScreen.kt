@@ -80,6 +80,7 @@ import com.example.healthcoach.MainViewModel
 import com.example.healthcoach.R
 import com.example.healthcoach.aiLastTokens
 import com.example.healthcoach.aiModelName
+import com.example.healthcoach.aiMonthlyTokens
 import com.example.healthcoach.clearGlobalMemory
 import com.example.healthcoach.deleteMessage
 import com.example.healthcoach.globalMemory
@@ -742,16 +743,26 @@ fun ChatScreen(vm: MainViewModel, fixedContext: String? = null, onClose: (() -> 
                 FilledIconButton(
                     onClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        val text = input
+                        val attached = attachments
+                        // The draft is only cleared once the message was really stored; an unreadable
+                        // attachment keeps the typed text and the picked files so nothing is lost.
+                        fun clearDraft() {
+                            if (input == text) { input = ""; ChatDrafts.set(shownCtx, "") }
+                            // Only drop the attachments that were sent, not ones picked while sending.
+                            if (attachments == attached) attachments = emptyList()
+                        }
                         // Simple one-line commands (water/weight) are handled locally without an AI call.
                         val quickDay = if (shownCtx == "nutrition") selectedDay else LocalDate.now()
-                        if (attachments.isEmpty() && vm.runQuickCommand(input, quickDay, meal)) Unit
-                        else vm.sendAttachments(
-                            input, meal,
-                            images = attachments.filter { it.isImage }.map { it.uri },
-                            files = attachments.filter { !it.isImage }.map { it.uri },
-                            dateOverride = dateOverride
+                        if (attached.isEmpty() && vm.runQuickCommand(text, quickDay, meal)) {
+                            clearDraft()
+                        } else vm.sendAttachments(
+                            text, meal,
+                            images = attached.filter { it.isImage }.map { it.uri },
+                            files = attached.filter { !it.isImage }.map { it.uri },
+                            dateOverride = dateOverride,
+                            onAccepted = { clearDraft() }
                         )
-                        input = ""; ChatDrafts.set(shownCtx, ""); attachments = emptyList()
                     },
                     enabled = input.isNotBlank() || attachments.isNotEmpty(),
                     colors = IconButtonDefaults.filledIconButtonColors(
@@ -828,6 +839,9 @@ fun ChatScreen(vm: MainViewModel, fixedContext: String? = null, onClose: (() -> 
                         else stringResource(R.string.coach2_info_tokens_none),
                         fontSize = 12.5.sp
                     )
+                    vm.aiMonthlyTokens()?.let { month ->
+                        Text(stringResource(R.string.fc_ai_info_month_tokens, month), fontSize = 12.sp, color = Muted)
+                    }
                     Text(stringResource(R.string.coach2_info_data), color = Muted, fontSize = 12.sp)
                 }
             },

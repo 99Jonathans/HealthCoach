@@ -151,6 +151,7 @@ fun MainViewModel.saveTargets(
     tokens.put("t_fiber", fib.toLong()); tokens.put("t_sugar", sug.toLong()); tokens.put("t_sodium", sod.toLong())
     targets.value = Targets(kcal, protein, carbs, fat, fib, sug, sod)
     viewModelScope.launch { Repo.refreshWidget(ctx) }
+    refreshFocusSuggestion()
 }
 
 fun MainViewModel.saveWeightGoal(kg: Double?) {
@@ -188,12 +189,22 @@ fun MainViewModel.setFastGoal(min: Int) {
     tokens.put("fast_goal", v.toLong()); fastGoalMin.value = v
     viewModelScope.launch { dao.activeFastNow()?.let { FastReminder.schedule(ctx, it.copy(goalMin = v)) } }
 }
-fun MainViewModel.deleteFast(f: Fast) = viewModelScope.launch { dao.deleteFast(f.id) }
+fun MainViewModel.deleteFast(f: Fast) = viewModelScope.launch {
+    dao.deleteFast(f.id)
+    // Deleting a completed fast must keep a running fast's goal alarm; deleting the running one clears it.
+    val active = dao.activeFastNow()
+    if (active != null) FastReminder.schedule(ctx, active) else FastReminder.cancel(ctx)
+}
 
 // quick commands + AI action undo
 /** Routes simple one-line commands ("250 ml water", "weight 82.5", "weekly review", "undo") locally without an AI call. */
 fun MainViewModel.runQuickCommand(input: String, date: LocalDate = LocalDate.now(), meal: String? = null): Boolean {
     val cmd = QuickCommand.parse(input, shortcuts = foodShortcuts.value)
+    // Answers-only mode: no local command may write data (water, weight, shortcut, undo, reports, fasting).
+    if (coachMode.value == "chat" && cmd.route in QUICK_WRITE_ROUTES) {
+        messages.tryEmit(ctx.getString(R.string.coach2_chat_mode_blocked))
+        return true
+    }
     return when (cmd.route) {
         "shortcut" -> {
             val shortcut = foodShortcuts.value.firstOrNull { it.id == cmd.shortcutId }
@@ -228,6 +239,9 @@ fun MainViewModel.runQuickCommand(input: String, date: LocalDate = LocalDate.now
         else -> false
     }
 }
+private val QUICK_WRITE_ROUTES = setOf(
+    "shortcut", "water", "weight", "weekly_report", "monthly_report", "undo", "fast_start", "fast_end"
+)
 /** Reverses the newest undoable AI action and refreshes all goal/flow state. */
 fun MainViewModel.undoLastAiAction() = viewModelScope.launch {
     val msg = ActionUndo.undoLast(ctx, tokens)
@@ -289,7 +303,9 @@ fun MainViewModel.updateFast(f: Fast, startTs: Long, endTs: Long?) = viewModelSc
     }
     val updated = f.copy(startTs = startTs, endTs = endTs)
     dao.restoreFasts(listOf(updated))
-    if (endTs == null) FastReminder.schedule(ctx, updated) else FastReminder.cancel(ctx)
+    // Look at the really active fast: editing an old fast must not cancel the goal alarm of the running one.
+    val active = dao.activeFastNow()
+    if (active != null) FastReminder.schedule(ctx, active) else FastReminder.cancel(ctx)
     messages.tryEmit(ctx.getString(R.string.n2_fast_updated))
 }
 /** Quick +water from the Today tab always logs to the real today, whatever day the Nutrition tab shows. */
@@ -325,7 +341,8 @@ fun MainViewModel.logPhoto(uri: Uri, meal: String? = null) = viewModelScope.laun
             "\uD83D\uDCF7 " + ctx.getString(R.string.data_photo_of_meal), "nutrition", thread, meal, imagePath = path,
             style = styleOf("nutrition"), dateOverride = viewedDateOverride(),
             onItems = { items -> setPending(items) },
-            onSensitive = { actions -> setPendingActions(actions) }
+            onSensitive = { actions -> setPendingActions(actions) },
+            actionsAllowed = coachMode.value != "chat"
         )
         val logged = reply?.lines()?.filter { it.startsWith("\u2705") }.orEmpty()
         // A warning note (e.g. unreadable food tag) must reach the user instead of a harmless "done".
@@ -372,10 +389,11 @@ fun MainViewModel.lookupBarcode(code: String, onResult: ((Boolean) -> Unit)? = n
 }
 fun MainViewModel.dismissScan() { scanned.value = null }
 fun MainViewModel.isOnline() = Net.isOnline(ctx)
-/** Online name search; empty list when offline or on any error. */
-suspend fun MainViewModel.searchFoods(q: String): List<Product> = try {
-    if (Net.isOnline(ctx)) OpenFoodFacts.search(q) else emptyList()
-} catch (e: Exception) { emptyList() }
+/** Online name search; empty when offline. Network errors are passed on so the search can show a retry hint. */
+suspend fun MainViewModel.searchFoods(q: String): List<Product> {
+    if (!Net.isOnline(ctx)) return emptyList()
+    return OpenFoodFacts.search(q)
+}
 
 /** Nutrition label photo -> AI -> result waits in [scanned] for portion confirmation. */
 fun MainViewModel.readLabel(uri: Uri, onResult: ((Boolean) -> Unit)? = null) = viewModelScope.launch {
@@ -746,7 +764,8 @@ fun MainViewModel.aiLogText(text: String, meal: String? = null, date: LocalDate 
             clean, "nutrition", thread, meal, style = styleOf("nutrition"),
             dateOverride = date.takeIf { it != LocalDate.now() }?.toString(),
             onItems = { items -> setPending(items) },
-            onSensitive = { actions -> setPendingActions(actions) }
+            onSensitive = { actions -> setPendingActions(actions) },
+            actionsAllowed = coachMode.value != "chat"
         )
         val logged = reply?.lines()?.filter { it.startsWith("\u2705") }.orEmpty()
         // A warning note (e.g. unreadable food tag) must reach the user instead of a harmless "done".

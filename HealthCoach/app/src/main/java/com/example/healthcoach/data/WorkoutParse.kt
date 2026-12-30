@@ -54,3 +54,15 @@ fun parseWorkout(desc: String): ParsedWorkout {
     }
     return ParsedWorkout(exercises, volume, "kg", notes.joinToString("; "), explicitKg = volume.takeIf { explicitUnit != null && volume > 0 })
 }
+
+/**
+ * Notes prefill for the manual workout editor. Without exercises a "total volume ... kg" line is
+ * kept as note text so editing a volume-only workout never loses its volume.
+ */
+fun editNotesFromDescription(description: String): String {
+    val p = parseWorkout(description)
+    if (p.exercises.isNotEmpty()) return p.notes
+    val volumeLine = description.split(';', '\n').map { it.trim() }
+        .firstOrNull { it.isNotEmpty() && VOLUME.containsMatchIn(it) }
+    return listOfNotNull(p.notes.takeIf { it.isNotBlank() }, volumeLine).joinToString("; ")
+}

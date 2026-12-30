@@ -34,7 +34,7 @@ object ChatDrafts {
 
 /** Localized title of the fresh daily nutrition chat, e.g. "Nutrition · 26.12.2026". */
 internal fun MainViewModel.dailyNutritionTitle(day: LocalDate): String =
-    ctx.getString(R.string.chat_daily_title, day.format(java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy")))
+    ctx.getString(R.string.chat_daily_title, com.example.healthcoach.ui.formatLocalDate(day))
 
 /**
  * Active thread of a persona. The nutrition chat starts fresh every day: a new thread is created for
@@ -156,7 +156,8 @@ internal suspend fun MainViewModel.autoTitle(threadId: Long, text: String) {
 /** Runs one (streamed) assistant turn for the last user message of the thread; [stopReply] cancels it. */
 private fun MainViewModel.launchReply(
     ctxId: String, meal: String?, resolveThread: suspend () -> Long, dateOverride: String? = null,
-    clearPending: Boolean = false, prepare: suspend (Long) -> Boolean = { true }
+    clearPending: Boolean = false, onAccepted: (() -> Unit)? = null,
+    prepare: suspend (Long) -> Boolean = { true }
 ) {
     if (thinking.value) return
     val gen = ++replyGen
@@ -171,6 +172,8 @@ private fun MainViewModel.launchReply(
             if (threadId == 0L) return@launch
             if (!prepare(threadId)) return@launch
             prepared = true
+            // Only now (message stored, attachments readable) may the composer clear the draft.
+            runCatching { onAccepted?.invoke() }
             if (clearPending) { clearPending(); clearPendingActions() }
             val logBefore = ActionLog.list(tokens)
             coach.reply(
@@ -233,8 +236,10 @@ internal fun MainViewModel.promptUndo(message: String, action: () -> Unit) {
 }
 
 /** Sends a chat message with one optional photo ([image]) or file ([file]); kept for existing callers. */
-fun MainViewModel.send(text: String, meal: String? = null, image: Uri? = null, file: Uri? = null, dateOverride: String? = null) =
-    sendAttachments(text, meal, listOfNotNull(image), listOfNotNull(file), dateOverride)
+fun MainViewModel.send(
+    text: String, meal: String? = null, image: Uri? = null, file: Uri? = null, dateOverride: String? = null,
+    onAccepted: (() -> Unit)? = null
+) = sendAttachments(text, meal, listOfNotNull(image), listOfNotNull(file), dateOverride, onAccepted)
 
 /**
  * Sends a chat message with any number of photos and files (images, PDF, DOCX, text) in one turn.
@@ -243,11 +248,11 @@ fun MainViewModel.send(text: String, meal: String? = null, image: Uri? = null, f
  */
 fun MainViewModel.sendAttachments(
     text: String, meal: String? = null, images: List<Uri> = emptyList(), files: List<Uri> = emptyList(),
-    dateOverride: String? = null
+    dateOverride: String? = null, onAccepted: (() -> Unit)? = null
 ) {
     if (text.isBlank() && images.isEmpty() && files.isEmpty()) return
     val ctxId = coachContext.value
-    launchReply(ctxId, meal, dateOverride = dateOverride, clearPending = true, resolveThread = {
+    launchReply(ctxId, meal, dateOverride = dateOverride, clearPending = true, onAccepted = onAccepted, resolveThread = {
         val current = activeThread.value
         val id = current.takeIf { it != 0L && dao.threadById(it)?.context == ctxId } ?: ensureThread(ctxId)
         if (activeThread.value != id) { activeThread.value = id; tokens.put("thread_$ctxId", id) }
@@ -383,6 +388,9 @@ fun MainViewModel.clearGlobalMemory() {
 /** Model name and token usage of the last reply for the AI info dialog. */
 fun MainViewModel.aiModelName(): String = AiConfig.read(ctx).model
 fun MainViewModel.aiLastTokens(): Int? = tokens.long("ai_last_tokens").takeIf { it > 0 }?.toInt()
+/** Tokens used in the current calendar month (all AI calls; null when nothing was recorded yet). */
+fun MainViewModel.aiMonthlyTokens(): Int? =
+    tokens.long("ai_usage_${java.time.YearMonth.now()}").takeIf { it > 0 }?.toInt()
 
 fun MainViewModel.deleteMessage(m: Chat) = viewModelScope.launch {
     dao.deleteChat(m.id)
@@ -566,7 +574,10 @@ fun MainViewModel.confirmPendingActions() = viewModelScope.launch {
     }
     val before = ActionLog.list(tokens).lastOrNull { it.undoable }
     val result = try {
-        coach.applyActions(list.joinToString("\n") { it.tag }, "", null, confirmSensitive = true)
+        // A confirmed food tag (dish/item) must show its food confirmation card right away.
+        coach.applyActions(
+            list.joinToString("\n") { it.tag }, "", null, onItems = { items -> setPending(items) }, confirmSensitive = true
+        )
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {

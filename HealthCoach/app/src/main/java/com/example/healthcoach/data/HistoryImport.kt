@@ -167,6 +167,11 @@ object HistoryImport {
         val text = raw.removePrefix("\uFEFF").trim()
         if (text.isEmpty()) return ParsedFile(name, emptyList(), note = ctx.getString(R.string.import_note_nothing, name))
         if (text.startsWith("{") || text.startsWith("[")) {
+            // App backups and recipe exports are no workout history and must never be sent to the AI.
+            when (SharedImport.jsonApp(text)) {
+                "HealthCoach" -> return ParsedFile(name, emptyList(), note = ctx.getString(R.string.fs_json_backup_file))
+                "HealthCoachRecipes" -> return ParsedFile(name, emptyList(), note = ctx.getString(R.string.fs_json_recipes_file))
+            }
             val workouts = SharedImport.parseJsonWorkouts(text)
             if (workouts.isNotEmpty()) return ParsedFile(
                 name, workouts.map { Entry.WorkoutEntry(it) },

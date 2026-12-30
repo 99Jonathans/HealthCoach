@@ -86,7 +86,8 @@ fun WeeklyReviewCard(
                     Pink, Modifier.weight(1f)
                 )
                 ReviewMetric(
-                    stringResource(R.string.review_metric_protein),
+                    if (review.avgProtein != null) stringResource(R.string.ft_review_metric_protein_avg, review.avgProtein)
+                    else stringResource(R.string.review_metric_protein),
                     if (review.proteinTargetSet) stringResource(R.string.review_value_protein, review.proteinHitDays, review.days) else "—",
                     Purple, Modifier.weight(1f)
                 )

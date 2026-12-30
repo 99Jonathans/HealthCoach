@@ -84,14 +84,16 @@ private fun treeDisplayName(uriString: String): String {
 fun LiftOffCard(vm: MainViewModel) {
     val ctx = LocalContext.current
     val t = remember { Tokens(ctx) }
+    // Reload token values after a backup restore or wipe.
+    val epoch by vm.dataEpoch.collectAsStateWithLifecycle()
     val workouts by vm.allWorkouts.collectAsStateWithLifecycle()
     val allSets by vm.workoutSets.collectAsStateWithLifecycle()
     val setsByWorkout = remember(allSets) { allSets.groupBy { it.workoutId } }
     val scope = rememberCoroutineScope()
-    var folder by remember { mutableStateOf(t.str("watch_folder")?.takeIf { it.isNotBlank() }) }
-    var last by remember { mutableStateOf(t.str("wf_last")) }
-    var auto by remember { mutableStateOf(LiftOffExport.isAutoEnabled(t)) }
-    var lastExport by remember { mutableStateOf(t.long(LiftOffExport.LAST_AT_TOKEN)) }
+    var folder by remember(epoch) { mutableStateOf(t.str("watch_folder")?.takeIf { it.isNotBlank() }) }
+    var last by remember(epoch) { mutableStateOf(t.str("wf_last")) }
+    var auto by remember(epoch) { mutableStateOf(LiftOffExport.isAutoEnabled(t)) }
+    var lastExport by remember(epoch) { mutableStateOf(t.long(LiftOffExport.LAST_AT_TOKEN)) }
     var checking by remember { mutableStateOf(false) }
     var exportMsg by remember { mutableStateOf<String?>(null) }
     var exportOk by remember { mutableStateOf(true) }
@@ -113,7 +115,7 @@ fun LiftOffCard(vm: MainViewModel) {
         }
     }
     // First open after the update: create the auto-export file once so LiftOff can import it right away.
-    LaunchedEffect(auto) {
+    LaunchedEffect(auto, epoch) {
         if (auto && workouts.isNotEmpty() && t.long(LiftOffExport.LAST_AT_TOKEN) == 0L) {
             val ok = LiftOffExport.autoExport(ctx, workouts, setsByWorkout)
             exportResult(ok)
@@ -243,14 +245,15 @@ fun LiftOffCard(vm: MainViewModel) {
 
 /** Settings switch: write food + water to Health Connect. Only shown when Health Connect is available. */
 @Composable
-fun ExportCard() {
+fun ExportCard(vm: MainViewModel) {
     val ctx = LocalContext.current
     val available = remember {
         runCatching { androidx.health.connect.client.HealthConnectClient.getSdkStatus(ctx) == androidx.health.connect.client.HealthConnectClient.SDK_AVAILABLE }.getOrDefault(false)
     }
     if (!available) return
     val t = remember { Tokens(ctx) }
-    var on by remember { mutableStateOf(t.long("hc_export") == 1L) }
+    val epoch by vm.dataEpoch.collectAsStateWithLifecycle()
+    var on by remember(epoch) { mutableStateOf(t.long("hc_export") == 1L) }
     val perm = rememberLauncherForActivityResult(PermissionController.createRequestPermissionResultContract()) { granted ->
         val ok = granted.containsAll(HcExport.WRITE)
         on = ok
@@ -508,10 +511,11 @@ fun ReminderCard(vm: MainViewModel) {
 
 /** Settings switch: allow the web fallback (retailer/nutrition pages) when Open Food Facts has no match. */
 @Composable
-fun WebLookupCard() {
+fun WebLookupCard(vm: MainViewModel) {
     val ctx = LocalContext.current
     val t = remember { Tokens(ctx) }
-    var on by remember { mutableStateOf(!t.has("web_lookup") || t.long("web_lookup") != 0L) }
+    val epoch by vm.dataEpoch.collectAsStateWithLifecycle()
+    var on by remember(epoch) { mutableStateOf(!t.has("web_lookup") || t.long("web_lookup") != 0L) }
     AppCard(stringResource(R.string.set_web_lookup_title), Green) {
         SwitchRow(
             stringResource(R.string.set_web_lookup_switch),
@@ -522,13 +526,14 @@ fun WebLookupCard() {
 
 /** Manage remembered products from the lookup cache (view, delete one, clear all). */
 @Composable
-fun CachedProductsCard() {
+fun CachedProductsCard(vm: MainViewModel) {
     val ctx = LocalContext.current
     val dao = remember { AppDb.get(ctx).dao() }
     val scope = rememberCoroutineScope()
+    val epoch by vm.dataEpoch.collectAsStateWithLifecycle()
     var tick by remember { mutableStateOf(0) }
     var items by remember { mutableStateOf<List<CachedProduct>>(emptyList()) }
-    LaunchedEffect(tick) { items = runCatching { dao.allCachedProducts() }.getOrDefault(emptyList()) }
+    LaunchedEffect(tick, epoch) { items = runCatching { dao.allCachedProducts() }.getOrDefault(emptyList()) }
     AppCard(stringResource(R.string.set_cache_title), Blue) {
         Text(stringResource(R.string.set_cache_note, items.size), color = Muted, fontSize = 12.sp)
         if (items.isEmpty()) {
@@ -591,7 +596,9 @@ fun AutopilotCard(vm: MainViewModel) {
 @Composable
 fun CoachMemoryCard(vm: MainViewModel) {
     val ctx = LocalContext.current
-    var facts by remember { mutableStateOf(Tokens(ctx).str("coach_facts").orEmpty()) }
+    // Reload the restored memory after a backup restore or wipe.
+    val epoch by vm.dataEpoch.collectAsStateWithLifecycle()
+    var facts by remember(epoch) { mutableStateOf(Tokens(ctx).str("coach_facts").orEmpty()) }
     AppCard(stringResource(R.string.set_memory_title), Purple) {
         Text(stringResource(R.string.set_memory_note), color = Muted, fontSize = 12.sp)
         OutlinedTextField(

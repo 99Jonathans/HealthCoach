@@ -136,6 +136,30 @@ private fun fitOption(o: FoodOption, remKcal: Double, remProtein: Double, remFib
     )
 }
 
+private val COMBINING_MARKS = Regex("\\p{Mn}+")
+
+/** Lower-case text without accents, with German umlauts spelled out so "müsli" finds "Muesli" and "müsli". */
+fun foodSearchKey(s: String): String {
+    val spelled = s.trim().lowercase(java.util.Locale.ROOT)
+        .replace("ä", "ae").replace("ö", "oe").replace("ü", "ue").replace("ß", "ss")
+    return java.text.Normalizer.normalize(spelled, java.text.Normalizer.Form.NFD).replace(COMBINING_MARKS, "")
+}
+
+/**
+ * Eaten foods from the history whose name contains [query] (accent/umlaut-insensitive), newest first,
+ * one row per food name. Used by the food search to make the full local history searchable.
+ */
+fun historyFoodMatches(history: List<Food>, query: String, limit: Int = 8): List<Food> {
+    val q = foodSearchKey(query)
+    if (q.isBlank()) return emptyList()
+    return history.asSequence()
+        .filter { !it.planned && it.kcal > 0.0 && foodSearchKey(it.text).contains(q) }
+        .sortedWith(compareByDescending<Food> { it.date }.thenByDescending { it.id })
+        .distinctBy { foodKey(it.text) }
+        .take(limit)
+        .toList()
+}
+
 /**
  * Foods the user usually logs for [meal]: eaten entries since [fromDate] (inclusive), most frequent first,
  * newest values per name. Used for time-of-day quick add suggestions and the widget "usual" button.

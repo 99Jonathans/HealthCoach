@@ -200,7 +200,9 @@ object HcExport {
                 done += w.id
                 count++
             }
-            if (count > 0) t.put("hc_exported_workouts", pruneExportedIds(done.toList()).joinToString(","))
+            // Keep markers for every exported live row: dropping old markers after 500 rows would
+            // export those workouts to Health Connect a second time on the next push.
+            if (count > 0) t.put("hc_exported_workouts", done.sorted().joinToString(","))
             count
         } catch (ex: CancellationException) { throw ex } catch (ex: Exception) { null }
     }
@@ -398,6 +400,7 @@ object Repo {
         dao.upsertWorkouts(workouts)
         workouts.forEach { w -> setWorkoutSets(dao, w, null) }
         runCatching { LiftOffExport.autoExport(ctx, dao.allWorkoutsList(), dao.allSets().groupBy { it.workoutId }) }
+        refreshWidget(ctx)
     }
 
     /** Writes imported food entries (CSV, shared files). Health Connect export stays explicit, as for workouts. */
@@ -513,6 +516,16 @@ object Repo {
         HcExport.pushWater(ctx, dao, id, w)
         refreshWidget(ctx)
         return id
+    }
+
+    /** Deletes exactly the water row with [id] (Undo of one specific add), including its HC export. */
+    suspend fun undoWaterById(ctx: Context, id: Long): Boolean {
+        val dao = AppDb.get(ctx).dao()
+        val row = dao.waterById(id) ?: return false
+        HcExport.removeWater(ctx, row)
+        dao.deleteWater(row.id)
+        refreshWidget(ctx)
+        return true
     }
 
     suspend fun undoWater(ctx: Context, date: String = LocalDate.now().toString()): Boolean {

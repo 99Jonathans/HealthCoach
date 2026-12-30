@@ -55,7 +55,7 @@ import com.example.healthcoach.ui.MainActivity
 import com.example.healthcoach.ui.designFor
 import com.example.healthcoach.ui.highContrast
 import com.example.healthcoach.ui.hm
-import com.example.healthcoach.ui.isFreshSleep
+import com.example.healthcoach.ui.latestFreshSleep
 import com.example.healthcoach.ui.normalizeAccentId
 import com.example.healthcoach.ui.normalizeDesignId
 import com.example.healthcoach.ui.normalizeThemeMode
@@ -136,11 +136,12 @@ class HealthWidget : GlanceAppWidget() {
         // Readiness only when a fresh night exists, otherwise the next enabled reminder time.
         val readinessLine = runCatching {
             val day = LocalDate.now()
+            // Both readiness and latestFreshSleep accept any list order (dao.dailySince() is ascending).
             val daily = dao.dailySince(day.minusDays(14).toString())
             val workouts = dao.allWorkoutsList().filter { it.date >= day.minusDays(1).toString() }
             // Same freshness rule as the Health tab: an old night must never show today's readiness.
-            val sleep = daily.firstOrNull { it.sleepMin > 0 }
-            if (sleep != null && isFreshSleep(sleep, day)) {
+            val sleep = latestFreshSleep(daily, day)
+            if (sleep != null) {
                 readiness(context, daily, workouts, sleepGoalMinutes(context).toLong())?.let {
                     context.getString(R.string.h2_widget_ready, it.score)
                 }

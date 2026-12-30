@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="fs_json_backup_file">This is a Health Coach backup. Use Settings → Backup → Restore to restore it.</string>
+    <string name="fs_json_recipes_file">This is a Health Coach recipes file. Import it under Settings → Backup → Import recipes.</string>
+    <string name="fs_onb_restore">Restore backup</string>
+    <string name="fs_onb_restore_note">Already used Health Coach? Restore your backup to continue with your data.</string>
+    <string name="fs_onb_restore_reading">Reading backup…</string>
+    <string name="fs_onb_restore_password">Backup password</string>
+    <string name="fs_onb_restore_wrong_pw">Wrong password. Please try again.</string>
+    <string name="fs_onb_restore_ready_title">Restore this backup?</string>
+    <string name="fs_onb_restore_summary">%1$d diary entries · %2$d workouts · %3$d water entries · %4$d body values</string>
+    <string name="fs_onb_restore_note_merge">Existing data on this phone stays; entries from the backup are added.</string>
+    <string name="fs_onb_restore_confirm">Restore</string>
+    <string name="fs_onb_restore_failed">The backup could not be read.</string>
+    <string name="fs_onb_hint_kcal">Enter 800 to 6000 kcal.</string>
+    <string name="fs_onb_hint_protein">Enter 0 to 500 g.</string>
+    <string name="fs_onb_hint_water">Enter 500 to 10000 ml.</string>
+    <string name="fs_onb_hint_sleep">Enter 300 to 720 minutes.</string>
+    <string name="fs_onb_hint_steps">Enter 1000 to 50000 steps.</string>
+    <string name="fs_onb_hint_workouts">Enter 1 to 14 workouts.</string>
+    <string name="fs_update_unknown_version">New version</string>
+    <string name="fs_update_unskip">Show this update again</string>
+    <string name="fs_update_history_title">Earlier versions</string>
+    <string name="fs_update_history_entry">%1$s (%2$d)</string>
+    <string name="fs_setting_autopilot">Proactive suggestions</string>
+    <string name="fs_setting_web_lookup">Web product search</string>
+    <string name="fs_setting_liftoff_auto">LiftOff auto export</string>
+    <string name="fs_setting_sleep_times">Sleep times</string>
+    <string name="fs_setting_plates">Plate calculator</string>
+    <string name="fs_setting_shortcuts">Food shortcuts</string>
+    <string name="fs_setting_recipes">Saved recipes</string>
+    <string name="fs_setting_focus">Weekly focus</string>
+    <string name="fs_setting_flags">Training safety notes</string>
+    <string name="fs_setting_min_day">Minimum day</string>
+    <string name="fs_setting_wellbeing">Wellbeing check-ins</string>
+    <string name="fs_setting_goals">Exercise goals</string>
+    <string name="fs_setting_routines">Routine order</string>
+    <string name="fs_setting_adapt">Adaptive targets</string>
+    <string name="fs_setting_data_check">Hidden data warnings</string>
+    <string name="fs_diag_copy">Copy diagnostics</string>
+    <string name="fs_diag_copied">Diagnostics copied</string>
+    <string name="fs_diag_copy_note">Technical status only, no personal entries.</string>
+</resources>

@@ -298,7 +298,9 @@ data class LiveSessionSummary(
     val volumeKg: Int,
     val exercises: List<Pair<String, Int>>,
     val muscleGroups: List<MuscleGroup>,
-    val prs: List<LivePr>
+    val prs: List<LivePr>,
+    /** weight unit shown while the workout was logged ("kg" or "lb") */
+    val unit: String = "kg"
 )
 
 /**
@@ -375,6 +377,20 @@ fun liveSessionSummary(
         muscleGroups = groups.sortedBy { it.ordinal },
         prs = liveSessionPrs(exercises, progress)
     )
+}
+
+/** One workout that produced records, for the "latest records" list on the progress tab. */
+data class RecentPrDay(val date: String, val workoutId: Long, val exercises: List<String>)
+
+/** Workouts with at least one record, newest first (date, then id); at most [limit] entries. */
+fun recentPrDays(workouts: List<Workout>, progress: Progress, limit: Int = 5): List<RecentPrDay> {
+    if (limit <= 0) return emptyList()
+    val byId = workouts.associateBy { it.id }
+    return progress.prByWorkout.entries.mapNotNull { (id, names) ->
+        val w = byId[id] ?: return@mapNotNull null
+        val clean = names.map { it.trim() }.filter { it.isNotEmpty() }.distinctBy { it.lowercase() }
+        if (clean.isEmpty()) null else RecentPrDay(w.date, id, clean)
+    }.sortedWith(compareByDescending<RecentPrDay> { it.date }.thenByDescending { it.workoutId }).take(limit)
 }
 
 /** Units of working sets for one stored workout (used in history details). */

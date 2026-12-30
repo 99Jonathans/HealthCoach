@@ -14,10 +14,12 @@ data class AdaptiveEnergy(
 
 /**
  * Energy balance estimate: TDEE ≈ average intake − energy stored in the weight change
- * (1 kg body weight ≈ 7700 kcal). The weight slope comes from a least-squares fit so single
- * water-weight jumps do not dominate, and the average intake uses all eaten days in the window.
- * Returns null when there is not enough data (fewer than [minLoggedDays], [minWeights] or
- * a weight span shorter than [minSpanDays]).
+ * (1 kg body weight ≈ 7700 kcal). The weight slope comes from a least-squares fit over one averaged
+ * value per day, so single water-weight jumps and duplicate same-day weigh-ins do not dominate.
+ * The average intake only uses logged days inside the weight span, otherwise intake from a
+ * completely different period would be combined with the weight trend. Returns null when there is
+ * not enough data (fewer than [minLoggedDays] logged days inside the weight span, fewer than
+ * [minWeights] distinct weight days or a weight span shorter than [minSpanDays]).
  */
 fun adaptiveEnergy(
     body: List<Body>, food: List<Food>, from: LocalDate, to: LocalDate,
@@ -25,19 +27,26 @@ fun adaptiveEnergy(
 ): AdaptiveEnergy? {
     val fromS = from.toString()
     val toS = to.toString()
-    val logged = food.filter { !it.planned && it.date in fromS..toS }
+    val loggedAll = food.filter { !it.planned && it.date in fromS..toS }
         .groupBy { it.date }
         .mapValues { (_, list) -> list.sumOf { it.kcal } }
-    if (logged.size < minLoggedDays) return null
     val zone = ZoneId.systemDefault()
     val pts = body.filter { it.weightKg != null && it.ts > 0 }
         .map { b -> Instant.ofEpochMilli(b.ts).atZone(zone).toLocalDate() to b.weightKg!! }
         .filter { (d, _) -> !d.isBefore(from) && !d.isAfter(to) }
+        .groupBy({ it.first }, { it.second })
+        .map { (day, values) -> day to values.average() }
         .sortedBy { it.first }
     if (pts.size < minWeights) return null
     val first = pts.first().first
-    val span = ChronoUnit.DAYS.between(first, pts.last().first)
+    val last = pts.last().first
+    val span = ChronoUnit.DAYS.between(first, last)
     if (span < minSpanDays) return null
+    val logged = loggedAll.filterKeys { raw ->
+        val day = runCatching { LocalDate.parse(raw) }.getOrNull() ?: return@filterKeys false
+        !day.isBefore(first) && !day.isAfter(last)
+    }
+    if (logged.size < minLoggedDays) return null
     val xs = pts.map { ChronoUnit.DAYS.between(first, it.first).toDouble() }
     val ys = pts.map { it.second }
     val mx = xs.average()

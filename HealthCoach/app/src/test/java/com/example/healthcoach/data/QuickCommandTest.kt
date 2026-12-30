@@ -108,7 +108,13 @@ class QuickCommandTest {
             "How many workouts this week?",
             "Training diese Woche",
             "What did I eat yesterday?",
-            "Was habe ich gestern gegessen?"
+            "Was habe ich gestern gegessen?",
+            "What did I eat today?",
+            "How many calories did I eat today?",
+            "Wie viele Kalorien habe ich heute gegessen?",
+            "Was habe ich heute gegessen?",
+            "What was my last workout?",
+            "Wann war mein letztes Training?"
         ).forEach { q ->
             val parsed = QuickCommand.parse(q)
             assertEquals("local_query", parsed.route)
@@ -119,5 +125,10 @@ class QuickCommandTest {
         assertEquals("coach", QuickCommand.parse("What should I eat for dinner?").route)
         assertEquals("coach", QuickCommand.parse("bench 80x8").route)
         assertEquals("water", QuickCommand.parse("Water 300").route)
+        // Questions about targets or plans are not local reports.
+        assertEquals("coach", QuickCommand.parse("How many calories should I eat today?").route)
+        assertEquals("coach", QuickCommand.parse("How many calories are left today?").route)
+        assertEquals("coach", QuickCommand.parse("Wie viele Kalorien brauche ich heute?").route)
+        assertEquals("coach", QuickCommand.parse("My last workout was too easy, what should I do?").route)
     }
 }

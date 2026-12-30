@@ -97,13 +97,19 @@ fun setEditorRepsInvalid(s: SetEditorSet): Boolean {
     return v !in 0..1000
 }
 
+/** True when any set row has an invalid RPE, weight or reps value; saving is blocked then. */
+fun setEditorHasErrors(list: List<SetEditorExercise>): Boolean =
+    list.any { ex ->
+        ex.sets.any { setEditorRpeInvalid(it) || setEditorWeightInvalid(it) || setEditorRepsInvalid(it) }
+    }
+
 private fun SetEditorExercise.toWorkoutExercise(): WorkoutExercise? {
     val clean = name.trim().take(60)
     if (clean.isEmpty()) return null
     val parsed = sets.mapNotNull { s ->
         val reps = s.reps.trim().toIntOrNull()?.coerceIn(0, 1000) ?: 0
         if (reps <= 0) return@mapNotNull null
-        val weight = s.weight.trim().replace(',', '.').toDoubleOrNull()?.coerceIn(0.0, 1000.0) ?: 0.0
+        val weight = s.weight.trim().replace(',', '.').toDoubleOrNull()?.coerceIn(0.0, 500.0) ?: 0.0
         val rpe = parseRpe(s.rpe)
         SetEntry(weight, reps, rpe, s.warmup)
     }

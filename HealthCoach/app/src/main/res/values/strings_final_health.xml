@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="fh_sync_now">Sync now</string>
+    <string name="fh_sync_last">Last sync: %1$s</string>
+    <string name="fh_sync_never">Not synced yet</string>
+    <string name="fh_lean_mass">Lean mass %1$s kg</string>
+    <string name="fh_whtr_value">Waist-to-height ratio %1$s · %2$s</string>
+    <string name="fh_whtr_low">Low</string>
+    <string name="fh_whtr_healthy">Healthy</string>
+    <string name="fh_whtr_increased">Increased</string>
+    <string name="fh_whtr_high">High</string>
+    <string name="fh_sleep_plan">Bedtime plan: %1$s (wake around %2$s)</string>
+    <string name="fh_sleep_plan_extra">%1$d min earlier for sleep debt</string>
+</resources>

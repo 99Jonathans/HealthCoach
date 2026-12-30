@@ -11,23 +11,20 @@ import kotlin.math.roundToInt
 /** Short "daily briefing" for the Today tab. Not stored in any chat thread. */
 suspend fun Coach.briefing(): String {
     check(cfg().apiKey.isNotBlank()) { "No AI_API_KEY set in local.properties" }
-    val payload = buildJsonObject {
-        put("model", cfg().model)
-        put("temperature", 0.5)
-        put("max_tokens", 220)
-        put("messages", buildJsonArray {
-            add(buildJsonObject { put("role", "system"); put("content", buildSystemPrompt("general", null, actions = false)) })
-            add(buildJsonObject {
-                put("role", "user")
-                put(
-                    "content",
-                    "Give me my daily briefing in at most 80 words in the app language from the LANGUAGE rule, exactly 3 short lines starting with " +
-                        "\"Recovery:\", \"Training:\" and \"Nutrition:\". Base it on last night's sleep, heart rate, my recent " +
-                        "workouts and what I have eaten so far today versus my targets. Do not use any action tags."
-                )
-            })
+    val messages = buildJsonArray {
+        add(buildJsonObject { put("role", "system"); put("content", buildSystemPrompt("general", null, actions = false)) })
+        add(buildJsonObject {
+            put("role", "user")
+            put(
+                "content",
+                "Give me my daily briefing in at most 80 words in the app language from the LANGUAGE rule, exactly 3 short lines starting with " +
+                    "\"${ctx.getString(R.string.fc_brief_recovery)}:\", \"${ctx.getString(R.string.fc_brief_training)}:\" and " +
+                    "\"${ctx.getString(R.string.fc_brief_nutrition)}:\". Base it on last night's sleep, heart rate, my recent " +
+                    "workouts and what I have eaten so far today versus my targets. Do not use any action tags."
+            )
         })
     }
+    val payload = standardPayload(messages, 220, 0.5)
     return sanitizeReport(completion(payload, Coach.TIMEOUT_QUICK_MS))
 }
 
@@ -42,7 +39,8 @@ suspend fun Coach.fixedReport(monthly: Boolean): String {
     val zone = ZoneId.systemDefault()
     val bodyFrom = today.minusDays(89).atStartOfDay(zone).toInstant().toEpochMilli()
     val targets = tokens.readTargets()
-    val weightGoal = tokens.long("weight_goal").takeIf { it in 300..4000 }?.let { it / 10.0 }
+    val weightGoal = tokens.long("weight_goal")
+        .takeIf { it in Coach.WEIGHT_GOAL_MIN_TENTHS..Coach.WEIGHT_GOAL_MAX_TENTHS }?.let { it / 10.0 }
     val facts = LocalReports.build(
         kind = if (monthly) LocalReports.MONTHLY else LocalReports.WEEKLY,
         daily = dao.dailySince(from),
@@ -72,26 +70,22 @@ private fun Coach.appendInterpretation(facts: String, rawAnswer: String): String
 suspend fun Coach.monthlyReport(): String {
     check(cfg().apiKey.isNotBlank()) { "No AI_API_KEY set in local.properties" }
     val facts = fixedReport(monthly = true)
-    val payload = buildJsonObject {
-        put("model", cfg().model)
-        put("temperature", 0.4)
-        put("max_tokens", 2200)
-        put("messages", buildJsonArray {
-            add(buildJsonObject { put("role", "system"); put("content", buildSystemPrompt("general", null, actions = false, dataDays = 60, bodyDays = 90)) })
-            add(buildJsonObject {
-                put("role", "user")
-                put(
-                    "content",
-                    "Write ONLY the interpretation of my monthly report for the last 30 days (today included) in the app language from the LANGUAGE rule. " +
-                        "The fixed facts below cover the last 30 days and the 30 days before, so they already include the previous-period comparison. " +
-                        "Use ONLY numbers from FIXED FACTS. Never invent, estimate, recalculate or change a number. If a value is missing, say that it is missing. " +
-                        "Do not repeat the whole fact sheet; add interpretation, trends and priorities. Write these sections separated by a blank line: " +
-                        "Overview, Sleep, Training, Nutrition & water, Trends, Goals for next month. Under \"Goals for next month\" list exactly 3 numbered, " +
-                        "measurable actions that use only numbers from FIXED FACTS. Do not use any action tags.\n\nFIXED FACTS:\n$facts"
-                )
-            })
+    val messages = buildJsonArray {
+        add(buildJsonObject { put("role", "system"); put("content", buildSystemPrompt("general", null, actions = false, dataDays = 60, bodyDays = 90)) })
+        add(buildJsonObject {
+            put("role", "user")
+            put(
+                "content",
+                "Write ONLY the interpretation of my monthly report for the last 30 days (today included) in the app language from the LANGUAGE rule. " +
+                    "The fixed facts below cover the last 30 days and the 30 days before, so they already include the previous-period comparison. " +
+                    "Use ONLY numbers from FIXED FACTS. Never invent, estimate, recalculate or change a number. If a value is missing, say that it is missing. " +
+                    "Do not repeat the whole fact sheet; add interpretation, trends and priorities. Write these sections separated by a blank line: " +
+                    "Overview, Sleep, Training, Nutrition & water, Trends, Goals for next month. Under \"Goals for next month\" list exactly 3 numbered, " +
+                    "measurable actions that use only numbers from FIXED FACTS. Do not use any action tags.\n\nFIXED FACTS:\n$facts"
+            )
         })
     }
+    val payload = standardPayload(messages, 2200, 0.4)
     return appendInterpretation(facts, completion(payload, Coach.TIMEOUT_REPORT_MS))
 }
 
@@ -99,26 +93,22 @@ suspend fun Coach.monthlyReport(): String {
 suspend fun Coach.weeklyReport(): String {
     check(cfg().apiKey.isNotBlank()) { "No AI_API_KEY set in local.properties" }
     val facts = fixedReport(monthly = false)
-    val payload = buildJsonObject {
-        put("model", cfg().model)
-        put("temperature", 0.4)
-        put("max_tokens", 1400)
-        put("messages", buildJsonArray {
-            add(buildJsonObject { put("role", "system"); put("content", buildSystemPrompt("general", null, actions = false, dataDays = 14)) })
-            add(buildJsonObject {
-                put("role", "user")
-                put(
-                    "content",
-                    "Write ONLY the interpretation of my weekly report for the last 7 days (today included) in the app language from the LANGUAGE rule. " +
-                        "The fixed facts below cover the last 7 days and the 7 days before, so they already include the previous-week comparison. " +
-                        "Use ONLY numbers from FIXED FACTS. Never invent, estimate, recalculate or change a number. If a value is missing, say that it is missing. " +
-                        "Do not repeat the whole fact sheet; add interpretation, trends and priorities. Write these sections separated by a blank line: " +
-                        "Overview, Sleep, Training, Nutrition & water, Achievements, Goals for next week. Under \"Goals for next week\" list exactly 3 numbered, " +
-                        "measurable actions that use only numbers from FIXED FACTS. Do not use any action tags.\n\nFIXED FACTS:\n$facts"
-                )
-            })
+    val messages = buildJsonArray {
+        add(buildJsonObject { put("role", "system"); put("content", buildSystemPrompt("general", null, actions = false, dataDays = 14)) })
+        add(buildJsonObject {
+            put("role", "user")
+            put(
+                "content",
+                "Write ONLY the interpretation of my weekly report for the last 7 days (today included) in the app language from the LANGUAGE rule. " +
+                    "The fixed facts below cover the last 7 days and the 7 days before, so they already include the previous-week comparison. " +
+                    "Use ONLY numbers from FIXED FACTS. Never invent, estimate, recalculate or change a number. If a value is missing, say that it is missing. " +
+                    "Do not repeat the whole fact sheet; add interpretation, trends and priorities. Write these sections separated by a blank line: " +
+                    "Overview, Sleep, Training, Nutrition & water, Achievements, Goals for next week. Under \"Goals for next week\" list exactly 3 numbered, " +
+                    "measurable actions that use only numbers from FIXED FACTS. Do not use any action tags.\n\nFIXED FACTS:\n$facts"
+            )
         })
     }
+    val payload = standardPayload(messages, 1400, 0.4)
     return appendInterpretation(facts, completion(payload, Coach.TIMEOUT_REPORT_MS))
 }
 
@@ -137,37 +127,33 @@ private fun Coach.firstJsonObject(raw: String): JsonObject? {
 suspend fun Coach.readLabel(imagePath: String): Product {
     check(cfg().apiKey.isNotBlank()) { "No AI_API_KEY set in local.properties" }
     val image = ImageUtil.fileBase64(imagePath) ?: error("Could not read the photo")
-    val payload = buildJsonObject {
-        put("model", cfg().model)
-        put("temperature", 0.0)
-        put("max_tokens", 350)
-        put("messages", buildJsonArray {
-            add(buildJsonObject {
-                put("role", "system")
-                put(
-                    "content",
-                    "You read nutrition tables on food packages. Reply with ONLY one JSON object and nothing else. " +
-                        "Fields: name (product name, short), kcal, protein, carbs, fat, fiber, sugar (all in grams per 100 g), " +
-                        "sodium (mg per 100 g), serving (typical serving size in grams, 0 if unknown). " +
-                        "Read the reference amount printed on the package carefully (per 100 g, per 100 ml or per serving). " +
-                        "All nutrients are PER 100 g (drinks per 100 ml), even if the table shows another reference amount - convert it using the serving size. " +
-                        "Never guess unreadable numbers; use 0 if a value is missing. " +
-                        "Check that kcal matches 4 x protein + 4 x carbs + 9 x fat (±20%). " +
-                        "Use numbers only. If sodium is given as salt, convert: sodium mg = salt g x 400. Missing values are 0."
-                )
-            })
-            add(buildJsonObject {
-                put("role", "user")
-                put("content", buildJsonArray {
-                    add(buildJsonObject { put("type", "text"); put("text", "Read this nutrition label and return the JSON.") })
-                    add(buildJsonObject {
-                        put("type", "image_url")
-                        put("image_url", buildJsonObject { put("url", "data:image/jpeg;base64,$image") })
-                    })
+    val messages = buildJsonArray {
+        add(buildJsonObject {
+            put("role", "system")
+            put(
+                "content",
+                "You read nutrition tables on food packages. Reply with ONLY one JSON object and nothing else. " +
+                    "Fields: name (product name, short), kcal, protein, carbs, fat, fiber, sugar (all in grams per 100 g), " +
+                    "sodium (mg per 100 g), serving (typical serving size in grams, 0 if unknown). " +
+                    "Read the reference amount printed on the package carefully (per 100 g, per 100 ml or per serving). " +
+                    "All nutrients are PER 100 g (drinks per 100 ml), even if the table shows another reference amount - convert it using the serving size. " +
+                    "Never guess unreadable numbers; use 0 if a value is missing. " +
+                    "Check that kcal matches 4 x protein + 4 x carbs + 9 x fat (±20%). " +
+                    "Use numbers only. If sodium is given as salt, convert: sodium mg = salt g x 400. Missing values are 0."
+            )
+        })
+        add(buildJsonObject {
+            put("role", "user")
+            put("content", buildJsonArray {
+                add(buildJsonObject { put("type", "text"); put("text", "Read this nutrition label and return the JSON.") })
+                add(buildJsonObject {
+                    put("type", "image_url")
+                    put("image_url", buildJsonObject { put("url", "data:image/jpeg;base64,$image") })
                 })
             })
         })
     }
+    val payload = standardPayload(messages, 350, 0.0)
     val j = firstJsonObject(completion(payload, Coach.TIMEOUT_QUICK_MS)) ?: error("The AI returned no nutrition values")
     fun n(vararg keys: String): Double {
         for (k in keys) j[k]?.dbl()?.let { return it }
@@ -200,21 +186,17 @@ suspend fun Coach.readLabel(imagePath: String): Product {
 suspend fun Coach.recipeFromText(input: String): RecipeDraft {
     check(cfg().apiKey.isNotBlank()) { "No AI_API_KEY set in local.properties" }
     val src = input.trim().take(14_000)
-    val payload = buildJsonObject {
-        put("model", cfg().model)
-        put("temperature", 0.2)
-        put("max_tokens", 700)
-        put("messages", buildJsonArray {
-            add(buildJsonObject {
-                put("role", "system")
-                put(
-                    "content",
-                    NutritionPrompts.RECIPE_SYSTEM
-                )
-            })
-            add(buildJsonObject { put("role", "user"); put("content", src) })
+    val messages = buildJsonArray {
+        add(buildJsonObject {
+            put("role", "system")
+            put(
+                "content",
+                NutritionPrompts.RECIPE_SYSTEM
+            )
         })
+        add(buildJsonObject { put("role", "user"); put("content", src) })
     }
+    val payload = standardPayload(messages, 700, 0.2)
     val j = firstJsonObject(completion(payload, Coach.TIMEOUT_CHAT_MS)) ?: error("The AI returned no recipe")
     fun i(vararg keys: String): Int {
         for (k in keys) j[k]?.dbl()?.let { return it.roundToInt() }

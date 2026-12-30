@@ -132,14 +132,9 @@ fun TargetCalculatorCard(vm: MainViewModel) {
                 val r = if (a != null && h != null && w != null) {
                     EnergyProfile.suggest(EnergyInput(sex, a, h, w, ActivityLevel.fromIndex(activityIdx), EnergyGoal.entries[goalIdx]))
                 } else null
+                // Only show the suggestion here; profile values are saved when the user taps Apply.
                 result = r
                 error = r == null
-                if (r != null && a != null) {
-                    tokens.put("sex", sex)
-                    tokens.put("birth_year", EnergyProfile.birthYearFromAge(a, year))
-                    tokens.put("activity_level", activityIdx.toLong())
-                    tokens.put("energy_goal", goalIdx.toLong())
-                }
             },
             modifier = Modifier.fillMaxWidth()
         ) { Text(stringResource(R.string.en_calc_button)) }

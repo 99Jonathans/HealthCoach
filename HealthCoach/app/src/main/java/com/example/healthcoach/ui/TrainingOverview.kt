@@ -58,6 +58,10 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -127,6 +131,7 @@ fun TrainingSectionBar(selected: TrainingSection, onSelect: (TrainingSection) ->
                         .weight(1f)
                         .clip(RoundedCornerShape(12.dp))
                         .background(if (active) Orange else Color.Transparent)
+                        .semantics { role = Role.Tab; this.selected = active }
                         .clickable { if (!active) onSelect(section) }
                         .padding(vertical = 9.dp),
                     contentAlignment = Alignment.Center
@@ -258,6 +263,7 @@ fun RoutinesEmptyCard(onTemplates: () -> Unit, onCreateRoutine: () -> Unit) {
 fun RoutineCard(
     routine: Routine, index: Int, total: Int,
     days: Set<Int>, dayLabels: List<String>, lastWorkout: Workout?,
+    supersets: Int = 0,
     onStart: () -> Unit, onPlan: () -> Unit, onEdit: () -> Unit, onDuplicate: () -> Unit,
     onMoveUp: () -> Unit, onMoveDown: () -> Unit, onDelete: () -> Unit
 ) {
@@ -291,7 +297,8 @@ fun RoutineCard(
                     Text(
                         pluralStringResource(R.plurals.train_exercises_count, count, count) +
                             (if (minutes > 0) " · " + stringResource(R.string.t5_routine_estimated, minutes) else "") +
-                            (if (workingSets > 0) " · " + stringResource(R.string.t5_routine_sets, workingSets) else ""),
+                            (if (workingSets > 0) " · " + stringResource(R.string.t5_routine_sets, workingSets) else "") +
+                            (if (supersets > 0) " · " + pluralStringResource(R.plurals.t6_routine_supersets, supersets, supersets) else ""),
                         color = Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
                     )
                 }
@@ -543,10 +550,10 @@ private fun HighlightRow(label: String, value: String, color: Color) {
 @Composable
 fun WorkoutCompleteDialog(
     summary: LiveSessionSummary,
-    unit: String,
     onDismiss: () -> Unit,
     onOpenHistory: () -> Unit
 ) {
+    val unit = summary.unit
     val shownVolume = if (unit == "lb") (summary.volumeKg * 2.20462262).roundToInt() else summary.volumeKg
     AlertDialog(
         onDismissRequest = onDismiss,

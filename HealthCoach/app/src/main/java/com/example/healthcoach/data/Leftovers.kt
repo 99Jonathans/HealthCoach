@@ -72,30 +72,58 @@ private fun unitInfo(raw: String): Pair<String, Double> {
     }
 }
 
+private val unicodeFractions = mapOf(
+    '½' to 0.5, '¼' to 0.25, '¾' to 0.75, '⅓' to 1.0 / 3.0, '⅔' to 2.0 / 3.0,
+    '⅛' to 0.125, '⅜' to 0.375, '⅝' to 0.625, '⅞' to 0.875
+)
+private val fractionQty = Regex("""^(\d+)\s*/\s*(\d+)$""")
+private val simpleQty = Regex("""^((?:\d+(?:[.,]\d+)?|\d+\s*/\s*\d+|[\u00BC-\u00BE\u2150-\u215E]))\s*([A-Za-zÄÖÜäöüß.]*)$""")
+private val rangeQty = Regex("""^(\d+(?:[.,]\d+)?(?:\s*/\s*\d+)?|[½¼¾⅓⅔])\s*[-–]\s*(\d+(?:[.,]\d+)?(?:\s*/\s*\d+)?|[½¼¾⅓⅔])\s*([A-Za-zÄÖÜäöüß.]*)$""")
+
+/** Numeric value of a decimal, a simple fraction ("1/2") or a unicode fraction ("½"). */
+private fun qtyValue(raw: String): Double? {
+    val t = raw.trim()
+    if (t.length == 1) unicodeFractions[t[0]]?.let { return it }
+    fractionQty.matchEntire(t)?.let { m ->
+        val n = m.groupValues[1].toDoubleOrNull() ?: return null
+        val d = m.groupValues[2].toDoubleOrNull() ?: return null
+        return if (d != 0.0) n / d else null
+    }
+    return t.replace(',', '.').toDoubleOrNull()
+}
+
 private fun parseQty(raw: String): ParsedQty? {
     val text = raw.trim()
     if (text.isEmpty()) return null
-    val m = Regex("""^(\d+(?:[.,]\d+)?)\s*([A-Za-zÄÖÜäöüß.]*)$""").matchEntire(text) ?: return null
-    val value = m.groupValues[1].replace(',', '.').toDoubleOrNull() ?: return null
+    val m = simpleQty.matchEntire(text) ?: return null
+    val value = qtyValue(m.groupValues[1]) ?: return null
     if (value < 0.0) return null
     val unitText = m.groupValues[2].trim()
     val (group, factor) = unitInfo(unitText)
     return ParsedQty(value, unitText, group, factor)
 }
 
-private fun formatQty(value: Double, unitText: String): String {
+private fun formatNumber(value: Double): String {
     val rounded = Math.round(value * 100.0) / 100.0
     val loc = Locale.getDefault()
-    val number = if (kotlin.math.abs(rounded - rounded.toLong().toDouble()) < 1e-9) rounded.toLong().toString()
+    return if (kotlin.math.abs(rounded - rounded.toLong().toDouble()) < 1e-9) rounded.toLong().toString()
     else String.format(loc, "%.2f", rounded).trimEnd('0').trimEnd('.', ',')
-    return listOf(number, unitText).filter { it.isNotBlank() }.joinToString(" ")
 }
 
-/** Scales a parsed shopping amount (e.g. "200 g" x 0.5 -> "100 g"); unknown formats stay unchanged. */
+private fun formatQty(value: Double, unitText: String): String =
+    listOf(formatNumber(value), unitText).filter { it.isNotBlank() }.joinToString(" ")
+
+/** Scales a parsed amount (e.g. "200 g" x 0.5 -> "100 g", "½ TL" x 0.5 -> "0.25 TL"); unknown formats stay unchanged. */
 internal fun scaleIngredientAmount(amount: String, factor: Double): String {
     if (amount.isBlank() || factor == 1.0) return amount
-    val q = parseQty(amount) ?: return amount
-    return formatQty(q.base * factor / q.factor, q.unitText)
+    val q = parseQty(amount)
+    if (q != null) return formatQty(q.base * factor / q.factor, q.unitText)
+    // Ranges like "1-2 TL" scale both ends; amounts with unknown formats stay unchanged.
+    val r = rangeQty.matchEntire(amount.trim()) ?: return amount
+    val lo = qtyValue(r.groupValues[1]) ?: return amount
+    val hi = qtyValue(r.groupValues[2]) ?: return amount
+    val unit = r.groupValues[3].trim()
+    return listOf(formatNumber(lo * factor) + "-" + formatNumber(hi * factor), unit).filter { it.isNotBlank() }.joinToString(" ")
 }
 
 /** Adds two shopping amounts when their units are compatible (g/kg, ml/l, counts); null otherwise. */

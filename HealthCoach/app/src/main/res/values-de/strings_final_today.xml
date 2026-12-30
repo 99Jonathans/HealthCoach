@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Today-Abschlussrunde: Wochenrückblick, Trinken, Konstanz-Raster, erste Schritte -->
+    <string name="ft_review_metric_protein_avg">Protein · Ø %1$d g</string>
+    <string name="ft_card_hydration">Trinken</string>
+    <string name="ft_hydration_title">Wasser</string>
+    <string name="ft_hydration_value">%1$d von %2$d ml</string>
+    <string name="ft_hydration_no_goal">Kein Wasserziel gesetzt</string>
+    <string name="ft_hydration_done">Ziel erreicht</string>
+    <string name="ft_hydration_add250">+250 ml</string>
+    <string name="ft_hydration_add500">+500 ml</string>
+    <string name="ft_heat_title">Konstanz</string>
+    <string name="ft_heat_note">Letzte 4 Wochen: %1$d von %2$d Tagen gehalten</string>
+    <string name="ft_heat_a11y">Konstanz der letzten 28 Tage: %1$d von %2$d Tagen gehalten</string>
+    <string name="ft_heat_legend">Grün = Minimum-Tag geschafft oder Essen eingetragen</string>
+    <string name="ft_start_title">Erste Schritte</string>
+    <string name="ft_start_note">Drei kleine Schritte für deinen Start.</string>
+    <string name="ft_start_targets">Nährwertziele festlegen</string>
+    <string name="ft_start_log">Erste Mahlzeit eintragen</string>
+    <string name="ft_start_weight">Gewicht eintragen</string>
+    <string name="ft_start_open">Öffnen</string>
+    <string name="ft_weight_title">Gewichtstrend</string>
+    <string name="ft_weight_now">Aktuelles Gewicht: %1$s kg</string>
+    <string name="ft_weight_rate">Trend: %1$s kg pro Woche</string>
+    <string name="ft_weight_goal">Ziel: %1$s kg</string>
+    <plurals name="ft_weight_eta">
+        <item quantity="one">Ziel %1$s kg: etwa %2$d Tag</item>
+        <item quantity="other">Ziel %1$s kg: etwa %2$d Tage</item>
+    </plurals>
+</resources>

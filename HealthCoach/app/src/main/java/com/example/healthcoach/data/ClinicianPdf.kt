@@ -217,6 +217,15 @@ object ClinicianPdf {
     }
 
     /**
+     * Single-line continuation header for pages 2+. The full title is wrapped to the first line at the
+     * small header size so a long title never runs past the right margin.
+     */
+    internal fun pdfContinuationTitle(title: String): String {
+        val safe = title.replace(Regex("\\s+"), " ").trim().ifEmpty { "Health Coach" }
+        return wrapText(safe, CONTENT_WIDTH - 4f, 9.5f).firstOrNull { it.isNotEmpty() }.orEmpty()
+    }
+
+    /**
      * Builds a complete PDF file. [pageLabel] formats the footer for (current page, total pages).
      * Blank [title] is allowed; empty [body] still produces a valid single page.
      */
@@ -234,7 +243,7 @@ object ClinicianPdf {
         val contents = pages.mapIndexed { i, lines ->
             contentPage(
                 titleLines = titleLines,
-                continuationTitle = safeTitle,
+                continuationTitle = pdfContinuationTitle(title),
                 lines = lines,
                 firstPage = i == 0,
                 footer = pageLabel(i + 1, total)

@@ -149,9 +149,21 @@ fun InlineCoach(
         if (text.isBlank() && image == null && file == null) return
         activate()
         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        val sentImage = image
+        val sentFile = file
+        // Clear the draft only after the message was stored; an unreadable attachment keeps it.
+        fun clearDraft() {
+            if (input == text) { input = ""; ChatDrafts.set(context, "") }
+            if (image == sentImage) image = null
+            if (file == sentFile) file = null
+            expanded = true
+        }
         val quickDay = dateOverride?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: LocalDate.now()
-        if (image != null || file != null || !vm.runQuickCommand(text, quickDay, null)) vm.send(text, null, image, file?.uri, dateOverride)
-        input = ""; ChatDrafts.set(context, ""); image = null; file = null; expanded = true
+        if (sentImage == null && sentFile == null && vm.runQuickCommand(text, quickDay, null)) {
+            clearDraft()
+        } else {
+            vm.send(text, null, sentImage, sentFile?.uri, dateOverride, onAccepted = { clearDraft() })
+        }
     }
 
     val gallery = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->

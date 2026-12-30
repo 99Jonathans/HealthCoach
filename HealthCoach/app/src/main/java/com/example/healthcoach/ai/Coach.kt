@@ -30,7 +30,7 @@ import java.time.format.DateTimeFormatter
  */
 
 /** Text of a model answer plus its finish_reason ("length" means it was cut off by the output limit). */
-internal data class CompletionResult(val text: String, val finishReason: String?)
+internal data class CompletionResult(val text: String, val finishReason: String?, val tokens: Int = 0)
 
 /** Maximum number of photos that can be re-attached for one <read> request (and across a reply). */
 private const val MAX_READ_IMAGES = 4
@@ -56,6 +56,13 @@ internal fun isReasoningModel(model: String): Boolean {
     return m.startsWith("o1") || m.startsWith("o3") || m.startsWith("o4") || m.startsWith("gpt-5")
 }
 
+/** Adds [total] tokens to the monthly usage counter token `ai_usage_YYYY-MM`. */
+internal fun recordAiUsage(tokens: Tokens, total: Int, month: java.time.YearMonth = java.time.YearMonth.now()) {
+    if (total <= 0) return
+    val key = "ai_usage_$month"
+    tokens.put(key, tokens.long(key) + total.toLong())
+}
+
 class Coach(internal val ctx: Context, private val settingsOverride: AiSettings? = null) {
     companion object {
         const val MAX_ATTEMPTS = 3
@@ -63,6 +70,9 @@ class Coach(internal val ctx: Context, private val settingsOverride: AiSettings?
         const val TIMEOUT_QUICK_MS = 45_000L
         const val TIMEOUT_CHAT_MS = 90_000L
         const val TIMEOUT_REPORT_MS = 180_000L
+        /** Valid goal weight range in tenths of a kilogram (20.0 kg .. 400.0 kg). */
+        const val WEIGHT_GOAL_MIN_TENTHS = 200
+        const val WEIGHT_GOAL_MAX_TENTHS = 4000
         /** Test seams: HTTP call, retry delay, connectivity check and food lookup. */
         internal var httpCall: suspend (Request) -> JsonElement = { Http.json(it) }
         internal var retrySleeper: suspend (Long) -> Unit = { delay(it) }
@@ -193,6 +203,32 @@ class Coach(internal val ctx: Context, private val settingsOverride: AiSettings?
         return JsonObject(payload + ("reasoning_effort" to JsonPrimitive("none")))
     }
 
+    /** Token count of one response's usage block (total_tokens or prompt+completion), 0 when absent. */
+    private fun usageOf(u: JsonElement?): Int {
+        val o = runCatching { u?.jsonObject }.getOrNull() ?: return 0
+        return o["total_tokens"]?.jsonPrimitive?.intOrNull
+            ?: o["prompt_tokens"]?.jsonPrimitive?.intOrNull?.let { p ->
+                p + (o["completion_tokens"]?.jsonPrimitive?.intOrNull ?: 0)
+            }
+            ?: 0
+    }
+
+    /**
+     * ONE payload builder for every one-shot AI call (reports, briefing, label, recipe, estimate, import).
+     * Reasoning models (o-series, GPT-5) reject "temperature" and expect max_completion_tokens instead
+     * of max_tokens; all other models get the requested temperature and max_tokens.
+     */
+    internal fun standardPayload(messages: JsonArray, maxTokens: Int, temperature: Double = 0.4): JsonObject {
+        val model = cfg().model
+        val reasoning = isReasoningModel(model)
+        return buildJsonObject {
+            put("model", model)
+            if (!reasoning) put("temperature", temperature)
+            if (reasoning) put("max_completion_tokens", maxTokens) else put("max_tokens", maxTokens)
+            put("messages", messages)
+        }
+    }
+
     private suspend fun completeOnceResult(payload: JsonObject, timeoutMs: Long = TIMEOUT_CHAT_MS): CompletionResult {
         if (!onlineCheck(ctx)) throw UnknownHostException("offline")
         val body = tunedPayload(payload)
@@ -201,25 +237,30 @@ class Coach(internal val ctx: Context, private val settingsOverride: AiSettings?
             .tag(CallTimeout::class.java, CallTimeout(timeoutMs))
             .post(body.toString().toRequestBody("application/json".toMediaType())).build()
         val res = httpCall(req).jsonObject
-        res["usage"]?.let { u ->
-            val o = runCatching { u.jsonObject }.getOrNull()
-            (o?.get("total_tokens")?.jsonPrimitive?.intOrNull ?: o?.get("prompt_tokens")?.jsonPrimitive?.intOrNull?.let { p ->
-                p + (o?.get("completion_tokens")?.jsonPrimitive?.intOrNull ?: 0)
-            })?.let { lastReplyTokens += it }
-        }
+        val tokensUsed = usageOf(res["usage"])
         val choice = res["choices"]?.jsonArray?.firstOrNull()?.jsonObject ?: error("The AI returned no answer")
         val text = choice["message"]?.jsonObject?.get("content").str().orEmpty()
         val finish = choice["finish_reason"].str()
         if (text.isBlank()) error("The AI returned an empty answer (${finish ?: "no reason"}). Tap Retry.")
-        return CompletionResult(text, finish)
+        return CompletionResult(text, finish, tokensUsed)
     }
 
-    /** Non-streaming request with up to [MAX_ATTEMPTS] tries on HTTP 429 and 5xx; also returns finish_reason. */
-    internal suspend fun completionResult(payload: JsonObject, timeoutMs: Long = TIMEOUT_CHAT_MS): CompletionResult {
+    /**
+     * Non-streaming request with up to [MAX_ATTEMPTS] tries on HTTP 429 and 5xx; also returns finish_reason.
+     * A successful call books its tokens on the monthly counter unless [onUsage] collects them (chat replies
+     * collect all calls of one reply and store the last-token value and the counter together at the end).
+     */
+    internal suspend fun completionResult(
+        payload: JsonObject, timeoutMs: Long = TIMEOUT_CHAT_MS, onUsage: ((Int) -> Unit)? = null
+    ): CompletionResult {
         var attempt = 0
         while (true) {
             try {
-                return completeOnceResult(payload, timeoutMs)
+                val result = completeOnceResult(payload, timeoutMs)
+                if (result.tokens > 0) {
+                    if (onUsage != null) onUsage(result.tokens) else recordAiUsage(tokens, result.tokens)
+                }
+                return result
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -296,11 +337,19 @@ class Coach(internal val ctx: Context, private val settingsOverride: AiSettings?
      * Throws IOException when the endpoint does not stream, so the caller can fall back to [completion].
      */
     private suspend fun completionStream(
-        payload: JsonObject, onDelta: (String) -> Unit, onFinish: (String?) -> Unit = {}
+        payload: JsonObject, onDelta: (String) -> Unit, onFinish: (String?) -> Unit = {},
+        onUsage: (Int) -> Unit = { lastReplyTokens += it }
     ): String {
         if (!onlineCheck(ctx)) throw UnknownHostException("offline")
         val tuned = tunedPayload(payload)
-        val body = buildJsonObject { tuned.forEach { (k, v) -> put(k, v) }; put("stream", true) }
+        // OpenAI-compatible endpoints send the token usage in a final chunk when asked; Google's endpoint
+        // is left unchanged (it may reject the extra field). Usage that arrives anyway is always counted.
+        val googleHost = cfg().baseUrl.lowercase().contains("generativelanguage.googleapis.com")
+        val body = buildJsonObject {
+            tuned.forEach { (k, v) -> put(k, v) }
+            put("stream", true)
+            if (!googleHost) put("stream_options", buildJsonObject { put("include_usage", true) })
+        }
         val req = Request.Builder().url(cfg().baseUrl.trimEnd('/') + "/chat/completions")
             .header("Authorization", "Bearer ${cfg().apiKey}")
             .header("Accept", "text/event-stream")
@@ -323,9 +372,9 @@ class Coach(internal val ctx: Context, private val settingsOverride: AiSettings?
                             if (!line.startsWith("data:")) continue
                             val data = line.removePrefix("data:").trim()
                             if (data == "[DONE]") break
-                            val choice = runCatching {
-                                Json.parseToJsonElement(data).jsonObject["choices"]?.jsonArray?.firstOrNull()?.jsonObject
-                            }.getOrNull()
+                            val root = runCatching { Json.parseToJsonElement(data).jsonObject }.getOrNull()
+                            root?.get("usage")?.let { onUsage(usageOf(it)) }
+                            val choice = root?.get("choices")?.jsonArray?.firstOrNull()?.jsonObject
                             choice?.get("finish_reason").str()?.takeIf { it.isNotBlank() }?.let { onFinish(it) }
                             val delta = runCatching { choice?.get("delta")?.jsonObject?.get("content").str() }.getOrNull()
                             if (!delta.isNullOrEmpty()) { sb.append(delta); onDelta(sb.toString()) }
@@ -504,13 +553,13 @@ class Coach(internal val ctx: Context, private val settingsOverride: AiSettings?
                 lastFinish = null
                 val p = payloadFor(msgs, maxTokens)
                 if (!stream || onDelta == null) {
-                    val r = completionResult(p, TIMEOUT_CHAT_MS)
+                    val r = completionResult(p, TIMEOUT_CHAT_MS) { lastReplyTokens += it }
                     lastFinish = r.finishReason
                     return r.text
                 }
                 var streamed = false
                 return try {
-                    completionStream(p, { s -> streamed = true; onDelta(s) }, { finish -> lastFinish = finish })
+                    completionStream(p, { s -> streamed = true; onDelta(s) }, { finish -> lastFinish = finish }) { lastReplyTokens += it }
                 } catch (e: IOException) {
                     currentCoroutineContext().ensureActive() // Stop pressed: do not fall back
                     val code = (e as? HttpError)?.code
@@ -520,7 +569,7 @@ class Coach(internal val ctx: Context, private val settingsOverride: AiSettings?
                     if (code == 401 || code == 403 || streamed || msg.startsWith("HTTP 401") || msg.startsWith("HTTP 403") ||
                         e is java.net.SocketTimeoutException || e is java.io.InterruptedIOException
                     ) throw e
-                    val r = completionResult(p, TIMEOUT_CHAT_MS)
+                    val r = completionResult(p, TIMEOUT_CHAT_MS) { lastReplyTokens += it }
                     lastFinish = r.finishReason
                     r.text
                 }
@@ -632,12 +681,23 @@ class Coach(internal val ctx: Context, private val settingsOverride: AiSettings?
                 raw = callModel(retryPrefix, stream = onDelta != null, maxTokens = retryTokens)
                 raw = readRounds(raw)
             }
-            val untrusted = usedRead || images.isNotEmpty() || docs.isNotEmpty() || docPaths.isNotEmpty()
+            // Read results and attachments are untrusted DATA: profile/memory/settings tags are always stripped.
+            val hasAttachments = images.isNotEmpty() || docs.isNotEmpty() || docPaths.isNotEmpty()
+            val untrusted = usedRead || hasAttachments
             val text = applyActions(
                 raw, last?.content.orEmpty(), meal, defaultDate = defaultDate, onItems = onItems,
-                allowActions = actionsAllowed, onSensitive = onSensitive, untrustedContext = untrusted
+                allowActions = actionsAllowed, onSensitive = onSensitive, untrustedContext = untrusted,
+                // Attached files/photos and read results can carry hidden instructions: every direct write
+                // needs the user's confirmation (food cards always confirm inside their own card UI).
+                holdUntrustedWrites = untrusted
             )
-            if (lastReplyTokens > 0) tokens.put("ai_last_tokens", lastReplyTokens.toLong())
+            if (lastReplyTokens > 0) {
+                tokens.put("ai_last_tokens", lastReplyTokens.toLong())
+                recordAiUsage(tokens, lastReplyTokens)
+            } else {
+                // Never show the token count of an older reply as if it belonged to this one.
+                tokens.remove("ai_last_tokens")
+            }
             dao.addChat(Chat(role = "assistant", content = text, ts = System.currentTimeMillis(), context = context, threadId = threadId))
             text
         } catch (e: CancellationException) {
@@ -652,10 +712,11 @@ class Coach(internal val ctx: Context, private val settingsOverride: AiSettings?
     suspend fun ask(
         text: String, context: String, threadId: Long, meal: String? = null, imagePath: String? = null,
         style: String = "normal", onDelta: ((String) -> Unit)? = null, dateOverride: String? = null,
-        onItems: ((List<FoodMatch>) -> Unit)? = null, onSensitive: ((List<PendingAiAction>) -> Unit)? = null
+        onItems: ((List<FoodMatch>) -> Unit)? = null, onSensitive: ((List<PendingAiAction>) -> Unit)? = null,
+        actionsAllowed: Boolean = true
     ): String? {
         dao.addChat(Chat(role = "user", content = text, ts = System.currentTimeMillis(), context = context, threadId = threadId, imagePath = imagePath))
-        return reply(threadId, context, meal, style, onDelta, dateOverride, onItems, onSensitive = onSensitive)
+        return reply(threadId, context, meal, style, onDelta, dateOverride, onItems, actionsAllowed = actionsAllowed, onSensitive = onSensitive)
     }
 
     /**
@@ -664,18 +725,12 @@ class Coach(internal val ctx: Context, private val settingsOverride: AiSettings?
      */
     suspend fun generateText(system: String, user: String, maxTokens: Int = 1200): String {
         check(cfg().apiKey.isNotBlank()) { "AI_API_KEY is not set" }
-        val model = cfg().model
-        val reasoning = isReasoningModel(model)
         val limit = maxTokens.coerceIn(64, 3000)
-        val payload = buildJsonObject {
-            put("model", model)
-            if (!reasoning) put("temperature", 0.3)
-            if (reasoning) put("max_completion_tokens", limit) else put("max_tokens", limit)
-            put("messages", buildJsonArray {
-                add(buildJsonObject { put("role", "system"); put("content", system) })
-                add(buildJsonObject { put("role", "user"); put("content", user) })
-            })
+        val messages = buildJsonArray {
+            add(buildJsonObject { put("role", "system"); put("content", system) })
+            add(buildJsonObject { put("role", "user"); put("content", user) })
         }
+        val payload = standardPayload(messages, limit, 0.3)
         val text = completion(payload, TIMEOUT_REPORT_MS).trim()
         if (text.isBlank()) throw IOException("empty answer")
         return text
@@ -684,16 +739,10 @@ class Coach(internal val ctx: Context, private val settingsOverride: AiSettings?
     /** Small test request to check the key, endpoint and model from the settings. */
     suspend fun testConnection(): String {
         check(cfg().apiKey.isNotBlank()) { "AI_API_KEY is not set" }
-        val model = cfg().model
-        val reasoning = isReasoningModel(model)
-        val payload = buildJsonObject {
-            put("model", model)
-            if (!reasoning) put("temperature", 0.0)
-            if (reasoning) put("max_completion_tokens", 16) else put("max_tokens", 16)
-            put("messages", buildJsonArray {
-                add(buildJsonObject { put("role", "user"); put("content", "Reply with the single word OK.") })
-            })
+        val messages = buildJsonArray {
+            add(buildJsonObject { put("role", "user"); put("content", "Reply with the single word OK.") })
         }
+        val payload = standardPayload(messages, 16, 0.0)
         return completion(payload, TIMEOUT_QUICK_MS).trim().take(60)
     }
 }

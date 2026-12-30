@@ -67,9 +67,13 @@ object FoodCsvImporter {
             if (raw.size < 2) continue
             val h = raw.map { norm(it) }
             val taken = mutableSetOf<Int>()
-            // Our own export carries the row id as the last column; match only the exact header name.
-            val id = h.indices.firstOrNull { it !in taken && (h[it] == "id" || h[it] == "entry id" || h[it] == "row id") }
-                ?.also { taken += it }
+            // Only our own export signature (DishId + Planned + Sodium columns) may carry trusted row ids.
+            // A third-party export with an "id" column must never overwrite local rows with those ids.
+            val ownExport = h.any { it == "dishid" || it == "dish id" } &&
+                h.any { it == "planned" || it == "geplant" } &&
+                h.any { it == "sodium mg" || it == "sodium" || it == "natrium mg" }
+            val id = if (ownExport) h.indices.firstOrNull { it !in taken && (h[it] == "id" || h[it] == "entry id" || h[it] == "row id") }
+                ?.also { taken += it } else null
             fun find(keys: List<String>, reject: (String) -> Boolean = { false }, containsOk: (String) -> Boolean = { true }): Int? {
                 for (k in keys) h.indices.firstOrNull { it !in taken && h[it] == k }?.let { taken += it; return it }
                 for (k in keys) h.indices.firstOrNull {
@@ -116,7 +120,7 @@ object FoodCsvImporter {
                 !it.contains("protein") && !it.contains("carbs") && !it.contains("fat") && !it.contains("fiber") && !it.contains("sugar")
             }
             val planned = find(listOf("planned", "geplant"))
-            val dishId = h.indices.firstOrNull { it !in taken && (h[it] == "dishid" || h[it] == "dish id") }?.also { taken += it }
+            val dishId = if (ownExport) h.indices.firstOrNull { it !in taken && (h[it] == "dishid" || h[it] == "dish id") }?.also { taken += it } else null
             val nutrition = listOf(kcal, protein, carbs, fat, fiber, sugar, sodium).count { it != null }
             // Food table: needs a date and either nutrition columns or an explicit food-name column.
             if (date == null || (nutrition == 0 && !explicitFood)) continue

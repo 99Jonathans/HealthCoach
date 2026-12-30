@@ -84,16 +84,20 @@ fun buildWeeklyReview(
 
     val waterByDay = water.filter { inRange(it.date) }.groupBy { it.date }
     val waterGoalDays = if (waterGoalMl <= 0) 0 else waterByDay.values.count { l -> l.sumOf { it.amountMl } >= waterGoalMl }
+    // Water days are judged against the days with logged water, so a user who only tracks water still gets a fair ratio.
+    val waterLoggedDays = waterByDay.size
 
-    val hasData = loggedDays > 0 || workoutCount > 0 || avgSleepMin != null
+    val hasData = loggedDays > 0 || workoutCount > 0 || avgSleepMin != null ||
+        waterByDay.isNotEmpty() || weights.isNotEmpty()
 
     val actions = mutableListOf<ReviewActionType>()
     if (hasData) {
-        if (proteinTargetSet && proteinHitDays <= 3 && loggedDays >= 3) actions += ReviewActionType.PROTEIN
+        // Ratios instead of fixed counts: hitting protein on all 3 logged days must not suggest PROTEIN just because 3 <= 3.
+        if (proteinTargetSet && loggedDays >= 3 && proteinHitDays < loggedDays * 0.6) actions += ReviewActionType.PROTEIN
         if (loggedDays <= 4) actions += ReviewActionType.PLAN_MEALS
         if (workoutGoal > 0 && workoutCount < workoutGoal) actions += ReviewActionType.TRAIN
         if (avgSleepMin != null && avgSleepMin < sleepGoalMin - 15) actions += ReviewActionType.SLEEP
-        if (waterGoalMl > 0 && waterGoalDays <= 3 && loggedDays >= 3) actions += ReviewActionType.HYDRATE
+        if (waterGoalMl > 0 && waterLoggedDays >= 2 && waterGoalDays < waterLoggedDays * 0.6) actions += ReviewActionType.HYDRATE
         if (kcalTargetSet && avgKcal != null && loggedDays >= 4 &&
             (avgKcal < targetKcal * 0.8 || avgKcal > targetKcal * 1.15)
         ) actions += ReviewActionType.ADJUST_TARGETS

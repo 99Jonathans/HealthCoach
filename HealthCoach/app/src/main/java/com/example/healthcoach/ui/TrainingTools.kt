@@ -44,12 +44,13 @@ import com.example.healthcoach.data.fmtW
 import com.example.healthcoach.data.formatWeight
 import com.example.healthcoach.data.oneRepMax
 import com.example.healthcoach.data.platesPerSide
+import com.example.healthcoach.data.warmupSets
 import kotlin.math.roundToInt
 
 /** Parses a plate list like "25 20 15 10 5 2.5 1.25" (spaces or semicolons; decimal comma allowed). */
 private fun parsePlates(text: String): List<Double> =
     text.split(Regex("[;\\s]+")).mapNotNull {
-        it.trim().replace(',', '.').toDoubleOrNull()?.takeIf { v -> v > 0.0 && v <= 500.0 }
+        it.trim().replace(',', '.').toDoubleOrNull()?.takeIf { v -> v >= 0.25 && v <= 500.0 }
     }.distinct().sortedDescending()
 
 /**
@@ -106,7 +107,9 @@ fun PlateCalculatorContent(modifier: Modifier = Modifier) {
             )
         }
         val targetKg = target.trim().replace(',', '.').toDoubleOrNull()
-        if (targetKg != null && targetKg > 0.0) {
+        if (targetKg != null && targetKg > 1000.0) {
+            Text(stringResource(R.string.t6_plate_too_heavy), color = Warn, fontSize = 11.sp)
+        } else if (targetKg != null && targetKg > 0.0) {
             val barKg = barText.trim().replace(',', '.').toDoubleOrNull()?.takeIf { it in 0.0..500.0 } ?: 20.0
             val plateList = parsePlates(platesText).ifEmpty { DEFAULT_PLATES_KG }
             val (plates, left) = platesPerSide(targetKg, barKg, plateList)
@@ -201,6 +204,51 @@ fun OneRmCalculatorContent(modifier: Modifier = Modifier) {
                 },
                 color = Muted, fontSize = 11.sp
             )
+        }
+    }
+}
+
+/** Warm-up ramp for a working weight, using the same rule as the live workout. */
+@Composable
+fun WarmupCalculatorContent(modifier: Modifier = Modifier) {
+    val lbPerKg = 2.20462262
+    val kgPerLb = 0.45359237
+    var unit by rememberSaveable { mutableStateOf("kg") }
+    var weight by rememberSaveable { mutableStateOf("") }
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(
+                weight,
+                { v -> weight = v.filter { c -> c.isDigit() || c == '.' || c == ',' }.take(6) },
+                Modifier.weight(1f), singleLine = true,
+                label = { Text(stringResource(R.string.t6_warmup_weight, unit), fontSize = 11.sp, maxLines = 1) },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                shape = RoundedCornerShape(12.dp)
+            )
+            listOf("kg", "lb").forEach { u ->
+                FilterChip(selected = unit == u, onClick = { unit = u }, label = { Text(u, fontSize = 11.sp) })
+            }
+        }
+        val raw = weight.trim().replace(',', '.').toDoubleOrNull()
+        val kg = when {
+            raw == null || raw <= 0.0 || !raw.isFinite() -> 0.0
+            unit == "lb" -> raw * kgPerLb
+            else -> raw
+        }
+        val sets = if (kg > 0.0) warmupSets(kg, unit) else emptyList()
+        if (sets.isNotEmpty()) {
+            sets.forEach { w ->
+                val shown = if (unit == "lb") formatWeight(((w.weightKg * lbPerKg) * 10).roundToInt() / 10.0) else formatWeight(w.weightKg)
+                Text(
+                    stringResource(R.string.t6_warmup_row, shown, unit, w.reps),
+                    color = Orange, fontSize = 13.sp, fontWeight = FontWeight.Medium
+                )
+            }
+            Text(stringResource(R.string.t6_warmup_tool_desc), color = Muted, fontSize = 10.5.sp)
+        } else if (weight.isNotBlank()) {
+            Text(stringResource(R.string.t6_warmup_none), color = Muted, fontSize = 11.sp)
+        } else {
+            Text(stringResource(R.string.t6_warmup_tool_desc), color = Muted, fontSize = 11.sp)
         }
     }
 }

@@ -37,6 +37,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -49,7 +50,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.healthcoach.MainViewModel
 import com.example.healthcoach.R
 import com.example.healthcoach.Targets
-import com.example.healthcoach.addFood
 import com.example.healthcoach.addWaterToday
 import com.example.healthcoach.askCoach
 import com.example.healthcoach.askCoachIdea
@@ -62,8 +62,11 @@ import com.example.healthcoach.logFoodUndoable
 import com.example.healthcoach.openPlan
 import com.example.healthcoach.saveTargets
 import com.example.healthcoach.send
+import com.example.healthcoach.data.Food
 import com.example.healthcoach.data.TargetAdjustment
 import com.example.healthcoach.data.TargetAdjustmentReason
+import com.example.healthcoach.data.averageIntakeCompletedDays
+import com.example.healthcoach.data.consistencyDays
 import com.example.healthcoach.data.evaluateMinimumDay
 import com.example.healthcoach.data.evaluateWeeklyFocus
 import com.example.healthcoach.data.keptMinimumDays
@@ -82,7 +85,10 @@ import com.example.healthcoach.data.wellbeingInsight
 import com.example.healthcoach.data.routineExerciseCount
 import com.example.healthcoach.data.suggestTargetAdjustment
 import com.example.healthcoach.data.weeklyRecap
+import com.example.healthcoach.data.weightTrend
+import com.example.healthcoach.data.WeightTrend
 import java.time.DayOfWeek
+import java.util.Locale
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
@@ -157,10 +163,12 @@ fun DashboardScreen(vm: MainViewModel, onNavigate: (Int) -> Unit, onOpenSettings
     // The day and the hour are state, so the Today tab rolls over at midnight and evening cards appear on time.
     val today = remember(todayKey) { runCatching { LocalDate.parse(todayKey) }.getOrDefault(LocalDate.now()) }
     val todayStr = today.toString()
-    var backupReminderHidden by rememberSaveable { mutableStateOf(tokens.str("backup_remind_hide") == todayStr) }
+    // Keyed on todayStr so the dismissal on one day does not hide the reminder after midnight.
+    var backupReminderHidden by rememberSaveable(todayStr) { mutableStateOf(tokens.str("backup_remind_hide") == todayStr) }
     // Optional Today cards can be hidden (device-local token today_hidden, not part of backups).
     val hideableCards = listOf(
         "usual" to R.string.r2ui_card_usual, "wellbeing" to R.string.r2ui_card_wellbeing,
+        "hydration" to R.string.ft_card_hydration,
         "evening" to R.string.r2ui_card_evening, "proactive" to R.string.r2ui_card_proactive,
         "routine" to R.string.r2ui_card_routine
     )
@@ -188,13 +196,18 @@ fun DashboardScreen(vm: MainViewModel, onNavigate: (Int) -> Unit, onOpenSettings
     // Routines planned for this weekday (Training tab -> Planen); shown as a small hint until a workout is logged.
     val plannedRoutines = runCatching { RoutinePlanner.plannedForToday(tokens, routines, today) }.getOrDefault(emptyList())
     val weekStart = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)).toString()
-    val weekSessions = workouts.count { it.date >= weekStart }
+    val weekSessions = workouts.count { it.date in weekStart..todayStr }
     val weight = body.firstOrNull { it.weightKg != null }?.weightKg
+    val weightTrendData = remember(body, weightGoal, todayStr) { weightTrend(body, weightGoal, System.currentTimeMillis()) }
     val autopilotMode by vm.autopilot.collectAsStateWithLifecycle()
     // Local proactive suggestions (no API call, works offline): readiness, hydration, macro gap, sleep debt, review.
-    val proactive = remember(daily, workouts, food, todayWater, waterGoal, targets, autopilotMode, sleepGoal, hour, today) {
+    // The readiness check only warns before a planned routine; a completed session is not a plan.
+    val proactive = remember(
+        daily, workouts, food, todayWater, waterGoal, targets, autopilotMode, sleepGoal, hour, today, plannedRoutines, todays.isEmpty()
+    ) {
         buildProactiveSuggestions(
-            ctx, daily, workouts, food, todayWater, waterGoal, targets, hour, today, sleepGoal.toLong(), autopilotMode
+            ctx, daily, workouts, food, todayWater, waterGoal, targets, hour, today, sleepGoal.toLong(), autopilotMode,
+            plannedToday = if (todays.isEmpty()) plannedRoutines.map { it.name } else emptyList()
         )
     }
     var hiddenProactive by rememberSaveable { mutableStateOf(ArrayList<String>()) }
@@ -230,14 +243,15 @@ fun DashboardScreen(vm: MainViewModel, onNavigate: (Int) -> Unit, onOpenSettings
     val plannedFiber = plannedFood.sumOf { it.fiber }
     val trainingBonus = targetsToday.protein - targets.protein
     var adaptHidden by rememberSaveable { mutableStateOf(false) }
-    var adaptDismissed by rememberSaveable { mutableStateOf(tokens.long("adapt_until") > System.currentTimeMillis()) }
+    // Keyed on todayStr so the snooze/apply state is re-read when the day rolls over while the app stays open.
+    var adaptDismissed by rememberSaveable(todayStr) { mutableStateOf(tokens.long("adapt_until") > System.currentTimeMillis()) }
     val adapt = remember(body, statsFood, targets.kcal, weightGoal, todayStr, adaptDismissed) {
         if (tokens.long("adapt_until") > System.currentTimeMillis()) null
         else if (targets.kcal < 1200 || weightGoal == null) null else {
             val from = today.minusDays(13).toString()
-            val days = statsFood.filter { it.date >= from && it.date <= todayStr && !it.planned }.groupBy { it.date }
-            val avg = if (days.isEmpty()) null else days.values.sumOf { l -> l.sumOf { it.kcal } }.toDouble().div(days.size).roundToInt()
-            suggestTargetAdjustment(body, weightGoal, avg, days.size, targets.kcal, System.currentTimeMillis())
+            // Only completed days: today's half-finished diary must not distort the average.
+            val (avg, loggedDays) = averageIntakeCompletedDays(statsFood, from, todayStr)
+            suggestTargetAdjustment(body, weightGoal, avg, loggedDays, targets.kcal, System.currentTimeMillis())
         }
     }
     val recap = remember(weekFood, weekWater, workouts, daily, targets, waterGoal, todayStr) {
@@ -263,17 +277,21 @@ fun DashboardScreen(vm: MainViewModel, onNavigate: (Int) -> Unit, onOpenSettings
             evaluateWeeklyFocus(it, lastWeekStart.plusDays(6), daily, workouts, statsFood, statsWater, targets, waterGoal, sleepGoal.toLong(), stepGoal)
         }.orEmpty()
     }
-    // Minimum day: today's small actions and how many of the last 7 days were kept.
-    val minResults = remember(minimumDay, food, weekWater, waterGoal, workouts, daily) {
+    // Minimum day: today's small actions and how many of the last 7 days were kept (re-evaluated on day rollover).
+    val minResults = remember(minimumDay, food, weekWater, waterGoal, workouts, daily, todayStr) {
         evaluateMinimumDay(today, minimumDay, food, weekWater, waterGoal, workouts, daily)
     }
     val minKept = minimumDay.isNotEmpty() && minResults.all { it.done }
-    val minWeek = remember(minimumDay, weekFood, weekWater, waterGoal, workouts, daily) {
+    val minWeek = remember(minimumDay, weekFood, weekWater, waterGoal, workouts, daily, todayStr) {
         keptMinimumDays(today, 7, minimumDay, weekFood, weekWater, waterGoal, workouts, daily)
     }
+    // Four-week consistency grid (oldest first, today last).
+    val heatDays = remember(todayStr, statsFood, statsWater, minimumDay, waterGoal, workouts, daily) {
+        consistencyDays(today, 28, minimumDay, statsFood, statsWater, waterGoal, workouts, daily)
+    }
     val backupDays = if (lastBackup > 0L) ((System.currentTimeMillis() - lastBackup) / 86_400_000L).toInt() else null
-    val hasAnyData = food.isNotEmpty() || workouts.isNotEmpty() || reports.isNotEmpty() ||
-        daily.isNotEmpty() || body.isNotEmpty() || weekWater.isNotEmpty()
+    val hasAnyData = food.isNotEmpty() || statsFood.isNotEmpty() || workouts.isNotEmpty() || reports.isNotEmpty() ||
+        daily.isNotEmpty() || body.isNotEmpty() || weekWater.isNotEmpty() || statsWater.isNotEmpty()
     // Usual food for this time of day from the last 30 days (same source as the widget "Usual" button).
     val usualMeal = remember(hour, todayStr) { suggestedMeal(LocalTime.of(hour, 0)) }
     val usualFood = remember(statsFood, diet, usualMeal, todayStr) {
@@ -342,6 +360,16 @@ fun DashboardScreen(vm: MainViewModel, onNavigate: (Int) -> Unit, onOpenSettings
                 }
             }
 
+            // First-run helper: three concrete steps while there is no data at all.
+            if (!hasAnyData) item {
+                AppCard(stringResource(R.string.ft_start_title), Green) {
+                    Text(stringResource(R.string.ft_start_note), color = Muted, fontSize = 13.sp)
+                    StarterRow(stringResource(R.string.ft_start_targets)) { onNavigate(1) }
+                    StarterRow(stringResource(R.string.ft_start_log)) { vm.requestPhoto(); onNavigate(1) }
+                    StarterRow(stringResource(R.string.ft_start_weight)) { showWeight = true }
+                }
+            }
+
             // Stale-backup hint: only for real data, older than a week and not dismissed for today.
             val backupReminderDue = hasAnyData && (backupDays == null || backupDays >= 7) && !backupReminderHidden
             if (backupReminderDue) item {
@@ -406,6 +434,11 @@ fun DashboardScreen(vm: MainViewModel, onNavigate: (Int) -> Unit, onOpenSettings
                 }
             }
 
+            // Hydration progress with two quick amounts (undoable like every water entry).
+            if ("hydration" !in hiddenCards) item {
+                HydrationCard(todayWater, waterGoal) { ml -> vm.addWaterUndoable(ml, todayStr) }
+            }
+
             // Daily check-in: energy, mood and stress with a local correlation once enough days exist.
             if ("wellbeing" !in hiddenCards) item {
                 WellbeingCard(
@@ -425,11 +458,14 @@ fun DashboardScreen(vm: MainViewModel, onNavigate: (Int) -> Unit, onOpenSettings
                     remProtein = (targetsToday.protein - prot - plannedProt).coerceAtLeast(0.0),
                     remFiber = (targetsToday.fiber - fiber - plannedFiber).coerceAtLeast(0.0),
                     onLog = { s ->
-                        vm.addFood(
-                            s.name, s.kcal.toDouble(), s.protein.toDouble(), s.carbs.toDouble(), s.fat.toDouble(), "snack", date = today,
-                            fiber = s.fiber.toDouble(), sugar = s.sugar.toDouble(), sodium = s.sodium.toDouble(), grams = s.grams
+                        vm.logFoodUndoable(
+                            Food(
+                                date = todayStr, text = s.name, kcal = s.kcal.toDouble(), protein = s.protein.toDouble(),
+                                carbs = s.carbs.toDouble(), fat = s.fat.toDouble(), meal = "snack",
+                                fiber = s.fiber.toDouble(), sugar = s.sugar.toDouble(), sodium = s.sodium.toDouble(), grams = s.grams
+                            ),
+                            "snack", today
                         )
-                        vm.say(ctx.getString(R.string.data_snack_added, s.name))
                     },
                     onAsk = { vm.askCoachIdea(today) }
                 )
@@ -512,6 +548,12 @@ fun DashboardScreen(vm: MainViewModel, onNavigate: (Int) -> Unit, onOpenSettings
                     }
                 }
             }
+
+            // Weight trend from the last 30 days with an estimated time to the weight goal.
+            if (showMore && weightTrendData != null) item { WeightTrendCard(weight, weightTrendData, weightGoal) }
+
+            // Four-week consistency grid: minimum day met or food logged.
+            if (showMore) item { ConsistencyCard(heatDays) }
 
             // Weekly focus: measurable commitments for this week with progress and last week's review.
             if (showMore) item {
@@ -630,7 +672,13 @@ fun DashboardScreen(vm: MainViewModel, onNavigate: (Int) -> Unit, onOpenSettings
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Surface(shape = RoundedCornerShape(8.dp), color = Purple.copy(alpha = 0.14f)) {
                                 Text(
-                                    stringResource(if (latest.kind == "monthly") R.string.dash_report_monthly else R.string.dash_report_weekly),
+                                    stringResource(
+                                        when (latest.kind) {
+                                            "monthly" -> R.string.dash_report_monthly
+                                            "clinician" -> R.string.t2_report_doctor_title
+                                            else -> R.string.dash_report_weekly
+                                        }
+                                    ),
                                     color = Purple, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold,
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                                 )
@@ -815,6 +863,30 @@ fun DashboardScreen(vm: MainViewModel, onNavigate: (Int) -> Unit, onOpenSettings
     }
 }
 
+/** Compact weight trend card: current weight, weekly rate and (when reachable) estimated days to the goal. */
+@Composable
+private fun WeightTrendCard(weightKg: Double?, trend: WeightTrend, goalKg: Double?) {
+    val rate = String.format(Locale.getDefault(), "%+.2f", trend.perWeekKg)
+    AppCard(stringResource(R.string.ft_weight_title), Blue) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                weightKg?.let { stringResource(R.string.ft_weight_now, it.fmt1()) } ?: "\u2014",
+                fontWeight = FontWeight.SemiBold, fontSize = 14.sp, modifier = Modifier.weight(1f)
+            )
+            Text(stringResource(R.string.ft_weight_rate, rate), fontSize = 12.sp, color = Muted)
+        }
+        if (goalKg != null) {
+            Spacer(Modifier.height(4.dp))
+            val eta = trend.daysToGoal
+            Text(
+                if (eta != null) pluralStringResource(R.plurals.ft_weight_eta, eta, goalKg.fmt1(), eta)
+                else stringResource(R.string.ft_weight_goal, goalKg.fmt1()),
+                fontSize = 12.sp, color = Muted
+            )
+        }
+    }
+}
+
 /** Cronometer-style hero card: calorie ring, what is left, macros, micro targets, macro split and quick actions. */
 @Composable
 private fun TodayNutritionCard(
@@ -913,7 +985,7 @@ private fun NutrientMini(label: String, value: String, progress: Float, color: C
 private fun QuickAction(icon: ImageVector, label: String, accent: Color, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val haptic = LocalHapticFeedback.current
     Column(
-        modifier.clip(RoundedCornerShape(14.dp)).background(Surf2.copy(alpha = 0.5f)).clickable {
+        modifier.clip(RoundedCornerShape(14.dp)).background(Surf2.copy(alpha = 0.5f)).clickable(role = Role.Button) {
             haptic.performHapticFeedback(HapticFeedbackType.LongPress); onClick()
         }.padding(vertical = 9.dp, horizontal = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -960,7 +1032,7 @@ private fun MacroBar(label: String, value: Double, target: Int, color: Color) {
 private fun QuickStat(icon: ImageVector, label: String, value: String, accent: Color, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val haptic = LocalHapticFeedback.current
     Card(
-        modifier.clip(RoundedCornerShape(16.dp)).clickable {
+        modifier.clip(RoundedCornerShape(16.dp)).clickable(role = Role.Button) {
             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); onClick()
         },
         shape = RoundedCornerShape(16.dp),
@@ -988,5 +1060,68 @@ private fun RecapCell(label: String, value: String, accent: Color, modifier: Mod
         Text(label.uppercase(), color = accent, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Spacer(Modifier.height(2.dp))
         Text(value, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+    }
+}
+
+@Composable
+private fun StarterRow(label: String, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, Modifier.weight(1f), fontSize = 13.sp)
+        TextButton(onClick = onClick) { Text(stringResource(R.string.ft_start_open), fontSize = 12.sp) }
+    }
+}
+
+@Composable
+private fun HydrationCard(waterMl: Int, goalMl: Int, onAdd: (Int) -> Unit) {
+    val done = goalMl > 0 && waterMl >= goalMl
+    AppCard(stringResource(R.string.ft_hydration_title), Blue) {
+        if (goalMl <= 0) {
+            Text(stringResource(R.string.ft_hydration_no_goal), color = Muted, fontSize = 13.sp)
+        } else {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    stringResource(R.string.ft_hydration_value, waterMl, goalMl),
+                    Modifier.weight(1f), fontSize = 14.sp, fontWeight = FontWeight.SemiBold
+                )
+                if (done) Text(
+                    stringResource(R.string.ft_hydration_done), color = Green, fontSize = 12.sp, fontWeight = FontWeight.SemiBold
+                )
+            }
+            LinearProgressIndicator(
+                progress = { (waterMl.toFloat() / goalMl).coerceIn(0f, 1f) },
+                modifier = Modifier.fillMaxWidth().height(6.dp),
+                color = Blue, trackColor = Blue.copy(alpha = 0.16f), strokeCap = StrokeCap.Round, drawStopIndicator = {}
+            )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilledTonalButton(onClick = { onAdd(250) }, modifier = Modifier.weight(1f)) {
+                Text(stringResource(R.string.ft_hydration_add250), fontSize = 12.sp)
+            }
+            FilledTonalButton(onClick = { onAdd(500) }, modifier = Modifier.weight(1f)) {
+                Text(stringResource(R.string.ft_hydration_add500), fontSize = 12.sp)
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ConsistencyCard(days: List<Boolean>) {
+    if (days.isEmpty()) return
+    val kept = days.count { it }
+    val desc = stringResource(R.string.ft_heat_a11y, kept, days.size)
+    AppCard(stringResource(R.string.ft_heat_title), Green) {
+        Text(stringResource(R.string.ft_heat_note, kept, days.size), color = Muted, fontSize = 12.sp)
+        FlowRow(
+            Modifier.fillMaxWidth().semantics { contentDescription = desc },
+            maxItemsInEachRow = 7,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            days.forEach { keptDay ->
+                Box(Modifier.size(18.dp).clip(RoundedCornerShape(4.dp)).background(if (keptDay) Green else Surf2))
+            }
+        }
+        Text(stringResource(R.string.ft_heat_legend), color = Muted, fontSize = 11.sp)
     }
 }

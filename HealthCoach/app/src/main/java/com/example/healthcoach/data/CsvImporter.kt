@@ -200,9 +200,12 @@ object CsvImporter {
 
         // ---- column mapping: exact header, then partial header, then content ----
         val taken = mutableSetOf<Int>()
-        // Exact "id" column from our own export: keeps the workout id stable over a CSV round-trip.
-        val idCol = header.indices.firstOrNull { it !in taken && (header[it] == "id" || header[it] == "workout id") }
-            ?.also { taken += it }
+        // Only our own export signature (Sets + Start ts + Source columns) may carry trusted row ids.
+        // A foreign CSV with an "id" column must not replace unrelated local workouts via REPLACE inserts.
+        val ownExport = header.any { it == "sets" } && header.any { it == "start ts" || it == "startts" } &&
+            header.any { it == "source" }
+        val idCol = if (ownExport) header.indices.firstOrNull { it !in taken && (header[it] == "id" || header[it] == "workout id") }
+            ?.also { taken += it } else null
         fun find(vararg keys: String): Int? {
             for (k in keys) header.indices.firstOrNull { it !in taken && header[it] == k }?.let { taken += it; return it }
             for (k in keys) header.indices.firstOrNull { it !in taken && header[it].contains(k) }?.let { taken += it; return it }
@@ -268,8 +271,16 @@ object CsvImporter {
                 val key = "${dt.toLocalDate()}|${dt.toLocalTime()}|$name"
                 val occ = occurrences.getOrPut(key) { 0 }
                 occurrences[key] = occ + 1
-                val setsText = cell(r, setsCol)
-                val desc = if (setsText.isNotBlank()) setsText else cell(r, descCol)
+                val setsText = cell(r, setsCol).trim()
+                val descCell = cell(r, descCol)
+                // Keep free-text notes from Description when structured sets exist (own export round-trip).
+                val desc = if (setsText.isNotBlank()) {
+                    val note = if (descCol != null && descCol != setsCol) parseWorkout(descCell).notes.trim() else ""
+                    when {
+                        note.isBlank() || setsText.contains(note) -> setsText
+                        else -> "$setsText; $note"
+                    }
+                } else descCell
                 val explicitId = cell(r, idCol).toLongOrNull()?.takeIf { it > 0L }
                 val endDt = endCol?.let { parseDt(fmt, cell(r, it)) }
                 val durMin = when {
@@ -296,9 +307,14 @@ object CsvImporter {
             val groups = LinkedHashMap<String, Group>()
             var lastExercise = ""
             var lastName = ctx.getString(R.string.data_default_workout_name)
+            var lastDt: LocalDateTime? = null
             val lbToKg = 0.45359237
             for (r in data) {
-                val dt = parseDt(fmt, cell(r, dateCol)) ?: run { skipped++; null } ?: continue
+                val rawDate = cell(r, dateCol)
+                // Per-set exports often leave date (and name/exercise) blank on follow-up rows.
+                val dt = if (rawDate.isBlank() && lastDt != null) lastDt else parseDt(fmt, rawDate)
+                if (dt == null) { skipped++; continue }
+                lastDt = dt
                 val rawName = cell(r, nameCol)
                 if (rawName.isNotBlank()) lastName = rawName
                 val name = rawName.ifBlank { lastName }

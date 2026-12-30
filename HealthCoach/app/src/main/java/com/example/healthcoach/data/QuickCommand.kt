@@ -49,15 +49,6 @@ object QuickCommand {
         "plan tomorrow", "plan for tomorrow", "plan my day tomorrow", "plane morgen", "plan morgen", "plane fuer morgen", "plane für morgen"
     )
 
-    // Offline questions about the user's own data; LocalQuery answers them without a network call.
-    private val localQuestions = listOf(
-        Regex("""^(when did i last\s+(eat|drink|have|log|track)\b.*|wann habe ich zuletzt\b.*)""", RegexOption.IGNORE_CASE),
-        Regex("""^(how is my\s+.+\s+trending\b.*|wie entwickelt sich\b.*)""", RegexOption.IGNORE_CASE),
-        Regex("""^((how much|what is my)\s+)?(water today|wasser heute)\b.*""", RegexOption.IGNORE_CASE),
-        Regex("""^((how many|what)\s+)?(workouts?\s+(this|the)\s+week|training\s+diese\s+woche)\b.*""", RegexOption.IGNORE_CASE),
-        Regex("""^(what did i eat yesterday\b.*|was habe ich gestern gegessen\b.*)""", RegexOption.IGNORE_CASE)
-    )
-
     fun parse(
         input: String, today: LocalDate = LocalDate.now(), shortcuts: List<FoodShortcut> = emptyList()
     ): ParsedQuickCommand {
@@ -78,8 +69,8 @@ object QuickCommand {
             return ParsedQuickCommand("shortcut", shortcutId = s.id, shortcutName = s.name)
         }
 
-        // Offline answers from local data (last food, exercise trend, water, workouts, yesterday).
-        if (localQuestions.any { it.matches(low) }) return ParsedQuickCommand("local_query", raw)
+        // Offline answers from local data share their patterns with LocalQuery (no duplicate regex list).
+        if (isLocalQuestion(low)) return ParsedQuickCommand("local_query", raw)
 
         // Only exact short commands are rewritten; sentences like "Plan my week" or "Plan a high-protein
         // dinner" stay with the coach as written so their real intent is answered instead of a fixed prompt.

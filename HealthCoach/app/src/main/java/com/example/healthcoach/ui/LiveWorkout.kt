@@ -57,6 +57,7 @@ import com.example.healthcoach.data.EXERCISE_LIBRARY
 import com.example.healthcoach.data.ExerciseGoal
 import com.example.healthcoach.data.ExerciseGoals
 import com.example.healthcoach.data.ExerciseHistory
+import com.example.healthcoach.data.ExerciseNotes
 import com.example.healthcoach.data.ExerciseStats
 import com.example.healthcoach.data.LiveExercise
 import com.example.healthcoach.data.LiveSessionSummary
@@ -64,9 +65,12 @@ import com.example.healthcoach.data.LiveSet
 import com.example.healthcoach.data.LiveWorkoutSnapshot
 import com.example.healthcoach.data.REST_TIMER_PRESETS
 import com.example.healthcoach.data.Tokens
+import com.example.healthcoach.data.applySupersets
 import com.example.healthcoach.data.decodeLiveSnapshot
+import com.example.healthcoach.data.dropWeightKg
 import com.example.healthcoach.data.encodeLiveSnapshot
 import com.example.healthcoach.data.formatWeight
+import com.example.healthcoach.data.linkSupersets
 import com.example.healthcoach.data.liveDescription
 import com.example.healthcoach.data.liveSessionPrs
 import com.example.healthcoach.data.liveSessionSummary
@@ -74,8 +78,12 @@ import com.example.healthcoach.data.liveSetCount
 import com.example.healthcoach.data.liveSetsToUse
 import com.example.healthcoach.data.liveToExercises
 import com.example.healthcoach.data.liveVolume
+import com.example.healthcoach.data.normalizeSupersets
 import com.example.healthcoach.data.parseRpe
+import com.example.healthcoach.data.restAfterDone
 import com.example.healthcoach.data.routineToLiveExercises
+import com.example.healthcoach.data.splitNonAdjacentSupersets
+import com.example.healthcoach.data.unlinkSuperset
 import com.example.healthcoach.data.warmupSets
 import com.example.healthcoach.notify.RestTimer
 import kotlinx.coroutines.delay
@@ -105,8 +113,8 @@ private data class SetInput(
     val filled: Boolean get() = (reps.toIntOrNull() ?: 0) > 0
 }
 
-private data class ExerciseInput(val name: String, val sets: List<SetInput>) {
-    fun toLiveExercise(unit: String): LiveExercise = LiveExercise(name.trim(), sets.map { it.toLiveSet(unit) })
+private data class ExerciseInput(val name: String, val sets: List<SetInput>, val superset: Int = 0) {
+    fun toLiveExercise(unit: String): LiveExercise = LiveExercise(name.trim(), sets.map { it.toLiveSet(unit) }, superset)
     val hasSet: Boolean get() = name.isNotBlank() && sets.any { it.filled }
 }
 
@@ -163,8 +171,11 @@ private fun libraryGroupLabel(key: String): String = stringResource(
 @Composable
 fun LiveWorkoutDialog(
     vm: MainViewModel, onDismiss: () -> Unit,
-    prefillName: String = "", prefillItems: String = "", knownExercises: List<String> = emptyList(),
+    prefillName: String = "", prefillItems: String = "",
+    prefillSupersets: List<List<String>> = emptyList(), prefillLive: List<LiveExercise> = emptyList(),
+    knownExercises: List<String> = emptyList(),
     progress: List<ExerciseHistory> = emptyList(), goals: Map<String, ExerciseGoal> = emptyMap(),
+    exerciseNotes: Map<String, String> = emptyMap(), onSaveExerciseNote: ((String, String) -> Unit)? = null,
     onRest: (Int) -> Unit, resumeSaved: Boolean = false,
     onSaved: ((LiveSessionSummary) -> Unit)? = null
 ) {
@@ -178,20 +189,26 @@ fun LiveWorkoutDialog(
     fun lastHint(name: String): ExerciseHistory? =
         progress.firstOrNull { it.name.trim().equals(name.trim(), ignoreCase = true) }
 
-    fun inputsFromLive(list: List<LiveExercise>, unitName: String): List<ExerciseInput> =
-        list.map { e ->
+    fun inputsFromLive(list: List<LiveExercise>, unitName: String): List<ExerciseInput> {
+        val groups = normalizeSupersets(list.map { it.superset })
+        return list.mapIndexed { idx, e ->
             val sets = e.sets.map { st ->
                 SetInput(
                     weightText(st.weightKg, unitName), if (st.reps > 0) st.reps.toString() else "", st.done,
                     st.rpe?.let { formatWeight(it) } ?: "", st.warmup
                 )
             }
-            ExerciseInput(e.name, sets.ifEmpty { listOf(SetInput("", "")) })
+            ExerciseInput(e.name, sets.ifEmpty { listOf(SetInput("", "")) }, groups[idx])
         }
+    }
+
+    // Stored exercises of an earlier workout as a fresh live session (nothing ticked yet).
+    fun inputsFromPrevious(list: List<LiveExercise>, unitName: String): List<ExerciseInput> =
+        inputsFromLive(list.map { e -> e.copy(sets = e.sets.map { it.copy(done = false) }) }, unitName)
 
     // Routine lines with sets keep their plan; lines without sets are filled from the last session.
-    fun inputsFromRoutine(items: String, unitName: String): List<ExerciseInput> =
-        routineToLiveExercises(items).map { e ->
+    fun inputsFromRoutine(items: String, unitName: String, supersets: List<List<String>>): List<ExerciseInput> =
+        applySupersets(routineToLiveExercises(items), supersets).map { e ->
             val hint = lastHint(e.name)?.last
             val planned = if (e.sets.isNotEmpty()) e.sets else hint?.sets?.map {
                 LiveSet(it.weight, it.reps, false, it.rpe, it.warmup)
@@ -202,8 +219,14 @@ fun LiveWorkoutDialog(
                     rpe = st.rpe?.let { formatWeight(it) } ?: "", warmup = st.warmup
                 )
             }
-            ExerciseInput(e.name, sets)
+            ExerciseInput(e.name, sets, e.superset)
         }
+
+    fun freshInputs(unitName: String): List<ExerciseInput> = when {
+        prefillLive.isNotEmpty() -> inputsFromPrevious(prefillLive, unitName)
+        prefillItems.isNotBlank() -> inputsFromRoutine(prefillItems, unitName, prefillSupersets)
+        else -> emptyList()
+    }
 
     // A saved session must not silently replace a freshly started workout (routine or empty start).
     val hasConflict = saved != null && !resumeSaved
@@ -214,7 +237,7 @@ fun LiveWorkoutDialog(
     val exercises = remember {
         mutableStateListOf<ExerciseInput>().also { list ->
             if (saved != null) list.addAll(inputsFromLive(saved.exercises, saved.unit))
-            else if (prefillItems.isNotBlank()) list.addAll(inputsFromRoutine(prefillItems, unit))
+            else list.addAll(freshInputs(unit))
         }
     }
     var restored by remember { mutableStateOf(saved != null) }
@@ -236,6 +259,9 @@ fun LiveWorkoutDialog(
     var expandedSet by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     var setMenu by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     var restDone by remember { mutableStateOf(false) }
+    var noteExercise by remember { mutableStateOf<String?>(null) }
+    var noteDraft by remember { mutableStateOf("") }
+    var confirmRemoveEx by remember { mutableStateOf<Int?>(null) }
 
     // A saved session from an earlier day starts its timer fresh today instead of counting overnight hours.
     val dayStartMs = remember { LocalDate.now().atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli() }
@@ -268,6 +294,27 @@ fun LiveWorkoutDialog(
     fun updateSet(ei: Int, si: Int, f: (SetInput) -> SetInput) =
         updateExercise(ei) { e -> e.copy(sets = e.sets.mapIndexed { i, s -> if (i == si) f(s) else s }) }
 
+    fun applyGroups(groups: List<Int>) {
+        val clean = normalizeSupersets(groups)
+        exercises.indices.forEach { i ->
+            if (exercises[i].superset != clean[i]) exercises[i] = exercises[i].copy(superset = clean[i])
+        }
+    }
+    fun linkWithNext(ei: Int) = applyGroups(linkSupersets(exercises.map { it.superset }, ei))
+    fun unlinkFromSuperset(ei: Int) = applyGroups(unlinkSuperset(exercises.map { it.superset }, ei))
+    fun moveExercise(ei: Int, dir: Int) {
+        val to = ei + dir
+        if (ei in exercises.indices && to in exercises.indices) {
+            val tmp = exercises[ei]
+            exercises[ei] = exercises[to]
+            exercises[to] = tmp
+            expandedSet = null
+            setMenu = null
+            // A moved exercise must not leave superset partners separated by another exercise.
+            applyGroups(splitNonAdjacentSupersets(exercises.map { it.superset }))
+        }
+    }
+
     fun addExercise(n: String, fromLibrary: Boolean = false) {
         val clean = n.trim().take(60)
         if (clean.isEmpty()) return
@@ -291,6 +338,8 @@ fun LiveWorkoutDialog(
             exercises.removeAt(ei)
             expandedSet = null
             setMenu = null
+            // A superset needs at least two exercises; the partner of a removed exercise becomes normal.
+            applyGroups(exercises.map { it.superset })
         }
     }
 
@@ -319,7 +368,7 @@ fun LiveWorkoutDialog(
     fun finish() {
         val nowMs = System.currentTimeMillis()
         val liveNow = exercises.map { it.toLiveExercise(unit) }
-        val summary = liveSessionSummary(liveNow, startMs, nowMs, progress)
+        val summary = liveSessionSummary(liveNow, startMs, nowMs, progress).copy(unit = unit)
         val finalName = name.trim().ifBlank { ctx.getString(R.string.live_default_name) }
         val description = listOf(liveDescription(liveNow), notes.trim()).filter { it.isNotBlank() }.joinToString("; ")
         clearSaved()
@@ -356,8 +405,8 @@ fun LiveWorkoutDialog(
         }
     }
 
-    val doneSets = exercises.sumOf { e -> e.sets.count { it.done } }
-    val totalSets = exercises.sumOf { it.sets.size }
+    val doneSets = exercises.sumOf { e -> e.sets.count { it.done && (it.reps.trim().toIntOrNull() ?: 0) > 0 } }
+    val totalSets = exercises.sumOf { e -> e.sets.count { (it.reps.trim().toIntOrNull() ?: 0) > 0 } }
     val workingSets = liveSetCount(live)
     val volume = liveVolume(live)
     val volumeShown = if (unit == "lb") (volume * LB_PER_KG).roundToInt() else volume
@@ -631,12 +680,66 @@ fun LiveWorkoutDialog(
                                                     }
                                                 }
                                             )
+                                            if (ei < exercises.lastIndex) {
+                                                val nextLinked = ex.superset > 0 && exercises[ei + 1].superset == ex.superset
+                                                if (!nextLinked) DropdownMenuItem(
+                                                    text = { Text(stringResource(R.string.t6_superset_link_next)) },
+                                                    onClick = { exMenu = false; linkWithNext(ei) }
+                                                )
+                                            }
+                                            if (ex.superset > 0) DropdownMenuItem(
+                                                text = { Text(stringResource(R.string.t6_superset_unlink)) },
+                                                onClick = { exMenu = false; unlinkFromSuperset(ei) }
+                                            )
+                                            if (ei > 0) DropdownMenuItem(
+                                                text = { Text(stringResource(R.string.t3_move_up)) },
+                                                onClick = { exMenu = false; moveExercise(ei, -1) }
+                                            )
+                                            if (ei < exercises.lastIndex) DropdownMenuItem(
+                                                text = { Text(stringResource(R.string.t3_move_down)) },
+                                                onClick = { exMenu = false; moveExercise(ei, 1) }
+                                            )
+                                            DropdownMenuItem(
+                                                text = {
+                                                    Text(
+                                                        stringResource(
+                                                            if (ExerciseNotes.noteFor(exerciseNotes, ex.name).isBlank()) R.string.t6_note_add
+                                                            else R.string.t6_note_edit
+                                                        )
+                                                    )
+                                                },
+                                                onClick = {
+                                                    exMenu = false
+                                                    noteDraft = ExerciseNotes.noteFor(exerciseNotes, ex.name)
+                                                    noteExercise = ex.name
+                                                }
+                                            )
                                             DropdownMenuItem(
                                                 text = { Text(stringResource(R.string.live_remove), color = Warn) },
                                                 leadingIcon = { Icon(Icons.Filled.Delete, null, Modifier.size(18.dp), tint = Warn) },
-                                                onClick = { exMenu = false; removeExercise(ei) }
+                                                onClick = {
+                                                    exMenu = false
+                                                    if (ex.sets.any { it.filled }) confirmRemoveEx = ei else removeExercise(ei)
+                                                }
                                             )
                                         }
+                                    }
+                                }
+
+                                if (ex.superset > 0) {
+                                    val letter = if (ex.superset in 1..26) ('A' + (ex.superset - 1)).toString() else ex.superset.toString()
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Surface(shape = RoundedCornerShape(8.dp), color = Purple.copy(alpha = 0.16f)) {
+                                            Text(
+                                                stringResource(R.string.t6_superset_chip, letter),
+                                                Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                                                color = Purple, fontSize = 10.sp, fontWeight = FontWeight.Bold
+                                            )
+                                        }
+                                        Text(
+                                            stringResource(R.string.t6_superset_hint), color = Muted,
+                                            fontSize = 10.5.sp, lineHeight = 14.sp
+                                        )
                                     }
                                 }
 
@@ -670,6 +773,13 @@ fun LiveWorkoutDialog(
                                     Text(
                                         stringResource(R.string.tp_goal_live, ExerciseGoals.summary(g, unit)),
                                         color = Blue, fontSize = 11.sp, fontWeight = FontWeight.Medium
+                                    )
+                                }
+                                val exNote = ExerciseNotes.noteFor(exerciseNotes, ex.name)
+                                if (exNote.isNotBlank()) {
+                                    Text(
+                                        stringResource(R.string.t6_exercise_note_line, exNote),
+                                        color = Blue, fontSize = 11.sp, lineHeight = 15.sp
                                     )
                                 }
 
@@ -748,7 +858,17 @@ fun LiveWorkoutDialog(
                                                     if (nextDone) {
                                                         restDone = false
                                                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                        if (s.filled) onRest(restSec)
+                                                        if (s.filled) {
+                                                            // In a superset the rest starts after the last exercise of the round.
+                                                            val groups = exercises.map { it.superset }
+                                                            val doneCounts = exercises.map { ex ->
+                                                                ex.sets.count { it.done && (it.reps.trim().toIntOrNull() ?: 0) > 0 }
+                                                            }
+                                                            val setCounts = exercises.map { ex ->
+                                                                ex.sets.count { (it.reps.trim().toIntOrNull() ?: 0) > 0 }
+                                                            }
+                                                            if (restAfterDone(groups, doneCounts, setCounts, ei)) onRest(restSec)
+                                                        }
                                                     } else {
                                                         RestTimer.reset(ctx)
                                                     }
@@ -805,6 +925,41 @@ fun LiveWorkoutDialog(
                                                             }
                                                         }
                                                     )
+                                                    run {
+                                                        val failure = parseRpe(s.rpe) == 10.0
+                                                        DropdownMenuItem(
+                                                            text = {
+                                                                Text(
+                                                                    stringResource(
+                                                                        if (failure) R.string.t6_unmark_failure else R.string.t6_mark_failure
+                                                                    )
+                                                                )
+                                                            },
+                                                            onClick = {
+                                                                setMenu = null
+                                                                updateSet(ei, si) { it.copy(rpe = if (failure) "" else "10") }
+                                                            }
+                                                        )
+                                                        val liveSetNow = s.toLiveSet(unit)
+                                                        if (liveSetNow.weightKg > 0.0 && liveSetNow.reps > 0) {
+                                                            DropdownMenuItem(
+                                                                text = { Text(stringResource(R.string.t6_drop_set)) },
+                                                                onClick = {
+                                                                    setMenu = null
+                                                                    val drop = SetInput(
+                                                                        weightText(dropWeightKg(liveSetNow.weightKg), unit), s.reps,
+                                                                        done = false, rpe = "", warmup = false
+                                                                    )
+                                                                    updateExercise(ei) { e ->
+                                                                        val next = e.sets.toMutableList()
+                                                                        next.add(si + 1, drop)
+                                                                        e.copy(sets = next)
+                                                                    }
+                                                                    expandedSet = null
+                                                                }
+                                                            )
+                                                        }
+                                                    }
                                                     if (ex.sets.size > 1) DropdownMenuItem(
                                                         text = { Text(stringResource(R.string.live_remove_set), color = Warn) },
                                                         onClick = {
@@ -1095,7 +1250,7 @@ fun LiveWorkoutDialog(
                 TextButton(onClick = {
                     // Start the chosen routine fresh: replace the saved exercises in place.
                     exercises.clear()
-                    exercises.addAll(inputsFromRoutine(prefillItems, unit))
+                    exercises.addAll(freshInputs(unit))
                     name = prefillName.ifBlank { defaultName }
                     kcal = ""
                     notes = ""
@@ -1108,6 +1263,51 @@ fun LiveWorkoutDialog(
                     showConflict = false
                 }) { Text(stringResource(R.string.t2_live_conflict_new)) }
             }
+        )
+    }
+
+    noteExercise?.let { exName ->
+        AlertDialog(
+            onDismissRequest = { noteExercise = null },
+            title = { Text(stringResource(R.string.t6_note_title, exName.ifBlank { "\u2013" }), maxLines = 2) },
+            text = {
+                OutlinedTextField(
+                    noteDraft, { v -> noteDraft = v.take(300) }, Modifier.fillMaxWidth(), minLines = 2,
+                    label = { Text(stringResource(R.string.t6_exercise_note), fontSize = 12.sp) },
+                    placeholder = { Text(stringResource(R.string.t6_note_hint), fontSize = 11.sp) },
+                    shape = RoundedCornerShape(12.dp)
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    onSaveExerciseNote?.invoke(exName, noteDraft)
+                    noteExercise = null
+                }) { Text(stringResource(R.string.common_save)) }
+            },
+            dismissButton = {
+                Row {
+                    if (ExerciseNotes.noteFor(exerciseNotes, exName).isNotBlank()) TextButton(onClick = {
+                        onSaveExerciseNote?.invoke(exName, "")
+                        noteExercise = null
+                    }) { Text(stringResource(R.string.t6_note_remove), color = Warn) }
+                    TextButton(onClick = { noteExercise = null }) { Text(stringResource(R.string.common_cancel)) }
+                }
+            }
+        )
+    }
+
+    confirmRemoveEx?.let { idx ->
+        val exName = exercises.getOrNull(idx)?.name?.trim().orEmpty().ifBlank { "\u2013" }
+        AlertDialog(
+            onDismissRequest = { confirmRemoveEx = null },
+            title = { Text(stringResource(R.string.t6_remove_exercise_title)) },
+            text = { Text(stringResource(R.string.t6_remove_exercise_note, exName)) },
+            confirmButton = {
+                TextButton(onClick = { confirmRemoveEx = null; removeExercise(idx) }) {
+                    Text(stringResource(R.string.t6_remove_exercise_yes), color = Warn)
+                }
+            },
+            dismissButton = { TextButton(onClick = { confirmRemoveEx = null }) { Text(stringResource(R.string.common_cancel)) } }
         )
     }
 

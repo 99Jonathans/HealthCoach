@@ -73,6 +73,8 @@ class HealthApp : Application() {
         HealthWidget.schedule(this)  // hourly widget refresh
         Reminders.reschedule(this)   // re-arm exact reminder alarms (BootReceiver restores them after reboot)
         ProactiveNotify.schedule(this) // hourly local co-pilot suggestions (when autopilot is on)
+        // A rest timer that survived a process death is restored on app start (not only on the Training tab).
+        runCatching { com.example.healthcoach.notify.RestTimer.restore(this) }
         // The old periodic LiftOff folder watch is gone: files are imported only on the button in Settings.
         runCatching { WorkManager.getInstance(this).cancelUniqueWork("liftoff_watch") }
         // One-time backfill of structured workout sets from old text descriptions.

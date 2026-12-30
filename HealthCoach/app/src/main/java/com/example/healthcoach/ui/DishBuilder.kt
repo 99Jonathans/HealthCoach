@@ -85,7 +85,8 @@ private fun ingFromFood(f: Food, key: Long): IngRow {
 
 private fun ingFromCustom(c: CustomFood, key: Long) = IngRow(
     key = key, name = c.name, grams = "", kcal = c.kcal.input1(), protein = c.protein.input1(),
-    carbs = c.carbs.input1(), fat = c.fat.input1(), fiber = c.fiber.takeIf { it > 0 }?.input1().orEmpty()
+    carbs = c.carbs.input1(), fat = c.fat.input1(), fiber = c.fiber.takeIf { it > 0 }?.input1().orEmpty(),
+    sugar = c.sugar.takeIf { it > 0 }?.input1().orEmpty(), sodium = c.sodium.takeIf { it > 0 }?.input1().orEmpty()
 )
 
 private fun ingFromRecent(f: Food, key: Long): IngRow {
@@ -146,7 +147,8 @@ fun DishBuilderDialog(
     val custom by vm.customFoods.collectAsStateWithLifecycle()
     var name by remember { mutableStateOf(initialDish?.name ?: "") }
     var meal by remember { mutableStateOf(com.example.healthcoach.data.normalizeMeal(initialDish?.meal ?: defaultMeal) ?: defaultMeal) }
-    var planned by remember { mutableStateOf(initialItems.firstOrNull()?.planned ?: false) }
+    // Only a fully planned dish starts checked; a mixed dish keeps eaten ingredients eaten by default.
+    var planned by remember { mutableStateOf(initialItems.isNotEmpty() && initialItems.all { it.planned }) }
     var seq by remember { mutableStateOf(1L) }
     var rows by remember { mutableStateOf(initialItems.map { ingFromFood(it, seq++) }) }
     var expandedKey by remember { mutableStateOf<Long?>(null) }

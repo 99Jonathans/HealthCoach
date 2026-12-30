@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Trainings-Abschlussrunde: Supersätze, Übungsnotizen, Dropsätze, Live wiederholen, Rekorde und Aufwärm-Rechner -->
+    <string name="t6_superset_chip">Supersatz %1$s</string>
+    <string name="t6_superset_hint">Supersatz: ein Satz je Übung, danach Pause.</string>
+    <string name="t6_superset_short">SS</string>
+    <plurals name="t6_routine_supersets">
+        <item quantity="one">%d Supersatz</item>
+        <item quantity="other">%d Supersätze</item>
+    </plurals>
+    <string name="t6_superset_link_next">Mit nächster Übung als Supersatz</string>
+    <string name="t6_superset_unlink">Aus Supersatz lösen</string>
+
+    <string name="t6_note_title">Notiz zu %1$s</string>
+    <string name="t6_exercise_note">Übungsnotiz</string>
+    <string name="t6_exercise_note_line">Notiz: %1$s</string>
+    <string name="t6_note_add">Notiz hinzufügen</string>
+    <string name="t6_note_edit">Notiz bearbeiten</string>
+    <string name="t6_note_remove">Notiz entfernen</string>
+    <string name="t6_note_hint">Hinweise für diese Übung, z. B. Technik oder Sitzposition</string>
+
+    <string name="t6_drop_set">Dropsatz hinzufügen</string>
+    <string name="t6_mark_failure">Als Versagen markieren (RPE 10)</string>
+    <string name="t6_unmark_failure">Versagen-Markierung entfernen</string>
+
+    <string name="t6_remove_exercise_title">Übung entfernen?</string>
+    <string name="t6_remove_exercise_note">Die eingetragenen Sätze von %1$s werden entfernt.</string>
+    <string name="t6_remove_exercise_yes">Entfernen</string>
+
+    <string name="t6_repeat_live">Live wiederholen</string>
+    <string name="t6_recent_prs_title">Neueste Rekorde</string>
+
+    <string name="t6_warmup_tool_title">Aufwärm-Sätze</string>
+    <string name="t6_warmup_tool_desc">Einfache Aufwärmrampe für dein Arbeitsgewicht.</string>
+    <string name="t6_warmup_weight">Arbeitsgewicht (%1$s)</string>
+    <string name="t6_warmup_row">%1$s %2$s × %3$d</string>
+    <string name="t6_warmup_none">Gib ein Gewicht über 20 kg ein.</string>
+
+    <string name="t6_plate_too_heavy">Zu schwer – max. 1000 kg.</string>
+    <string name="t6_set_errors">Korrigiere zuerst die ungültigen Sätze.</string>
+</resources>

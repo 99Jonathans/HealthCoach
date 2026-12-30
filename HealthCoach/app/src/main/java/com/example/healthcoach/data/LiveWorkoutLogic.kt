@@ -21,8 +21,8 @@ data class LiveSet(
     val rpe: Double? = null, val warmup: Boolean = false
 )
 
-/** One exercise in a live workout with its sets. */
-data class LiveExercise(val name: String, val sets: List<LiveSet> = emptyList())
+/** One exercise in a live workout with its sets. [superset] > 0 groups exercises that alternate sets. */
+data class LiveExercise(val name: String, val sets: List<LiveSet> = emptyList(), val superset: Int = 0)
 
 /** Weight without trailing ".0" (80.0 -> "80", 82.5 -> "82.5"); 0 -> "0". */
 fun formatWeight(v: Double): String {
@@ -31,10 +31,21 @@ fun formatWeight(v: Double): String {
     return if (r == r.toLong().toDouble()) r.toLong().toString() else r.toString()
 }
 
+/**
+ * Weight text for a set token. Whole weights from 1 to 9 kg with 5..30 reps get one decimal
+ * ("5.0x12") because the history parser reads "5x12" as 5 bodyweight sets of 12.
+ */
+fun formatWeightForSet(weightKg: Double, reps: Int): String {
+    val r = (weightKg * 10).roundToInt() / 10.0
+    val whole = r == r.toLong().toDouble()
+    val ambiguous = whole && r >= 1.0 && r <= 9.0 && reps in 5..30 && r < reps
+    return if (ambiguous) String.format(java.util.Locale.US, "%.1f", r) else formatWeight(weightKg)
+}
+
 /** "80x8", "82.5x6" or "x8" for bodyweight sets. */
 fun formatLiveSet(s: LiveSet): String {
     val reps = s.reps.coerceAtLeast(0)
-    return if (s.weightKg > 0.0) "${formatWeight(s.weightKg)}x$reps" else "x$reps"
+    return if (s.weightKg > 0.0) "${formatWeightForSet(s.weightKg, reps)}x$reps" else "x$reps"
 }
 
 /**
@@ -198,6 +209,109 @@ object RoutinePlanner {
     }
 }
 
+// ---------------------------------------------------------------------------------------------
+// Supersets (group > 0 = superset group; 0 = normal exercise)
+// ---------------------------------------------------------------------------------------------
+
+/** Group numbers 1..n in first-appearance order; groups with fewer than two members become 0. */
+fun normalizeSupersets(groups: List<Int>): List<Int> {
+    val counts = groups.filter { it > 0 }.groupingBy { it }.eachCount()
+    val renumber = HashMap<Int, Int>()
+    return groups.map { g ->
+        if (g <= 0 || (counts[g] ?: 0) < 2) 0
+        else renumber.getOrPut(g) { renumber.size + 1 }
+    }
+}
+
+/**
+ * Splits supersets into contiguous runs: moving an exercise can leave members of one group with
+ * another exercise in between. Runs with fewer than two neighbouring members are dissolved.
+ */
+fun splitNonAdjacentSupersets(groups: List<Int>): List<Int> {
+    val base = normalizeSupersets(groups)
+    val out = MutableList(base.size) { 0 }
+    var next = 0
+    var i = 0
+    while (i < base.size) {
+        val g = base[i]
+        if (g <= 0) { i++; continue }
+        var j = i
+        while (j < base.size && base[j] == g) j++
+        if (j - i >= 2) {
+            next++
+            for (k in i until j) out[k] = next
+        }
+        i = j
+    }
+    return out
+}
+
+/** Links exercise [index] with the next exercise into one superset (merges groups when needed). */
+fun linkSupersets(groups: List<Int>, index: Int): List<Int> {
+    val g = normalizeSupersets(groups).toMutableList()
+    if (index !in 0 until g.lastIndex) return g
+    val a = g[index]
+    val b = g[index + 1]
+    if (a > 0 && b == a) return g
+    when {
+        a > 0 && b > 0 -> for (i in g.indices) if (g[i] == b) g[i] = a
+        a > 0 -> g[index + 1] = a
+        b > 0 -> g[index] = b
+        else -> {
+            val next = (g.maxOrNull() ?: 0) + 1
+            g[index] = next
+            g[index + 1] = next
+        }
+    }
+    return normalizeSupersets(g)
+}
+
+/** Removes exercise [index] from its superset; a lone remaining exercise also leaves the group. */
+fun unlinkSuperset(groups: List<Int>, index: Int): List<Int> {
+    val g = normalizeSupersets(groups).toMutableList()
+    if (index !in g.indices || g[index] <= 0) return g
+    g[index] = 0
+    return normalizeSupersets(g)
+}
+
+/** Assigns superset groups by exercise name (case-insensitive); unknown names are ignored. */
+fun applySupersets(exercises: List<LiveExercise>, nameGroups: List<List<String>>): List<LiveExercise> {
+    if (exercises.isEmpty() || nameGroups.isEmpty()) {
+        val clean = normalizeSupersets(exercises.map { it.superset })
+        return exercises.mapIndexed { i, e -> if (e.superset == clean[i]) e else e.copy(superset = clean[i]) }
+    }
+    val g = MutableList(exercises.size) { 0 }
+    var next = 1
+    for (names in nameGroups) {
+        val wanted = names.map { it.trim().lowercase() }.filter { it.isNotEmpty() }.toSet()
+        if (wanted.size < 2) continue
+        val members = exercises.indices.filter { i -> g[i] == 0 && exercises[i].name.trim().lowercase() in wanted }
+        if (members.size >= 2) {
+            members.forEach { g[it] = next }
+            next++
+        }
+        if (next > 50) break
+    }
+    val clean = normalizeSupersets(g)
+    return exercises.mapIndexed { i, e -> e.copy(superset = clean[i]) }
+}
+
+/**
+ * True when marking a set in exercise [index] as done should start the rest timer. In a superset,
+ * rest starts only after every exercise of the group has done its set for this round (or all its sets).
+ */
+fun restAfterDone(groups: List<Int>, doneSets: List<Int>, setCounts: List<Int>, index: Int): Boolean {
+    val g = normalizeSupersets(groups)
+    val group = g.getOrNull(index) ?: 0
+    if (group <= 0) return true
+    val mine = doneSets.getOrNull(index) ?: return false
+    if (mine <= 0) return false
+    return g.indices.filter { g[it] == group }.all { j ->
+        val need = minOf(mine, (setCounts.getOrNull(j) ?: 0).coerceAtLeast(1))
+        (doneSets.getOrNull(j) ?: 0) >= need
+    }
+}
+
 /** Sets that count for an exercise: the done sets, or all sets with reps when none is marked done. */
 fun liveSetsToUse(e: LiveExercise): List<LiveSet> {
     val done = e.sets.filter { it.done && it.reps > 0 }
@@ -254,11 +368,13 @@ val DEFAULT_PLATES_KG: List<Double> = listOf(25.0, 20.0, 15.0, 10.0, 5.0, 2.5, 1
 fun platesPerSide(
     targetKg: Double, barKg: Double = 20.0, platesKg: List<Double> = DEFAULT_PLATES_KG
 ): Pair<List<Double>, Double> {
-    if (targetKg <= barKg) return emptyList<Double>() to 0.0
+    if (!targetKg.isFinite() || !barKg.isFinite() || targetKg <= barKg) return emptyList<Double>() to 0.0
     var rem = (targetKg - barKg) / 2.0
     val out = mutableListOf<Double>()
-    for (p in platesKg.filter { it > 0.0 }.sortedDescending()) {
+    // At most 100 plates per side keeps absurd targets or tiny plates from freezing the UI.
+    for (p in platesKg.filter { it.isFinite() && it > 0.0 }.sortedDescending()) {
         while (rem >= p - 1e-6) {
+            if (out.size >= 100) return out to rem.coerceAtLeast(0.0)
             out += p
             rem -= p
         }
@@ -285,6 +401,7 @@ fun encodeLiveSnapshot(s: LiveWorkoutSnapshot): String = buildJsonObject {
         s.exercises.forEach { e ->
             add(buildJsonObject {
                 put("name", e.name)
+                if (e.superset > 0) put("ss", e.superset)
                 put("sets", buildJsonArray {
                     e.sets.forEach { st ->
                         add(buildJsonObject {
@@ -303,7 +420,7 @@ fun decodeLiveSnapshot(text: String?): LiveWorkoutSnapshot? {
     if (text.isNullOrBlank()) return null
     return runCatching {
         val o = Json.parseToJsonElement(text).jsonObject
-        val exercises = o["exercises"]?.jsonArray?.mapNotNull { el ->
+        val rawExercises = o["exercises"]?.jsonArray?.mapNotNull { el ->
             val eo = el.jsonObject
             val en = eo["name"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
             val sets = eo["sets"]?.jsonArray?.mapNotNull { sel ->
@@ -316,8 +433,12 @@ fun decodeLiveSnapshot(text: String?): LiveWorkoutSnapshot? {
                     so["warm"]?.jsonPrimitive?.booleanOrNull ?: false
                 )
             }.orEmpty()
-            LiveExercise(en.take(60), sets)
+            LiveExercise(en.take(60), sets, (eo["ss"]?.jsonPrimitive?.intOrNull ?: 0).coerceIn(0, 50))
         }.orEmpty()
+        val cleanGroups = normalizeSupersets(rawExercises.map { it.superset })
+        val exercises = rawExercises.mapIndexed { i, e ->
+            if (e.superset == cleanGroups[i]) e else e.copy(superset = cleanGroups[i])
+        }
         LiveWorkoutSnapshot(
             name = o["name"]?.jsonPrimitive?.contentOrNull.orEmpty(),
             kcal = o["kcal"]?.jsonPrimitive?.contentOrNull.orEmpty(),

@@ -34,6 +34,12 @@ internal object AppLockSession {
     @Volatile var externalUiDepth: Int = 0
     /** True after returning from such system UI until the app is in the foreground again. */
     @Volatile var skipLockOnce: Boolean = false
+    /** Time the last system UI launch succeeded (stale flags from earlier launches are ignored). */
+    @Volatile var lastExternalAtMs: Long = 0L
+    /** Time the app was left for system UI, used to lock after a long absence on return. */
+    @Volatile var externalSinceMs: Long = 0L
+    /** True while the system credential screen for the app lock is open. */
+    @Volatile var credentialPrompt: Boolean = false
 }
 
 /** Full-screen cover shown instead of the app content while the optional app lock is waiting for the device credential. */

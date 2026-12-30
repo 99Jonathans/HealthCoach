@@ -77,16 +77,21 @@ class MainActivity : ComponentActivity() {
     }
 
     // System UI we start ourselves (pickers, Health Connect, share sheet, settings) must not trigger the lock.
-    override fun startActivity(intent: android.content.Intent, options: Bundle?) {
+    private fun markExternalUiStarted() {
         AppLockSession.externalUiDepth++
         AppLockSession.skipLockOnce = true
-        super.startActivity(intent, options)
+        AppLockSession.lastExternalAtMs = System.currentTimeMillis()
+    }
+
+    // The flag is only set after a successful launch, so a failed launch can never leave the lock skipped.
+    override fun startActivity(intent: android.content.Intent, options: Bundle?) {
+        val launched = runCatching { super.startActivity(intent, options) }.isSuccess
+        if (launched) markExternalUiStarted()
     }
 
     override fun startActivityForResult(intent: android.content.Intent, requestCode: Int, options: Bundle?) {
-        AppLockSession.externalUiDepth++
-        AppLockSession.skipLockOnce = true
-        super.startActivityForResult(intent, requestCode, options)
+        val launched = runCatching { super.startActivityForResult(intent, requestCode, options) }.isSuccess
+        if (launched) markExternalUiStarted()
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: android.content.Intent?) {
@@ -329,7 +334,11 @@ fun Root(vm: MainViewModel) {
 
     // ---- optional app lock: device PIN, pattern, password or fingerprint (off by default) ----
     val keyguard = remember { ctx.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager }
-    val canLock = remember { runCatching { keyguard?.isDeviceSecure == true }.getOrDefault(false) }
+    var canLock by remember { mutableStateOf(runCatching { keyguard?.isDeviceSecure == true }.getOrDefault(false)) }
+    // A device lock set while the app is open must arm the app lock without an activity restart.
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        canLock = runCatching { keyguard?.isDeviceSecure == true }.getOrDefault(false)
+    }
     // Unlock state lives in the process (survives rotation, never a cold start after process death).
     var unlocked by remember(lockOn, canLock) { mutableStateOf(!lockOn || !canLock || AppLockSession.unlocked) }
     fun setUnlocked(v: Boolean) { unlocked = v; AppLockSession.unlocked = v }
@@ -338,6 +347,11 @@ fun Root(vm: MainViewModel) {
     var leftAtMs by remember { mutableStateOf(0L) }
     val unlockLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
         unlocking = false
+        // Returning from the credential prompt is never a background absence that locks again.
+        AppLockSession.credentialPrompt = false
+        AppLockSession.externalUiDepth = 0
+        AppLockSession.skipLockOnce = false
+        AppLockSession.externalSinceMs = 0L
         if (r.resultCode == android.app.Activity.RESULT_OK) { setUnlocked(true); leftAtMs = 0L }
     }
     fun askUnlock() {
@@ -354,8 +368,10 @@ fun Root(vm: MainViewModel) {
             return
         }
         unlocking = true
+        AppLockSession.credentialPrompt = true
         runCatching { unlockLauncher.launch(intent) }.onFailure {
             unlocking = false
+            AppLockSession.credentialPrompt = false
             vm.say(ctx.getString(R.string.app_lock_failed))
         }
     }
@@ -374,26 +390,49 @@ fun Root(vm: MainViewModel) {
         if (unlocked) (hostActivity as? MainActivity)?.onAppUnlocked()
     }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
+        // The system credential prompt is part of unlocking, not a trip to the background.
+        if (AppLockSession.credentialPrompt) return@LifecycleEventEffect
         // A rotation recreates the activity; only a real trip to the background counts.
         if (lockOn && hostActivity?.isChangingConfigurations != true) {
+            val now = System.currentTimeMillis()
             // Returning from a system picker, the share sheet, Health Connect or settings must not lock.
-            if (AppLockSession.externalUiDepth > 0 || AppLockSession.skipLockOnce) AppLockSession.skipLockOnce = true
-            else {
-                leftAtMs = System.currentTimeMillis()
+            // Only a recent, successful external launch counts (a stale flag never skips the lock).
+            val recentExternal = AppLockSession.externalUiDepth > 0 &&
+                now - AppLockSession.lastExternalAtMs < 15_000L
+            if (recentExternal) {
+                if (AppLockSession.externalSinceMs == 0L) AppLockSession.externalSinceMs = now
+            } else {
+                AppLockSession.externalUiDepth = 0; AppLockSession.skipLockOnce = false
+                leftAtMs = now
                 if (lockDelay <= 0) setUnlocked(false)
             }
             // `unlocking` stays while the system credential screen is open: it also stops this activity.
         }
     }
     LifecycleEventEffect(Lifecycle.Event.ON_START) {
-        if (AppLockSession.externalUiDepth > 0 || AppLockSession.skipLockOnce) {
-            AppLockSession.externalUiDepth = 0; AppLockSession.skipLockOnce = false
+        // Coming back from the unlock prompt is handled by its launcher callback; never lock here.
+        if (AppLockSession.credentialPrompt) {
+            AppLockSession.credentialPrompt = false
+            AppLockSession.externalUiDepth = 0; AppLockSession.skipLockOnce = false; AppLockSession.externalSinceMs = 0L
+            return@LifecycleEventEffect
+        }
+        val now = System.currentTimeMillis()
+        val wasExternal = AppLockSession.externalUiDepth > 0 || AppLockSession.skipLockOnce ||
+            AppLockSession.externalSinceMs > 0L
+        if (wasExternal) {
+            val since = AppLockSession.externalSinceMs
+            AppLockSession.externalUiDepth = 0; AppLockSession.skipLockOnce = false; AppLockSession.externalSinceMs = 0L
+            // A long trip to system UI (share sheet, settings, installer) still locks the app on return.
+            if (lockOn && canLock && unlocked && !unlocking && since > 0L) {
+                val limit = maxOf(10_000L, lockDelay * 1000L)
+                if (now - since >= limit) setUnlocked(false)
+            }
             return@LifecycleEventEffect
         }
         if (!lockOn || !canLock || !unlocked || unlocking) return@LifecycleEventEffect
         val left = leftAtMs
         if (left > 0L) {
-            if (lockDelay <= 0 || System.currentTimeMillis() - left >= lockDelay * 1000L) setUnlocked(false)
+            if (lockDelay <= 0 || now - left >= lockDelay * 1000L) setUnlocked(false)
             leftAtMs = 0L
         }
     }
@@ -425,6 +464,8 @@ fun Root(vm: MainViewModel) {
     if (planOpen) {
         Box(Modifier.fillMaxSize().background(AppGradient)) {
             MealPlanScreen(vm, onBack = { vm.closePlan() })
+            // Own snackbar host while the plan covers the Scaffold, so messages and Undo bars show at once.
+            SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding())
             pendingItems?.let { PendingItemsDialog(vm) }
             pendingActions?.let { PendingAiActionsDialog(vm) }
             importBusy?.let { ImportBusyDialog(it) }

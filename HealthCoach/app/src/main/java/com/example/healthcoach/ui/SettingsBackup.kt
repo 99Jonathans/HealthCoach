@@ -184,8 +184,7 @@ fun BackupCard(vm: MainViewModel) {
         }
         Text(
             if (lastMs > 0L) stringResource(
-                R.string.set_auto_backup_last,
-                DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm").withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(lastMs))
+                R.string.set_auto_backup_last, formatLocalDateTime(lastMs)
             ) else stringResource(R.string.set_auto_backup_never),
             color = Muted, fontSize = 11.sp
         )
@@ -244,8 +243,7 @@ fun BackupCard(vm: MainViewModel) {
     when (val p = previewState) {
         is RestorePreviewState.Ready -> {
             val pv = p.preview
-            val whenText = if (pv.exportedAt > 0L) DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm")
-                .withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(pv.exportedAt)) else "?"
+            val whenText = if (pv.exportedAt > 0L) formatLocalDateTime(pv.exportedAt) else "?"
             // Merge keeps the current settings unless the user opts in explicitly.
             var mergeSettings by remember(p.uri) { mutableStateOf(false) }
             AlertDialog(
@@ -412,6 +410,21 @@ private fun settingLabel(key: String): String = when {
     key == "birth_year" -> stringResource(R.string.imp2_set_birth)
     key == "activity_level" -> stringResource(R.string.imp2_set_activity)
     key == "energy_goal" -> stringResource(R.string.imp2_set_energy)
+    key == "autopilot" -> stringResource(R.string.fs_setting_autopilot)
+    key == "web_lookup" -> stringResource(R.string.fs_setting_web_lookup)
+    key == "liftoff_auto" -> stringResource(R.string.fs_setting_liftoff_auto)
+    key == "sleep_times" -> stringResource(R.string.fs_setting_sleep_times)
+    key == "food_shortcuts" -> stringResource(R.string.fs_setting_shortcuts)
+    key == "recipes_json" -> stringResource(R.string.fs_setting_recipes)
+    key == "training_flags" -> stringResource(R.string.fs_setting_flags)
+    key == "min_day_actions" -> stringResource(R.string.fs_setting_min_day)
+    key == "wellbeing_log" -> stringResource(R.string.fs_setting_wellbeing)
+    key == "exercise_goals" -> stringResource(R.string.fs_setting_goals)
+    key == "routine_order" || key == "routine_schedule" -> stringResource(R.string.fs_setting_routines)
+    key == "adapt_until" -> stringResource(R.string.fs_setting_adapt)
+    key == "data_check_hidden" -> stringResource(R.string.fs_setting_data_check)
+    key.startsWith("plate_") -> stringResource(R.string.fs_setting_plates)
+    key.startsWith("weekly_focus") -> stringResource(R.string.fs_setting_focus)
     key.contains("quiet") -> stringResource(R.string.imp2_set_quiet)
     key.startsWith("rem_") -> stringResource(R.string.imp2_set_reminders)
     key.startsWith("auto_backup") -> stringResource(R.string.imp2_set_backup)

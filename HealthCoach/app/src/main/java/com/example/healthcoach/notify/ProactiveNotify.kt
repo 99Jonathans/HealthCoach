@@ -100,9 +100,13 @@ object ProactiveNotify {
         val foodToday = dao.foodOnList(today.toString())
         val waterToday = dao.waterTotalNow(today.toString())
         val targets = t.readTargets()
+        // Planned routines come from the weekly plan, not from already completed workouts.
+        val plannedToday = runCatching {
+            com.example.healthcoach.data.RoutinePlanner.plannedForToday(t, dao.allRoutines(), today).map { it.name }
+        }.getOrDefault(emptyList())
         return buildProactiveSuggestions(
             ctx, daily, workouts, foodToday, waterToday, waterGoalMl(ctx), targets,
-            at.hour, today, sleepGoalMinutes(ctx).toLong(), mode
+            at.hour, today, sleepGoalMinutes(ctx).toLong(), mode, plannedToday = plannedToday
         )
     }
 

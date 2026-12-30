@@ -19,6 +19,10 @@ object SyncManager {
     const val KEY_STATE = "hc_sync_state"
     /** Data groups that already received the 90-day / one-year backfill (comma separated). */
     const val KEY_TYPES = "hc_backfill_types"
+    /** Body values (weight, fat) that already received the one-year backfill. */
+    const val KEY_BODY_TYPES = "hc_body_types"
+    /** Data source ("all" or package name) the last backfill ran for. */
+    const val KEY_SOURCE = "hc_source_synced"
 
     /**
      * Syncs Health Connect (sleep, steps, calories, HR, workouts, weight, body fat) with the granted
@@ -47,10 +51,20 @@ object SyncManager {
                 val types = HealthConnectSource.typesOf(granted)
                 val done = tokens.str(KEY_TYPES).orEmpty().split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet()
                 val newTypes = types - done
-                val firstRun = done.isEmpty() || newTypes.isNotEmpty()
-                val bodyFirst = "body" in newTypes || (done.isEmpty() && "body" in types)
+                // Changing the source (watch/phone/all) invalidates older days, so they are backfilled again.
+                val sourceNow = tokens.str("hc_source")?.trim()?.takeIf { it.isNotEmpty() } ?: "all"
+                val sourceSynced = tokens.str(KEY_SOURCE)
+                val sourceChanged = sourceSynced != null && sourceSynced != sourceNow
+                val firstRun = done.isEmpty() || newTypes.isNotEmpty() || sourceChanged
+                // Body has two permissions (weight, body fat); the second one gets its own one-year backfill.
+                val bodyTypes = HealthConnectSource.bodyTypesOf(granted)
+                val bodyDone = tokens.str(KEY_BODY_TYPES).orEmpty().split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+                val bodyNew = bodyTypes - bodyDone
+                val bodyFirst = "body" in newTypes || (done.isEmpty() && "body" in types) || bodyNew.isNotEmpty() || sourceChanged
                 val detail = hc.syncDetailed(if (firstRun) 90 else 7, if (bodyFirst) 365 else 14, onProgress)
                 if (types.isNotEmpty()) tokens.put(KEY_TYPES, (done + types).sorted().joinToString(","))
+                if (bodyTypes.isNotEmpty()) tokens.put(KEY_BODY_TYPES, (bodyDone + bodyTypes).sorted().joinToString(","))
+                tokens.put(KEY_SOURCE, sourceNow)
                 if (done.isEmpty()) tokens.put("hc_backfill", 1L)
                 if (bodyFirst) tokens.put("hc_body_backfill", 1L)
                 tokens.put(KEY_DETAIL, detail.parts.entries.joinToString(",") { "${it.key}:${it.value}" })

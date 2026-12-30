@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="fs_json_backup_file">Das ist ein Health-Coach-Backup. Nutze Einstellungen → Backup → Wiederherstellen, um es wiederherzustellen.</string>
+    <string name="fs_json_recipes_file">Das ist eine Health-Coach-Rezeptdatei. Importiere sie unter Einstellungen → Backup → Rezepte importieren.</string>
+    <string name="fs_onb_restore">Backup wiederherstellen</string>
+    <string name="fs_onb_restore_note">Health Coach schon genutzt? Stelle dein Backup wieder her und arbeite mit deinen Daten weiter.</string>
+    <string name="fs_onb_restore_reading">Backup wird gelesen …</string>
+    <string name="fs_onb_restore_password">Backup-Passwort</string>
+    <string name="fs_onb_restore_wrong_pw">Falsches Passwort. Bitte erneut versuchen.</string>
+    <string name="fs_onb_restore_ready_title">Dieses Backup wiederherstellen?</string>
+    <string name="fs_onb_restore_summary">%1$d Tagebucheinträge · %2$d Trainings · %3$d Wasser-Einträge · %4$d Körperwerte</string>
+    <string name="fs_onb_restore_note_merge">Vorhandene Daten auf diesem Telefon bleiben erhalten; Einträge aus dem Backup werden ergänzt.</string>
+    <string name="fs_onb_restore_confirm">Wiederherstellen</string>
+    <string name="fs_onb_restore_failed">Das Backup konnte nicht gelesen werden.</string>
+    <string name="fs_onb_hint_kcal">Gib 800 bis 6000 kcal ein.</string>
+    <string name="fs_onb_hint_protein">Gib 0 bis 500 g ein.</string>
+    <string name="fs_onb_hint_water">Gib 500 bis 10000 ml ein.</string>
+    <string name="fs_onb_hint_sleep">Gib 300 bis 720 Minuten ein.</string>
+    <string name="fs_onb_hint_steps">Gib 1000 bis 50000 Schritte ein.</string>
+    <string name="fs_onb_hint_workouts">Gib 1 bis 14 Trainings ein.</string>
+    <string name="fs_update_unknown_version">Neue Version</string>
+    <string name="fs_update_unskip">Dieses Update wieder anzeigen</string>
+    <string name="fs_update_history_title">Frühere Versionen</string>
+    <string name="fs_update_history_entry">%1$s (%2$d)</string>
+    <string name="fs_setting_autopilot">Proaktive Vorschläge</string>
+    <string name="fs_setting_web_lookup">Web-Produktsuche</string>
+    <string name="fs_setting_liftoff_auto">LiftOff-Auto-Export</string>
+    <string name="fs_setting_sleep_times">Schlafzeiten</string>
+    <string name="fs_setting_plates">Scheibenrechner</string>
+    <string name="fs_setting_shortcuts">Essens-Kürzel</string>
+    <string name="fs_setting_recipes">Gespeicherte Rezepte</string>
+    <string name="fs_setting_focus">Wochenfokus</string>
+    <string name="fs_setting_flags">Trainings-Sicherheitshinweise</string>
+    <string name="fs_setting_min_day">Minimaler Tag</string>
+    <string name="fs_setting_wellbeing">Befinden-Check-ins</string>
+    <string name="fs_setting_goals">Übungsziele</string>
+    <string name="fs_setting_routines">Routine-Reihenfolge</string>
+    <string name="fs_setting_adapt">Angepasste Ziele</string>
+    <string name="fs_setting_data_check">Ausgeblendete Datenhinweise</string>
+    <string name="fs_diag_copy">Diagnose kopieren</string>
+    <string name="fs_diag_copied">Diagnose kopiert</string>
+    <string name="fs_diag_copy_note">Nur technischer Status, keine persönlichen Einträge.</string>
+</resources>

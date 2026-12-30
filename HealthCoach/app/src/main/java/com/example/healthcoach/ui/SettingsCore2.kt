@@ -50,8 +50,8 @@ fun AiSettingsCard(vm: MainViewModel) {
     val ai by vm.aiSettings.collectAsStateWithLifecycle()
     val testing by vm.aiTesting.collectAsStateWithLifecycle()
     val result by vm.aiTestResult.collectAsStateWithLifecycle()
-    // Saved across rotation so typing a key is not lost when the phone turns.
-    var key by rememberSaveable { mutableStateOf("") }
+    // Never saved into the instance-state Bundle (it can be written to disk): the key is only kept in memory.
+    var key by remember { mutableStateOf("") }
     val defaultBase = remember { AiConfig.normalizeBaseUrl("") }
     var base by rememberSaveable(ai) { mutableStateOf(if (ai.isCustom) ai.baseUrl.takeIf { it != defaultBase } ?: "" else "") }
     var model by rememberSaveable(ai) { mutableStateOf(if (ai.isCustom) ai.model.takeIf { it != BuildConfig.AI_MODEL } ?: "" else "") }

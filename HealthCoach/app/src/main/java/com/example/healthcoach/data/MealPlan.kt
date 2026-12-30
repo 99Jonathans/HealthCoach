@@ -3,6 +3,7 @@ package com.example.healthcoach.data
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.temporal.TemporalAdjusters
+import kotlin.math.roundToInt
 
 /** Monday of the week that contains [d]. */
 fun weekStart(d: LocalDate): LocalDate = d.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
@@ -131,6 +132,47 @@ fun shoppingText(items: List<ShoppingItem>): String {
         append(s.name.trim())
     }
     return (open + done).joinToString("\n") { line(it) }
+}
+
+/**
+ * Scales a saved recipe's ingredient text down to one serving (amounts divided by [servings]).
+ * Preparation steps are dropped; `servings <= 1` keeps the full text unchanged.
+ */
+fun recipeIngredientsForOneServing(text: String, servings: Int): String {
+    if (text.isBlank()) return ""
+    val s = servings.coerceAtLeast(1)
+    if (s == 1) return text.trim()
+    return parseRecipeIngredients(text).joinToString("\n") { ing ->
+        listOf(scaleIngredientAmount(ing.amount, 1.0 / s), ing.name).filter { it.isNotBlank() }.joinToString(" ")
+    }
+}
+
+/**
+ * Scales a per-serving plan ingredient text to the portions of a plan entry (servingsX100; 100 = 1 portion).
+ * Used for batch cooking: the shopping list holds the ingredients for all planned portions.
+ */
+fun scaledPlanIngredients(ingredients: String, servingsX100: Int): String {
+    if (ingredients.isBlank()) return ""
+    val factor = servingsX100.coerceAtLeast(1) / 100.0
+    if (factor == 1.0) return ingredients.trim()
+    return parseRecipeIngredients(ingredients).joinToString("\n") { ing ->
+        listOf(scaleIngredientAmount(ing.amount, factor), ing.name).filter { it.isNotBlank() }.joinToString(" ")
+    }
+}
+
+/**
+ * Builds a plan entry for [portions] servings of a saved recipe. The macro values are scaled to the
+ * portions while the ingredient text is stored per serving, so later portion changes scale the
+ * shopping list correctly (a 4-serving recipe shows one serving of ingredients for one portion).
+ */
+fun recipePlanEntry(r: SavedRecipe, date: String, meal: String, portions: Double = 1.0): PlanEntry {
+    val s = r.scaled(portions)
+    return PlanEntry(
+        date = date, meal = normalizeMeal(meal) ?: meal, name = r.name,
+        servingsX100 = (portions * 100).roundToInt().coerceAtLeast(1), kcal = s.kcal, protein = s.protein,
+        carbs = s.carbs, fat = s.fat, fiber = s.fiber, sugar = s.sugar, sodium = s.sodium,
+        recipe = r.name, ingredients = recipeIngredientsForOneServing(r.text, r.servings)
+    )
 }
 
 /** Display label for a planned portion, e.g. "½ Portion" / "2 Portionen" (servingsX100 = 50 / 200). */

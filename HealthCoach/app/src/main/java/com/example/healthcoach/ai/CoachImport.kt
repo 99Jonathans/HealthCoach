@@ -29,17 +29,13 @@ Rules:
 suspend fun Coach.extractHistory(fileName: String, text: String, today: LocalDate = LocalDate.now()): String {
     check(cfg().apiKey.isNotBlank()) { "AI_API_KEY is not set" }
     val src = text.trim().take(IMPORT_AI_MAX_CHARS)
-    val payload = buildJsonObject {
-        put("model", cfg().model)
-        put("temperature", 0.1)
-        put("max_tokens", 4000)
-        put("messages", buildJsonArray {
-            add(buildJsonObject { put("role", "system"); put("content", IMPORT_SYSTEM) })
-            add(buildJsonObject {
-                put("role", "user")
-                put("content", "TODAY: $today (${today.dayOfWeek.name.lowercase()}). FILE: ${fileName.take(80)}\nCONTENT:\n$src")
-            })
+    val messages = buildJsonArray {
+        add(buildJsonObject { put("role", "system"); put("content", IMPORT_SYSTEM) })
+        add(buildJsonObject {
+            put("role", "user")
+            put("content", "TODAY: $today (${today.dayOfWeek.name.lowercase()}). FILE: ${fileName.take(80)}\nCONTENT:\n$src")
         })
     }
+    val payload = standardPayload(messages, 4000, 0.1)
     return completion(payload, Coach.TIMEOUT_CHAT_MS)
 }

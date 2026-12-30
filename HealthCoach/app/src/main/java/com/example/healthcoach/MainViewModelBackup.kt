@@ -44,10 +44,13 @@ fun MainViewModel.exportBackup(uri: Uri) = viewModelScope.launch {
 fun MainViewModel.setBackupFolder(uri: Uri) {
     try { AutoBackup.setFolder(ctx, uri) } catch (e: Exception) { messages.tryEmit(ctx.getString(R.string.data_backup_failed, e.message?.take(100).orEmpty())) }
     backupFolder.value = tokens.str("backup_tree")
+    // The folder decides the network constraint of the daily job (cloud folder = unmetered only).
+    runCatching { AutoBackup.schedule(ctx) }
 }
 fun MainViewModel.clearBackupFolder() {
     AutoBackup.clearFolder(ctx)
     backupFolder.value = tokens.str("backup_tree")
+    runCatching { AutoBackup.schedule(ctx) }
 }
 fun MainViewModel.saveBackupPassword(pw: String) {
     val p = pw.trim()
@@ -155,7 +158,8 @@ private class SnapshotFailed(message: String) : Exception(message)
  * For a merge restore [includeSettings] = false keeps the current settings, targets and profile.
  */
 fun MainViewModel.restoreBackup(
-    uri: Uri, replace: Boolean = false, password: String? = null, includeSettings: Boolean = true
+    uri: Uri, replace: Boolean = false, password: String? = null, includeSettings: Boolean = true,
+    onRestored: (() -> Unit)? = null
 ) = viewModelScope.launch {
     // Capture the password that opened the preview before the dialog state is cleared.
     val previewKey = previewRestorePassword?.takeIf { it.isNotBlank() }
@@ -229,6 +233,8 @@ fun MainViewModel.restoreBackup(
     // Keep background jobs, notifications and the widget in sync with the restored settings.
     // Scheduling problems must never turn a successful restore into an error.
     clearPending(); clearPendingActions()
+    // A stale Undo of an earlier history import must never write rows into the restored database.
+    LastImportUndo.result = null
     runCatching { Reminders.reschedule(ctx) }
     runCatching { ProactiveNotify.schedule(ctx) }
     runCatching { AutoBackup.schedule(ctx) }
@@ -237,6 +243,7 @@ fun MainViewModel.restoreBackup(
     runCatching { ChatImageCleanup.cleanup(ctx) }
     dataEpoch.value += 1
     messages.tryEmit(restored)
+    onRestored?.invoke()
 }
 
 /** Deletes every table, setting and local file and shows the onboarding again. */
@@ -258,6 +265,7 @@ fun MainViewModel.wipeAllData() = viewModelScope.launch {
     refreshDataIssues()
     activeThread.value = 0
     clearPending(); clearPendingActions()
+    LastImportUndo.result = null
     Reminders.reschedule(ctx)
     ProactiveNotify.schedule(ctx)
     AutoBackup.schedule(ctx)
@@ -299,7 +307,9 @@ internal fun MainViewModel.reloadFromTokens() {
     minimumDay.value = MinimumDayStore.load(tokens)
     dietProfile.value = DietProfileStore.load(tokens)
     appLock.value = tokens.long("app_lock") == 1L
+    appLockDelay.value = tokens.long("app_lock_delay").toInt().takeIf { it in setOf(0, 60, 300) } ?: 0
     syncWeeklyFocus()
+    refreshFocusSuggestion()
     trainingFlags.value = TrainingFlags.load(tokens)
     // Restore and wipe change the token store: refresh the AI action log and coach settings too.
     refreshAiActions()

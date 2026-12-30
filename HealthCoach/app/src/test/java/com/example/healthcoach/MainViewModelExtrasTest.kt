@@ -14,6 +14,8 @@ import com.example.healthcoach.data.HealthDao
 import com.example.healthcoach.data.MinAction
 import com.example.healthcoach.data.PlanEntry
 import com.example.healthcoach.data.Routine
+import com.example.healthcoach.data.RoutinePlanner
+import com.example.healthcoach.data.RoutineSupersets
 import com.example.healthcoach.data.ShoppingItem
 import com.example.healthcoach.data.FocusItem
 import com.example.healthcoach.data.FocusKind
@@ -309,6 +311,48 @@ class MainViewModelExtrasTest {
         val vm = MainViewModel(app)
         waitFor { vm.weeklyFocus.value == null && vm.previousFocus.value?.weekStart == lastWeek }
         assertEquals(2, vm.previousFocus.value!!.items.single().target)
+    }
+
+    @Test
+    fun routineSupersetsFollowSaveUpdateDuplicateDeleteRestore() {
+        val vm = MainViewModel(app)
+        waitFor { vm.activeThread.value > 0L }
+        val t = Tokens(ctx)
+        val items = "Bench Press: 80x8\nDumbbell Row: 30x10\nCurl: 12x10"
+        val epoch0 = vm.dataEpoch.value
+        vm.saveRoutine("Push", items, listOf(listOf("Bench Press", "Dumbbell Row")))
+        waitFor { runBlocking { dao.allRoutines().isNotEmpty() } && vm.dataEpoch.value > epoch0 }
+        val r = runBlocking { dao.allRoutines().first() }
+        assertEquals(listOf(listOf("Bench Press", "Dumbbell Row")), RoutineSupersets.forRoutine(t, r.id))
+
+        // Update replaces the links.
+        vm.updateRoutine(r, "Push", items, listOf(listOf("Dumbbell Row", "Curl")))
+        waitFor { RoutineSupersets.forRoutine(t, r.id) == listOf(listOf("Dumbbell Row", "Curl")) }
+        // Removing an exercise from the routine drops its superset link.
+        vm.updateRoutine(r, "Push 2", "Bench Press: 80x8\nCurl: 12x10", listOf(listOf("Dumbbell Row", "Curl")))
+        waitFor {
+            runBlocking { dao.allRoutines().first().name == "Push 2" } && RoutineSupersets.forRoutine(t, r.id).isEmpty()
+        }
+
+        vm.updateRoutine(r, "Push", items, listOf(listOf("Bench Press", "Dumbbell Row")))
+        waitFor { RoutineSupersets.forRoutine(t, r.id).size == 1 }
+        val epochBeforeDup = vm.dataEpoch.value
+        vm.duplicateRoutine(r)
+        waitFor { runBlocking { dao.allRoutines().size == 2 } && vm.dataEpoch.value > epochBeforeDup }
+        val copy = runBlocking { dao.allRoutines().first { it.id != r.id } }
+        assertEquals(listOf(listOf("Bench Press", "Dumbbell Row")), RoutineSupersets.forRoutine(t, copy.id))
+
+        // Delete clears the stored links; restore with undo data brings them back.
+        val epochBeforeDelete = vm.dataEpoch.value
+        vm.deleteRoutine(copy)
+        waitFor { runBlocking { dao.allRoutines().size == 1 } && vm.dataEpoch.value > epochBeforeDelete }
+        assertTrue(RoutineSupersets.forRoutine(t, copy.id).isEmpty())
+        val epochBeforeRestore = vm.dataEpoch.value
+        vm.restoreRoutine(copy, listOf(r.id, copy.id), mapOf(copy.id to setOf(1)), listOf(listOf("Dumbbell Row", "Curl")))
+        waitFor { runBlocking { dao.allRoutines().size == 2 } && vm.dataEpoch.value > epochBeforeRestore }
+        assertEquals(listOf(r.id, copy.id), RoutinePlanner.order(t))
+        assertEquals(setOf(1), RoutinePlanner.schedule(t)[copy.id])
+        assertEquals(listOf(listOf("Dumbbell Row", "Curl")), RoutineSupersets.forRoutine(t, copy.id))
     }
 
     @Test

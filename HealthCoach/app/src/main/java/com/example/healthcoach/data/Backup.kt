@@ -67,7 +67,8 @@ object Backup {
         "profile", "style_general", "style_nutrition", "style_training", "style_health", "sex", "activity", "recipes_json",
         "coach_facts", "coach_mode", "food_shortcuts", "weekly_focus_current", "weekly_focus_prev", "min_day_actions",
         "training_flags", "data_check_hidden", "diet_type", "diet_allergies", "diet_dislikes", "wellbeing_log",
-        "exercise_goals", "routine_order", "routine_schedule", "sleep_times", "plate_bar_kg", "plate_plates_kg"
+        "exercise_goals", "exercise_notes", "routine_supersets", "routine_order", "routine_schedule", "sleep_times",
+        "plate_bar_kg", "plate_plates_kg"
     )
 
     private fun JsonObject.s(k: String) = this[k].str().orEmpty()
@@ -526,7 +527,8 @@ object Backup {
         "ai_key", "ai_base", "ai_model", "backup_tree", "backup_pw", "auto_backup_key", "watch_folder", "theme_mode", "theme_color", "theme_design", "text_scale", "text_contrast", "last_meal",
         "wf_seen", "wf_last", "last_sync", "err_hc", "last_grams", "hc_exported_workouts", "briefing_date", "briefing_text",
         "rem_sent_date", "auto_backup_error", "import_history",
-        "hc_source", "hc_origins", "hc_sync_detail", "hc_sync_state", "hc_backfill_types", "app_lang"
+        "hc_source", "hc_origins", "hc_sync_detail", "hc_sync_state", "hc_backfill_types", "hc_body_types",
+        "hc_source_synced", "hc_exported_body", "update_history", "app_lang"
     )
     private val DEVICE_LONG_KEYS = listOf(
         "onboarded", "hc_export", "hc_backfill", "hc_body_backfill", "last_sync_ms", "auto_backup_last",

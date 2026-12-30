@@ -75,7 +75,8 @@ object OpenFoodFacts {
 
     /** Open Food Facts stores sodium in grams and/or salt in grams; 1 g salt contains about 400 mg sodium. */
     private fun sodiumMg(n: JsonObject): Double =
-        n["sodium_100g"].dbl()?.let { it * 1000.0 } ?: n["salt_100g"].dbl()?.let { it * 400.0 } ?: 0.0
+        n["sodium_100g"].dbl()?.takeIf { it > 0.0 }?.let { it * 1000.0 }
+            ?: n["salt_100g"].dbl()?.takeIf { it > 0.0 }?.let { it * 400.0 } ?: 0.0
 
     private fun parseDetails(p: JsonObject, fallbackName: String?): Product? {
         val n = p["nutriments"]?.jsonObject ?: return null

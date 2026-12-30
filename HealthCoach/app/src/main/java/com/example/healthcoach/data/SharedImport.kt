@@ -82,16 +82,34 @@ object SharedImport {
         return null
     }
 
-    private fun collectWorkoutObjects(el: JsonElement, out: MutableList<JsonObject>) {
+    /** App marker of a JSON file: "HealthCoach" (backup), "HealthCoachRecipes" (recipes) or null. */
+    internal fun jsonApp(text: String): String? {
+        val root = runCatching { Json.parseToJsonElement(text.trim().removePrefix("\uFEFF")) as? JsonObject }.getOrNull() ?: return null
+        return objStr(root, "app")
+    }
+
+    private fun hasNameAndWhen(o: JsonObject): Boolean =
+        objStr(o, "name", "title", "workout", "workoutName", "routine") != null &&
+            (objStr(o, "date", "startTime", "startedAt", "start", "timestamp", "createdAt") != null ||
+                objNum(o, "duration", "durationMin", "minutes") != null)
+
+    /** Workout-ish evidence so recipe, dish or meal-plan rows (name + date) are never read as workouts. */
+    private fun workoutEvidence(o: JsonObject): Boolean =
+        objStr(o, "type", "sport", "workoutType", "sportType", "source") != null ||
+            o["exercises"] != null || o["sets"] != null || o["workoutSets"] != null ||
+            o["startTs"] != null ||
+            objNum(o, "avgHr", "averageHeartRate") != null ||
+            objNum(o, "distanceKm", "distance_km", "distance") != null ||
+            objNum(o, "durationMin", "durationMinutes", "durationSeconds", "duration_seconds", "duration", "minutes") != null ||
+            objStr(o, "startTime", "startedAt", "start", "timestamp", "createdAt") != null
+
+    private fun collectWorkoutObjects(el: JsonElement, out: MutableList<JsonObject>, strict: Boolean = true) {
         when (el) {
             is JsonObject -> {
-                if (objStr(el, "name", "title", "workout", "workoutName", "routine") != null &&
-                    (objStr(el, "date", "startTime", "startedAt", "start", "timestamp", "createdAt") != null ||
-                        objNum(el, "duration", "durationMin", "minutes") != null)
-                ) out += el
-                el.values.forEach { collectWorkoutObjects(it, out) }
+                if (hasNameAndWhen(el) && (!strict || workoutEvidence(el))) out += el
+                el.values.forEach { collectWorkoutObjects(it, out, strict) }
             }
-            is JsonArray -> el.forEach { collectWorkoutObjects(it, out) }
+            is JsonArray -> el.forEach { collectWorkoutObjects(it, out, strict) }
             else -> {}
         }
     }
@@ -99,7 +117,10 @@ object SharedImport {
     private fun fromJson(text: String): List<Workout> {
         val root = runCatching { Json.parseToJsonElement(text) }.getOrNull() ?: return emptyList()
         val objs = mutableListOf<JsonObject>()
-        collectWorkoutObjects(root, objs)
+        // An object with an explicit "workouts" array only contributes objects from that array.
+        val workoutsArray = (root as? JsonObject)?.get("workouts") as? JsonArray
+        if (workoutsArray != null) collectWorkoutObjects(workoutsArray, objs, strict = false)
+        else collectWorkoutObjects(root, objs, strict = true)
         val zone = ZoneId.systemDefault()
         val keyCounts = HashMap<String, Int>()
         return objs.mapNotNull { o ->
@@ -205,11 +226,11 @@ object SharedImport {
         val added = workouts.count { it.id !in existing }
         Repo.saveWorkouts(ctx, workouts)
         val updated = workouts.size - added
-        return ImportSummary(added, updated, ctx.getString(R.string.data_liftoff_import, added, updated))
+        return ImportSummary(added, updated, ctx.getString(R.string.data_liftoff_import, added, updated), "workout")
     }
 
     /** Result of one shared-file import, with counts so callers do not depend on the message text. */
-    data class ImportSummary(val added: Int, val updated: Int, val message: String)
+    data class ImportSummary(val added: Int, val updated: Int, val message: String, val kind: String = "")
 
     /** Workout objects from a JSON export (also used by the history file import). */
     internal fun parseJsonWorkouts(text: String): List<Workout> = fromJson(text)
@@ -225,6 +246,10 @@ object SharedImport {
         if (raw.isEmpty()) return ImportSummary(0, 0, ctx.getString(R.string.data_nothing_to_import))
         val dao = AppDb.get(ctx).dao()
         if (raw.startsWith("{") || raw.startsWith("[")) {
+            when (jsonApp(raw)) {
+                "HealthCoach" -> return ImportSummary(0, 0, ctx.getString(R.string.fs_json_backup_file))
+                "HealthCoachRecipes" -> return ImportSummary(0, 0, ctx.getString(R.string.fs_json_recipes_file))
+            }
             val workouts = fromJson(raw)
             if (workouts.isEmpty()) return ImportSummary(0, 0, ctx.getString(R.string.data_share_no_workouts))
             return saveWorkouts(dao, ctx, workouts)
@@ -237,7 +262,7 @@ object SharedImport {
                     val added = p.result.foods.count { it.id !in existing }
                     Repo.saveFoods(ctx, p.result.foods)
                     val updated = p.result.foods.size - added
-                    ImportSummary(added, updated, ctx.getString(R.string.data_food_import_summary, added, updated))
+                    ImportSummary(added, updated, ctx.getString(R.string.data_food_import_summary, added, updated), "food")
                 }
                 is CsvImport.Parsed.Workouts -> saveWorkouts(dao, ctx, p.result.workouts)
                 // A recognised food table without usable rows (e.g. Cronometer servings.csv without nutrients)
@@ -298,7 +323,6 @@ object WatchFolder {
         val seen = t.str("wf_seen").orEmpty().split('\n').filter { it.isNotBlank() }.toMutableSet()
         val cr = ctx.contentResolver
         var imported = 0
-        var files = 0
         for ((docUri, meta) in listFiles(cr, tree)) {
             val (name, modified) = meta
             val lower = name.lowercase()
@@ -309,8 +333,8 @@ object WatchFolder {
             val text = CsvText.read(cr, docUri, 4 * 1024 * 1024)
             if (text.isNullOrBlank()) continue
             val res = runCatching { SharedImport.importSummary(ctx, text) }.getOrNull() ?: continue
+            // Only files that really wrote rows count as imported; empty or explained files are not new data.
             if (res.added > 0 || res.updated > 0) imported++
-            files++
             seen += key
         }
         if (seen.size > 500) {
@@ -319,7 +343,7 @@ object WatchFolder {
         }
         t.put("wf_seen", seen.joinToString("\n"))
         return when {
-            files == 0 -> ""
+            imported == 0 -> ""
             imported == 1 -> ctx.getString(R.string.data_watched_folder_one)
             else -> ctx.getString(R.string.data_watched_folder_many, imported)
         }

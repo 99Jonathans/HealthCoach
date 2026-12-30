@@ -12,8 +12,31 @@ import kotlin.math.abs
  * ("23.5", "24") and follow the phone locale (decimal comma in German).
  */
 
-private val ONE = ThreadLocal.withInitial { java.text.DecimalFormat("0.#", java.text.DecimalFormatSymbols.getInstance(Locale.getDefault())) }
-private val TWO = ThreadLocal.withInitial { java.text.DecimalFormat("0.##", java.text.DecimalFormatSymbols.getInstance(Locale.getDefault())) }
+/** Per-thread formatter cache that rebuilds when the default locale changes (in-app language switch). */
+private class FmtCache {
+    private var locale: Locale? = null
+    private var one: java.text.DecimalFormat? = null
+    private var two: java.text.DecimalFormat? = null
+
+    private fun ensure(loc: Locale) {
+        if (loc == locale && one != null && two != null) return
+        locale = loc
+        one = java.text.DecimalFormat("0.#", java.text.DecimalFormatSymbols.getInstance(loc))
+        two = java.text.DecimalFormat("0.##", java.text.DecimalFormatSymbols.getInstance(loc))
+    }
+
+    fun one(): java.text.DecimalFormat {
+        ensure(Locale.getDefault())
+        return one!!
+    }
+
+    fun two(): java.text.DecimalFormat {
+        ensure(Locale.getDefault())
+        return two!!
+    }
+}
+
+private val FMT = ThreadLocal.withInitial { FmtCache() }
 
 /** Rounds a nutrition value to one decimal place (0.1). */
 fun Double.round1(): Double = Math.round(this * 10.0) / 10.0
@@ -22,10 +45,10 @@ fun Double.round1(): Double = Math.round(this * 10.0) / 10.0
 fun Double.round2(): Double = Math.round(this * 100.0) / 100.0
 
 /** Text of a nutrition value with up to one decimal ("23.5", "24"). */
-fun Double.fmt1(): String = if (abs(this) < 0.05) "0" else ONE.get()!!.format(round1())
+fun Double.fmt1(): String = if (abs(this) < 0.05) "0" else FMT.get()!!.one().format(round1())
 
 /** Text of a body value with up to two decimals ("82.45", "82.5", "82"). */
-fun Double.fmt2(): String = if (abs(this) < 0.005) "0" else TWO.get()!!.format(round2())
+fun Double.fmt2(): String = if (abs(this) < 0.005) "0" else FMT.get()!!.two().format(round2())
 
 /** Parses user input like "82,5", "82.5" or " 1.234,5" into a finite number, or null. */
 fun parseDecimal(raw: String): Double? {
@@ -43,13 +66,13 @@ fun parseDecimal(raw: String): Double? {
 }
 
 /** Plain input text for a decimal field (dot separator, up to two decimals, trailing zeros trimmed). */
-fun Double.input2(): String = TWO.get()!!.format(round2()).let { s ->
+fun Double.input2(): String = FMT.get()!!.two().format(round2()).let { s ->
     // Input fields always store with a dot so the value can be re-parsed in every locale.
     if (s.contains(',')) s.replace(',', '.') else s
 }
 
 /** Plain input text with up to one decimal. */
-fun Double.input1(): String = ONE.get()!!.format(round1()).let { s -> if (s.contains(',')) s.replace(',', '.') else s }
+fun Double.input1(): String = FMT.get()!!.one().format(round1()).let { s -> if (s.contains(',')) s.replace(',', '.') else s }
 
 /** Compact locale-independent text for AI prompts and stored template lines ("23.5", "24"). */
 fun Double.pnum(): String {

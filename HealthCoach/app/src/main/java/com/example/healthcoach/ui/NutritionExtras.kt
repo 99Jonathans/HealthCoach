@@ -42,7 +42,10 @@ import com.example.healthcoach.data.normalizeMeal
 import com.example.healthcoach.data.round1
 import com.example.healthcoach.data.suggestedMeal
 import java.text.SimpleDateFormat
+import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Date
 import java.util.Locale
@@ -132,17 +135,36 @@ fun WaterCard(
     }
     editEntry?.let { w ->
         var amount by remember(w.id) { mutableStateOf(w.amountMl.toString()) }
+        val clock = remember(w.id) {
+            val time = if (w.ts > 0) Instant.ofEpochMilli(w.ts).atZone(ZoneId.systemDefault()).toLocalTime() else LocalTime.NOON
+            time.format(DateTimeFormatter.ofPattern("HH:mm"))
+        }
+        var timeText by remember(w.id) { mutableStateOf(clock) }
         val parsed = amount.toIntOrNull() ?: 0
+        val parsedTime = remember(timeText) {
+            runCatching { LocalTime.parse(timeText.trim(), DateTimeFormatter.ofPattern("H:mm")) }.getOrNull()
+        }
         AppSheet(
             title = stringResource(R.string.n2_water_entry_edit), onDismiss = { editEntry = null },
-            confirmEnabled = parsed in 1..5000,
+            confirmEnabled = parsed in 1..5000 && parsedTime != null,
             onConfirm = {
-                val newTs = if (w.date == LocalDate.now().toString() && w.ts > 0) w.ts else w.ts
+                val newTs = parsedTime?.let { t ->
+                    runCatching {
+                        LocalDate.parse(w.date).atTime(t).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+                    }.getOrDefault(w.ts)
+                } ?: w.ts
                 onEditEntry(w.copy(amountMl = parsed.coerceIn(1, 5000), ts = newTs))
                 editEntry = null
             }
         ) {
             NumField(stringResource(R.string.n2_water_amount_ml), amount, Modifier.fillMaxWidth()) { amount = it }
+            OutlinedTextField(
+                timeText, { input -> timeText = input.filter { it.isDigit() || it == ':' }.take(5) },
+                Modifier.fillMaxWidth(), singleLine = true,
+                label = { Text(stringResource(R.string.fn_water_time), maxLines = 1) },
+                isError = parsedTime == null
+            )
+            if (parsedTime == null) Text(stringResource(R.string.fn_water_time_invalid), color = Warn, fontSize = 11.sp)
             Text(w.date, color = Muted, fontSize = 12.sp)
         }
     }
@@ -373,7 +395,7 @@ fun AiLogSheet(
             }
         }
         if (date != LocalDate.now()) Text(
-            stringResource(R.string.nut_ai_log_date, date.format(DateTimeFormatter.ofPattern("dd.MM.yyyy", Locale.getDefault()))),
+            stringResource(R.string.nut_ai_log_date, formatLocalDate(date)),
             color = Blue, fontSize = 12.sp
         )
         Text(stringResource(R.string.nut_ai_log_note), color = Muted, fontSize = 11.sp)

@@ -243,7 +243,8 @@ fun NutritionScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: 
         if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) startCamera()
         else camPerm.launch(Manifest.permission.CAMERA)
     }
-    BackHandler(enabled = scanning) { scanning = false }
+    // Back from the scanner returns to the swap source picker when a swap is in progress.
+    BackHandler(enabled = scanning) { scanning = false; if (swapTarget != null) swapSheet = true }
 
     // ---- nutrition label photo -> AI -> portion dialog ----
     var labelUri by rememberSaveable { mutableStateOf<Uri?>(null) }
@@ -311,7 +312,10 @@ fun NutritionScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: 
     val isTrainingDay = allWorkouts.any { it.date == date.toString() }
     val effTargets = remember(targets, isTrainingDay) { targets.forTrainingDay(isTrainingDay) }
     val trainingBonus = effTargets.protein - targets.protein
-    val usual = remember(statsFood, lastMeal, date, diet) { habitFoods(statsFood, lastMeal, date.minusDays(29).toString(), 4, diet = diet) }
+    val usual = remember(statsFood, lastMeal, date, diet) {
+        // Entries logged after the viewed day must not count as "usual" for a past day.
+        habitFoods(statsFood.filter { it.date <= date.toString() }, lastMeal, date.minusDays(29).toString(), 4, diet = diet)
+    }
     // Planned entries do not count as logged food (day dots, copy-previous-day chip).
     val kcalByDay = remember(statsFood) {
         statsFood.filter { !it.planned }.groupBy { it.date }.mapValues { e -> e.value.sumOf { it.kcal }.round1() }
@@ -659,7 +663,8 @@ fun NutritionScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: 
         )
     }
     if (showTargets) TargetsDialog(targets, { showTargets = false }) { k, p, c, f, fib, sug, sod -> vm.saveTargets(k, p, c, f, fib, sug, sod) }
-    if (showStats) NutritionStatsDialog(statsFood, statsWater, effTargets, onDismiss = { showStats = false }, today = date)
+    // Statistics count goal days over the whole window, so they compare against the base targets (no training-day bonus).
+    if (showStats) NutritionStatsDialog(statsFood, statsWater, targets, onDismiss = { showStats = false }, today = date)
     scanned?.let { p ->
         val swapFrom = swapTarget
         val key = foodKey(p.name)
@@ -693,7 +698,7 @@ fun NutritionScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: 
         }
     }
     if (showSearch) FoodSearchDialog(
-        recent, custom, online = vm.isOnline(), search = { vm.searchFoods(it) },
+        recent, custom, online = vm.isOnline(), search = { vm.searchFoods(it) }, history = statsFood,
         onLogRecent = { f ->
             showSearch = false
             val target = swapTarget
@@ -740,7 +745,8 @@ fun NutritionScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: 
                 editor = Editor(target.copy(text = q.ifBlank { target.text }), normalizeMeal(target.meal) ?: "snack")
             } else { aiLogPrefill = q; aiLogOpen = true }
         },
-        onDismiss = { showSearch = false; swapTarget = null }
+        // Cancelling the search keeps a pending swap and returns to its source picker.
+        onDismiss = { showSearch = false; if (swapTarget != null) swapSheet = true }
     )
     if (showRecipe || editRecipe != null) {
         val editing = editRecipe
@@ -847,7 +853,8 @@ fun NutritionScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: 
         }
     }
     copying?.let { source ->
-        val entries = food.filter { (normalizeMeal(it.meal) ?: "snack") == source }
+        // Only eaten entries are copied, so the count and the chips match what copyMeal really copies.
+        val entries = food.filter { (normalizeMeal(it.meal) ?: "snack") == source && !it.planned }
         AlertDialog(
             onDismissRequest = { copying = null },
             title = { Text(stringResource(R.string.nut_copy_title, mealLabel(ctx, source))) },
@@ -879,6 +886,15 @@ fun NutritionScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: 
             onDelete = { detailFood = null; delete(f) },
             onEaten = { detailFood = null; vm.setFoodPlanned(f, false) },
             onSwap = { detailFood = null; swapTarget = f; swapSheet = true },
+            // A dish ingredient may not move alone: it would split the dish across two days.
+            onMove = if (f.dishId > 0) null else ({ moved: Food ->
+                detailFood = null
+                vm.updateFood(moved)
+                val label = runCatching {
+                    LocalDate.parse(moved.date).format(DateTimeFormatter.ofPattern("EEE, d. MMM", Locale.getDefault()))
+                }.getOrDefault(moved.date)
+                vm.say(ctx.getString(R.string.fn_food_moved, moved.text, label))
+            }),
             onSaveShortcut = { food, phrase -> vm.saveFoodShortcut(phrase, food) }
         )
     }
@@ -997,7 +1013,7 @@ private fun WeekStrip(selected: LocalDate, today: LocalDate, kcalByDay: Map<Stri
 
 @Composable
 private fun DateBar(date: LocalDate, today: LocalDate, onPrev: () -> Unit, onNext: () -> Unit, onToday: () -> Unit) {
-    val dateText = date.format(DateTimeFormatter.ofPattern("EEE, d. MMM", Locale.getDefault()))
+    val dateText = formatLocalDate(date, "EEEdMMM")
     val label = when (date) {
         today -> stringResource(R.string.nut_today)
         today.minusDays(1) -> stringResource(R.string.nut_yesterday)
@@ -1177,7 +1193,9 @@ private fun MealCard(
                         onClick = { menu = false; onAddDish() }
                     )
                     if (entries.isNotEmpty()) {
-                        DropdownMenuItem(text = { Text(stringResource(R.string.nut_cd_copy_meal)) }, onClick = { menu = false; onCopy() })
+                        if (entries.any { !it.planned }) {
+                            DropdownMenuItem(text = { Text(stringResource(R.string.nut_cd_copy_meal)) }, onClick = { menu = false; onCopy() })
+                        }
                         DropdownMenuItem(text = { Text(stringResource(R.string.nut_cd_save_template)) }, onClick = { menu = false; onSaveTemplate() })
                     }
                 }
@@ -1294,10 +1312,14 @@ private fun DishEntryRow(g: MealGroup.DishGroup, onOpen: () -> Unit, onIngredien
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun FoodEntryRow(f: Food, onTap: () -> Unit, onEdit: () -> Unit, onDelete: () -> Unit, onEaten: (() -> Unit)? = null) {
+    // The dismiss state keeps its first confirmValueChange lambda: always call the current callbacks
+    // so an edited entry is deleted or edited with its new values, not the old snapshot.
+    val currentDelete by rememberUpdatedState(onDelete)
+    val currentEdit by rememberUpdatedState(onEdit)
     val state = rememberSwipeToDismissBoxState(confirmValueChange = { v ->
         when (v) {
-            SwipeToDismissBoxValue.EndToStart -> { onDelete(); true }   // swipe left = delete (with Undo)
-            SwipeToDismissBoxValue.StartToEnd -> { onEdit(); false }    // swipe right = edit, the row snaps back
+            SwipeToDismissBoxValue.EndToStart -> { currentDelete(); true }   // swipe left = delete (with Undo)
+            SwipeToDismissBoxValue.StartToEnd -> { currentEdit(); false }    // swipe right = edit, the row snaps back
             else -> false
         }
     })

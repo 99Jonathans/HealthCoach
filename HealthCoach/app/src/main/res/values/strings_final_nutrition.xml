@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="fn_water_time">Time (HH:MM)</string>
+    <string name="fn_water_time_invalid">Enter a time like 14:30.</string>
+
+    <string name="fn_food_move">Move to another day</string>
+    <string name="fn_food_move_title">Move to</string>
+    <string name="fn_food_move_hint">Portion, meal and planned state move with it.</string>
+    <string name="fn_food_move_confirm">Move</string>
+    <string name="fn_food_moved">%1$s moved to %2$s</string>
+
+    <string name="fn_search_history">From your history</string>
+    <string name="fn_search_error">Search failed. Check your connection.</string>
+    <string name="fn_search_per100">per 100 g: %1$s kcal · P %2$s g · C %3$s g · F %4$s g</string>
+
+    <string name="fn_plan_day_target">Planned: %1$s kcal · Target: %2$d kcal</string>
+</resources>

@@ -38,7 +38,6 @@ val HISTORY_IMPORT_MIMES = arrayOf(
     "application/octet-stream"
 )
 
-private val IMPORT_DATE = DateTimeFormatter.ofPattern("dd.MM.yyyy")
 
 /** Modal progress notice while files are read or the AI is working; cannot be dismissed. */
 @Composable
@@ -57,7 +56,7 @@ fun ImportBusyDialog(text: String) {
 }
 
 private fun entrySummary(ctx: Context, e: HistoryImport.Entry): String {
-    val d = runCatching { LocalDate.parse(e.date).format(IMPORT_DATE) }.getOrDefault(e.date)
+    val d = runCatching { formatLocalDate(LocalDate.parse(e.date)) }.getOrDefault(e.date)
     return when (e) {
         is HistoryImport.Entry.FoodEntry -> "$d · ${mealLabel(ctx, e.food.meal)} · ${e.food.text} · ${e.food.kcal} kcal"
         is HistoryImport.Entry.WorkoutEntry ->
@@ -146,8 +145,8 @@ fun HistoryImportSheet(vm: MainViewModel, review: HistoryImport.Review, onDismis
                                     color = Muted, fontSize = 11.5.sp
                                 )
                                 if (f.firstDate.isNotBlank() && f.lastDate.isNotBlank()) {
-                                    val from = runCatching { LocalDate.parse(f.firstDate).format(IMPORT_DATE) }.getOrDefault(f.firstDate)
-                                    val to = runCatching { LocalDate.parse(f.lastDate).format(IMPORT_DATE) }.getOrDefault(f.lastDate)
+                                    val from = runCatching { formatLocalDate(LocalDate.parse(f.firstDate)) }.getOrDefault(f.firstDate)
+                                    val to = runCatching { formatLocalDate(LocalDate.parse(f.lastDate)) }.getOrDefault(f.lastDate)
                                     Text(stringResource(R.string.import_file_range, from, to), color = Muted, fontSize = 11.5.sp)
                                 }
                                 if (!on) Text(stringResource(R.string.import_file_excluded), color = Warn, fontSize = 11.5.sp)
@@ -328,7 +327,6 @@ fun ImportHistorySection(modifier: Modifier = Modifier) {
     val ctx = LocalContext.current
     var version by remember { mutableStateOf(0) }
     val entries = remember(version) { ImportHistoryStore.load(ctx) }
-    val fmt = remember { DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm") }
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
@@ -354,7 +352,7 @@ fun ImportHistorySection(modifier: Modifier = Modifier) {
                         Text(historyKindLabel(e.kind), fontSize = 11.sp, color = Green)
                     }
                     val whenText = remember(e.ts) {
-                        runCatching { fmt.format(Instant.ofEpochMilli(e.ts).atZone(ZoneId.systemDefault())) }.getOrDefault("")
+                        runCatching { formatLocalDateTime(e.ts) }.getOrDefault("")
                     }
                     Text(
                         stringResource(R.string.imp2_history_line, whenText, e.added + e.updated),

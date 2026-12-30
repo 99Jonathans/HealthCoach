@@ -92,6 +92,7 @@ fun MealPlanScreen(vm: MainViewModel, onBack: () -> Unit) {
     val recipes by vm.recipes.collectAsStateWithLifecycle()
     val custom by vm.customFoods.collectAsStateWithLifecycle()
     val statsFood by vm.dayStatsFood.collectAsStateWithLifecycle()
+    val targets by vm.targets.collectAsStateWithLifecycle()
     val ctx = LocalContext.current
     var tab by rememberSaveable { mutableStateOf(0) }
     var selectedDay by rememberSaveable { mutableStateOf(LocalDate.now().toString()) }
@@ -170,7 +171,8 @@ fun MealPlanScreen(vm: MainViewModel, onBack: () -> Unit) {
                                     Text("${d.dayOfMonth}", fontSize = 16.sp, fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal)
                                     Text(
                                         if (planned > 0) planned.fmt1() else "·",
-                                        color = Muted, fontSize = 9.sp, maxLines = 1
+                                        color = if (planned > 0 && targets.kcal > 0 && planned > targets.kcal) Warn else Muted,
+                                        fontSize = 9.sp, maxLines = 1
                                     )
                                 }
                             }
@@ -244,6 +246,13 @@ fun MealPlanScreen(vm: MainViewModel, onBack: () -> Unit) {
                                 ),
                                 color = TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Medium
                             )
+                            if (daySum.isNotEmpty() && targets.kcal > 0) {
+                                val plannedKcal = daySum.sumOf { it.kcal }
+                                Text(
+                                    stringResource(R.string.fn_plan_day_target, plannedKcal.fmt1(), targets.kcal),
+                                    color = if (plannedKcal > targets.kcal) Warn else Muted, fontSize = 11.sp
+                                )
+                            }
                         }
                     }
                 }
@@ -450,16 +459,32 @@ private fun MealSection(
     }
 }
 
-/** Simple shopping category from the item name (display grouping only, nothing stored). */
+/** Simple shopping category from the item name (display grouping only, nothing stored). German and English names. */
 internal fun shopCategory(name: String): Int {
-    val n = name.lowercase(Locale.getDefault())
+    val n = name.lowercase(Locale.ROOT)
     fun has(vararg keys: String) = keys.any { n.contains(it) }
     return when {
-        has("apfel", "banane", "tomate", "gurke", "salat", "karotte", "möhre", "zwiebel", "kartoffel", "paprika", "zucchini", "beere", "obst", "gemüse", "brokkoli", "spinat", "pilz", "champignon", "avocado", "zitrone", "orange", "birne", "traube", "lauch", "knoblauch") -> 0
-        has("milch", "joghurt", "käse", "quark", "butter", "sahne", "skyr", "kefir") -> 1
-        has("hähnchen", "huhn", "rind", "schwein", "hack", "fisch", "lachs", "thunfisch", "garnele", "steak", "wurst", "schinken", "pute", "tofu", "bacon", "fleisch") -> 2
-        has("brot", "brötchen", "baguette", "toast", "brezel", "croissant") -> 3
-        has("nudel", "pasta", "spaghetti", "reis", "mehl", "hafer", "müsli", "öl", "essig", "salz", "pfeffer", "zucker", "sauce", "passata", "kichererbse", "bohne", "linse", "honig", "nuss", "mandel", "senf", "ketchup", "dose") -> 4
+        has(
+            "apfel", "banane", "tomate", "gurke", "salat", "karotte", "möhre", "zwiebel", "kartoffel", "paprika",
+            "zucchini", "beere", "obst", "gemüse", "brokkoli", "spinat", "pilz", "champignon", "avocado", "zitrone",
+            "orange", "birne", "traube", "lauch", "knoblauch", "kräuter", "petersilie", "basilikum",
+            "apple", "banana", "tomato", "cucumber", "salad", "lettuce", "carrot", "onion", "potato", "pepper",
+            "zucchini", "berr", "fruit", "vegetable", "veggie", "broccoli", "spinach", "mushroom", "avocado",
+            "lemon", "lime", "orange", "pear", "grape", "leek", "garlic", "herb", "parsley", "basil"
+        ) -> 0
+        has("milch", "joghurt", "käse", "quark", "butter", "sahne", "skyr", "kefir", "milk", "yogurt", "yoghurt", "cheese", "curd", "cream", "egg") -> 1
+        has(
+            "hähnchen", "huhn", "rind", "schwein", "hack", "fisch", "lachs", "thunfisch", "garnele", "steak", "wurst",
+            "schinken", "pute", "tofu", "bacon", "fleisch", "chicken", "beef", "pork", "mince", "fish", "salmon",
+            "tuna", "shrimp", "prawn", "sausage", "ham", "turkey", "meat", "lamb"
+        ) -> 2
+        has("brot", "brötchen", "baguette", "toast", "brezel", "croissant", "bread", "roll", "bun", "pretzel") -> 3
+        has(
+            "nudel", "pasta", "spaghetti", "reis", "mehl", "hafer", "müsli", "öl", "essig", "salz", "pfeffer", "zucker",
+            "sauce", "passata", "kichererbse", "bohne", "linse", "honig", "nuss", "mandel", "senf", "ketchup", "dose",
+            "noodle", "rice", "flour", "oat", "muesli", "cereal", "oil", "vinegar", "salt", "sugar", "sauce",
+            "chickpea", "bean", "lentil", "honey", "nut", "almond", "mustard", "can", "tin", "canned"
+        ) -> 4
         else -> 5
     }
 }

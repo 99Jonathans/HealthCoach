@@ -60,8 +60,12 @@ object EnergyProfile {
         val b = bmr(input.sex, input.age, input.heightCm, input.weightKg)
         val t = tdee(b, input.activity)
         val kcal = (t + input.goal.deltaKcal).coerceAtLeast(MIN_KCAL)
-        val protein = (PROTEIN_PER_KG * input.weightKg).roundToInt().coerceIn(80, 300)
-        val fat = (kcal * FAT_SHARE / 9.0).roundToInt().coerceAtLeast(0)
+        var protein = (PROTEIN_PER_KG * input.weightKg).roundToInt().coerceIn(80, 300)
+        // Macro calories must never exceed the calorie target (e.g. 160 kg at the 1200 kcal floor).
+        protein = protein.coerceAtMost(kcal / 4)
+        var fat = (kcal * FAT_SHARE / 9.0).roundToInt().coerceAtLeast(0)
+        val fatRoom = ((kcal - protein * 4).coerceAtLeast(0)) / 9
+        if (fat > fatRoom) fat = fatRoom
         val carbs = ((kcal - protein * 4 - fat * 9) / 4.0).roundToInt().coerceAtLeast(0)
         return EnergyResult(bmr = b, tdee = t, kcal = kcal, protein = protein, carbs = carbs, fat = fat, fiber = FIBER_G)
     }

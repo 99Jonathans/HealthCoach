@@ -21,13 +21,15 @@ import com.example.healthcoach.data.CustomFood
 import com.example.healthcoach.data.Food
 import com.example.healthcoach.data.Product
 import com.example.healthcoach.data.fmt1
+import com.example.healthcoach.data.foodSearchKey
+import com.example.healthcoach.data.historyFoodMatches
+import com.example.healthcoach.data.per100
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
 /** Lower-case text without accents or umlauts so "müsli" finds "Muesli" and "müsli". */
-internal fun searchKey(s: String): String =
-    java.text.Normalizer.normalize(s.trim().lowercase(java.util.Locale.getDefault()), java.text.Normalizer.Form.NFD)
-        .replace(Regex("\\p{Mn}+"), "").replace("ß", "ss").replace("oe", "o").replace("ae", "a").replace("ue", "u")
+internal fun searchKey(s: String): String = foodSearchKey(s)
 
 @Composable
 private fun ResultRow(title: String, sub: String, onClick: () -> Unit, trailing: (@Composable () -> Unit)? = null) {
@@ -40,28 +42,41 @@ private fun ResultRow(title: String, sub: String, onClick: () -> Unit, trailing:
     }
 }
 
-/** Searches recent foods, My foods and (after 3+ characters, debounced) Open Food Facts by name. */
+/** Searches the local history, recent foods, My foods and (after 3+ characters, debounced) Open Food Facts by name. */
 @Composable
 fun FoodSearchDialog(
     recent: List<Food>, custom: List<CustomFood>, online: Boolean,
     search: suspend (String) -> List<Product>,
     onLogRecent: (Food) -> Unit, onLogCustom: (CustomFood) -> Unit, onFavoriteRecent: (Food) -> Unit,
-    onPickProduct: (Product) -> Unit, onAiDescribe: (String) -> Unit = {}, onDismiss: () -> Unit
+    onPickProduct: (Product) -> Unit, onAiDescribe: (String) -> Unit = {},
+    history: List<Food> = emptyList(), onDismiss: () -> Unit
 ) {
     var q by remember { mutableStateOf("") }
     var results by remember { mutableStateOf<List<Product>>(emptyList()) }
     var loading by remember { mutableStateOf(false) }
-    LaunchedEffect(q) {
+    var failed by remember { mutableStateOf(false) }
+    var attempt by remember { mutableStateOf(0) }
+    LaunchedEffect(q, attempt) {
         results = emptyList()
+        failed = false
         if (q.trim().length < 3 || !online) { loading = false; return@LaunchedEffect }
         loading = true
         delay(500)
-        results = search(q.trim())
+        try {
+            results = search(q.trim())
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            failed = true
+        }
         loading = false
     }
     val ql = searchKey(q)
     val rec = (if (ql.isEmpty()) recent else recent.filter { searchKey(it.text).contains(ql) }).distinctBy { it.text }.take(5)
     val own = (if (ql.isEmpty()) custom else custom.filter { searchKey(it.name).contains(ql) }).take(5)
+    val hist = remember(history, q) { historyFoodMatches(history, q, 8) }
+        .filter { h -> rec.none { it.text.equals(h.text, ignoreCase = true) } && own.none { it.name.equals(h.text, ignoreCase = true) } }
+        .take(5)
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -97,11 +112,25 @@ fun FoodSearchDialog(
                         }
                     }
                 }
+                if (hist.isNotEmpty()) {
+                    SectionTitle(stringResource(R.string.fn_search_history))
+                    hist.forEach { f ->
+                        val p = per100(f)
+                        val sub = if (p != null)
+                            stringResource(R.string.n2_food_detail_per100, p.kcal.fmt1(), p.protein.fmt1(), p.carbs.fmt1(), p.fat.fmt1())
+                        else stringResource(R.string.n2_macros_full, f.kcal.fmt1(), f.protein.fmt1(), f.carbs.fmt1(), f.fat.fmt1())
+                        ResultRow(f.text, sub, onClick = { onLogRecent(f) })
+                    }
+                }
                 SectionTitle(stringResource(R.string.nut_off_title))
                 when {
                     !online -> Text(stringResource(R.string.nut_search_offline), color = Muted, fontSize = 13.sp)
                     q.trim().length < 3 -> Text(stringResource(R.string.nut_search_min_chars), color = Muted, fontSize = 13.sp)
                     loading -> LinearProgressIndicator(Modifier.fillMaxWidth())
+                    failed -> Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        Text(stringResource(R.string.fn_search_error), Modifier.weight(1f), color = Warn, fontSize = 13.sp)
+                        TextButton(onClick = { attempt++ }) { Text(stringResource(R.string.common_retry), fontSize = 12.sp) }
+                    }
                     results.isEmpty() -> Text(stringResource(R.string.nut_search_no_results), color = Muted, fontSize = 13.sp)
                     else -> results.forEach { p ->
                         val quality = listOfNotNull(
@@ -111,7 +140,7 @@ fun FoodSearchDialog(
                         ResultRow(
                             p.name,
                             stringResource(
-                                R.string.n2_macros_full,
+                                R.string.fn_search_per100,
                                 p.kcal100.fmt1(), p.protein100.fmt1(), p.carbs100.fmt1(), p.fat100.fmt1()
                             ) + if (quality.isNotBlank()) " · $quality" else "",
                             onClick = { onPickProduct(p) }

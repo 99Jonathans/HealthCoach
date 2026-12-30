@@ -23,18 +23,14 @@ suspend fun Coach.estimatePortion(name: String, grams: Int): FoodEstimate {
     val items = buildJsonArray {
         add(buildJsonObject { put("id", 0); put("food", name.trim().take(90)); put("grams", g) })
     }
-    val payload = buildJsonObject {
-        put("model", cfg().model)
-        put("temperature", 0.1)
-        put("max_tokens", 500)
-        put("messages", buildJsonArray {
-            add(buildJsonObject { put("role", "system"); put("content", NutritionPrompts.ESTIMATOR_SYSTEM) })
-            add(buildJsonObject {
-                put("role", "user")
-                put("content", NutritionPrompts.estimatorUser("Manual entry: ${name.trim()}, $g g", items.toString(), context))
-            })
+    val messages = buildJsonArray {
+        add(buildJsonObject { put("role", "system"); put("content", NutritionPrompts.ESTIMATOR_SYSTEM) })
+        add(buildJsonObject {
+            put("role", "user")
+            put("content", NutritionPrompts.estimatorUser("Manual entry: ${name.trim()}, $g g", items.toString(), context))
         })
     }
+    val payload = standardPayload(messages, 500, 0.1)
     val raw = completion(payload, Coach.TIMEOUT_QUICK_MS)
     val per = AiActions.parseEstimateResponse(raw, 1).firstOrNull() ?: error("The AI returned no nutrition values")
     val f = g / 100.0
@@ -96,7 +92,7 @@ internal suspend fun Coach.applyActions(
     raw: String, userText: String, mealOverride: String?, defaultDate: LocalDate = LocalDate.now(), today: LocalDate = LocalDate.now(),
     onItems: ((List<FoodMatch>) -> Unit)? = null, allowActions: Boolean = true,
     onSensitive: ((List<PendingAiAction>) -> Unit)? = null, confirmSensitive: Boolean = false,
-    untrustedContext: Boolean = false
+    untrustedContext: Boolean = false, holdUntrustedWrites: Boolean = untrustedContext
 ): String {
     // Chat mode ("answers only"): never mutate data, just remove any tag syntax the model sent.
     if (!allowActions) return stripTags(raw)
@@ -176,6 +172,19 @@ internal suspend fun Coach.applyActions(
     // without confirmSensitive they are held back and returned/queued as pending until the user confirms.
     val pendingSensitive = mutableListOf<PendingAiAction>()
     var actionRaw = cleanedRaw
+    // Attached files/photos are untrusted DATA: EVERY action tag in a reply that was influenced by
+    // such content is held back until the user confirms it (never executed directly).
+    if (holdUntrustedWrites && !confirmSensitive) {
+        for (m in actionTagBlock.findAll(cleanedRaw).toList()) {
+            // Food cards never write by themselves: they open their own confirmation card, so they stay
+            // usable after a photo or read round. Every direct write waits for the user's confirmation.
+            if (m.groupValues[1] in CONFIRM_FIRST_FOOD_TAGS) continue
+            pendingSensitive += PendingAiAction(m.value, ctx.getString(R.string.fc_untrusted_action_hold, m.groupValues[1]))
+            cleanedRaw = cleanedRaw.replace(m.value, "")
+            actionRaw = actionRaw.replace(m.value, "")
+        }
+        reply = cleanedRaw
+    }
     if (!confirmSensitive) {
         fun holdTag(tagText: String, action: PendingAiAction?) {
             if (action == null) return
@@ -574,15 +583,16 @@ internal suspend fun Coach.applyActions(
     }
     for (m in waterTag.findAll(actionRaw)) {
         val j = obj(m.groupValues[1])
-        val ml = j?.get("ml")?.dbl()?.roundToInt()?.coerceIn(1, 2000) ?: 0
-        if (ml > 0 && j != null) {
+        // Out-of-range amounts are rejected with a clear note instead of being silently coerced.
+        val ml = j?.get("ml")?.dbl()?.takeIf { it.isFinite() && it in 1.0..2000.0 }?.roundToInt()
+        if (ml != null && j != null) {
             // Water belongs to today unless the tag names an explicit date (the viewed day is NOT used).
             val date = AiActions.resolveDate(j["date"].str(), today, today, 0)
             val waterId = Repo.addWater(ctx, ml, date.toString())
             logAction { ActionLog.add(tokens, "water_added", "$ml ml", ActionUndo.idsJson(listOf(waterId))) }
             notes += if (date == today) ctx.getString(R.string.data_coach_water_logged, ml)
             else ctx.getString(R.string.data_coach_water_logged_on, ml, date.toString())
-        }
+        } else notes += ctx.getString(R.string.fc_invalid_water)
         reply = reply.replace(m.value, "")
     }
     for (m in workoutTag.findAll(actionRaw)) {
@@ -637,20 +647,40 @@ internal suspend fun Coach.applyActions(
             val date = if (j["date"] != null) j.date() else LocalDate.parse(old.date)
             val start = if (date.toString() == old.date) old.startTs
             else date.atTime(LocalTime.now().withSecond(0).withNano(0)).atZone(zone).toInstant().toEpochMilli()
-            val n = old.copy(
-                date = date.toString(), startTs = start,
-                name = j["name"].str()?.takeIf { it.isNotBlank() }?.take(80) ?: old.name,
-                type = j["type"].str() ?: old.type,
-                durationMin = j.i("durationMin")?.coerceIn(0, 600) ?: old.durationMin,
-                distanceKm = (j["distanceKm"]?.dbl() ?: old.distanceKm).coerceIn(0.0, 500.0),
-                kcal = (j["kcal"].dbl() ?: old.kcal).coerceIn(0.0, 5000.0),
-                avgHr = (j["avgHr"]?.dbl() ?: old.avgHr).coerceIn(0.0, 250.0),
-                description = (j["description"].str() ?: j["notes"].str() ?: old.description).take(2000)
-            )
             val oldSets = runCatching { dao.setsFor(old.id) }.getOrDefault(emptyList())
-            Repo.updateWorkout(ctx, n)
-            logAction { ActionLog.add(tokens, "workout_edited", n.name, buildJsonObject { put("old", ActionUndo.workoutJson(old, oldSets)) }) }
-            notes += ctx.getString(R.string.data_coach_workout_updated, n.name, n.date)
+            val hasExercises = j.containsKey("exercises")
+            val providedExercises = if (hasExercises) parseActionExercises(j["exercises"]) else null
+            if (hasExercises && providedExercises.isNullOrEmpty()) {
+                // Unreadable exercises must not silently wipe the stored sets.
+                notes += ctx.getString(R.string.fc_missing_exercises)
+            } else {
+                val givenDescription = j["description"].str() ?: j["notes"].str()
+                val description = when {
+                    givenDescription != null -> givenDescription.take(2000)
+                    providedExercises != null -> exercisesToDescription(providedExercises).ifBlank { old.description }
+                    else -> old.description
+                }
+                val n = old.copy(
+                    date = date.toString(), startTs = start,
+                    name = j["name"].str()?.takeIf { it.isNotBlank() }?.take(80) ?: old.name,
+                    type = j["type"].str() ?: old.type,
+                    durationMin = j.i("durationMin")?.coerceIn(0, 600) ?: old.durationMin,
+                    distanceKm = (j["distanceKm"]?.dbl() ?: old.distanceKm).coerceIn(0.0, 500.0),
+                    kcal = (j["kcal"].dbl() ?: old.kcal).coerceIn(0.0, 5000.0),
+                    avgHr = (j["avgHr"]?.dbl() ?: old.avgHr).coerceIn(0.0, 250.0),
+                    description = description
+                )
+                // Editing only name/duration/HR keeps the stored sets (RPE, warm-up flags). When neither
+                // description nor exercises were sent, pass the existing rows back instead of re-deriving them.
+                val keepExercises = when {
+                    providedExercises != null -> providedExercises
+                    givenDescription == null && oldSets.isNotEmpty() -> exercisesFromRows(oldSets)
+                    else -> null
+                }
+                Repo.updateWorkout(ctx, n, keepExercises)
+                logAction { ActionLog.add(tokens, "workout_edited", n.name, buildJsonObject { put("old", ActionUndo.workoutJson(old, oldSets)) }) }
+                notes += ctx.getString(R.string.data_coach_workout_updated, n.name, n.date)
+            }
         } else notes += ctx.getString(R.string.data_coach_workout_not_found)
         reply = reply.replace(m.value, "")
     }
@@ -674,7 +704,8 @@ internal suspend fun Coach.applyActions(
     }
     for (m in weightTag.findAll(actionRaw)) {
         obj(m.groupValues[1])?.let { j ->
-            val kg = j["kg"]?.dbl()?.takeIf { it in 20.0..400.0 }
+            val kg = j["kg"]?.dbl()?.takeIf { it.isFinite() && it in 20.0..400.0 }
+            if (kg == null) notes += ctx.getString(R.string.fc_invalid_weight)
             if (kg != null) {
                 val zone = ZoneId.systemDefault()
                 // Weight belongs to today unless the tag names an explicit date (the viewed day is NOT used).
@@ -741,6 +772,7 @@ internal suspend fun Coach.applyActions(
                 } else notes += ctx.getString(R.string.data_coach_favorite_not_found)
             } else {
                 val name = (j["name"].str() ?: j["desc"].str() ?: "").trim().take(60)
+                if (name.isBlank()) notes += ctx.getString(R.string.fc_missing_name)
                 if (name.isNotBlank()) {
                     val editId = j["id"].lng()
                     val explicitUpdate = editId != 0L || (j["update"] as? JsonPrimitive)?.booleanOrNull == true
@@ -814,6 +846,8 @@ internal suspend fun Coach.applyActions(
                         grams = (it0.num("grams", "weight") ?: 0).coerceIn(0, 5000), meal = meal
                     )
                 }.orEmpty()
+                if (name.isBlank()) notes += ctx.getString(R.string.fc_missing_name)
+                else if (entries.isEmpty()) notes += ctx.getString(R.string.fc_missing_items)
                 if (name.isNotBlank() && entries.isNotEmpty()) {
                     val editId = j["id"].lng().takeIf { it != 0L }
                     val old = editId?.let { id -> runCatching { dao.allTemplates() }.getOrNull()?.firstOrNull { it.id == id } }
@@ -862,6 +896,8 @@ internal suspend fun Coach.applyActions(
                     is JsonPrimitive -> it0.contentOrNull.orEmpty().lines().map { it.trim() }
                     else -> emptyList()
                 }.filter { it.isNotEmpty() }
+                if (name.isBlank()) notes += ctx.getString(R.string.fc_missing_name)
+                else if (lines.isEmpty()) notes += ctx.getString(R.string.fc_missing_items)
                 if (name.isNotBlank() && lines.isNotEmpty()) {
                     val editId = j["id"].lng().takeIf { it != 0L }
                     val old = editId?.let { id -> runCatching { dao.allRoutines() }.getOrNull()?.firstOrNull { it.id == id } }
@@ -1166,9 +1202,14 @@ internal suspend fun Coach.applyActions(
     }
     for (m in measureTag.findAll(actionRaw)) {
         obj(m.groupValues[1])?.let { j ->
-            fun cm(k: String): Double = (j[k]?.dbl() ?: 0.0).takeIf { it in 20.0..300.0 } ?: 0.0
+            fun rawCm(k: String): Double? = j[k]?.dbl()?.takeIf { it.isFinite() && it in 20.0..300.0 }
+            fun cm(k: String): Double = rawCm(k) ?: 0.0
+            val invalidValue = listOf("waist", "hip", "chest", "neck", "arm").any { k ->
+                j[k] != null && j[k] !is JsonNull && rawCm(k) == null
+            }
             val waist = cm("waist"); val hip = cm("hip"); val chest = cm("chest"); val neck = cm("neck"); val arm = cm("arm")
-            if (waist > 0 || hip > 0 || chest > 0 || neck > 0 || arm > 0) {
+            // Any out-of-range field rejects the whole measurement instead of saving a truncated row.
+            if (!invalidValue && (waist > 0 || hip > 0 || chest > 0 || neck > 0 || arm > 0)) {
                 val parsedDate = AiActions.parseDate(j["date"].str(), today)
                 if (parsedDate != null && parsedDate.isAfter(today)) {
                     notes += ctx.getString(R.string.data_coach_future_date_not_saved)
@@ -1180,7 +1221,7 @@ internal suspend fun Coach.applyActions(
                     logAction { ActionLog.add(tokens, "measurement_added", date.toString(), buildJsonObject { put("id", id) }) }
                     notes += ctx.getString(R.string.data_coach_measurement_added, date.toString())
                 }
-            }
+            } else notes += ctx.getString(R.string.fc_invalid_measurement)
         }
         reply = reply.replace(m.value, "")
     }
@@ -1191,10 +1232,15 @@ internal suspend fun Coach.applyActions(
             val id = j["id"].lng()
             val old = if (id != 0L) dao.waterById(id) else null
             if (old != null) {
-                val ml = (j.num("ml", "amount") ?: old.amountMl).coerceIn(1, 5000)
+                // A provided amount must be a real value in range; it is rejected instead of clamped.
+                val mlKey = when { j.containsKey("ml") -> "ml"; j.containsKey("amount") -> "amount"; else -> null }
+                val rawMl = if (mlKey != null) j[mlKey]?.dbl() else old.amountMl.toDouble()
+                val ml = rawMl?.takeIf { it.isFinite() && it in 1.0..5000.0 }?.roundToInt()
                 val rawDate = j["date"].str()
                 val parsed = rawDate?.let { AiActions.parseDate(it, today) }
-                if (parsed != null && parsed.isAfter(today)) {
+                if (ml == null) {
+                    notes += ctx.getString(R.string.fc_invalid_water_edit)
+                } else if (parsed != null && parsed.isAfter(today)) {
                     notes += ctx.getString(R.string.data_coach_future_date_not_saved)
                 } else {
                     val date = parsed ?: runCatching { LocalDate.parse(old.date) }.getOrNull() ?: today
@@ -1848,6 +1894,101 @@ internal suspend fun Coach.applyActions(
 }
 
 private const val MAX_ACTION_TAGS = 40
+
+/** Food tags that only open the confirmation card and never write directly. */
+private val CONFIRM_FIRST_FOOD_TAGS = setOf("dish", "item", "log_dish")
+
+/**
+ * Exercises of an <edit_workout> tag: either a description string ("Bench Press: 80x8, 80x6") or a
+ * JSON array of exercise objects ([{"name":"Bench Press","sets":[{"reps":8,"weight":80,"rpe":8.5,"warmup":false}]}]).
+ * Sets may also be a text string ("80x8, 80x6 @8") or an array of strings. Returns null for unreadable input.
+ */
+private fun parseActionExercises(el: JsonElement?): List<WorkoutExercise>? {
+    if (el == null || el is JsonNull) return null
+    if (el is JsonPrimitive) {
+        val s = el.contentOrNull?.trim().orEmpty()
+        if (s.isBlank()) return null
+        return exercisesFromDescription(s).takeIf { it.isNotEmpty() }
+    }
+    if (el !is JsonArray) return null
+    val out = mutableListOf<WorkoutExercise>()
+    for (item in el) {
+        when (item) {
+            is JsonPrimitive -> exercisesFromDescription(item.contentOrNull.orEmpty()).forEach { out += it }
+            is JsonObject -> {
+                val name = (item["name"].str() ?: item["exercise"].str() ?: "").trim().take(60)
+                if (name.isBlank()) continue
+                val safeName = name.replace(':', '\u00B7')
+                val exWeight = (item["weight"]?.dbl() ?: item["kg"]?.dbl() ?: item["weightKg"]?.dbl())
+                    ?.takeIf { it.isFinite() }?.coerceIn(0.0, 1000.0) ?: 0.0
+                val exRpe = item["rpe"]?.dbl()?.takeIf { it.isFinite() && it in 1.0..10.0 }
+                val exWarmPrimitive = item["warmup"] as? JsonPrimitive
+                val exWarmup = exWarmPrimitive?.booleanOrNull == true || exWarmPrimitive?.intOrNull == 1
+                /** Exercise-level weight/RPE/warm-up fill in sets that do not carry their own values. */
+                fun withExerciseDefaults(s: SetEntry): SetEntry = s.copy(
+                    weight = if (s.weight > 0.0) s.weight else exWeight,
+                    rpe = s.rpe ?: exRpe,
+                    warmup = s.warmup || exWarmup
+                )
+                val sets = mutableListOf<SetEntry>()
+                val setsEl = item["sets"] ?: item["reps"]?.takeIf { it is JsonArray || it is JsonPrimitive && it.contentOrNull?.contains('x') == true }
+                val zeroCount = setsEl is JsonPrimitive && setsEl.intOrNull?.let { it <= 0 } == true
+                when (setsEl) {
+                    is JsonArray -> for (s in setsEl) {
+                        when (s) {
+                            is JsonPrimitive -> {
+                                val text = s.contentOrNull.orEmpty()
+                                val parsed = exercisesFromDescription("$safeName: $text").firstOrNull()?.sets.orEmpty()
+                                if (parsed.isNotEmpty()) sets += parsed.map(::withExerciseDefaults)
+                                else s.intOrNull?.takeIf { it in 1..1000 }?.let { r -> sets += withExerciseDefaults(SetEntry(0.0, r)) }
+                            }
+                            is JsonObject -> {
+                                fun num(vararg keys: String): Double? {
+                                    for (k in keys) s[k]?.dbl()?.takeIf { it.isFinite() }?.let { return it }
+                                    return null
+                                }
+                                val reps = (num("reps", "r") ?: 0.0).roundToInt().coerceIn(0, 1000)
+                                if (reps > 0) {
+                                    val weight = (num("weight", "kg", "weightKg") ?: 0.0).coerceIn(0.0, 1000.0)
+                                    val rpe = num("rpe")?.takeIf { it in 1.0..10.0 }
+                                    val warmPrimitive = s["warmup"] as? JsonPrimitive
+                                    val warmup = warmPrimitive?.booleanOrNull == true || warmPrimitive?.intOrNull == 1
+                                    sets += withExerciseDefaults(SetEntry(weight, reps, rpe, warmup))
+                                }
+                            }
+                            else -> {}
+                        }
+                    }
+                    is JsonPrimitive -> {
+                        val count = setsEl.intOrNull
+                        val repsVal = item["reps"]?.dbl()?.takeIf { it.isFinite() }
+                        if (count != null && repsVal != null) {
+                            // Shorthand: {"name":"Bench","sets":4,"reps":8,"weight":80}. A count of 0 means no sets.
+                            val reps = repsVal.roundToInt().coerceIn(0, 1000)
+                            if (reps > 0 && count > 0) repeat(count.coerceIn(1, 50)) {
+                                sets += withExerciseDefaults(SetEntry(exWeight, reps, exRpe, exWarmup))
+                            }
+                        } else {
+                            exercisesFromDescription("$safeName: ${setsEl.contentOrNull.orEmpty()}").forEach { e ->
+                                sets += e.sets.map(::withExerciseDefaults)
+                            }
+                        }
+                    }
+                    else -> {}
+                }
+                if (sets.isEmpty() && !zeroCount) {
+                    // Shorthand without a set list: one set from reps + optional weight.
+                    val repsVal = item["reps"]?.dbl()?.takeIf { it.isFinite() }
+                    val reps = repsVal?.roundToInt()?.coerceIn(0, 1000) ?: 0
+                    if (reps > 0) sets += withExerciseDefaults(SetEntry(exWeight, reps, exRpe, exWarmup))
+                }
+                if (sets.isNotEmpty()) out += WorkoutExercise(name, sets)
+            }
+            else -> {}
+        }
+    }
+    return out.takeIf { it.isNotEmpty() }
+}
 
 private const val ALL_TAGS =
     "dish|item|food|edit_food|delete_food|set_targets|water|edit_water|delete_water|workout|edit_workout|delete_workout|" +

@@ -57,7 +57,6 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.healthcoach.MainViewModel
 import com.example.healthcoach.R
-import com.example.healthcoach.addTrainingFlag
 import com.example.healthcoach.deleteRoutine
 import com.example.healthcoach.deleteWorkout
 import com.example.healthcoach.duplicateRoutine
@@ -75,29 +74,38 @@ import com.example.healthcoach.updateRoutine
 import com.example.healthcoach.updateWorkout
 import com.example.healthcoach.data.ExerciseGoals
 import com.example.healthcoach.data.ExerciseHistory
+import com.example.healthcoach.data.ExerciseNotes
 import com.example.healthcoach.data.ExerciseStats
+import com.example.healthcoach.data.LiveExercise
 import com.example.healthcoach.data.LiveSessionSummary
+import com.example.healthcoach.data.LiveSet
 import com.example.healthcoach.data.LiveWorkoutSnapshot
 import com.example.healthcoach.data.ParsedWorkout
 import com.example.healthcoach.data.REST_TIMER_PRESETS
 import com.example.healthcoach.data.Routine
 import com.example.healthcoach.data.RoutinePlanner
+import com.example.healthcoach.data.RoutineSupersets
 import com.example.healthcoach.data.Tokens
 import com.example.healthcoach.data.Workout
 import com.example.healthcoach.data.WorkoutExercise
 import com.example.healthcoach.data.WorkoutSet
 import com.example.healthcoach.data.WorkoutSort
 import com.example.healthcoach.data.decodeLiveSnapshot
+import com.example.healthcoach.data.editNotesFromDescription
 import com.example.healthcoach.data.exerciseNamesFromHistory
 import com.example.healthcoach.data.exercisesFor
 import com.example.healthcoach.data.muscleRecovery
 import com.example.healthcoach.data.offerLighterWeek
 import com.example.healthcoach.data.parseWorkout
 import com.example.healthcoach.data.parsedWorkout
+import com.example.healthcoach.data.recentPrDays
 import com.example.healthcoach.data.routineLastWorkout
 import com.example.healthcoach.data.sortWorkouts
 import com.example.healthcoach.data.stalledLifts
 import com.example.healthcoach.data.suggestedSwap
+import com.example.healthcoach.data.supersetsAligned
+import com.example.healthcoach.data.supersetsLinked
+import com.example.healthcoach.data.supersetsToggled
 import com.example.healthcoach.data.trainingHabits
 import com.example.healthcoach.data.trainingInsights
 import com.example.healthcoach.data.workoutAverageRpe
@@ -174,6 +182,9 @@ fun TrainingScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: (
     var editRoutine by remember { mutableStateOf<Routine?>(null) }
     var showLive by remember { mutableStateOf(false) }
     var liveRoutine by remember { mutableStateOf<Routine?>(null) }
+    var liveName by remember { mutableStateOf("") }
+    var livePrefillLive by remember { mutableStateOf<List<LiveExercise>>(emptyList()) }
+    var liveSupersets by remember { mutableStateOf<List<List<String>>>(emptyList()) }
     var liveResume by remember { mutableStateOf(false) }
     var showTemplates by remember { mutableStateOf(false) }
     var showAiPlan by remember { mutableStateOf(false) }
@@ -185,9 +196,13 @@ fun TrainingScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: (
     var sourceFilter by remember { mutableStateOf<String?>(null) }
     // Exercise goals live in Tokens; saving updates this map right away, restores reload it.
     var goals by remember { mutableStateOf(ExerciseGoals.load(tokens)) }
+    var exerciseNotes by remember { mutableStateOf(ExerciseNotes.load(tokens)) }
+    var routineSupersets by remember { mutableStateOf(RoutineSupersets.load(tokens)) }
     val dataEpoch by vm.dataEpoch.collectAsStateWithLifecycle()
     LaunchedEffect(dataEpoch) {
         goals = ExerciseGoals.load(tokens)
+        exerciseNotes = ExerciseNotes.load(tokens)
+        routineSupersets = RoutineSupersets.load(tokens)
         routineOrder = RoutinePlanner.order(tokens)
         routineSchedule = RoutinePlanner.schedule(tokens)
     }
@@ -290,13 +305,20 @@ fun TrainingScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: (
     val insights = remember(workouts, setsByWorkout, progress, today) {
         trainingInsights(workouts, setsByWorkout, progress, today)
     }
+    val recentPrs = remember(workouts, progress) { recentPrDays(workouts, progress, 5) }
     // Order is part of the keys: reordering routines also updates the Today and Next cards.
     val plannedToday = remember(routines, routineOrder, routineSchedule, today) { RoutinePlanner.plannedForToday(tokens, routines, today) }
     val nextPlan = remember(routines, routineOrder, routineSchedule, today) { RoutinePlanner.nextPlanned(tokens, routines, today) }
     val trainedToday = workouts.any { it.date == today.toString() }
 
-    fun openLive(routine: Routine? = null, resume: Boolean = false) {
+    fun openLive(
+        routine: Routine? = null, resume: Boolean = false, prefillName: String = "",
+        prefillLive: List<LiveExercise> = emptyList()
+    ) {
         liveRoutine = routine
+        liveName = prefillName
+        livePrefillLive = prefillLive
+        liveSupersets = routine?.let { routineSupersets[it.id].orEmpty() }.orEmpty()
         liveResume = resume
         showLive = true
     }
@@ -316,9 +338,10 @@ fun TrainingScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: (
     }
 
     fun deleteRoutine(r: Routine) {
-        // Keep the old position and weekdays so Undo brings the routine back exactly as it was.
+        // Keep position, weekdays and supersets so Undo brings the routine back exactly as it was.
         val prevOrder = routineOrder
         val prevSchedule = routineSchedule
+        val prevSupersets = routineSupersets[r.id].orEmpty()
         vm.deleteRoutine(r)
         routineSchedule = prevSchedule - r.id
         routineOrder = prevOrder - r.id
@@ -328,7 +351,7 @@ fun TrainingScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: (
                     actionLabel = ctx.getString(R.string.common_undo), duration = SnackbarDuration.Short
                 ) == SnackbarResult.ActionPerformed
             ) {
-                vm.restoreRoutine(r, prevOrder, prevSchedule)
+                vm.restoreRoutine(r, prevOrder, prevSchedule, prevSupersets)
                 routineOrder = prevOrder
                 routineSchedule = prevSchedule
             }
@@ -404,6 +427,7 @@ fun TrainingScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: (
                             routine = r, index = idx, total = orderedRoutines.size,
                             days = routineSchedule[r.id].orEmpty(), dayLabels = dayLabels,
                             lastWorkout = routineLastWorkout(r, workouts),
+                            supersets = routineSupersets[r.id].orEmpty().size,
                             onStart = { openLive(r) },
                             onPlan = { planDraft = routineSchedule[r.id].orEmpty(); planningRoutine = r },
                             onEdit = { editRoutine = r },
@@ -496,7 +520,19 @@ fun TrainingScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: (
                                 avgRpe = workoutAverageRpe(w, setsByWorkout),
                                 onEdit = if (editableSource(w.source)) ({ editWorkout = w }) else null,
                                 onDelete = if (editableSource(w.source)) ({ deleteWorkout(w) }) else null,
-                                onRepeat = { repeatSource = w }
+                                onRepeat = { repeatSource = w },
+                                // A workout without exercises or sets cannot start a live session: hide the action.
+                                onRepeatLive = if (parsed[w.id]?.exercises.isNullOrEmpty() && setsByWorkout[w.id].isNullOrEmpty()) null else {
+                                    {
+                                        val liveEx = exercisesFor(w, setsByWorkout[w.id].orEmpty()).map { ex ->
+                                            LiveExercise(
+                                                ex.name,
+                                                ex.sets.map { st -> LiveSet(st.weight, st.reps, false, st.rpe, st.warmup) }
+                                            )
+                                        }
+                                        if (liveEx.isNotEmpty()) openLive(prefillName = w.name, prefillLive = liveEx)
+                                    }
+                                }
                             )
                         }
                     }
@@ -542,6 +578,7 @@ fun TrainingScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: (
                     item("recovery") { MuscleRecoveryCard(recovery) }
                     item("exercise_progress") { ExerciseCard(progress, unit, goals = goals) { openEx = it } }
                     item("records") { RecordsCard(progress, unit) { openEx = it } }
+                    if (recentPrs.isNotEmpty()) item("recent_prs") { RecentPrCard(recentPrs) }
                     item("habits") { TrainingHabitCard(habits) }
                     item("all_time") {
                         AppCard(stringResource(R.string.train_alltime_title), Purple) {
@@ -629,6 +666,9 @@ fun TrainingScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: (
                 }
                 item("orm_calc") {
                     AppCard(stringResource(R.string.r2_orm_title), Blue) { OneRmCalculatorContent() }
+                }
+                item("warmup_calc") {
+                    AppCard(stringResource(R.string.t6_warmup_tool_title), Green) { WarmupCalculatorContent() }
                 }
                 item {
                     TrainingSectionHeader(stringResource(R.string.t5_section_tools), Purple)
@@ -768,7 +808,7 @@ fun TrainingScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: (
 
     completedSummary?.let { summaryDone ->
         WorkoutCompleteDialog(
-            summary = summaryDone, unit = unit,
+            summary = summaryDone,
             onDismiss = { completedSummary = null },
             onOpenHistory = {
                 completedSummary = null
@@ -825,10 +865,15 @@ fun TrainingScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: (
     if (showLighterPicker) LighterRoutineDialog(routines, onPick = { r ->
         vm.makeLighterRoutine(r); showLighterPicker = false
     }) { showLighterPicker = false }
-    if (showNewRoutine) RoutineDialog(onDismiss = { showNewRoutine = false }, knownExercises = knownExercises) { name, items -> vm.saveRoutine(name, items) }
+    if (showNewRoutine) RoutineDialog(onDismiss = { showNewRoutine = false }, knownExercises = knownExercises) { name, items, groups ->
+        vm.saveRoutine(name, items, groups)
+    }
     editRoutine?.let { r ->
-        RoutineDialog(onDismiss = { editRoutine = null }, knownExercises = knownExercises, initial = r) { name, items ->
-            vm.updateRoutine(r, name, items)
+        RoutineDialog(
+            onDismiss = { editRoutine = null }, knownExercises = knownExercises, initial = r,
+            initialSupersets = routineSupersets[r.id].orEmpty()
+        ) { name, items, groups ->
+            vm.updateRoutine(r, name, items, groups)
         }
     }
     // Weekly routine planning: pick the weekdays on which this routine shows up as a hint.
@@ -863,9 +908,20 @@ fun TrainingScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: (
     if (showLive) {
         val r = liveRoutine
         LiveWorkoutDialog(
-            vm, onDismiss = { showLive = false; liveRoutine = null; liveResume = false },
-            prefillName = r?.name.orEmpty(), prefillItems = r?.items.orEmpty(),
-            knownExercises = knownExercises, progress = progress.exercises, goals = goals, onRest = { startRest(it) },
+            vm,
+            onDismiss = {
+                showLive = false; liveRoutine = null; liveResume = false
+                liveName = ""; livePrefillLive = emptyList(); liveSupersets = emptyList()
+            },
+            prefillName = r?.name ?: liveName, prefillItems = r?.items.orEmpty(),
+            prefillSupersets = liveSupersets, prefillLive = livePrefillLive,
+            knownExercises = knownExercises, progress = progress.exercises, goals = goals,
+            exerciseNotes = exerciseNotes,
+            onSaveExerciseNote = { name, note ->
+                exerciseNotes = ExerciseNotes.withNote(exerciseNotes, name, note)
+                ExerciseNotes.save(tokens, exerciseNotes)
+            },
+            onRest = { startRest(it) },
             resumeSaved = liveResume,
             onSaved = { completedSummary = it }
         )
@@ -879,6 +935,11 @@ fun TrainingScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: (
             onSaveGoal = { g ->
                 goals = if (g == null) ExerciseGoals.without(goals, ex.name) else ExerciseGoals.withGoal(goals, g)
                 ExerciseGoals.save(tokens, goals)
+            },
+            note = ExerciseNotes.noteFor(exerciseNotes, ex.name),
+            onSaveNote = { text ->
+                exerciseNotes = ExerciseNotes.withNote(exerciseNotes, ex.name, text)
+                ExerciseNotes.save(tokens, exerciseNotes)
             }
         ) { openEx = null }
     }
@@ -887,7 +948,8 @@ fun TrainingScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: (
 @Composable
 private fun WorkoutCard(
     w: Workout, p: ParsedWorkout, prs: List<String>, workingSets: Int, avgRpe: Double?,
-    onEdit: (() -> Unit)?, onDelete: (() -> Unit)?, onRepeat: (() -> Unit)? = null
+    onEdit: (() -> Unit)?, onDelete: (() -> Unit)?, onRepeat: (() -> Unit)? = null,
+    onRepeatLive: (() -> Unit)? = null
 ) {
     var open by remember { mutableStateOf(false) }
     val rotation by animateFloatAsState(if (open) 180f else 0f, label = "chevron")
@@ -959,11 +1021,18 @@ private fun WorkoutCard(
                     }
                 }
                 if (p.notes.isNotBlank()) Text(p.notes, color = Muted, fontSize = 12.sp)
-                if (onEdit != null || onDelete != null || onRepeat != null) Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                if (onEdit != null || onDelete != null || onRepeat != null || onRepeatLive != null) Row(
+                    Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
                     if (onRepeat != null) TextButton(onClick = onRepeat, contentPadding = PaddingValues(0.dp)) {
                         Icon(Icons.Filled.ContentCopy, null, Modifier.size(17.dp), tint = Green)
                         Spacer(Modifier.width(5.dp))
                         Text(stringResource(R.string.t2_repeat), color = Green, fontSize = 12.5.sp)
+                    }
+                    if (onRepeatLive != null) TextButton(onClick = onRepeatLive, contentPadding = PaddingValues(0.dp)) {
+                        Icon(Icons.Filled.PlayArrow, null, Modifier.size(17.dp), tint = Orange)
+                        Spacer(Modifier.width(5.dp))
+                        Text(stringResource(R.string.t6_repeat_live), color = Orange, fontSize = 12.5.sp)
                     }
                     if (onEdit != null) TextButton(onClick = onEdit, contentPadding = PaddingValues(0.dp)) {
                         Icon(Icons.Filled.Edit, null, Modifier.size(17.dp), tint = Blue)
@@ -1023,7 +1092,11 @@ private fun LogWorkoutDialog(
     }
     // Typed values survive rotation/process death (exercises are stored as encoded text).
     var exercises by rememberSaveable(initial?.id, stateSaver = SetEditorSaver) { mutableStateOf(initialExercises) }
-    var notes by rememberSaveable(initial?.id) { mutableStateOf(parseWorkout(initialDesc).notes) }
+    // A volume-only description ("total volume 300 kg") stays in the notes so editing never loses it.
+    val initialNotes = remember(initial?.id) {
+        if (initial != null) editNotesFromDescription(initialDesc) else parseWorkout(initialDesc).notes
+    }
+    var notes by rememberSaveable(initial?.id) { mutableStateOf(initialNotes) }
     val today = LocalDate.now()
     var dateText by rememberSaveable(initial?.id) {
         mutableStateOf(
@@ -1043,7 +1116,8 @@ private fun LogWorkoutDialog(
     AppSheet(
         title = stringResource(if (initial != null) R.string.train_edit_workout else R.string.train_log_workout),
         onDismiss = onDismiss,
-        confirmEnabled = name.isNotBlank() && dateValid && minutesValid && kcalValid && distanceValid && rpeValid,
+        confirmEnabled = name.isNotBlank() && dateValid && minutesValid && kcalValid && distanceValid && rpeValid &&
+            !setEditorHasErrors(exercises),
         onConfirm = {
             val date = parsedDate
             if (date != null) {
@@ -1125,6 +1199,9 @@ private fun LogWorkoutDialog(
         }
         Text(stringResource(R.string.train_sets_title), color = Muted, fontSize = 12.sp)
         SetEditor(exercises, { exercises = it }, knownExercises)
+        if (setEditorHasErrors(exercises)) {
+            Text(stringResource(R.string.t6_set_errors), color = Warn, fontSize = 11.sp)
+        }
         OutlinedTextField(
             notes, { notes = it.take(1000) }, Modifier.fillMaxWidth(), minLines = 2,
             label = { Text(stringResource(R.string.train_notes_label)) },
@@ -1136,48 +1213,70 @@ private fun LogWorkoutDialog(
 @Composable
 private fun RoutineDialog(
     onDismiss: () -> Unit, knownExercises: List<String> = emptyList(), initial: Routine? = null,
-    onSave: (String, String) -> Unit
+    initialSupersets: List<List<String>> = emptyList(),
+    onSave: (String, String, List<List<String>>) -> Unit
 ) {
     var name by rememberSaveable(initial?.id) { mutableStateOf(initial?.name.orEmpty()) }
     val initialItems = initial?.items.orEmpty()
     var exercises by rememberSaveable(initial?.id, stateSaver = SetEditorSaver) { mutableStateOf(setEditorFromText(initialItems)) }
     // Free-text routine lines (legacy items without sets) stay visible and are saved back unchanged.
     var notes by rememberSaveable(initial?.id) { mutableStateOf(parseWorkout(initialItems).notes) }
+    var supersetText by rememberSaveable(initial?.id) { mutableStateOf(RoutineSupersets.encodeGroups(initialSupersets)) }
+    val supersets = remember(supersetText) { RoutineSupersets.decodeGroups(supersetText) }
     val combined = listOf(setEditorToText(exercises), notes.trim()).filter { it.isNotBlank() }.joinToString("\n")
+    fun moveExercise(from: Int, to: Int) {
+        if (from !in exercises.indices || to !in exercises.indices) return
+        val next = exercises.toMutableList().also { val tmp = it[from]; it[from] = it[to]; it[to] = tmp }
+        // Supersets only link neighbouring exercises: reordering splits groups that are no longer adjacent.
+        supersetText = RoutineSupersets.encodeGroups(
+            supersetsAligned(RoutineSupersets.decodeGroups(supersetText), next.map { it.name })
+        )
+        exercises = next
+    }
     AppSheet(
         title = stringResource(if (initial != null) R.string.train_edit_routine else R.string.train_new_routine),
         onDismiss = onDismiss,
-        confirmEnabled = name.isNotBlank() && combined.isNotBlank(),
-        onConfirm = { onSave(name.trim(), combined) }
+        confirmEnabled = name.isNotBlank() && combined.isNotBlank() && !setEditorHasErrors(exercises),
+        onConfirm = { onSave(name.trim(), combined, supersets) }
     ) {
         OutlinedTextField(name, { name = it.take(60) }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.train_routine_name)) }, singleLine = true, shape = RoundedCornerShape(12.dp))
         Text(stringResource(R.string.train_sets_title), color = Muted, fontSize = 12.sp)
-        // Change the exercise order before saving with up/down arrows.
+        // Change the exercise order with the arrows; "SS" links an exercise with the one above as a superset.
         if (exercises.size > 1) {
             Text(stringResource(R.string.t3_exercise_order), color = Muted, fontSize = 12.sp)
             exercises.forEachIndexed { i, ex ->
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(ex.name.ifBlank { "\u2013" }, Modifier.weight(1f), fontSize = 13.sp, maxLines = 1)
+                    Text(
+                        ex.name.ifBlank { "\u2013" }, Modifier.weight(1f), fontSize = 13.sp,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis
+                    )
+                    if (i > 0) {
+                        val linked = supersetsLinked(supersets, exercises[i - 1].name, ex.name)
+                        FilterChip(
+                            selected = linked,
+                            onClick = {
+                                supersetText = RoutineSupersets.encodeGroups(
+                                    supersetsToggled(supersets, exercises[i - 1].name, ex.name)
+                                )
+                            },
+                            label = { Text(stringResource(R.string.t6_superset_short), fontSize = 10.sp) }
+                        )
+                    }
                     IconButton(
-                        onClick = {
-                            if (i > 0) exercises = exercises.toMutableList().also {
-                                val tmp = it[i - 1]; it[i - 1] = it[i]; it[i] = tmp
-                            }
-                        },
+                        onClick = { moveExercise(i, i - 1) },
                         enabled = i > 0, modifier = Modifier.size(34.dp)
                     ) { Icon(Icons.Filled.KeyboardArrowUp, stringResource(R.string.t3_move_up), modifier = Modifier.size(18.dp)) }
                     IconButton(
-                        onClick = {
-                            if (i < exercises.lastIndex) exercises = exercises.toMutableList().also {
-                                val tmp = it[i + 1]; it[i + 1] = it[i]; it[i] = tmp
-                            }
-                        },
+                        onClick = { moveExercise(i, i + 1) },
                         enabled = i < exercises.lastIndex, modifier = Modifier.size(34.dp)
                     ) { Icon(Icons.Filled.KeyboardArrowDown, stringResource(R.string.t3_move_down), modifier = Modifier.size(18.dp)) }
                 }
             }
         }
         SetEditor(exercises, { exercises = it }, knownExercises)
+        if (setEditorHasErrors(exercises)) {
+            Text(stringResource(R.string.t6_set_errors), color = Warn, fontSize = 11.sp)
+        }
         OutlinedTextField(
             notes, { notes = it.take(1000) }, Modifier.fillMaxWidth(), minLines = 2,
             label = { Text(stringResource(R.string.train_notes_label)) },

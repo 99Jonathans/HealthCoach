@@ -23,11 +23,15 @@ fun Tokens.autopilotMode(): Int = if (!has("autopilot")) 1 else long("autopilot"
 /**
  * Builds up to three actionable suggestions from today's data.
  * [autopilot] = 0 turns suggestions off, 1 (default) = suggest, 2 = suggest + quick actions (same cards, water one-tap).
+ * [plannedToday] holds the names of routines planned for today (from the weekly routine plan).
+ * Pass a list (possibly empty) so the readiness check only warns before a planned session; `null`
+ * keeps the legacy fallback to today's logged workouts for callers without access to the routine plan.
  */
 fun buildProactiveSuggestions(
     ctx: Context, daily: List<Daily>, workouts: List<Workout>, foodToday: List<Food>,
     waterToday: Int, waterGoal: Int, targets: com.example.healthcoach.Targets,
-    hour: Int, today: LocalDate = LocalDate.now(), sleepGoalMin: Long = 480, autopilot: Int = 1
+    hour: Int, today: LocalDate = LocalDate.now(), sleepGoalMin: Long = 480, autopilot: Int = 1,
+    plannedToday: List<String>? = null
 ): List<ProactiveSuggestion> {
     if (autopilot <= 0) return emptyList()
     val out = mutableListOf<ProactiveSuggestion>()
@@ -39,11 +43,12 @@ fun buildProactiveSuggestions(
     val fresh = daily.firstOrNull { it.sleepMin > 0 && (it.date == todayStr || it.date == yesterdayStr) }
 
     // 1) Pre-workout readiness check: planned workout today but readiness is low.
-    val todaysWorkouts = workouts.filter { it.date == todayStr }
-    if (hour in 5..21 && todaysWorkouts.isNotEmpty() && fresh != null) {
+    // Completed workout rows are not a plan; callers pass planned routine names (or the legacy fallback when null).
+    val plannedNames = plannedToday ?: workouts.filter { it.date == todayStr }.map { it.name }
+    if (hour in 5..21 && plannedNames.isNotEmpty() && fresh != null) {
         val r = runCatching { readiness(ctx, daily, workouts, sleepGoalMin) }.getOrNull()
         if (r != null && r.score < 55) {
-            val name = todaysWorkouts.first().name
+            val name = plannedNames.first()
             out += ProactiveSuggestion(
                 id = "readiness", title = ctx.getString(R.string.data_proactive_readiness_title),
                 text = ctx.getString(R.string.data_proactive_readiness_text, r.score, name),

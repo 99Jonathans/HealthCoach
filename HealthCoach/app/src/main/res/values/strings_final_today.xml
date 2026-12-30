@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Today finalization round: weekly review, hydration, consistency heat map, first-run steps -->
+    <string name="ft_review_metric_protein_avg">Protein · avg %1$d g</string>
+    <string name="ft_card_hydration">Hydration</string>
+    <string name="ft_hydration_title">Water</string>
+    <string name="ft_hydration_value">%1$d of %2$d ml</string>
+    <string name="ft_hydration_no_goal">No water goal set</string>
+    <string name="ft_hydration_done">Goal reached</string>
+    <string name="ft_hydration_add250">+250 ml</string>
+    <string name="ft_hydration_add500">+500 ml</string>
+    <string name="ft_heat_title">Consistency</string>
+    <string name="ft_heat_note">Last 4 weeks: %1$d of %2$d days kept</string>
+    <string name="ft_heat_a11y">Consistency of the last 28 days: %1$d of %2$d days kept</string>
+    <string name="ft_heat_legend">Green = minimum day met or food logged</string>
+    <string name="ft_start_title">Get started</string>
+    <string name="ft_start_note">Three small steps to set up your day.</string>
+    <string name="ft_start_targets">Set your nutrition targets</string>
+    <string name="ft_start_log">Log your first meal</string>
+    <string name="ft_start_weight">Add your weight</string>
+    <string name="ft_start_open">Open</string>
+    <string name="ft_weight_title">Weight trend</string>
+    <string name="ft_weight_now">Current weight: %1$s kg</string>
+    <string name="ft_weight_rate">Trend: %1$s kg per week</string>
+    <string name="ft_weight_goal">Goal: %1$s kg</string>
+    <plurals name="ft_weight_eta">
+        <item quantity="one">Goal %1$s kg: about %2$d day</item>
+        <item quantity="other">Goal %1$s kg: about %2$d days</item>
+    </plurals>
+</resources>

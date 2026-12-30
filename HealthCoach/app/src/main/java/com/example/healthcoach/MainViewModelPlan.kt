@@ -25,7 +25,12 @@ object PlanUndo {
 // ---- weekly meal plan + shopping list ----
 fun MainViewModel.openPlan() { planOpen.value = true }
 fun MainViewModel.closePlan() { planOpen.value = false }
-fun MainViewModel.shiftPlanWeek(delta: Int) { planWeekStart.value = planWeekStart.value.plusWeeks(delta.toLong()) }
+/** Moves the displayed plan week; stops at the end of the shopping-list window (today + 3 weeks). */
+fun MainViewModel.shiftPlanWeek(delta: Int) {
+    val max = weekStart(LocalDate.now()).plusWeeks(2)
+    val next = planWeekStart.value.plusWeeks(delta.toLong())
+    planWeekStart.value = if (next.isAfter(max)) max else next
+}
 fun MainViewModel.planWeekToday() { planWeekStart.value = weekStart(LocalDate.now()) }
 
 /**
@@ -35,7 +40,12 @@ fun MainViewModel.planWeekToday() { planWeekStart.value = weekStart(LocalDate.no
  * hand-added items are never touched.
  */
 suspend fun MainViewModel.rebuildPlanShopping() {
-    val needs = planShoppingNeeds(runCatching { dao.allPlan() }.getOrDefault(emptyList()))
+    // Only today and the next three weeks feed the shopping list: old or far-future plans must not inflate it.
+    val today = LocalDate.now()
+    val plan = runCatching {
+        dao.planBetween(today.toString(), today.plusDays(20).toString()).first()
+    }.getOrDefault(emptyList())
+    val needs = planShoppingNeeds(plan)
     val current = runCatching { dao.allShopping() }.getOrDefault(emptyList())
     // Remember which plan lines were already checked off (only while the required amount stays the same).
     val checkedAmounts = current.filter { it.fromPlan && it.done }.associate { it.name.lowercase() to it.amount }
@@ -56,14 +66,8 @@ suspend fun MainViewModel.rebuildPlanShopping() {
 
 /** Adds [portions] servings of a saved recipe to the plan and syncs the shopping list. */
 fun MainViewModel.addPlanFromRecipe(r: SavedRecipe, date: LocalDate, meal: String, portions: Double = 1.0) = viewModelScope.launch {
-    val s = r.scaled(portions)
-    dao.addPlan(
-        PlanEntry(
-            date = date.toString(), meal = normalizeMeal(meal) ?: meal, name = r.name,
-            servingsX100 = (portions * 100).roundToInt(), kcal = s.kcal, protein = s.protein, carbs = s.carbs,
-            fat = s.fat, fiber = s.fiber, sugar = s.sugar, sodium = s.sodium, recipe = r.name, ingredients = r.text
-        )
-    )
+    // Ingredients are stored per serving; the portions scale the shopping list later.
+    dao.addPlan(recipePlanEntry(r, date.toString(), meal, portions))
     rebuildPlanShopping()
     messages.tryEmit(ctx.getString(R.string.plan_added, r.name))
 }
@@ -209,14 +213,7 @@ fun MainViewModel.autoFillPlanWeek() = viewModelScope.launch {
             if (dayEntries.any { it.meal == normalizeMeal(meal) }) continue
             // Rotate by the real day number and the meal so every recipe is used evenly.
             val pick = list[Math.floorMod((d.toEpochDay() * 2 + mealIdx).toInt(), list.size)]
-            val s = pick.scaled(1.0)
-            dao.addPlan(
-                PlanEntry(
-                    date = d.toString(), meal = meal, name = pick.name, servingsX100 = 100, kcal = s.kcal,
-                    protein = s.protein, carbs = s.carbs, fat = s.fat, fiber = s.fiber, sugar = s.sugar,
-                    sodium = s.sodium, recipe = pick.name, ingredients = pick.text
-                )
-            )
+            dao.addPlan(recipePlanEntry(pick, d.toString(), meal, 1.0))
             added++
         }
     }

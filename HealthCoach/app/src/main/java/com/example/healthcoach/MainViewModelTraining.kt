@@ -44,36 +44,48 @@ fun MainViewModel.restoreWorkout(w: Workout, sets: List<WorkoutSet> = emptyList(
 }
 
 // ---- workout routines ----
-fun MainViewModel.saveRoutine(name: String, items: String) = viewModelScope.launch {
+fun MainViewModel.saveRoutine(name: String, items: String, supersets: List<List<String>> = emptyList()) = viewModelScope.launch {
     val clean = items.lines().map { it.trim() }.filter { it.isNotEmpty() }.joinToString("\n")
     if (name.isBlank() || clean.isBlank()) return@launch
-    dao.addRoutine(Routine(name = name.trim().take(60), createdTs = System.currentTimeMillis(), items = clean))
+    val id = dao.addRoutine(Routine(name = name.trim().take(60), createdTs = System.currentTimeMillis(), items = clean))
+    if (supersets.isNotEmpty()) RoutineSupersets.setForRoutine(Tokens(ctx), id, clean, supersets)
+    dataEpoch.value += 1
     messages.tryEmit(ctx.getString(R.string.data_routine_saved, name.trim().take(40)))
 }
 fun MainViewModel.deleteRoutine(r: Routine) = viewModelScope.launch {
     dao.deleteRoutine(r.id)
-    RoutinePlanner.removeRoutine(Tokens(ctx), r.id)
+    val t = Tokens(ctx)
+    RoutinePlanner.removeRoutine(t, r.id)
+    RoutineSupersets.removeRoutine(t, r.id)
+    dataEpoch.value += 1
 }
 /**
- * Restores a deleted routine (undo). Optional [order] and [schedule] put it back at its old position and
- * weekdays; without them the routine is restored without a plan (legacy callers/tests).
+ * Restores a deleted routine (undo). Optional [order], [schedule] and [supersets] put it back at its
+ * old position, weekdays and superset links; without them the routine is restored without a plan.
  */
 fun MainViewModel.restoreRoutine(
-    r: Routine, order: List<Long>? = null, schedule: Map<Long, Set<Int>>? = null
+    r: Routine, order: List<Long>? = null, schedule: Map<Long, Set<Int>>? = null,
+    supersets: List<List<String>>? = null
 ) = viewModelScope.launch {
     dao.restoreRoutines(listOf(r))
     val t = Tokens(ctx)
     if (order != null) RoutinePlanner.saveOrder(t, order)
     if (schedule != null) RoutinePlanner.saveSchedule(t, schedule)
+    if (supersets != null) RoutineSupersets.setForRoutine(t, r.id, r.items, supersets)
+    dataEpoch.value += 1
 }
-/** Renames a routine and replaces its exercise lines. */
-fun MainViewModel.updateRoutine(r: Routine, name: String, items: String) = viewModelScope.launch {
+/** Renames a routine and replaces its exercise lines and superset links. */
+fun MainViewModel.updateRoutine(
+    r: Routine, name: String, items: String, supersets: List<List<String>> = emptyList()
+) = viewModelScope.launch {
     val clean = items.lines().map { it.trim() }.filter { it.isNotEmpty() }.joinToString("\n")
     if (name.isBlank() || clean.isBlank()) return@launch
     dao.updateRoutine(r.id, name.trim().take(60), clean)
+    RoutineSupersets.setForRoutine(Tokens(ctx), r.id, clean, supersets)
+    dataEpoch.value += 1
     messages.tryEmit(ctx.getString(R.string.data_routine_saved, name.trim().take(40)))
 }
-/** Adds a copy of a routine under the next free name ("Name 2", "Name 3", ...). */
+/** Adds a copy of a routine under the next free name ("Name 2", "Name 3", ...), including its supersets. */
 fun MainViewModel.duplicateRoutine(r: Routine) = viewModelScope.launch {
     val existing = runCatching { dao.allRoutines().map { it.name.trim().lowercase() }.toSet() }.getOrDefault(emptySet())
     val base = r.name.trim().replace(Regex("""\s+\d+$"""), "").ifBlank { r.name.trim() }
@@ -83,7 +95,9 @@ fun MainViewModel.duplicateRoutine(r: Routine) = viewModelScope.launch {
         n++
         candidate = "$base $n".take(60)
     }
-    dao.addRoutine(Routine(name = candidate, createdTs = System.currentTimeMillis(), items = r.items))
+    val newId = dao.addRoutine(Routine(name = candidate, createdTs = System.currentTimeMillis(), items = r.items))
+    RoutineSupersets.copyRoutine(Tokens(ctx), r.id, newId)
+    dataEpoch.value += 1
     messages.tryEmit(ctx.getString(R.string.data_routine_saved, candidate.take(40)))
 }
 
@@ -163,7 +177,6 @@ fun MainViewModel.saveFavorite(name: String, kcal: Double, protein: Double, carb
 fun MainViewModel.deleteCustom(c: CustomFood) = viewModelScope.launch { dao.deleteCustom(c.id) }
 fun MainViewModel.restoreCustom(c: CustomFood) = viewModelScope.launch { dao.restoreCustom(listOf(c)) }
 fun MainViewModel.setCustomFavorite(c: CustomFood, fav: Boolean) = viewModelScope.launch { dao.setCustomFavorite(c.id, fav) }
-fun MainViewModel.logCustom(c: CustomFood, meal: String = suggestedMeal()) = addFood(c.name, c.kcal, c.protein, c.carbs, c.fat, meal, fiber = c.fiber)
 
 fun MainViewModel.saveTemplate(name: String, meal: String, entries: List<Food>) = viewModelScope.launch {
     val dishNames = runCatching { dao.allDishes().associate { it.id to it.name } }.getOrDefault(emptyMap())

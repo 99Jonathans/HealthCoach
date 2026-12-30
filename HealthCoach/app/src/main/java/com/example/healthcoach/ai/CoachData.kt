@@ -157,7 +157,8 @@ private fun JsonObject.lng(k: String): Long? =
 private fun Coach.settingsSummary(): String {
     val t = tokens
     val targets = tokens.readTargets()
-    val goalW = tokens.long("weight_goal").takeIf { it in 300..4000 }?.let { CoachData.fmt1(it / 10.0) + " kg" } ?: "none"
+    val goalW = tokens.long("weight_goal")
+        .takeIf { it in Coach.WEIGHT_GOAL_MIN_TENTHS..Coach.WEIGHT_GOAL_MAX_TENTHS }?.let { CoachData.fmt1(it / 10.0) + " kg" } ?: "none"
     val pauseUntil = t.long(ReminderControls.PAUSE_UNTIL)
     val paused = if (pauseUntil > System.currentTimeMillis()) "yes (until ${CoachData.localDateTime(pauseUntil)})" else "no"
     fun on(k: String) = if (t.long(k) == 1L) "on" else "off"
@@ -358,7 +359,8 @@ internal suspend fun Coach.estimationContext(today: LocalDate): String {
     val diet = DietProfileStore.load(tokens).promptText()
     if (diet.isNotBlank()) sb.append("Diet profile (respect strictly): $diet\n")
     val targets = tokens.readTargets()
-    val goalW = tokens.long("weight_goal").takeIf { it in 300..4000 }?.let { CoachData.fmt1(it / 10.0) + " kg" } ?: "none"
+    val goalW = tokens.long("weight_goal")
+        .takeIf { it in Coach.WEIGHT_GOAL_MIN_TENTHS..Coach.WEIGHT_GOAL_MAX_TENTHS }?.let { CoachData.fmt1(it / 10.0) + " kg" } ?: "none"
     sb.append("Targets: ${targets.kcal} kcal, P${targets.protein} C${targets.carbs} F${targets.fat}\n")
     sb.append("Goals: water ${waterGoalMl(ctx)} ml, steps ${stepGoalSteps(ctx)}, sleep ${sleepGoalMinutes(ctx)} min, workouts ${workoutGoalSessions(ctx)}/week, weight $goalW\n")
     val body = runCatching { dao.allBody() }.getOrDefault(emptyList()).lastOrNull { it.weightKg != null }
@@ -408,6 +410,8 @@ internal suspend fun Coach.readData(query: JsonObject, today: LocalDate): String
     val to = AiActions.parseDate(query.s("to"), today) ?: today.plusDays(30)
     val search = query.s("search")?.trim().orEmpty()
     val id = query.lng("id") ?: 0L
+    // String ids (training flags, data-check issues like "pain-bench-press-...") cannot be read as numbers.
+    val idText = query.s("id")?.trim().orEmpty()
     val limit = (query.num("limit") ?: 200).coerceIn(1, 500)
     val fromS = from.toString()
     val toS = to.toString()
@@ -425,7 +429,7 @@ internal suspend fun Coach.readData(query: JsonObject, today: LocalDate): String
     val sectionLimit = if (allQuery) minOf(limit, 20) else limit
     parts.forEach { part ->
         sb.append("\n== ${part.uppercase()} ==\n")
-        val body = renderReadSection(part, fromS, toS, search, sectionLimit, id)
+        val body = renderReadSection(part, fromS, toS, search, sectionLimit, id, idText)
         if (allQuery && body.length > perSection) {
             val note = "\n[... shortened; request this section directly]\n"
             sb.append(body.take((perSection - note.length).coerceAtLeast(40))).append(note)
@@ -439,7 +443,7 @@ internal suspend fun Coach.readData(query: JsonObject, today: LocalDate): String
 }
 
 private suspend fun Coach.renderReadSection(
-    what: String, fromS: String, toS: String, search: String, limit: Int, id: Long
+    what: String, fromS: String, toS: String, search: String, limit: Int, id: Long, idText: String = ""
 ): String {
     fun matchSearch(vararg fields: String): Boolean =
         search.isBlank() || fields.any { it.contains(search, ignoreCase = true) }
@@ -570,8 +574,9 @@ private suspend fun Coach.renderReadSection(
             limited(rows) { CoachData.shortcutLine(it) }
         }
         "flags" -> {
+            val wanted = idText.ifBlank { if (id > 0) id.toString() else "" }
             val rows = runCatching { TrainingFlags.load(tokens) }.getOrDefault(emptyList())
-                .filter { (id <= 0 || it.id == id.toString()) && matchSearch(it.exercise, it.kind, it.note) }
+                .filter { (wanted.isBlank() || wanted == "0" || it.id.equals(wanted, ignoreCase = true)) && matchSearch(it.exercise, it.kind, it.note) }
             limited(rows) { CoachData.flagLine(it) }
         }
         "focus" -> "current: ${CoachData.focusText(WeeklyFocusStore.loadCurrent(tokens))}\nprevious: ${CoachData.focusText(WeeklyFocusStore.loadPrevious(tokens))}\n"
@@ -598,7 +603,9 @@ private suspend fun Coach.renderReadSection(
         "data_check" -> {
             val all = runCatching { findDataIssues(dao.allBody(), dao.allWorkoutsList(), dao.allFood()) }.getOrDefault(emptyList())
             val hidden = tokens.str("data_check_hidden").orEmpty().split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet()
-            "Open: ${all.count { it.id !in hidden }}, hidden: ${all.count { it.id in hidden }}\n" + limited(all) { issue ->
+            val wanted = idText.ifBlank { if (id > 0) id.toString() else "" }
+            val rows = if (wanted.isNotBlank() && wanted != "0") all.filter { it.id == wanted } else all
+            "Open: ${all.count { it.id !in hidden }}, hidden: ${all.count { it.id in hidden}}\n" + limited(rows) { issue ->
                 "${issue.id}${if (issue.id in hidden) " [hidden]" else ""} kind=${issue.kind} date=${issue.date} rowId=${issue.rowId} source=${issue.source}" +
                     (if (issue.value != 0.0) " value=${CoachData.fmt1(issue.value)}" else "")
             }

@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Training final round: supersets, exercise notes, drop sets, live repeat, records and warm-up tool -->
+    <string name="t6_superset_chip">Superset %1$s</string>
+    <string name="t6_superset_hint">Superset: one set of each exercise, then rest.</string>
+    <string name="t6_superset_short">SS</string>
+    <plurals name="t6_routine_supersets">
+        <item quantity="one">%d superset</item>
+        <item quantity="other">%d supersets</item>
+    </plurals>
+    <string name="t6_superset_link_next">Superset with next exercise</string>
+    <string name="t6_superset_unlink">Leave superset</string>
+
+    <string name="t6_note_title">Note for %1$s</string>
+    <string name="t6_exercise_note">Exercise note</string>
+    <string name="t6_exercise_note_line">Note: %1$s</string>
+    <string name="t6_note_add">Add note</string>
+    <string name="t6_note_edit">Edit note</string>
+    <string name="t6_note_remove">Remove note</string>
+    <string name="t6_note_hint">Cues for this exercise, e.g. technique or seat position</string>
+
+    <string name="t6_drop_set">Add drop set</string>
+    <string name="t6_mark_failure">Mark as failure (RPE 10)</string>
+    <string name="t6_unmark_failure">Remove failure mark</string>
+
+    <string name="t6_remove_exercise_title">Remove exercise?</string>
+    <string name="t6_remove_exercise_note">The filled sets of %1$s will be removed.</string>
+    <string name="t6_remove_exercise_yes">Remove</string>
+
+    <string name="t6_repeat_live">Repeat live</string>
+    <string name="t6_recent_prs_title">Latest records</string>
+
+    <string name="t6_warmup_tool_title">Warm-up sets</string>
+    <string name="t6_warmup_tool_desc">Simple warm-up ramp for your working weight.</string>
+    <string name="t6_warmup_weight">Working weight (%1$s)</string>
+    <string name="t6_warmup_row">%1$s %2$s × %3$d</string>
+    <string name="t6_warmup_none">Enter a weight above 20 kg.</string>
+
+    <string name="t6_plate_too_heavy">Too heavy – max. 1000 kg.</string>
+    <string name="t6_set_errors">Fix the invalid set entries first.</string>
+</resources>

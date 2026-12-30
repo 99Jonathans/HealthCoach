@@ -36,7 +36,7 @@ object WellbeingStore {
     fun load(tokens: Tokens): List<WellbeingEntry> {
         val raw = tokens.str(KEY)?.takeIf { it.isNotBlank() } ?: return emptyList()
         val arr = runCatching { Json.parseToJsonElement(raw).jsonArray }.getOrNull() ?: return emptyList()
-        return arr.mapNotNull { el ->
+        val parsed = arr.mapNotNull { el ->
             val o = runCatching { el.jsonObject }.getOrNull() ?: return@mapNotNull null
             val date = o["date"]?.jsonPrimitive?.contentOrNull
                 ?.takeIf { d -> runCatching { LocalDate.parse(d) }.isSuccess } ?: return@mapNotNull null
@@ -44,7 +44,11 @@ object WellbeingStore {
             val m = o["mood"]?.jsonPrimitive?.intOrNull?.takeIf { it in 1..5 } ?: return@mapNotNull null
             val s = o["stress"]?.jsonPrimitive?.intOrNull?.takeIf { it in 1..5 } ?: return@mapNotNull null
             WellbeingEntry(date, e, m, s, o["ts"]?.jsonPrimitive?.longOrNull ?: 0L)
-        }.distinctBy { it.date }.sortedBy { it.date }.takeLast(MAX_DAYS)
+        }
+        // Duplicate dates (old merge/backup): keep the entry with the newest timestamp, not the first one.
+        return parsed.groupBy { it.date }
+            .map { (_, list) -> list.reduce { a, b -> if (b.ts >= a.ts) b else a } }
+            .sortedBy { it.date }.takeLast(MAX_DAYS)
     }
 
     /** Stores (or replaces) the check-in of [date]; values are clamped to 1..5. Returns the new list. */

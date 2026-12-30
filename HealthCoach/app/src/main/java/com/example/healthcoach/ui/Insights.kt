@@ -33,6 +33,28 @@ fun sleepAgeDays(date: String, today: LocalDate = LocalDate.now()): Long =
 /** A sleep session counts as "last night" only when it ended today or yesterday. */
 fun isFreshSleep(d: Daily, today: LocalDate = LocalDate.now()): Boolean = sleepAgeDays(d.date, today) in 0..1
 
+/** Newest logged sleep night that still counts as last night; works for lists in any order. */
+fun latestFreshSleep(days: List<Daily>, today: LocalDate = LocalDate.now()): Daily? =
+    days.filter { it.sleepMin > 0 && isFreshSleep(it, today) }.maxByOrNull { it.date }
+
+class SleepPlan(val bedMin: Int, val wakeMin: Int, val extraMin: Int)
+
+/**
+ * Suggested bedtime for tonight: average wake time minus the sleep goal, moved earlier by up to 45 minutes
+ * when sleep debt is high. Times are minutes after midnight (wrapped around midnight).
+ */
+fun sleepPlan(avgWakeMin: Int, sleepGoalMin: Long, debtMin: Long): SleepPlan {
+    val goal = sleepGoalMin.coerceIn(60L, 960L).toInt()
+    val wake = Math.floorMod(avgWakeMin, 1440)
+    val extra = when {
+        debtMin >= 120L -> 45
+        debtMin >= 60L -> 30
+        else -> 0
+    }
+    val bed = Math.floorMod(wake - goal - extra, 1440)
+    return SleepPlan(bed, wake, extra)
+}
+
 fun sleepParts(ctx: Context, d: Daily, sleepGoalMin: Long = 480): List<SleepPart> {
     val durationLabel = ctx.getString(R.string.insight_duration)
     val noStages = !hasSleepStages(d)
@@ -118,16 +140,19 @@ class Readiness(val score: Int, val parts: List<ReadinessPart>)
  */
 fun readiness(ctx: Context, days: List<Daily>, workouts: List<Workout>, sleepGoalMin: Long = 480): Readiness? {
     val goal = sleepGoalMin.coerceAtLeast(1L)
-    val last = days.firstOrNull { it.sleepMin > 0 } ?: return null
+    // Accept any list order (for example an ascending database query): work newest-first like readinessHistory.
+    val ordered = days.sortedByDescending { it.date }
+    val last = ordered.firstOrNull { it.sleepMin > 0 } ?: return null
     val sleep = sleepScore(last, goal)
-    val logged = days.filter { it.sleepMin > 0 }.take(7)
-    val debt = sleepDebtMin(days, need = goal)
+    val logged = ordered.filter { it.date <= last.date && it.sleepMin > 0 }.take(7)
+    val debt = logged.sumOf { maxOf(0L, goal - it.sleepMin) }
     val debtScore = (100 - (debt / (logged.size * goal.toDouble())) / 0.25 * 100).roundToInt().coerceIn(0, 100)
     // Prefer the resting heart rate (measured at rest) over the lowest nightly value when available.
     val useResting = last.restingHr > 0L
     fun hrOf(d: Daily): Long = if (useResting) d.restingHr else d.minHr
     val hrToday = hrOf(last)
-    val base = days.filter { it.date != last.date && hrOf(it) > 0L }.take(14).map { hrOf(it).toDouble() }
+    // Only nights older than the scored night build the baseline (newer partial days must not shift it).
+    val base = ordered.filter { it.date < last.date && hrOf(it) > 0L }.take(14).map { hrOf(it).toDouble() }
     val hrScore: Int
     val hrDetail: String
     if (hrToday > 0L && base.size >= 3) {
@@ -138,8 +163,12 @@ fun readiness(ctx: Context, days: List<Daily>, workouts: List<Workout>, sleepGoa
         hrScore = 70
         hrDetail = ctx.getString(R.string.insight_hr_no_history)
     }
-    val since = LocalDate.now().minusDays(1).toString()
-    val load = workouts.filter { it.date >= since }.sumOf { it.durationMin }
+    // Training load of the scored night's day and the day before (same rule as readinessHistory).
+    val lastDate = runCatching { LocalDate.parse(last.date) }.getOrNull()
+    val load = if (lastDate != null) workouts.filter { w ->
+        val wd = runCatching { LocalDate.parse(w.date) }.getOrNull()
+        wd != null && !wd.isBefore(lastDate.minusDays(1)) && !wd.isAfter(lastDate)
+    }.sumOf { it.durationMin } else 0
     val loadScore = (100 - load * 0.4).roundToInt().coerceIn(30, 100)
     val parts = listOf(
         ReadinessPart(ctx.getString(R.string.insight_part_sleep), sleep, 40, scoreLabel(ctx, sleep)),

@@ -71,6 +71,29 @@ fun isKeptMinimumDay(
     return evaluateMinimumDay(date, actions, food, water, waterGoal, workouts, daily).all { it.done }
 }
 
+/**
+ * Day-by-day consistency for the last [days] days, oldest first (today last): true when the day's
+ * minimum day was met (when actions are selected) or at least one eaten food entry was logged.
+ */
+fun consistencyDays(
+    today: LocalDate,
+    days: Int,
+    actions: Set<MinAction>,
+    food: List<Food>,
+    water: List<WaterEntry>,
+    waterGoal: Int,
+    workouts: List<Workout>,
+    daily: List<Daily>
+): List<Boolean> {
+    if (days <= 0) return emptyList()
+    val eatenDays = food.filter { !it.planned }.map { it.date }.toSet()
+    return (days - 1 downTo 0).map { offset ->
+        val date = today.minusDays(offset.toLong())
+        val keptMin = actions.isNotEmpty() && isKeptMinimumDay(date, actions, food, water, waterGoal, workouts, daily)
+        keptMin || date.toString() in eatenDays
+    }
+}
+
 /** Number of kept minimum days in the last [days] days (today included). */
 fun keptMinimumDays(
     today: LocalDate,

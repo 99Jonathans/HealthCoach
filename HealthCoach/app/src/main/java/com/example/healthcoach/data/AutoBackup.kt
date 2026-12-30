@@ -97,8 +97,12 @@ object AutoBackup {
         if (folderUri(ctx) != null) constraints.setRequiredNetworkType(NetworkType.UNMETERED)
         val req = PeriodicWorkRequestBuilder<AutoBackupWorker>(1, TimeUnit.DAYS)
             .setConstraints(constraints.build()).build()
-        wm.enqueueUniquePeriodicWork(WORK, ExistingPeriodicWorkPolicy.KEEP, req)
+        // UPDATE replaces an existing job: a newly chosen (or removed) cloud folder changes the constraints.
+        wm.enqueueUniquePeriodicWork(WORK, ExistingPeriodicWorkPolicy.UPDATE, req)
     }
+
+    /** Some cloud providers report length 0/-1 even after a successful write; only a positive short size is an error. */
+    internal fun writeSizeOk(written: Long, expected: Long): Boolean = written <= 0L || written >= expected
 
     /** App-private backup folder. Older versions wrote to Android/data; those files are moved in once. */
     fun folder(ctx: Context): File {
@@ -242,7 +246,7 @@ object AutoBackup {
         try {
             ctx.contentResolver.openOutputStream(tmp.uri, "wt")?.use { it.write(bytes) }
                 ?: error(ctx.getString(R.string.data_could_not_open_file))
-            if (tmp.length() < bytes.size.toLong()) error(ctx.getString(R.string.data_backup_write_failed))
+            if (!writeSizeOk(tmp.length(), bytes.size.toLong())) error(ctx.getString(R.string.data_backup_write_failed))
         } catch (e: Exception) {
             runCatching { tmp.delete() }
             throw e

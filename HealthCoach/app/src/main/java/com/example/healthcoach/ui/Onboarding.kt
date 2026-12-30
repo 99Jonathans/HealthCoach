@@ -49,8 +49,13 @@ import com.example.healthcoach.data.EnergyGoal
 import com.example.healthcoach.data.EnergyInput
 import com.example.healthcoach.data.EnergyProfile
 import com.example.healthcoach.data.EnergyResult
+import com.example.healthcoach.RestorePreviewState
+import com.example.healthcoach.clearRestorePreview
 import com.example.healthcoach.data.Tokens
+import com.example.healthcoach.previewRestore
+import com.example.healthcoach.restoreBackup
 import com.example.healthcoach.saveTargets
+import com.example.healthcoach.submitRestorePassword
 import com.example.healthcoach.sync.HealthConnectSource
 
 /** Number of onboarding steps (welcome, Health Connect, AI key, appearance, profile, goals). */
@@ -87,7 +92,8 @@ fun OnboardingScreen(vm: MainViewModel) {
     var sleepMin by rememberSaveable { mutableStateOf(sleepGoal.toString()) }
     var stepsGoal by rememberSaveable { mutableStateOf(stepGoal.toString()) }
     var workoutsGoal by rememberSaveable { mutableStateOf(workoutGoal.toString()) }
-    var aiKey by rememberSaveable { mutableStateOf("") }
+    // The API key stays in memory only and is never written into the saved instance state.
+    var aiKey by remember { mutableStateOf("") }
     var aiSaved by rememberSaveable { mutableStateOf(false) }
     var showKey by rememberSaveable { mutableStateOf(false) }
     val tokens = remember(ctx) { Tokens(ctx) }
@@ -99,8 +105,25 @@ fun OnboardingScreen(vm: MainViewModel) {
     var calcWeight by rememberSaveable { mutableStateOf("") }
     var calcActivity by rememberSaveable { mutableStateOf(ActivityLevel.MODERATE.ordinal) }
     var calcGoal by rememberSaveable { mutableStateOf(EnergyGoal.MAINTAIN.ordinal) }
-    var calcResult by remember { mutableStateOf<EnergyResult?>(null) }
+    // Saved across rotation (and process recreation) as seven integers.
+    var calcResult by rememberSaveable(
+        stateSaver = androidx.compose.runtime.saveable.listSaver<EnergyResult?, Any>(
+            save = { r -> if (r == null) emptyList() else listOf(r.bmr, r.tdee, r.kcal, r.protein, r.carbs, r.fat, r.fiber) },
+            restore = { l ->
+                if (l.size == 7 && l.all { it is Int }) EnergyResult(l[0] as Int, l[1] as Int, l[2] as Int, l[3] as Int, l[4] as Int, l[5] as Int, l[6] as Int)
+                else null
+            }
+        )
+    ) { mutableStateOf<EnergyResult?>(null) }
     var calcError by rememberSaveable { mutableStateOf(false) }
+    val restorePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) { vm.clearRestorePreview(); vm.previewRestore(uri) }
+    }
+    val restoreState by vm.restorePreview.collectAsStateWithLifecycle()
+
+    /** True when a field has text but it is not a valid number in [range] (saving would skip it silently). */
+    fun badInt(raw: String, range: IntRange): Boolean =
+        raw.trim().isNotEmpty() && raw.trim().toIntOrNull()?.let { it in range } != true
 
     val bgPermLauncher = rememberLauncherForActivityResult(PermissionController.createRequestPermissionResultContract()) {
         vm.refreshConnections(); vm.sync()
@@ -180,6 +203,18 @@ fun OnboardingScreen(vm: MainViewModel) {
                     OnboardRow(Icons.Filled.AutoAwesome, stringResource(R.string.onb_coach_title), stringResource(R.string.onb_coach_sub))
                 }
                 Text(stringResource(R.string.onb_hyperos_hint), color = Muted, fontSize = 11.sp)
+                OutlinedButton(
+                    onClick = {
+                        restorePicker.launch(
+                            arrayOf(
+                                "application/zip", "application/x-zip-compressed", "application/x-zip",
+                                "application/json", "application/octet-stream", "text/plain"
+                            )
+                        )
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text(stringResource(R.string.fs_onb_restore)) }
+                Text(stringResource(R.string.fs_onb_restore_note), color = Muted, fontSize = 11.sp)
             }
             1 -> {
                 Text(stringResource(R.string.onb_hc_title), style = MaterialTheme.typography.titleLarge)
@@ -441,7 +476,10 @@ fun OnboardingScreen(vm: MainViewModel) {
                         NumField(stringResource(R.string.onb_calories), kcal, Modifier.weight(1f)) { kcal = it }
                         NumField(stringResource(R.string.onb_protein), protein, Modifier.weight(1f)) { protein = it }
                     }
+                    if (badInt(kcal, 800..6000)) Text(stringResource(R.string.fs_onb_hint_kcal), color = Warn, fontSize = 11.sp)
+                    if (badInt(protein, 0..500)) Text(stringResource(R.string.fs_onb_hint_protein), color = Warn, fontSize = 11.sp)
                     NumField(stringResource(R.string.onb_water_goal), water, Modifier.fillMaxWidth()) { water = it }
+                    if (badInt(water, 500..10000)) Text(stringResource(R.string.fs_onb_hint_water), color = Warn, fontSize = 11.sp)
                     Text(stringResource(R.string.onb_empty_hint), color = Muted, fontSize = 11.sp)
                 }
             }
@@ -451,10 +489,13 @@ fun OnboardingScreen(vm: MainViewModel) {
                     Text(stringResource(R.string.t2_goals_note), color = Muted, fontSize = 12.sp)
                     NumField(stringResource(R.string.t2_sleep_goal), sleepMin, Modifier.fillMaxWidth()) { sleepMin = it }
                     Text(stringResource(R.string.set_goal_sleep_hint), color = Muted, fontSize = 11.sp)
+                    if (badInt(sleepMin, 300..720)) Text(stringResource(R.string.fs_onb_hint_sleep), color = Warn, fontSize = 11.sp)
                     NumField(stringResource(R.string.t2_steps_goal), stepsGoal, Modifier.fillMaxWidth()) { stepsGoal = it }
                     Text(stringResource(R.string.set_goal_steps_hint), color = Muted, fontSize = 11.sp)
+                    if (badInt(stepsGoal, 1000..50000)) Text(stringResource(R.string.fs_onb_hint_steps), color = Warn, fontSize = 11.sp)
                     NumField(stringResource(R.string.t2_workouts_goal), workoutsGoal, Modifier.fillMaxWidth()) { workoutsGoal = it }
                     Text(stringResource(R.string.set_goal_workouts_hint), color = Muted, fontSize = 11.sp)
+                    if (badInt(workoutsGoal, 1..14)) Text(stringResource(R.string.fs_onb_hint_workouts), color = Warn, fontSize = 11.sp)
                 }
             }
         }
@@ -491,6 +532,79 @@ fun OnboardingScreen(vm: MainViewModel) {
             }
         }
         Spacer(Modifier.height(16.dp))
+    }
+    restoreState?.let { OnboardingRestoreDialog(vm, it) }
+}
+
+/** Compact restore flow for new phones: preview, optional password and merge restore into the empty app. */
+@Composable
+private fun OnboardingRestoreDialog(vm: MainViewModel, state: RestorePreviewState) {
+    var pw by remember { mutableStateOf("") }
+    when (state) {
+        is RestorePreviewState.Loading -> AlertDialog(
+            onDismissRequest = { vm.clearRestorePreview() },
+            title = { Text(stringResource(R.string.fs_onb_restore)) },
+            text = {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
+                    Text(stringResource(R.string.fs_onb_restore_reading), fontSize = 13.sp)
+                }
+            },
+            confirmButton = {},
+            dismissButton = { TextButton(onClick = { vm.clearRestorePreview() }) { Text(stringResource(R.string.common_cancel)) } }
+        )
+        is RestorePreviewState.NeedsPassword -> AlertDialog(
+            onDismissRequest = { vm.clearRestorePreview() },
+            title = { Text(stringResource(R.string.fs_onb_restore_password)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (state.wrong) Text(stringResource(R.string.fs_onb_restore_wrong_pw), color = Warn, fontSize = 12.sp)
+                    OutlinedTextField(
+                        pw, { pw = it.take(80) }, Modifier.fillMaxWidth(), singleLine = true,
+                        label = { Text(stringResource(R.string.fs_onb_restore_password)) },
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password)
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { vm.submitRestorePassword(pw) }, enabled = pw.isNotBlank()) {
+                    Text(stringResource(R.string.common_ok))
+                }
+            },
+            dismissButton = { TextButton(onClick = { vm.clearRestorePreview() }) { Text(stringResource(R.string.common_cancel)) } }
+        )
+        is RestorePreviewState.Ready -> AlertDialog(
+            onDismissRequest = { vm.clearRestorePreview() },
+            title = { Text(stringResource(R.string.fs_onb_restore_ready_title)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        stringResource(
+                            R.string.fs_onb_restore_summary, state.preview.food, state.preview.workouts,
+                            state.preview.water, state.preview.body
+                        ),
+                        fontSize = 13.sp
+                    )
+                    Text(stringResource(R.string.fs_onb_restore_note_merge), color = Muted, fontSize = 12.sp)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    // Restored data, targets and goals replace the onboarding fields: finish onboarding directly.
+                    vm.restoreBackup(state.uri, replace = false, includeSettings = true) { vm.completeOnboarding() }
+                }) {
+                    Text(stringResource(R.string.fs_onb_restore_confirm))
+                }
+            },
+            dismissButton = { TextButton(onClick = { vm.clearRestorePreview() }) { Text(stringResource(R.string.common_cancel)) } }
+        )
+        is RestorePreviewState.Error -> AlertDialog(
+            onDismissRequest = { vm.clearRestorePreview() },
+            title = { Text(stringResource(R.string.fs_onb_restore_failed)) },
+            text = { Text(state.message.ifBlank { stringResource(R.string.fs_onb_restore_failed) }, fontSize = 13.sp) },
+            confirmButton = { TextButton(onClick = { vm.clearRestorePreview() }) { Text(stringResource(R.string.common_ok)) } }
+        )
     }
 }
 

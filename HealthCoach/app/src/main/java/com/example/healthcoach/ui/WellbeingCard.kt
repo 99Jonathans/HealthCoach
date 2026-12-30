@@ -1,8 +1,9 @@
 package com.example.healthcoach.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.Text
@@ -15,7 +16,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -67,7 +67,7 @@ fun WellbeingCard(entry: WellbeingEntry?, insight: WellbeingInsight?, onSave: (I
 private fun ScaleRow(label: String, value: Int, onChange: (Int) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
         Text(label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             for (n in 1..5) {
                 val selected = value == n
                 val bg = if (selected) Green else Surf2
@@ -77,9 +77,8 @@ private fun ScaleRow(label: String, value: Int, onChange: (Int) -> Unit) {
                         .size(36.dp)
                         .clip(CircleShape)
                         .background(bg)
-                        .clickable { onChange(n) }
+                        .selectable(selected = selected, role = Role.RadioButton, onClick = { onChange(n) })
                         .semantics {
-                            role = Role.RadioButton
                             contentDescription = "$label: $n"
                         },
                     contentAlignment = Alignment.Center

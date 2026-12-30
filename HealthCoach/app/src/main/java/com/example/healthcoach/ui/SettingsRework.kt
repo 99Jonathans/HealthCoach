@@ -27,6 +27,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.healthcoach.MainViewModel
 import com.example.healthcoach.R
@@ -112,11 +114,12 @@ fun AppLockCard(vm: MainViewModel) {
     val ctx = LocalContext.current
     val enabled by vm.appLock.collectAsStateWithLifecycle()
     val delay by vm.appLockDelay.collectAsStateWithLifecycle()
-    val secure = remember {
-        runCatching {
-            (ctx.getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager).isDeviceSecure
-        }.getOrDefault(false)
-    }
+    fun deviceSecure(): Boolean = runCatching {
+        (ctx.getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager).isDeviceSecure
+    }.getOrDefault(false)
+    // Re-check on resume: a device lock set while the app is open must unlock the option at once.
+    var secure by remember { mutableStateOf(deviceSecure()) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { secure = deviceSecure() }
     AppCard(stringResource(R.string.app_lock_title), Purple) {
         Text(
             stringResource(if (secure) R.string.app_lock_note else R.string.app_lock_no_device_lock),

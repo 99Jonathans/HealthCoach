@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="fn_water_time">Uhrzeit (HH:MM)</string>
+    <string name="fn_water_time_invalid">Gib eine Uhrzeit wie 14:30 ein.</string>
+
+    <string name="fn_food_move">Auf anderen Tag verschieben</string>
+    <string name="fn_food_move_title">Verschieben auf</string>
+    <string name="fn_food_move_hint">Portion, Mahlzeit und Planungsstatus wandern mit.</string>
+    <string name="fn_food_move_confirm">Verschieben</string>
+    <string name="fn_food_moved">%1$s wurde auf %2$s verschoben</string>
+
+    <string name="fn_search_history">Aus deinem Verlauf</string>
+    <string name="fn_search_error">Suche fehlgeschlagen. Prüfe deine Verbindung.</string>
+    <string name="fn_search_per100">pro 100 g: %1$s kcal · P %2$s g · K %3$s g · F %4$s g</string>
+
+    <string name="fn_plan_day_target">Geplant: %1$s kcal · Ziel: %2$d kcal</string>
+</resources>

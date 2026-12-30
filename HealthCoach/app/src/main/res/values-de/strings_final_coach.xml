@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="fc_invalid_water">Wasser nicht gespeichert: Die Menge muss zwischen 1 und 2000 ml liegen.</string>
+    <string name="fc_invalid_water_edit">Wasser nicht geändert: Die Menge muss zwischen 1 und 5000 ml liegen.</string>
+    <string name="fc_invalid_weight">Gewicht nicht gespeichert: Der Wert muss zwischen 20 und 400 kg liegen.</string>
+    <string name="fc_invalid_measurement">Körpermaß nicht gespeichert: Werte müssen zwischen 20 und 300 cm liegen.</string>
+    <string name="fc_missing_name">Nicht gespeichert: Der Name fehlt.</string>
+    <string name="fc_missing_items">Nicht gespeichert: Es wurden keine Einträge angegeben.</string>
+    <string name="fc_missing_exercises">Training nicht geändert: Die Übungen konnten nicht gelesen werden.</string>
+    <string name="fc_untrusted_action_hold">Aus einem Anhang — vor dem Ausführen bestätigen: %1$s</string>
+    <string name="fc_ai_info_month_tokens">Dieser Monat: %1$d Tokens</string>
+    <string name="fc_local_today_summary">Heute: %1$d kcal, P %2$d g, K %3$d g, F %4$d g (%5$d erfasst).</string>
+    <string name="fc_local_today_none">Für heute sind noch keine gegessenen Einträge gespeichert.</string>
+    <string name="fc_local_last_workout">Letztes Training: %1$s am %2$s (%3$d Min., %4$d kcal).</string>
+    <string name="fc_local_last_workout_none">Noch kein Training gespeichert.</string>
+    <string name="fc_local_data_hint">Aus deinen lokalen Daten beantwortet (ohne KI).</string>
+    <string name="fc_brief_recovery">Erholung</string>
+    <string name="fc_brief_training">Training</string>
+    <string name="fc_brief_nutrition">Ernährung</string>
+</resources>

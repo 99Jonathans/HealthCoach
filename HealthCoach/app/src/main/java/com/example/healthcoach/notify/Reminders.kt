@@ -96,15 +96,16 @@ object Reminders {
     }.coerceIn(0, 1439)
 
     /** True when the user has skipped [slot] for today (stored device-local as yyyy-MM-dd). */
-    fun isSkippedToday(t: Tokens, slot: String): Boolean = t.str(skipKey(slot)) == LocalDate.now().toString()
+    fun isSkippedToday(t: Tokens, slot: String, now: ZonedDateTime = ZonedDateTime.now()): Boolean =
+        t.str(skipKey(slot)) == now.toLocalDate().toString()
 
     /** Delay to the next regular occurrence of [slot] (water follows the fixed interval grid). */
-    internal fun nextDelay(t: Tokens, slot: String): Long {
+    internal fun nextDelay(t: Tokens, slot: String, now: ZonedDateTime = ZonedDateTime.now()): Long {
         // A permanent skip survives every reschedule (app start, boot, switch toggle) until tomorrow.
-        if (isSkippedToday(t, slot)) return tomorrowDelay(slotMinutes(t, slot))
+        if (isSkippedToday(t, slot, now)) return tomorrowDelay(slotMinutes(t, slot), now)
         return when (SLOT_KINDS[slot]) {
-            "water" -> nextWaterDelay(t)
-            else -> delayTo(slotMinutes(t, slot))
+            "water" -> nextWaterDelay(t, now)
+            else -> delayTo(slotMinutes(t, slot), now)
         }
     }
 
@@ -245,16 +246,14 @@ object Reminders {
         schedule(ctx, slot, kind, tomorrowDelay(minutes))
     }
 
-    /** Milliseconds until [minutes] after midnight tomorrow (local time). */
-    fun tomorrowDelay(minutes: Int): Long {
-        val now = ZonedDateTime.now()
+    /** Milliseconds until [minutes] after midnight tomorrow (local time), relative to [now]. */
+    fun tomorrowDelay(minutes: Int, now: ZonedDateTime = ZonedDateTime.now()): Long {
         val at = now.toLocalDate().plusDays(1).atStartOfDay(now.zone).plusMinutes(minutes.toLong())
         return Duration.between(now, at).toMillis().coerceAtLeast(1_000L)
     }
 
     /** Milliseconds until the next occurrence of [minutes] after midnight (tomorrow if it is within a minute or past). */
-    fun delayTo(minutes: Int): Long {
-        val now = ZonedDateTime.now()
+    fun delayTo(minutes: Int, now: ZonedDateTime = ZonedDateTime.now()): Long {
         var at = now.toLocalDate().atStartOfDay(now.zone).plusMinutes(minutes.toLong())
         if (!at.isAfter(now)) at = at.plusDays(1)
         return Duration.between(now, at).toMillis()
@@ -268,8 +267,7 @@ object Reminders {
      * Delay to the next water reminder on a fixed grid (window start + n * interval).
      * Aligning to the grid keeps reminders stable when the app is reopened or rescheduled.
      */
-    fun nextWaterDelay(t: Tokens): Long {
-        val now = ZonedDateTime.now()
+    fun nextWaterDelay(t: Tokens, now: ZonedDateTime = ZonedDateTime.now()): Long {
         val day0 = now.toLocalDate().atStartOfDay(now.zone)
         val start = t.intOr("rem_ws", 540).coerceIn(0, 1439)
         val end = t.intOr("rem_we", 1260).coerceIn(0, 1439)
@@ -351,7 +349,7 @@ object Reminders {
     /** Next scheduled time of [slot] for previews in the UI, or null when the slot is disabled. */
     fun nextFireAt(t: Tokens, slot: String, now: ZonedDateTime = ZonedDateTime.now()): ZonedDateTime? {
         if (!isEnabled(t, slot)) return null
-        val delay = runCatching { nextDelay(t, slot) }.getOrNull() ?: return null
+        val delay = runCatching { nextDelay(t, slot, now) }.getOrNull() ?: return null
         return now.plusNanos(delay * 1_000_000L)
     }
 

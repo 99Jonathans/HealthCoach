@@ -3,6 +3,7 @@ package com.example.healthcoach.ui
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -14,6 +15,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.healthcoach.R
@@ -23,14 +25,21 @@ import com.example.healthcoach.data.ExerciseHistory
 import com.example.healthcoach.data.ExerciseStats
 import com.example.healthcoach.data.OneRmFormula
 import com.example.healthcoach.data.Progress
+import com.example.healthcoach.data.RecentPrDay
+import com.example.healthcoach.data.Workout
 import com.example.healthcoach.data.fmtW
 import com.example.healthcoach.data.oneRepMax
+import com.example.healthcoach.data.recentPrDays
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import kotlin.math.roundToInt
 
 private val SHORT = DateTimeFormatter.ofPattern("d MMM")
 private val LONG = DateTimeFormatter.ofPattern("EEE d MMM")
+
+/** Formats an ISO date; invalid dates fall back to the raw text instead of crashing the progress tab. */
+private fun safeDateText(date: String, fmt: DateTimeFormatter): String =
+    runCatching { LocalDate.parse(date).format(fmt) }.getOrElse { date }
 
 /** "Last time" per exercise, PR badge and a progressive-overload suggestion. */
 @Composable
@@ -52,7 +61,7 @@ fun ExerciseCard(progress: Progress, unit: String, goals: Map<String, ExerciseGo
                     if (h.last.date in h.prDates) Text(stringResource(R.string.ex_pr_badge), color = Orange, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 }
                 Text(
-                    stringResource(R.string.ex_last, h.last.text(ctx), LocalDate.parse(h.last.date).format(SHORT)),
+                    stringResource(R.string.ex_last, h.last.text(ctx), safeDateText(h.last.date, SHORT)),
                     color = Muted, fontSize = 12.sp, maxLines = 1
                 )
                 Text(ExerciseStats.suggest(ctx, h, unit), color = Green, fontSize = 12.sp)
@@ -78,6 +87,7 @@ fun ExerciseCard(progress: Progress, unit: String, goals: Map<String, ExerciseGo
 /** Compact board with the best lifts (estimated 1RM) and best bodyweight sets (reps). */
 @Composable
 fun RecordsCard(progress: Progress, unit: String, onOpen: (ExerciseHistory) -> Unit) {
+    var all by remember { mutableStateOf(false) }
     val records = progress.exercises
         .filter { it.hasWeight || it.bestReps > 0 }
         .sortedWith(
@@ -85,10 +95,9 @@ fun RecordsCard(progress: Progress, unit: String, onOpen: (ExerciseHistory) -> U
                 .thenByDescending { it.bestReps }
                 .thenBy { it.name.lowercase() }
         )
-        .take(5)
     if (records.isEmpty()) return
     AppCard(stringResource(R.string.ex_records_title), Gold) {
-        records.forEach { h ->
+        (if (all) records else records.take(5)).forEach { h ->
             Row(
                 Modifier.fillMaxWidth().clickable { onOpen(h) }.padding(vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -101,13 +110,85 @@ fun RecordsCard(progress: Progress, unit: String, onOpen: (ExerciseHistory) -> U
                 )
             }
         }
+        if (records.size > 5) {
+            TextButton(onClick = { all = !all }, contentPadding = PaddingValues(0.dp)) {
+                Text(
+                    if (all) stringResource(R.string.ex_show_less) else stringResource(R.string.ex_show_all, records.size),
+                    fontSize = 13.sp
+                )
+            }
+        }
+    }
+}
+
+/** Latest workouts that set a record (one row per workout, newest first). */
+@Composable
+fun RecentPrCard(days: List<RecentPrDay>) {
+    if (days.isEmpty()) return
+    AppCard(stringResource(R.string.t6_recent_prs_title), Gold) {
+        days.forEach { d ->
+            Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(formatIsoDate(d.date, "MMMd"), color = Muted, fontSize = 12.sp)
+                Spacer(Modifier.width(10.dp))
+                Text(
+                    d.exercises.joinToString(", "), Modifier.weight(1f),
+                    fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+/** Inline note/cue editor for one exercise (stored in Tokens via the caller). */
+@Composable
+fun ExerciseNoteSection(exercise: String, note: String, onSave: (String) -> Unit) {
+    var editing by remember(exercise, note) { mutableStateOf(false) }
+    var text by rememberSaveable(exercise, note) { mutableStateOf(note) }
+    HorizontalDivider()
+    SectionTitle(stringResource(R.string.t6_note_title, exercise))
+    if (!editing) {
+        if (note.isNotBlank()) {
+            Text(note, color = Blue, fontSize = 13.sp, lineHeight = 18.sp)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(onClick = { text = note; editing = true }, contentPadding = PaddingValues(horizontal = 4.dp)) {
+                    Text(stringResource(R.string.t6_note_edit), fontSize = 12.sp)
+                }
+                TextButton(onClick = { onSave("") }, contentPadding = PaddingValues(horizontal = 4.dp)) {
+                    Text(stringResource(R.string.t6_note_remove), color = Warn, fontSize = 12.sp)
+                }
+            }
+        } else {
+            OutlinedButton(
+                onClick = { text = ""; editing = true },
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+            ) { Text(stringResource(R.string.t6_note_add), fontSize = 12.sp) }
+        }
+    } else {
+        OutlinedTextField(
+            text, { v -> text = v.take(300) }, Modifier.fillMaxWidth(), minLines = 2,
+            label = { Text(stringResource(R.string.t6_exercise_note), fontSize = 12.sp) },
+            placeholder = { Text(stringResource(R.string.t6_note_hint), fontSize = 11.sp) },
+            shape = RoundedCornerShape(12.dp)
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(
+                onClick = { onSave(text.trim()); editing = false },
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+            ) { Text(stringResource(R.string.common_save), fontSize = 12.sp) }
+            OutlinedButton(
+                onClick = { editing = false },
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+            ) { Text(stringResource(R.string.common_cancel), fontSize = 12.sp) }
+        }
     }
 }
 
 @Composable
 fun ExerciseDialog(
     h: ExerciseHistory, unit: String, goal: ExerciseGoal? = null,
-    onSaveGoal: ((ExerciseGoal?) -> Unit)? = null, onDismiss: () -> Unit
+    onSaveGoal: ((ExerciseGoal?) -> Unit)? = null,
+    note: String = "", onSaveNote: ((String) -> Unit)? = null,
+    onDismiss: () -> Unit
 ) {
     val ctx = LocalContext.current
     val recent = h.sessions.takeLast(12)
@@ -115,8 +196,8 @@ fun ExerciseDialog(
     var ormWeight by rememberSaveable(h.name) { mutableStateOf("") }
     var ormReps by rememberSaveable(h.name) { mutableStateOf("") }
     var ormFormula by rememberSaveable(h.name) { mutableStateOf(OneRmFormula.EPLEY.name) }
-    val axis = recent.map { LocalDate.parse(it.date).format(DateTimeFormatter.ofPattern("d/M")) }
-    val labels = recent.map { LocalDate.parse(it.date).format(LONG) }
+    val axis = recent.map { safeDateText(it.date, DateTimeFormatter.ofPattern("d/M")) }
+    val labels = recent.map { safeDateText(it.date, LONG) }
     AlertDialog(
         onDismissRequest = onDismiss,
         confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_close)) } },
@@ -177,6 +258,7 @@ fun ExerciseDialog(
                     }
                 }
                 if (onSaveGoal != null) ExerciseGoalSection(h.name, goal, h, unit, onSaveGoal)
+                if (onSaveNote != null) ExerciseNoteSection(h.name, note, onSaveNote)
                 if (recent.size >= 2 && recent.any { it.e1rm > 0 }) {
                     SectionTitle(stringResource(R.string.ex_trend))
                     LineChart(
@@ -203,9 +285,9 @@ fun ExerciseDialog(
                     val long = h.sessions
                     val step = (long.size / 6).coerceAtLeast(1)
                     val monthFmt = DateTimeFormatter.ofPattern("MMM yy")
-                    val longLabels = long.map { LocalDate.parse(it.date).format(monthFmt) }
+                    val longLabels = long.map { safeDateText(it.date, monthFmt) }
                     val longAxis = long.mapIndexed { i, s ->
-                        if (i % step == 0 || i == long.lastIndex) LocalDate.parse(s.date).format(DateTimeFormatter.ofPattern("MM/yy")) else ""
+                        if (i % step == 0 || i == long.lastIndex) safeDateText(s.date, DateTimeFormatter.ofPattern("MM/yy")) else ""
                     }
                     SectionTitle(stringResource(R.string.t2_long_trend, long.size))
                     if (long.any { it.e1rm > 0 }) {
@@ -230,7 +312,7 @@ fun ExerciseDialog(
                 recent.asReversed().forEach { s ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text(
-                            LocalDate.parse(s.date).format(SHORT) + if (s.date in h.prDates) "  \uD83C\uDFC6" else "",
+                            safeDateText(s.date, SHORT) + if (s.date in h.prDates) "  \uD83C\uDFC6" else "",
                             color = Muted, fontSize = 13.sp
                         )
                         Text(

@@ -93,7 +93,7 @@ class MainViewModelReworkTest {
         val yesterday = today.minusDays(1)
         val idOld = vm.ensureThread("nutrition", yesterday)
         assertEquals(idOld, vm.ensureThread("nutrition", yesterday))
-        assertTrue(dao.threadById(idOld)!!.title.contains(yesterday.format(DateTimeFormatter.ofPattern("dd.MM.yyyy"))))
+        assertTrue(dao.threadById(idOld)!!.title.contains(com.example.healthcoach.ui.formatLocalDate(yesterday)))
         dao.addChat(Chat(role = "user", content = "Frühstück gestern", ts = 1, context = "nutrition", threadId = idOld))
 
         val idToday = vm.ensureThread("nutrition", today)

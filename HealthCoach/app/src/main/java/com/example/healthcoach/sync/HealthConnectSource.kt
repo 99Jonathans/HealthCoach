@@ -28,6 +28,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.abs
+import kotlin.math.roundToLong
 
 /** Daily values read in one sync. A null field means "source failed / not read" and keeps the stored value. */
 internal data class SleepPatch(val asleep: Long, val deep: Long, val rem: Long, val light: Long, val awake: Long)
@@ -41,6 +42,30 @@ internal data class DayPatch(
 /** Health Connect workout rows in the synced range that no longer exist in Health Connect (deleted there). */
 internal fun staleHealthConnectWorkoutIds(existing: List<Workout>, freshIds: Set<Long>, fromDate: String): List<Long> =
     existing.filter { it.source == "health_connect" && it.date >= fromDate && it.id !in freshIds }.map { it.id }
+
+internal data class StageMinutes(val asleep: Long, val deep: Long, val rem: Long, val light: Long, val awake: Long)
+
+/**
+ * Converts sleep stage durations in seconds to minutes ONCE, so many short stages no longer lose a minute
+ * each to truncation. Light, generic "sleeping" and unknown stages count as asleep time.
+ */
+internal fun sleepStageMinutes(stages: List<Pair<Int, Long>>): StageMinutes {
+    var deepSec = 0L; var remSec = 0L; var lightSec = 0L; var awakeSec = 0L
+    for ((stage, seconds) in stages) {
+        val sec = seconds.coerceAtLeast(0L)
+        when (stage) {
+            SleepSessionRecord.STAGE_TYPE_DEEP -> deepSec += sec
+            SleepSessionRecord.STAGE_TYPE_REM -> remSec += sec
+            SleepSessionRecord.STAGE_TYPE_AWAKE,
+            SleepSessionRecord.STAGE_TYPE_AWAKE_IN_BED,
+            SleepSessionRecord.STAGE_TYPE_OUT_OF_BED -> awakeSec += sec
+            else -> lightSec += sec
+        }
+    }
+    fun m(sec: Long): Long = (sec / 60.0).roundToLong()
+    val deep = m(deepSec); val rem = m(remSec); val light = m(lightSec); val awake = m(awakeSec)
+    return StageMinutes(asleep = deep + rem + light, deep = deep, rem = rem, light = light, awake = awake)
+}
 
 /** One sleep session reduced to the fields stored per night; [origin] is the source app/package. */
 internal data class SleepSample(
@@ -199,6 +224,12 @@ class HealthConnectSource(private val ctx: Context, private val dao: HealthDao) 
         val CORE = REQUIRED + EXERCISE + BODY + METRICS + ACTIVE + HISTORY
         val BACKGROUND = setOf(HealthPermission.PERMISSION_READ_HEALTH_DATA_IN_BACKGROUND)
 
+        /** Detailed body permissions (weight, fat) so a second body permission gets its own backfill. */
+        fun bodyTypesOf(g: Set<String>): Set<String> = buildSet {
+            if (P_WEIGHT in g) add("weight")
+            if (P_FAT in g) add("fat")
+        }
+
         /** Data groups covered by the granted permissions; used to backfill only newly granted groups. */
         fun typesOf(g: Set<String>): Set<String> = buildSet {
             if (P_SLEEP in g) add("sleep")
@@ -244,7 +275,9 @@ class HealthConnectSource(private val ctx: Context, private val dao: HealthDao) 
             for (rec in r.records) {
                 val pkg = runCatching { rec.metadata.dataOrigin.packageName }.getOrNull() ?: continue
                 seenOrigins += pkg
-                if (selectedSource == null || selectedSource == pkg) out += rec
+                // The source choice only filters steps (and the per-day aggregates derived from them).
+                // Sleep, body, workouts and vitals from other sources must never be hidden or deleted.
+                out += rec
             }
             token = r.pageToken?.takeIf { it.isNotEmpty() }
         } while (token != null)
@@ -258,7 +291,9 @@ class HealthConnectSource(private val ctx: Context, private val dao: HealthDao) 
     private suspend fun stepsPerDay(first: LocalDate, zone: ZoneId): Map<LocalDate, Long> {
         val perOrigin = HashMap<Pair<LocalDate, String>, Long>()
         for (r in readAll<StepsRecord>(first.atStartOfDay(zone).toInstant(), Instant.now(), pageSize = 5000)) {
-            val key = r.startTime.atZone(zone).toLocalDate() to r.metadata.dataOrigin.packageName
+            val pkg = r.metadata.dataOrigin.packageName
+            if (selectedSource != null && selectedSource != pkg) continue
+            val key = r.startTime.atZone(zone).toLocalDate() to pkg
             perOrigin[key] = (perOrigin[key] ?: 0L) + r.count
         }
         val out = LinkedHashMap<LocalDate, Long>()
@@ -302,8 +337,15 @@ class HealthConnectSource(private val ctx: Context, private val dao: HealthDao) 
     /** Workouts recorded by the watch. Stored with negative ids. Sessions already written back from a
      * manual workout (same start time within ±15 minutes and a similar name) are skipped so sync and
      * write-back never create duplicates. */
-    private suspend fun syncExercise(first: LocalDate, zone: ZoneId, readDistance: Boolean = true, readActive: Boolean = false) {
+    private suspend fun syncExercise(
+        first: LocalDate, zone: ZoneId, readDistance: Boolean = true, readActive: Boolean = false, readHeart: Boolean = true
+    ) {
         val manualWorkouts = runCatching { dao.allWorkoutsList().filter { it.source == "manual" } }.getOrDefault(emptyList())
+        // Stored rows are kept for metrics whose permission is missing, so revoking HR/distance/calories
+        // never replaces saved workout values with zeros.
+        val existingById = runCatching {
+            dao.workoutsSince(first.toString()).filter { it.source == "health_connect" }.associateBy { it.id }
+        }.getOrDefault(emptyMap())
         val kept = ArrayList<HcSession>()
         val sessions = readAll<ExerciseSessionRecord>(first.atStartOfDay(zone).toInstant(), Instant.now())
             .sortedBy { it.startTime }
@@ -321,23 +363,30 @@ class HealthConnectSource(private val ctx: Context, private val dao: HealthDao) 
             val metrics = buildSet {
                 // Active calories only: total calories would include the basal metabolic rate of the session.
                 if (readActive) add(ActiveCaloriesBurnedRecord.ACTIVE_CALORIES_TOTAL)
-                add(HeartRateRecord.BPM_AVG)
+                if (readHeart) add(HeartRateRecord.BPM_AVG)
                 if (readDistance) add(DistanceRecord.DISTANCE_TOTAL)
             }
             // Session metrics come from the same app/device that recorded the session (never mixed across origins).
             val sessionOrigin = setOf(s.metadata.dataOrigin)
-            val agg = client.aggregate(AggregateRequest(metrics, TimeRangeFilter.between(s.startTime, s.endTime), sessionOrigin))
+            // Only permitted metrics are requested; an aggregate error keeps the stored value below.
+            val agg = if (metrics.isEmpty()) null else runCatching {
+                client.aggregate(AggregateRequest(metrics, TimeRangeFilter.between(s.startTime, s.endTime), sessionOrigin))
+            }.getOrNull()
             val type = typeName(s.exerciseType)
+            val id = -abs(s.metadata.id.hashCode().toLong()) - 1
+            val old: Workout? = existingById[id]
             Workout(
-                id = -abs(s.metadata.id.hashCode().toLong()) - 1,
+                id = id,
                 date = s.startTime.atZone(zone).toLocalDate().toString(),
                 startTs = s.startTime.toEpochMilli(),
                 name = s.title?.takeIf { it.isNotBlank() } ?: type,
                 type = type,
                 durationMin = Duration.between(s.startTime, s.endTime).toMinutes().toInt(),
-                distanceKm = if (readDistance) runCatching { agg[DistanceRecord.DISTANCE_TOTAL]?.inKilometers ?: 0.0 }.getOrDefault(0.0) else 0.0,
-                kcal = if (readActive) agg[ActiveCaloriesBurnedRecord.ACTIVE_CALORIES_TOTAL]?.inKilocalories ?: 0.0 else 0.0,
-                avgHr = (agg[HeartRateRecord.BPM_AVG] ?: 0L).toDouble(),
+                distanceKm = if (readDistance && agg != null) {
+                    runCatching { agg[DistanceRecord.DISTANCE_TOTAL]?.inKilometers ?: 0.0 }.getOrDefault(0.0)
+                } else old?.distanceKm ?: 0.0,
+                kcal = if (readActive && agg != null) agg[ActiveCaloriesBurnedRecord.ACTIVE_CALORIES_TOTAL]?.inKilocalories ?: 0.0 else old?.kcal ?: 0.0,
+                avgHr = if (readHeart && agg != null) (agg[HeartRateRecord.BPM_AVG] ?: 0L).toDouble() else old?.avgHr ?: 0.0,
                 description = s.notes.orEmpty(),
                 source = "health_connect"
             )
@@ -369,22 +418,25 @@ class HealthConnectSource(private val ctx: Context, private val dao: HealthDao) 
 
         val rows = mutableListOf<Body>()
         for (w in weights) {
+            val ts = w.time.toEpochMilli()
+            // Values exported by this app stay manual rows; deleted manual rows are never re-imported.
+            if (ts in exported) continue
             val near = fatLeft.minByOrNull { abs(Duration.between(it.time, w.time).seconds) }
                 ?.takeIf { abs(Duration.between(it.time, w.time).toMinutes()) <= 15 }
             if (near != null) fatLeft.remove(near)
-            val ts = w.time.toEpochMilli()
             val existing = runCatching { dao.bodyAt(ts) }.getOrNull()
             // When body fat was read successfully, a missing reading means it was deleted in Health Connect.
             val fatValue = if (fatRead) near?.percentage?.value else existing?.fatPct
-            rows += Body(ts, w.weight.inKilograms, fatValue, existing?.muscleKg, source = if (ts in exported) "manual" else "health_connect")
+            rows += Body(ts, w.weight.inKilograms, fatValue, existing?.muscleKg, source = "health_connect")
         }
         fatLeft.forEach { r ->
             val ts = r.time.toEpochMilli()
+            if (ts in exported) return@forEach
             val existing = runCatching { dao.bodyAt(ts) }.getOrNull()
             // Symmetrically: a successful weight read without a matching weight clears the old weight.
             val weightValue = if (weightRead) null else existing?.weightKg
             if (weightValue == null && r.percentage.value <= 0.0) return@forEach
-            rows += Body(ts, weightValue, r.percentage.value, existing?.muscleKg, source = if (ts in exported) "manual" else "health_connect")
+            rows += Body(ts, weightValue, r.percentage.value, existing?.muscleKg, source = "health_connect")
         }
         dao.upsertBody(rows)
         // Readings deleted in Health Connect must disappear from the diary. Only rows synced from Health Connect
@@ -405,16 +457,8 @@ class HealthConnectSource(private val ctx: Context, private val dao: HealthDao) 
             if (s.stages.isEmpty()) {
                 asleep = Duration.between(s.startTime, s.endTime).toMinutes()
             } else {
-                for (st in s.stages) {
-                    val m = Duration.between(st.startTime, st.endTime).toMinutes()
-                    when (st.stage) {
-                        SleepSessionRecord.STAGE_TYPE_DEEP -> { deep += m; asleep += m }
-                        SleepSessionRecord.STAGE_TYPE_REM -> { rem += m; asleep += m }
-                        SleepSessionRecord.STAGE_TYPE_LIGHT, SleepSessionRecord.STAGE_TYPE_SLEEPING -> { light += m; asleep += m }
-                        SleepSessionRecord.STAGE_TYPE_AWAKE, SleepSessionRecord.STAGE_TYPE_AWAKE_IN_BED -> awake += m
-                        else -> {}
-                    }
-                }
+                val m = sleepStageMinutes(s.stages.map { it.stage to Duration.between(it.startTime, it.endTime).seconds })
+                asleep = m.asleep; deep = m.deep; rem = m.rem; light = m.light; awake = m.awake
             }
             samples += SleepSample(
                 origin = s.metadata.dataOrigin.packageName, endMs = s.endTime.toEpochMilli(),
@@ -557,6 +601,22 @@ class HealthConnectSource(private val ctx: Context, private val dao: HealthDao) 
             // never overwrites stored values with zeros (null = keep the stored value).
             val sleepD = if (canSleep) async { runCatching { sleepByDay(first, zone) } } else null
             val stepsD = if (canSteps) async { runCatching { stepsPerDay(first, zone) } } else null
+            val exD = if (canExercise) async {
+                runCatching {
+                    syncExercise(first, zone, readDistance = P_DISTANCE in g, readActive = P_ACTIVE in g, readHeart = canHr)
+                }
+            } else null
+            val bodyD = if (canBody) async { runCatching { syncBody(g, bodyDays) } } else null
+            val vitalsD = if (canVitals) async { runCatching { vitalsByDay(g, first, zone) } } else null
+
+            val sleepR = sleepD?.await()
+            val sleep = sleepR?.getOrNull()
+            if (sleep != null) mergeSleepTimes(Tokens(ctx), sleepTimes, first, today)
+            parts["sleep"] = when { !canSleep -> "off"; sleep != null -> "ok"; else -> "error" }
+            // Steps must be known first: each day's aggregate picks its origin from the main step source.
+            val stepsR = stepsD?.await()
+            val steps = stepsR?.getOrNull()
+            parts["steps"] = when { !canSteps -> "off"; steps != null -> "ok"; else -> "error" }
             val aggD = if (canAgg) (0 until days).map { i ->
                 val d = today.minusDays(i.toLong())
                 d to async {
@@ -567,19 +627,6 @@ class HealthConnectSource(private val ctx: Context, private val dao: HealthDao) 
                     }
                 }
             } else emptyList()
-            val exD = if (canExercise) async {
-                runCatching { syncExercise(first, zone, readDistance = P_DISTANCE in g, readActive = P_ACTIVE in g) }
-            } else null
-            val bodyD = if (canBody) async { runCatching { syncBody(g, bodyDays) } } else null
-            val vitalsD = if (canVitals) async { runCatching { vitalsByDay(g, first, zone) } } else null
-
-            val sleepR = sleepD?.await()
-            val sleep = sleepR?.getOrNull()
-            if (sleep != null) mergeSleepTimes(Tokens(ctx), sleepTimes, first, today)
-            parts["sleep"] = when { !canSleep -> "off"; sleep != null -> "ok"; else -> "error" }
-            val stepsR = stepsD?.await()
-            val steps = stepsR?.getOrNull()
-            parts["steps"] = when { !canSteps -> "off"; steps != null -> "ok"; else -> "error" }
             val aggVals = aggD.map { it.second.await() }
             val vitalsR = vitalsD?.await()
             val vitals = vitalsR?.getOrNull()
@@ -652,11 +699,13 @@ object HcBodyExport {
             val canFat = HealthPermission.getWritePermission(BodyFatRecord::class) in granted
             val t = Tokens(ctx)
             val done = t.str("hc_exported_body").orEmpty().split(',').mapNotNull { it.trim().toLongOrNull() }.toSet()
-            val rows = runCatching { AppDb.get(ctx).dao().allBody() }.getOrDefault(emptyList())
-                .filter { it.source == "manual" && it.ts !in done }.sortedBy { it.ts }
+            val allBody = runCatching { AppDb.get(ctx).dao().allBody() }.getOrDefault(emptyList())
+            val newDone = done.toMutableSet()
+            // Markers for deleted manual rows stay too: syncBody skips exported timestamps, so a deleted
+            // weight cannot come back from Health Connect through the next sync.
+            val rows = allBody.filter { it.source == "manual" && it.ts !in done }.sortedBy { it.ts }
             if (rows.isEmpty()) return null
             val zone = ZoneId.systemDefault()
-            val newDone = done.toMutableSet()
             var count = 0
             for (b in rows) {
                 val instant = Instant.ofEpochMilli(b.ts)
@@ -672,7 +721,9 @@ object HcBodyExport {
                 }
                 if (wrote) newDone += b.ts
             }
-            if (newDone.isNotEmpty()) t.put("hc_exported_body", newDone.toList().sorted().takeLast(500).joinToString(","))
+            // Keep markers for every live manual row (no count cap): old rows are never exported a second time.
+            if (newDone.isNotEmpty()) t.put("hc_exported_body", newDone.sorted().joinToString(","))
+            else t.remove("hc_exported_body")
             return count
         } catch (e: CancellationException) {
             throw e

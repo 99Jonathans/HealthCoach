@@ -62,10 +62,14 @@ import androidx.compose.ui.text.input.KeyboardType
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import com.example.healthcoach.data.WhtrCategory
 import com.example.healthcoach.data.bmi
 import com.example.healthcoach.data.bmiCategory
 import com.example.healthcoach.data.healthyWeightRange
+import com.example.healthcoach.data.leanBodyMassKg
+import com.example.healthcoach.data.waistToHeightRatio
 import com.example.healthcoach.data.weightTrend
+import com.example.healthcoach.data.whtrCategory
 import com.example.healthcoach.sync.HcBodyExport
 import com.example.healthcoach.sync.SyncManager
 import com.example.healthcoach.sync.parseSleepTimesToken
@@ -217,6 +221,7 @@ private fun VitalsCard(vm: MainViewModel, daily: List<Daily>) {
     }
     // Sync state is re-read whenever c or syncing changes (manual sync ends, background sync, resume).
     val syncing by vm.syncing.collectAsStateWithLifecycle()
+    val statusText by vm.status.collectAsStateWithLifecycle()
     val syncDetail = SyncManager.detail(tokens)
     val syncState = SyncManager.state(tokens)
     val syncError = remember(c, syncState, syncing) { tokens.str("err_hc")?.takeIf { it.isNotBlank() } }
@@ -320,9 +325,23 @@ private fun VitalsCard(vm: MainViewModel, daily: List<Daily>) {
                 }
             }
             Text(stringResource(R.string.h3_source_note), color = Muted, fontSize = 11.sp)
-            if (syncState.isNotEmpty() || syncDetail.isNotEmpty()) {
+            if (c.hc || syncState.isNotEmpty() || syncDetail.isNotEmpty()) {
                 HorizontalDivider()
-                Text(stringResource(R.string.h2_hc_sync_title), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        stringResource(R.string.h2_hc_sync_title), fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedButton(onClick = { vm.sync() }, enabled = !syncing && c.hc) {
+                        Text(stringResource(R.string.fh_sync_now), fontSize = 12.sp)
+                    }
+                }
+                val notSynced = stringResource(R.string.data_not_synced_yet)
+                Text(
+                    if (statusText.isNotBlank() && statusText != notSynced) stringResource(R.string.fh_sync_last, statusText)
+                    else stringResource(R.string.fh_sync_never),
+                    color = Muted, fontSize = 11.sp
+                )
                 if (syncState == "partial") Text(stringResource(R.string.h2_hc_sync_partial), color = Orange, fontSize = 11.sp)
                 if (syncState == "none") Text(stringResource(R.string.h2_hc_sync_none), color = Muted, fontSize = 11.sp)
                 if (syncState == "error" || (syncState == "partial" && syncError != null)) {
@@ -840,7 +859,9 @@ fun HealthScreen(vm: MainViewModel, onAskCoach: () -> Unit, onOpenSettings: () -
                             Text(" · " + scoreLabel(ctx, score), fontSize = 13.sp)
                             Spacer(Modifier.weight(1f))
                             Text(
-                                LocalDate.parse(lastSleep.date).format(DateTimeFormatter.ofPattern(ctx.getString(R.string.health_night_ending_pattern) + " EEE d MMM", loc)),
+                                runCatching {
+                                    LocalDate.parse(lastSleep.date).format(DateTimeFormatter.ofPattern(ctx.getString(R.string.health_night_ending_pattern) + " EEE d MMM", loc))
+                                }.getOrDefault(shortDay(lastSleep.date, loc)),
                                 color = Muted, fontSize = 11.sp
                             )
                         }
@@ -890,6 +911,16 @@ fun HealthScreen(vm: MainViewModel, onAskCoach: () -> Unit, onOpenSettings: () -
                             color = Muted, fontSize = 12.sp
                         )
                         Text(stringResource(R.string.h3_sleep_regular_basis, bedReg.nights), color = Muted, fontSize = 11.sp)
+                        lastSleep?.let { ls ->
+                            if (isFreshSleep(ls, today)) {
+                                val plan = sleepPlan(bedReg.avgWakeMin, sleepGoal.toLong(), debt)
+                                Text(
+                                    stringResource(R.string.fh_sleep_plan, clockText(plan.bedMin), clockText(plan.wakeMin)) +
+                                        if (plan.extraMin > 0) " " + stringResource(R.string.fh_sleep_plan_extra, plan.extraMin) else "",
+                                    color = Green, fontSize = 12.sp, fontWeight = FontWeight.Medium
+                                )
+                            }
+                        }
                         val bedChart = days.map { d ->
                             sleepTimes[d.toString()]?.first?.let { bedtimeShiftMin(it).toFloat() }
                         }
@@ -1009,6 +1040,20 @@ fun HealthScreen(vm: MainViewModel, onAskCoach: () -> Unit, onOpenSettings: () -
                             Stat(stringResource(R.string.health_weight), "%.1f kg".format(latest.weightKg))
                             if (fat != null) Stat(stringResource(R.string.health_body_fat), "%.1f %%".format(fat.fatPct))
                             if (muscle != null) Stat(stringResource(R.string.en_muscle), "%.1f kg".format(muscle.muscleKg))
+                        }
+                        // Derived body values from existing data: lean mass (weight + body fat) and waist-to-height ratio.
+                        leanBodyMassKg(latest.weightKg, fat?.fatPct)?.let { lean ->
+                            Text(stringResource(R.string.fh_lean_mass, "%.1f".format(lean)), color = Muted, fontSize = 12.sp)
+                        }
+                        val waistLatest = measurements.firstOrNull { it.waistCm > 0.0 }
+                        waistToHeightRatio(waistLatest?.waistCm, heightCm)?.let { whtr ->
+                            val cat = when (whtrCategory(whtr)) {
+                                WhtrCategory.LOW -> stringResource(R.string.fh_whtr_low)
+                                WhtrCategory.HEALTHY -> stringResource(R.string.fh_whtr_healthy)
+                                WhtrCategory.INCREASED -> stringResource(R.string.fh_whtr_increased)
+                                WhtrCategory.HIGH -> stringResource(R.string.fh_whtr_high)
+                            }
+                            Text(stringResource(R.string.fh_whtr_value, "%.2f".format(whtr), cat), color = Blue, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                         }
                         val height = heightCm
                         val bmiValue = bmi(latest.weightKg, height)
@@ -1147,7 +1192,7 @@ fun HealthScreen(vm: MainViewModel, onAskCoach: () -> Unit, onOpenSettings: () -
                         Stat(stringResource(R.string.en_burned), stringResource(R.string.health_kcal_value, burnedToday))
                         Stat(
                             stringResource(R.string.en_diff),
-                            if (burnedToday > 0 || eatenToday > 0) "%+,d kcal".format(eatenToday - burnedToday) else "\u2014"
+                            if (burnedToday > 0 || eatenToday > 0) "%+,d kcal".format((eatenToday - burnedToday).roundToInt()) else "\u2014"
                         )
                     }
                     Text(stringResource(R.string.en_balance_note), color = Muted, fontSize = 11.sp)

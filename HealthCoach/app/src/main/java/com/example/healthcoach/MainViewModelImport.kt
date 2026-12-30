@@ -119,17 +119,22 @@ fun MainViewModel.applyHistoryImport(replaceKeys: Set<String>, excludedFiles: Se
     try {
         val res = withContext(Dispatchers.IO) {
             val applied = HistoryImport.apply(ctx, review, replaceKeys)
-            // Local import history: one entry per imported file (device only, never in backups).
+            // Local import history: one entry per imported file with the counts really written
+            // (fresh entries, replaced overlaps and kept overlaps; device only, never in backups).
             val ts = System.currentTimeMillis()
             review.files.forEach { f ->
+                val entries = review.items.filter { it.source == f.name }
+                val fresh = entries.count { it.conflict == null }
+                val replaced = entries.count { it.conflict != null && it.key in replaceKeys }
+                val kept = entries.count { it.conflict != null && it.key !in replaceKeys }
                 val kind = when {
                     f.foodCount > 0 && f.workoutCount > 0 -> "mixed"
                     f.foodCount > 0 -> "food"
                     f.workoutCount > 0 -> "workout"
                     else -> ""
                 }
-                if (kind.isNotBlank()) {
-                    ImportHistoryStore.record(ctx, f.name, kind, f.foodCount + f.workoutCount, 0, 0, ts)
+                if (kind.isNotBlank() && entries.isNotEmpty()) {
+                    ImportHistoryStore.record(ctx, f.name, kind, fresh, replaced, kept, ts)
                 }
             }
             applied

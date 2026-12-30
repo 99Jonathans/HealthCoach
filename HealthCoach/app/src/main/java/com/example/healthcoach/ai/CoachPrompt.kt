@@ -359,7 +359,9 @@ DAILY METRICS (watch via Health Connect; sleep is for the night ending that date
     val wGoal = tokens.long("weight_goal")
     sb.append("\nGOALS: water $waterGoal ml, steps ${runCatching { stepGoalSteps(ctx) }.getOrDefault(10000)}, sleep ${runCatching { sleepGoalMinutes(ctx) }.getOrDefault(480)} min, ")
         .append("workouts ${runCatching { workoutGoalSessions(ctx) }.getOrDefault(3)}/week, fast ${fastGoal} min")
-    if (wGoal > 0) sb.append(", weight goal ${"%.1f".format(java.util.Locale.US, wGoal / 10.0)} kg")
+    if (wGoal in Coach.WEIGHT_GOAL_MIN_TENTHS..Coach.WEIGHT_GOAL_MAX_TENTHS) {
+        sb.append(", weight goal ${"%.1f".format(java.util.Locale.US, wGoal / 10.0)} kg")
+    }
     sb.append('\n')
     val planFrom = today.toString()
     val planTo = today.plusDays(3).toString()

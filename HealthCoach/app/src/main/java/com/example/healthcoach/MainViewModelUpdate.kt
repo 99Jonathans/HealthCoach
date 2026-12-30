@@ -5,8 +5,11 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import androidx.lifecycle.viewModelScope
 import com.example.healthcoach.data.AppUpdate
+import com.example.healthcoach.data.UpdateHistoryEntry
 import com.example.healthcoach.data.UpdateInfo
 import com.example.healthcoach.data.UpdateValidationException
+import com.example.healthcoach.data.addUpdateHistory
+import com.example.healthcoach.data.parseUpdateHistory
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -37,7 +40,9 @@ data class UpdateUi(
     /** Download only on WLAN (unmetered) networks. */
     val wifiOnly: Boolean = false,
     /** Time of the last finished update check (stored on the phone). */
-    val lastCheckedMs: Long = 0L
+    val lastCheckedMs: Long = 0L,
+    /** Earlier releases with their release notes (newest first, at most five). */
+    val history: List<UpdateHistoryEntry> = emptyList()
 )
 
 /** Active downloads per ViewModel so the user can cancel a running update download. */
@@ -47,13 +52,15 @@ private const val TOKEN_SKIP = "update_skip_code"
 private const val TOKEN_BANNER_HIDDEN = "update_banner_hidden_code"
 private const val TOKEN_WIFI_ONLY = "update_wifi_only"
 private const val TOKEN_LAST_CHECK = "update_last_check"
+private const val TOKEN_HISTORY = "update_history"
 
 private fun MainViewModel.refreshUpdateFlags() {
     val u = update.value
     val wifi = tokens.long(TOKEN_WIFI_ONLY) == 1L
     val last = tokens.long(TOKEN_LAST_CHECK)
-    if (u.wifiOnly != wifi || u.lastCheckedMs != last) {
-        update.value = u.copy(wifiOnly = wifi, lastCheckedMs = last)
+    val history = parseUpdateHistory(tokens.str(TOKEN_HISTORY))
+    if (u.wifiOnly != wifi || u.lastCheckedMs != last || u.history != history) {
+        update.value = u.copy(wifiOnly = wifi, lastCheckedMs = last, history = history)
     }
 }
 
@@ -104,10 +111,14 @@ fun MainViewModel.checkForUpdate(manual: Boolean = false) = viewModelScope.launc
             val sameVersion = prev.info?.versionCode == info.versionCode
             val candidate = prev.readyFile?.takeIf { sameVersion && it.isFile }
             val ready = if (candidate != null && withContext(Dispatchers.IO) { AppUpdate.matchesInfo(candidate, info) }) candidate else null
+            // Keep a short release-notes history (version name, code and notes) for earlier versions.
+            val historyRaw = addUpdateHistory(tokens.str(TOKEN_HISTORY), info)
+            tokens.put(TOKEN_HISTORY, historyRaw)
             update.value = applyVersionFlags(
                 prev.copy(
                     checking = false, checked = true, info = info, readyFile = ready,
-                    progressPct = if (ready != null) 100 else prev.progressPct, error = null, lastCheckedMs = now
+                    progressPct = if (ready != null) 100 else prev.progressPct, error = null, lastCheckedMs = now,
+                    history = parseUpdateHistory(historyRaw)
                 ),
                 info
             )
@@ -202,6 +213,13 @@ fun MainViewModel.skipUpdateVersion() {
     tokens.put(TOKEN_SKIP, info.versionCode.toLong())
     tokens.put(TOKEN_BANNER_HIDDEN, info.versionCode.toLong())
     update.value = update.value.copy(skipped = true, bannerHidden = true, error = null)
+}
+
+/** Shows an update that the user skipped before again (Settings card and Today banner). */
+fun MainViewModel.unskipUpdateVersion() {
+    tokens.put(TOKEN_SKIP, 0L)
+    tokens.put(TOKEN_BANNER_HIDDEN, 0L)
+    update.value = update.value.copy(skipped = false, bannerHidden = false, error = null)
 }
 
 /** Hides the Today update banner for this version only (the Settings card still shows the update). */

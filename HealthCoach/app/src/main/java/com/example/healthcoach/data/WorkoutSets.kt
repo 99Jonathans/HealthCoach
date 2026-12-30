@@ -11,7 +11,7 @@ fun setMetaSuffix(s: SetEntry): String =
 
 /** Formats a set for text display/export: "80x8", "x8" for bodyweight, plus optional " @RPE" / " W". */
 fun formatSet(s: SetEntry): String =
-    (if (s.weight > 0.0) "${fmtW(s.weight)}x${s.reps}" else "x${s.reps}") + setMetaSuffix(s)
+    (if (s.weight > 0.0) "${formatWeightForSet(s.weight, s.reps)}x${s.reps}" else "x${s.reps}") + setMetaSuffix(s)
 
 /** Sets parsed from a workout description (legacy rows, CSV, manual notes). */
 fun exercisesFromDescription(description: String): List<WorkoutExercise> =

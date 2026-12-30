@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="fc_invalid_water">Water not saved: the amount must be between 1 and 2000 ml.</string>
+    <string name="fc_invalid_water_edit">Water not changed: the amount must be between 1 and 5000 ml.</string>
+    <string name="fc_invalid_weight">Weight not saved: the value must be between 20 and 400 kg.</string>
+    <string name="fc_invalid_measurement">Measurement not saved: values must be between 20 and 300 cm.</string>
+    <string name="fc_missing_name">Not saved: the name is missing.</string>
+    <string name="fc_missing_items">Not saved: no entries were given.</string>
+    <string name="fc_missing_exercises">Workout not changed: the exercises could not be read.</string>
+    <string name="fc_untrusted_action_hold">From an attachment — confirm before applying: %1$s</string>
+    <string name="fc_ai_info_month_tokens">This month: %1$d tokens</string>
+    <string name="fc_local_today_summary">Today: %1$d kcal, P %2$d g, C %3$d g, F %4$d g (%5$d logged).</string>
+    <string name="fc_local_today_none">No eaten entries logged for today yet.</string>
+    <string name="fc_local_last_workout">Last workout: %1$s on %2$s (%3$d min, %4$d kcal).</string>
+    <string name="fc_local_last_workout_none">No workout logged yet.</string>
+    <string name="fc_local_data_hint">Answered from your local data (no AI).</string>
+    <string name="fc_brief_recovery">Recovery</string>
+    <string name="fc_brief_training">Training</string>
+    <string name="fc_brief_nutrition">Nutrition</string>
+</resources>

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="fh_sync_now">Jetzt abgleichen</string>
+    <string name="fh_sync_last">Letzter Abgleich: %1$s</string>
+    <string name="fh_sync_never">Noch nicht abgeglichen</string>
+    <string name="fh_lean_mass">Magermasse %1$s kg</string>
+    <string name="fh_whtr_value">Taille-Größe-Verhältnis %1$s · %2$s</string>
+    <string name="fh_whtr_low">Niedrig</string>
+    <string name="fh_whtr_healthy">Gesund</string>
+    <string name="fh_whtr_increased">Erhöht</string>
+    <string name="fh_whtr_high">Hoch</string>
+    <string name="fh_sleep_plan">Schlafenszeit-Plan: %1$s (Aufwachen gegen %2$s)</string>
+    <string name="fh_sleep_plan_extra">%1$d Min. früher wegen Schlafdefizit</string>
+</resources>

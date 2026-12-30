@@ -43,16 +43,12 @@ import com.example.healthcoach.downloadUpdate
 import com.example.healthcoach.installUpdate
 import com.example.healthcoach.setUpdateWifiOnly
 import com.example.healthcoach.skipUpdateVersion
-import java.time.Instant
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
+import com.example.healthcoach.unskipUpdateVersion
 
-/** Version name shown in update texts; falls back to this build's name when version.json has none. */
+/** Version name shown in update texts; a generic label when version.json has none (never the installed name). */
+@Composable
 private fun updateName(info: UpdateInfo): String =
-    info.versionName.ifBlank { BuildConfig.VERSION_NAME }
-
-private fun updateTime(ms: Long): String =
-    DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm").withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(ms))
+    info.versionName.ifBlank { stringResource(R.string.fs_update_unknown_version) }
 
 /** Settings card: check for a new build, read the release notes, download it and hand it to the system installer. */
 @Composable
@@ -85,7 +81,27 @@ fun UpdateCard(vm: MainViewModel) {
                     Text(stringResource(R.string.backup2_update_whats_new), fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                     Text(info.releaseNotes, color = Muted, fontSize = 12.sp)
                 }
-                if (u.skipped) Text(stringResource(R.string.backup2_update_skipped), color = Orange, fontSize = 12.sp)
+                if (u.skipped) {
+                    Text(stringResource(R.string.backup2_update_skipped), color = Orange, fontSize = 12.sp)
+                    TextButton(onClick = { vm.unskipUpdateVersion() }) {
+                        Text(stringResource(R.string.fs_update_unskip), fontSize = 12.sp)
+                    }
+                }
+                // Release-notes history of earlier versions (newest first, without the current update).
+                val earlier = u.history.filter { it.versionCode != info.versionCode }.take(3)
+                if (earlier.isNotEmpty()) {
+                    Text(stringResource(R.string.fs_update_history_title), fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    earlier.forEach { h ->
+                        val name = h.versionName.ifBlank { stringResource(R.string.fs_update_unknown_version) }
+                        Text(
+                            stringResource(R.string.fs_update_history_entry, name, h.versionCode),
+                            color = Muted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold
+                        )
+                        if (h.notes.isNotBlank()) {
+                            Text(h.notes, color = Muted, fontSize = 11.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
                 if (!u.wifiOnly && info.apkSize > 0) {
                     Text(
                         stringResource(R.string.backup2_update_mobile_warning, AppUpdate.formatSize(info.apkSize)),
@@ -156,7 +172,7 @@ fun UpdateCard(vm: MainViewModel) {
             }
             if (u.lastCheckedMs > 0L) {
                 Text(
-                    stringResource(R.string.backup2_update_last_check, updateTime(u.lastCheckedMs)),
+                    stringResource(R.string.backup2_update_last_check, formatLocalDateTime(u.lastCheckedMs)),
                     color = Muted, fontSize = 11.sp
                 )
             }

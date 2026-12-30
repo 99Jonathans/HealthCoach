@@ -31,6 +31,7 @@ internal fun MainViewModel.refreshAiState() {
     textScale.value = normalizeTextScaleId(tokens.str("text_scale"))
     textContrast.value = normalizeTextContrastId(tokens.str("text_contrast"))
     appLock.value = tokens.long("app_lock") == 1L
+    appLockDelay.value = tokens.long("app_lock_delay").toInt().takeIf { it in setOf(0, 60, 300) } ?: 0
     coachMode.value = tokens.str("coach_mode")?.takeIf { it in setOf("copilot", "chat") } ?: "copilot"
     autopilot.value = tokens.autopilotMode()
     chatStyles.value = listOf("general", "nutrition", "training", "health").associateWith { tokens.str("style_$it") ?: "normal" }
@@ -44,6 +45,7 @@ internal fun MainViewModel.refreshAiState() {
     refreshAiActions()
     refreshDataIssues()
     dataEpoch.value++
+    refreshFocusSuggestion()
     viewModelScope.launch { runCatching { Repo.refreshWidget(ctx) } }
 }
 
@@ -120,6 +122,8 @@ fun MainViewModel.createWeeklyFocus(today: LocalDate = LocalDate.now()) = viewMo
         messages.tryEmit(ctx.getString(R.string.x_focus_saved))
     }
     syncWeeklyFocus(today)
+    // The proposal is only shown while this week's focus is open; refresh it right away.
+    refreshFocusSuggestion(today)
 }
 
 // ---- data check ----
@@ -220,32 +224,55 @@ internal fun MainViewModel.logShortcut(s: FoodShortcut, date: LocalDate = LocalD
 
 // ---- offline data questions ----
 /** Answers one offline data question and stores the question and answer in the active chat thread. */
-internal fun MainViewModel.answerLocalQuery(input: String, meal: String? = null, dateOverride: String? = null) = viewModelScope.launch {
-    val today = LocalDate.now()
-    val reply = runCatching {
-        withContext(Dispatchers.IO) {
-            val sets = dao.allSets().groupBy { it.workoutId }
-            answer(
-                ctx, input, dao.allFood(), dao.allWorkoutsList(), sets, dao.waterTotalNow(today.toString()),
-                waterGoal.value, today, dao.allWater()
-            )
+internal fun MainViewModel.answerLocalQuery(input: String, meal: String? = null, dateOverride: String? = null) {
+    // Local answers run through the same generation guard as streamed replies so they can never
+    // interleave with a running answer. A stopped reply may still be saving its partial text; wait for
+    // it instead of silently dropping the local question.
+    val previous = sendJob
+    val gen = ++replyGen
+    thinking.value = true
+    sendJob = viewModelScope.launch {
+        try {
+            if (previous != null && previous.isActive) previous.join()
+            val today = LocalDate.now()
+            val reply = try {
+                withContext(Dispatchers.IO) {
+                    val sets = dao.allSets().groupBy { it.workoutId }
+                    answer(
+                        ctx, input, dao.allFood(), dao.allWorkoutsList(), sets, dao.waterTotalNow(today.toString()),
+                        waterGoal.value, today, dao.allWater()
+                    )
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                null
+            }
+            if (gen != replyGen) return@launch
+            if (reply.isNullOrBlank()) {
+                // Not a local data question (e.g. "When did I last train?"): let the AI coach answer as usual.
+                thinking.value = false
+                send(input, meal, dateOverride = dateOverride)
+                return@launch
+            }
+            val ctxId = coachContext.value
+            val threadId = activeThread.value.takeIf { it != 0L && dao.threadById(it)?.context == ctxId } ?: ensureThread(ctxId)
+            if (activeThread.value != threadId) {
+                activeThread.value = threadId
+                tokens.put("thread_$ctxId", threadId)
+            }
+            autoTitle(threadId, input)
+            val now = System.currentTimeMillis()
+            dao.addChat(Chat(role = "user", content = input.trim(), ts = now, context = ctxId, threadId = threadId))
+            dao.addChat(Chat(role = "assistant", content = reply, ts = now + 1, context = ctxId, threadId = threadId))
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            messages.tryEmit(coach.friendly(e))
+        } finally {
+            if (gen == replyGen) { thinking.value = false; streaming.value = null }
         }
-    }.getOrNull()
-    if (reply.isNullOrBlank()) {
-        // Not a local data question (e.g. "When did I last train?"): let the AI coach answer as usual.
-        send(input, meal, dateOverride = dateOverride)
-        return@launch
     }
-    val ctxId = coachContext.value
-    val threadId = activeThread.value.takeIf { it != 0L && dao.threadById(it)?.context == ctxId } ?: ensureThread(ctxId)
-    if (activeThread.value != threadId) {
-        activeThread.value = threadId
-        tokens.put("thread_$ctxId", threadId)
-    }
-    autoTitle(threadId, input)
-    val now = System.currentTimeMillis()
-    dao.addChat(Chat(role = "user", content = input.trim(), ts = now, context = ctxId, threadId = threadId))
-    dao.addChat(Chat(role = "assistant", content = reply, ts = now + 1, context = ctxId, threadId = threadId))
 }
 
 // ---- batch cooking and leftovers ----
@@ -260,14 +287,16 @@ fun MainViewModel.batchCook(p: PlanEntry, portions: Int) = viewModelScope.launch
         ctx,
         Food(
             date = p.date, text = p.name, kcal = one.kcal, protein = one.protein, carbs = one.carbs, fat = one.fat,
-            fiber = one.fiber, meal = p.meal, grams = one.grams, planned = false
+            fiber = one.fiber, sugar = one.sugar, sodium = one.sodium, meal = p.meal, grams = one.grams, planned = false
         )
     )
     dao.deletePlan(p.id)
     leftovers.forEach { dao.addPlan(it) }
     if (p.ingredients.isNotBlank()) {
         val before = dao.allShopping()
-        val after = subtractUsedShopping(before, p.ingredients)
+        // Plan ingredients are stored per serving; the shopping list holds all portions of the entry.
+        val usedIngredients = scaledPlanIngredients(p.ingredients, p.servingsX100)
+        val after = subtractUsedShopping(before, usedIngredients)
         after.forEach { updated ->
             val old = before.firstOrNull { it.id == updated.id } ?: return@forEach
             if (old == updated) return@forEach
@@ -313,7 +342,9 @@ fun MainViewModel.makeLighterRoutine(r: Routine) = viewModelScope.launch {
     } else r.items
     val suffix = ctx.getString(R.string.x_safety_lighter_suffix)
     val name = (r.name.trim() + " ($suffix)").take(60)
-    dao.addRoutine(Routine(name = name, createdTs = System.currentTimeMillis(), items = items))
+    val newId = dao.addRoutine(Routine(name = name, createdTs = System.currentTimeMillis(), items = items))
+    RoutineSupersets.copyRoutine(Tokens(ctx), r.id, newId)
+    dataEpoch.value += 1
     messages.tryEmit(ctx.getString(R.string.x_safety_lighter_done, name))
 }
 

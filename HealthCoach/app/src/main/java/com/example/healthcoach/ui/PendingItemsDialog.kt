@@ -87,6 +87,8 @@ fun PendingItemsDialog(vm: MainViewModel) {
     val selectedIndices = list.indices.filter { it !in excluded }
     val selected = selectedIndices.map { list[it] }
     val selectedConflicts = selected.mapNotNull { conflictFor(it) }.distinct()
+    // A new selection or a different conflicting product needs a fresh acknowledgement.
+    LaunchedEffect(selectedConflicts) { conflictAck = false }
     val allValid = texts.size == list.size && dateTexts.size == list.size &&
         parsed.all { it != null && it in 1..5000 } &&
         list.indices.all { parsed.getOrNull(it) == list[it].grams } &&

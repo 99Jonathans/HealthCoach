@@ -48,7 +48,8 @@ fun proposeWeeklyFocus(
     val items = mutableListOf<FocusItem>()
 
     if (workoutGoal > 0) {
-        val target = workoutGoal.coerceIn(1, 7)
+        // Same range as the weekly workout goal (1..14), so a high goal is not capped at 7 and marked done early.
+        val target = workoutGoal.coerceIn(1, 14)
         val current = workouts.count { inRange(it.date) }
         if (current < target) items += FocusItem(FocusKind.WORKOUTS, target)
     }

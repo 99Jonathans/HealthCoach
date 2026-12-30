@@ -50,6 +50,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.healthcoach.BuildConfig
 import com.example.healthcoach.MainViewModel
 import com.example.healthcoach.R
+import com.example.healthcoach.data.DiagnosticsReport
 import com.example.healthcoach.importHistoryUris
 import android.app.AlarmManager
 import com.example.healthcoach.data.AiConfig
@@ -208,11 +209,11 @@ fun SettingsScreen(vm: MainViewModel) {
                 SettingsEntry(
                     "web_lookup", stringResource(R.string.set_web_lookup_title),
                     "web product lookup web-suche produkte suche internet"
-                ) { WebLookupCard() },
+                ) { WebLookupCard(vm) },
                 SettingsEntry(
                     "cached_products", stringResource(R.string.set_cache_title),
                     "cached products cache produkte gespeichert"
-                ) { CachedProductsCard() },
+                ) { CachedProductsCard(vm) },
                 SettingsEntry(
                     "autopilot", stringResource(R.string.set_autopilot_title),
                     "proactive copilot ki suggestions vorschlage benachrichtigungen autopilot"
@@ -251,7 +252,7 @@ fun SettingsScreen(vm: MainViewModel) {
                 SettingsEntry(
                     "export_hc", stringResource(R.string.set_hc_export_title),
                     "health connect export health connect"
-                ) { ExportCard() },
+                ) { ExportCard(vm) },
                 SettingsEntry(
                     "liftoff", stringResource(R.string.set_liftoff_title),
                     "liftoff integration workouts"
@@ -749,6 +750,40 @@ private fun DiagnosticsCard(vm: MainViewModel) {
                 }, contentPadding = PaddingValues(0.dp)
             ) { Text(stringResource(R.string.set_diag_exact_fix), fontSize = 12.sp) }
         }
+        // Support copy: the same technical status lines as plain text (no personal entries).
+        val diagLines = listOf(
+            hcLine,
+            stringResource(R.string.set_diag_last_sync, status),
+            syncError?.let { stringResource(R.string.set_diag_last_sync_error, it) }.orEmpty(),
+            if (backupLastText != null) stringResource(R.string.t2_diag_backup_last, backupLastText) else stringResource(R.string.t2_diag_backup_never),
+            stringResource(if (backupKeyReady) R.string.t2_diag_backup_key else R.string.t2_diag_backup_key_none),
+            backupError?.let { stringResource(R.string.t2_diag_backup_error, it.take(160)) }.orEmpty(),
+            stringResource(if (aiReady) R.string.set_diag_ai_yes else R.string.set_diag_ai_no),
+            stringResource(if (widgetPlaced) R.string.set_diag_widget_placed else R.string.set_diag_widget_not_placed),
+            stringResource(R.string.set_diag_tile),
+            stringResource(if (notificationsOn) R.string.set_diag_notifications_on else R.string.set_diag_notifications_off),
+            stringResource(if (folder != null) R.string.set_diag_folder_set else R.string.set_diag_folder_not_set),
+            if (folder != null && folderLast != null) stringResource(R.string.set_diag_folder_last, folderLast) else "",
+            stringResource(R.string.set_diag_db, AppDb.VERSION),
+            stringResource(if (fallbackPrefs) R.string.set_diag_prefs_fallback else R.string.set_diag_prefs_encrypted),
+            stringResource(if (exactOk) R.string.set_diag_exact_ok else R.string.set_diag_exact_off)
+        )
+        OutlinedButton(
+            onClick = {
+                val text = DiagnosticsReport.build(BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE, diagLines)
+                val clip = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                val copied = runCatching {
+                    if (clip == null) false else {
+                        clip.setPrimaryClip(android.content.ClipData.newPlainText("HealthCoach diagnostics", text)); true
+                    }
+                }.getOrDefault(false)
+                android.widget.Toast.makeText(
+                    ctx, ctx.getString(if (copied) R.string.fs_diag_copied else R.string.fs_diag_copy), android.widget.Toast.LENGTH_SHORT
+                ).show()
+            },
+            modifier = Modifier.fillMaxWidth()
+        ) { Text(stringResource(R.string.fs_diag_copy), fontSize = 12.sp) }
+        Text(stringResource(R.string.fs_diag_copy_note), color = Muted, fontSize = 11.sp)
     }
 }
 

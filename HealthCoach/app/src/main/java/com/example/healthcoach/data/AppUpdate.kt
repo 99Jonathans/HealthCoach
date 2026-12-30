@@ -12,7 +12,14 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.put
 import okhttp3.Request
 import java.io.File
 import java.io.IOException
@@ -276,4 +283,38 @@ object AppUpdate {
             handle?.dispose()
         }
     }
+}
+
+/** One earlier release kept for the release-notes history in the update card. */
+data class UpdateHistoryEntry(val versionCode: Int, val versionName: String, val notes: String)
+
+/** Parses the stored update history (JSON); broken entries are skipped. */
+fun parseUpdateHistory(raw: String?): List<UpdateHistoryEntry> {
+    val text = raw?.trim().orEmpty()
+    if (text.isEmpty()) return emptyList()
+    val arr = runCatching { Json.parseToJsonElement(text) as? JsonArray }.getOrNull() ?: return emptyList()
+    return arr.mapNotNull { el ->
+        val o = el as? JsonObject ?: return@mapNotNull null
+        val code = (o["versionCode"] as? JsonPrimitive)?.intOrNull ?: return@mapNotNull null
+        if (code <= 0) return@mapNotNull null
+        UpdateHistoryEntry(
+            versionCode = code,
+            versionName = (o["versionName"] as? JsonPrimitive)?.contentOrNull.orEmpty().take(40),
+            notes = (o["notes"] as? JsonPrimitive)?.contentOrNull.orEmpty().take(600)
+        )
+    }
+}
+
+/** Puts [info] at the top of the history (replacing an older entry with the same versionCode), max [max] entries. */
+fun addUpdateHistory(raw: String?, info: UpdateInfo, max: Int = 5): String {
+    val entry = UpdateHistoryEntry(info.versionCode, info.versionName.take(40), info.releaseNotes.take(600))
+    val list = (listOf(entry) + parseUpdateHistory(raw).filter { it.versionCode != info.versionCode }).take(max.coerceAtLeast(1))
+    val arr = buildJsonArray {
+        list.forEach { e ->
+            add(buildJsonObject {
+                put("versionCode", e.versionCode); put("versionName", e.versionName); put("notes", e.notes)
+            })
+        }
+    }
+    return arr.toString()
 }

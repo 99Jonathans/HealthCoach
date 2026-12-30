@@ -131,7 +131,8 @@ fun buildClinicianSummary(
     } else {
         val minutes = workoutsIn.sumOf { it.durationMin }
         sb.appendLine("- " + ctx.getString(R.string.clinician_training, workoutsIn.size, minutes))
-        val volume = workoutsIn.sumOf { w -> exercisesVolume(exercisesFor(w, setsByWorkout[w.id].orEmpty())) }
+        // parsedWorkout converts explicit "total volume … lb" tokens and lb sets to kg; counting raw exercises would inflate lb workouts.
+        val volume = workoutsIn.sumOf { w -> parsedWorkout(w, setsByWorkout[w.id].orEmpty()).volume }
         if (volume > 0) sb.appendLine("- " + ctx.getString(R.string.clinician_training_volume, volume))
     }
     sb.appendLine()

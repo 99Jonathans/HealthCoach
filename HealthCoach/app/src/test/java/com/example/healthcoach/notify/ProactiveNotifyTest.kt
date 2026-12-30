@@ -147,6 +147,35 @@ class ProactiveNotifyTest {
     }
 
     @Test
+    fun readinessWarningUsesPlannedRoutinesNotCompletedWorkouts() = runBlocking {
+        val day = afternoon.toLocalDate()
+        val dao = AppDb.get(ctx).dao()
+        dao.restoreDaily(listOf(
+            com.example.healthcoach.data.Daily(date = day.toString(), sleepMin = 200),
+            com.example.healthcoach.data.Daily(date = day.minusDays(1).toString(), sleepMin = 200),
+            com.example.healthcoach.data.Daily(date = day.minusDays(2).toString(), sleepMin = 200)
+        ))
+        com.example.healthcoach.data.Repo.addWater(ctx, 3000, day.toString())
+        tokens.put("water_goal", 3000L)
+        tokens.put("t_kcal", 0L)
+        dao.upsertWorkouts(listOf(com.example.healthcoach.data.Workout(
+            id = 1, date = day.toString(), startTs = 1, name = "Push day", type = "Strength", durationMin = 45,
+            distanceKm = 0.0, kcal = 300.0, avgHr = 0.0, description = "", source = "manual"
+        )))
+        // A completed workout is not a plan: without a planned routine no readiness warning fires.
+        val noPlan = ProactiveNotify.buildSuggestions(ctx, afternoon)
+        assertTrue(noPlan.none { it.id == "readiness" })
+
+        // A routine planned for today triggers the readiness warning with its name.
+        val routineId = dao.addRoutine(com.example.healthcoach.data.Routine(name = "Pull day", createdTs = 1, items = "Row: 60x10"))
+        com.example.healthcoach.data.RoutinePlanner.saveSchedule(tokens, mapOf(routineId to setOf(day.dayOfWeek.value)))
+        val withPlan = ProactiveNotify.buildSuggestions(ctx, afternoon)
+        val readiness = withPlan.firstOrNull { it.id == "readiness" }
+        assertNotNull(readiness)
+        assertTrue(readiness!!.text.contains("Pull day"))
+    }
+
+    @Test
     fun notificationIdsAreStableAndDistinct() {
         val ids = listOf("readiness", "water", "gap", "sleep", "weekly").map { ProactiveNotify.notificationId(it) }
         assertEquals(ids.size, ids.distinct().size)

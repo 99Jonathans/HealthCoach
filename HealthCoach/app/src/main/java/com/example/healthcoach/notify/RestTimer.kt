@@ -69,14 +69,19 @@ object RestTimer {
         if (running) {
             val end = p.getLong("endAt", 0L)
             val left = ceil((end - System.currentTimeMillis()) / 1000.0).toInt()
-            if (left <= 0) { clearPersisted(app); return }
+            if (left <= 0) {
+                // The rest ended while the process was dead: never keep a stale countdown notification.
+                clearPersisted(app)
+                RestTimerNotifier.cancel(app)
+                return
+            }
             endAtMs = end
             _state.value = State(totalSec = total, remainingSec = left, running = true)
             RestTimerNotifier.show(app, endAtMs, total)
             launchTicker(app)
         } else {
             val rem = p.getInt("remaining", 0)
-            if (rem <= 0) { clearPersisted(app); return }
+            if (rem <= 0) { clearPersisted(app); RestTimerNotifier.cancel(app); return }
             _state.value = State(totalSec = total, remainingSec = rem, running = false)
         }
     }
