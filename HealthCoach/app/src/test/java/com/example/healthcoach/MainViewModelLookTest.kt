@@ -17,6 +17,9 @@ import com.example.healthcoach.data.LookCustomStepStore
 import com.example.healthcoach.data.LookDraft
 import com.example.healthcoach.data.LookDraftStore
 import com.example.healthcoach.data.LookFavoriteStore
+import com.example.healthcoach.data.LookForecast
+import com.example.healthcoach.data.LookForecastStore
+import com.example.healthcoach.data.ProgressPhoto
 import com.example.healthcoach.data.SkinDiaryDraft
 import com.example.healthcoach.data.LookHabitStore
 import com.example.healthcoach.data.LookPhotos
@@ -24,6 +27,7 @@ import com.example.healthcoach.data.LookProfile
 import com.example.healthcoach.data.LookProfileStore
 import com.example.healthcoach.data.LookScores
 import com.example.healthcoach.data.LookTip
+import com.example.healthcoach.data.LookTryOn
 import com.example.healthcoach.data.LookTryOnStore
 import com.example.healthcoach.data.SkinDiaryEntry
 import com.example.healthcoach.data.SkinDiaryStore
@@ -825,6 +829,151 @@ class MainViewModelLookTest {
         waitFor { vm.lookBusy.value == null && vm.lookError.value != null }
         assertEquals(ctx.getString(R.string.look_tryon_error_model), vm.lookError.value)
         assertTrue(vm.lookTryOns.value.isEmpty())
+    }
+
+    @Test
+    fun lookDraftSurvivesTryOnAndAnalysisCleanup() {
+        val vm = newVm()
+        val draftFront = lookFile("face_draft_keep.jpg", "DRAFT")
+        val draftSide = lookFile("face_draft_keep_side.jpg", "SIDE")
+        LookDraftStore.save(tokens, LookDraft(draftFront.absolutePath, draftSide.absolutePath))
+        vm.lookDraft.value = LookDraft(draftFront.absolutePath, draftSide.absolutePath)
+        val tryImg = lookFile("tryon_regress.jpg", "TRY")
+        LookTryOnStore.add(tokens, LookTryOn("t_regress", "buzz_cut", 1, tryImg.absolutePath))
+        vm.lookTryOns.value = LookTryOnStore.load(tokens)
+        vm.removeLookTryOn("t_regress")
+        waitFor { vm.lookTryOns.value.isEmpty() && !tryImg.exists() }
+        assertTrue(draftFront.exists()); assertTrue(draftSide.exists())
+        assertEquals(draftFront.absolutePath, vm.lookDraft.value.frontPath)
+        assertEquals(draftFront.absolutePath, LookDraftStore.load(tokens).frontPath)
+
+        val oldImg = lookFile("analysis_old_regress.jpg", "OLD")
+        vm.lookAnalyses.value = LookAnalysisStore.add(tokens, analysis("a_old", 5, oldImg.absolutePath)).list
+        vm.removeLookAnalysis("a_old")
+        waitFor { vm.lookAnalyses.value.isEmpty() && !oldImg.exists() }
+        assertTrue(draftFront.exists()); assertTrue(draftSide.exists())
+        assertEquals(draftFront.absolutePath, LookDraftStore.load(tokens).frontPath)
+
+        val forecastImg = lookFile("forecast_regress.jpg", "FORECAST")
+        LookForecastStore.add(tokens, LookForecast("f_regress", "face", 3, "routine", 2, forecastImg.absolutePath))
+        vm.lookForecasts.value = LookForecastStore.load(tokens)
+        vm.removeLookForecast("f_regress")
+        waitFor { vm.lookForecasts.value.isEmpty() && !forecastImg.exists() }
+        assertTrue(draftFront.exists()); assertTrue(draftSide.exists())
+        assertEquals(draftFront.absolutePath, LookDraftStore.load(tokens).frontPath)
+    }
+
+    @Test
+    fun lookForecastPlansThenRendersAndKeepsTheResultLocally() {
+        val vm = newVm()
+        val front = lookFile("front_forecast.jpg", "FRONT")
+        LookDraftStore.save(tokens, LookDraft(front.absolutePath))
+        vm.lookDraft.value = LookDraft(front.absolutePath)
+        val imgBytes = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 9, 8, 7)
+        val imgB64 = java.util.Base64.getEncoder().encodeToString(imgBytes)
+        val bodies = ArrayList<String>()
+        Coach.httpCall = { req ->
+            aiCalls++
+            val buffer = Buffer()
+            req.body!!.writeTo(buffer)
+            val body = buffer.readUtf8()
+            bodies += body
+            if (bodies.size == 1) {
+                reply("""{"summary":"In 6 Monaten ist ruhigere Haut realistisch, Narben bleiben.","visual_brief":"Clearer skin, less redness on the cheeks."}""")
+            } else {
+                Json.parseToJsonElement("""{"choices":[{"message":{"content":"","images":[{"type":"image_url","image_url":{"url":"data:image/png;base64,$imgB64"}}]}}]}""")
+            }
+        }
+        vm.startLookForecast("face", 6, "routine", "Vitamin C und LSF 50")
+        waitFor { vm.lookForecasts.value.isNotEmpty() && vm.lookBusy.value == null }
+        val f = vm.lookForecasts.value.single()
+        assertEquals("face", f.kind); assertEquals(6, f.months); assertEquals("routine", f.goal)
+        assertEquals("In 6 Monaten ist ruhigere Haut realistisch, Narben bleiben.", f.summary)
+        assertEquals("Vitamin C und LSF 50", f.note)
+        assertTrue(File(f.path).exists()); assertTrue(f.path.endsWith(".png"))
+        assertTrue(f.path.startsWith(LookPhotos.dir(ctx).absolutePath))
+        assertEquals(2, aiCalls)
+        assertTrue(bodies[0].contains("Plan my realistic face forecast"))
+        assertTrue(bodies[0].contains("Vitamin C und LSF 50"))
+        assertTrue(bodies[1].contains("\"modalities\""))
+        assertTrue(bodies[1].contains("Clearer skin, less redness on the cheeks."))
+        assertTrue(bodies[1].contains("photorealistic preview"))
+        assertTrue(bodies[1].contains("data:image/jpeg;base64,RlJPTlQ="))
+        assertEquals(listOf(f), LookForecastStore.load(tokens))
+        assertNull(vm.lookError.value)
+        assertTrue(front.exists())
+
+        assertEquals(listOf(f), newVm().lookForecasts.value)
+        vm.reloadFromTokens()
+        assertEquals(listOf(f), vm.lookForecasts.value)
+
+        vm.removeLookForecast(f.id)
+        waitFor { vm.lookForecasts.value.isEmpty() }
+        waitFor { !File(f.path).exists() }
+        assertTrue(LookForecastStore.load(tokens).isEmpty())
+    }
+
+    @Test
+    fun lookForecastBodyUsesNewestProgressPhotoAndReportsErrors() {
+        val vm = newVm()
+        vm.startLookForecast("body", 3, "muscle", "")
+        waitFor { vm.lookError.value != null && vm.lookBusy.value == null }
+        assertEquals(ctx.getString(R.string.look_forecast_need_photo_body), vm.lookError.value)
+        assertEquals(0, aiCalls)
+
+        // Invalid kind or time frame never call the AI (an unknown goal falls back to the kind default).
+        vm.clearLookError()
+        vm.startLookForecast("legs", 3, "muscle", "")
+        vm.startLookForecast("body", 0, "muscle", "")
+        waitFor { vm.lookBusy.value == null }
+        assertEquals(0, aiCalls)
+        assertTrue(vm.lookForecasts.value.isEmpty())
+
+        val bodyImg = lookFile("body_progress.jpg", "BODY")
+        runBlocking(Dispatchers.IO) {
+            AppDb.get(ctx).dao().addProgressPhoto(ProgressPhoto(date = todayKey, ts = 1, path = bodyImg.absolutePath))
+        }
+        val imgB64 = java.util.Base64.getEncoder().encodeToString(byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 5, 6))
+        var planRequest = ""
+        var imageRequest = ""
+        Coach.httpCall = { req ->
+            aiCalls++
+            val buffer = Buffer()
+            req.body!!.writeTo(buffer)
+            val raw = buffer.readUtf8()
+            if (raw.contains("\"modalities\"")) {
+                imageRequest = raw
+                Json.parseToJsonElement("""{"choices":[{"message":{"content":"","images":[{"type":"image_url","image_url":{"url":"data:image/png;base64,$imgB64"}}]}}]}""")
+            } else {
+                planRequest = raw
+                reply("""{"summary":"In 3 Monaten sind etwas mehr Schulter- und Armmuskeln realistisch.","visual_brief":"Slightly broader shoulders and arms, a little less waist fat."}""")
+            }
+        }
+        vm.startLookForecast("body", 3, "fat", "3x Krafttraining, 300 kcal Defizit")
+        waitFor { vm.lookForecasts.value.isNotEmpty() && vm.lookBusy.value == null }
+        val f = vm.lookForecasts.value.single()
+        assertEquals("body", f.kind); assertEquals(3, f.months); assertEquals("fat", f.goal)
+        assertTrue(File(f.path).exists())
+        assertTrue(planRequest.contains("lose fat"))
+        assertTrue(planRequest.contains("3x Krafttraining, 300 kcal Defizit"))
+        assertTrue(planRequest.contains("latest_weight_kg") || planRequest.contains("workouts_last_28_days"))
+        assertTrue(imageRequest.contains("data:image/jpeg;base64,Qk9EWQ=="))
+        assertTrue(imageRequest.contains("Slightly broader shoulders and arms, a little less waist fat."))
+
+        // Plan error and image model error become clear messages and save nothing extra.
+        val faceErr = lookFile("face_err_forecast.jpg", "FACE")
+        vm.lookDraft.value = LookDraft(faceErr.absolutePath)
+        Coach.httpCall = { _ -> reply("kein json") }
+        vm.clearLookError()
+        vm.startLookForecast("face", 3, "routine", "")
+        waitFor { vm.lookBusy.value == null && vm.lookError.value != null }
+        assertEquals(ctx.getString(R.string.look_forecast_error_plan), vm.lookError.value)
+        Coach.httpCall = { _ -> throw com.example.healthcoach.data.HttpError(400, "bad model") }
+        vm.clearLookError()
+        vm.startLookForecast("face", 3, "routine", "")
+        waitFor { vm.lookBusy.value == null && vm.lookError.value != null }
+        assertEquals(ctx.getString(R.string.look_forecast_error_model), vm.lookError.value)
+        assertEquals(1, vm.lookForecasts.value.size)
     }
 
     companion object {

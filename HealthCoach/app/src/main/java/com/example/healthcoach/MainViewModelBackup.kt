@@ -316,6 +316,7 @@ internal fun MainViewModel.reloadFromTokens() {
     lookDraft.value = LookDraft()
     LookDraftStore.clear(tokens)
     lookTryOns.value = LookTryOnStore.load(tokens)
+    lookForecasts.value = LookForecastStore.load(tokens)
     lookIntroDone.value = tokens.long("look_intro_done") == 1L
     lookAiChat.value = emptyList()
     lookDiaryDraft = null

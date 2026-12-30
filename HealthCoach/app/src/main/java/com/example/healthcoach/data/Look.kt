@@ -293,7 +293,10 @@ object LookPhotos {
 
     fun dir(ctx: android.content.Context): java.io.File = java.io.File(ctx.filesDir, DIR)
 
-    /** Deletes files in [DIR] that no stored analysis and no path in [keepExtra] references. Returns removed count. */
+    /**
+     * Deletes files in [DIR] that no stored analysis, try-on, forecast, saved draft or path in [keepExtra]
+     * references. Returns removed count. The saved draft always stays, also after deleting a try-on or analysis.
+     */
     fun cleanup(ctx: android.content.Context, tokens: Tokens, keepExtra: Set<String> = emptySet()): Int {
         val keep = buildSet {
             LookAnalysisStore.load(tokens).forEach { a ->
@@ -301,6 +304,10 @@ object LookPhotos {
                 if (a.sidePath.isNotBlank()) add(a.sidePath)
             }
             LookTryOnStore.load(tokens).forEach { t -> if (t.path.isNotBlank()) add(t.path) }
+            LookForecastStore.load(tokens).forEach { f -> if (f.path.isNotBlank()) add(f.path) }
+            val draft = LookDraftStore.load(tokens)
+            if (draft.frontPath.isNotBlank()) add(draft.frontPath)
+            if (draft.sidePath.isNotBlank()) add(draft.sidePath)
             keepExtra.filter { it.isNotBlank() }.forEach { add(it) }
         }
         val d = dir(ctx)
@@ -400,6 +407,96 @@ object LookTryOnStore {
 
     /** Removes one entry; the returned entry holds the image path to clean up. */
     fun remove(tokens: Tokens, id: String): Pair<List<LookTryOn>, LookTryOn?> {
+        val old = load(tokens)
+        val removed = old.firstOrNull { it.id == id }
+        val next = old.filter { it.id != id }
+        write(tokens, next)
+        return next to removed
+    }
+
+    fun clear(tokens: Tokens) { tokens.remove(KEY) }
+}
+
+/** Kinds and goals of AI progress previews; [LOOK_FORECAST_MONTH_OPTIONS] are the quick choices in the UI. */
+val LOOK_FORECAST_KINDS = listOf("face", "body")
+val LOOK_FORECAST_GOALS = linkedMapOf(
+    "face" to listOf("routine", "overall"),
+    "body" to listOf("muscle", "fat", "recomp")
+)
+val LOOK_FORECAST_MONTH_OPTIONS = listOf(1, 3, 6, 12)
+const val LOOK_FORECAST_MAX_MONTHS = 24
+const val LOOK_FORECAST_MAX_NOTE = 240
+
+/**
+ * AI progress preview: a realistic illustration of how the face or physique could look after [months]
+ * months, with the honest [summary] from the thinking step. The image stays locally in app files.
+ */
+data class LookForecast(
+    val id: String, val kind: String, val months: Int, val goal: String, val createdTs: Long, val path: String,
+    val note: String = "", val summary: String = ""
+)
+
+data class LookForecastUpdate(val list: List<LookForecast>, val dropped: List<LookForecast>)
+
+/**
+ * Saved AI progress previews in the token `look_forecasts` (newest first, at most [MAX]).
+ * Each preview is its own local image under filesDir/appearance_photos; the source photo is never edited.
+ */
+object LookForecastStore {
+    const val KEY = "look_forecasts"
+    const val MAX = 6
+
+    fun validMonths(months: Int): Boolean = months in 1..LOOK_FORECAST_MAX_MONTHS
+    fun validGoal(kind: String, goal: String): Boolean = goal in LOOK_FORECAST_GOALS[kind].orEmpty()
+
+    fun load(tokens: Tokens): List<LookForecast> {
+        val raw = tokens.str(KEY)?.takeIf { it.isNotBlank() } ?: return emptyList()
+        val arr = runCatching { Json.parseToJsonElement(raw).jsonArray }.getOrNull() ?: return emptyList()
+        return arr.mapNotNull { el ->
+            val o = runCatching { el.jsonObject }.getOrNull() ?: return@mapNotNull null
+            val id = o.str("id").takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            val kind = o.str("kind").takeIf { it in LOOK_FORECAST_KINDS } ?: return@mapNotNull null
+            val months = o.int("months")?.takeIf { validMonths(it) } ?: return@mapNotNull null
+            val goal = o.str("goal").takeIf { validGoal(kind, it) } ?: return@mapNotNull null
+            val path = o.str("path").takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            LookForecast(
+                id, kind, months, goal, o.lng("createdTs"), path,
+                note = o.str("note").trim().take(LOOK_FORECAST_MAX_NOTE),
+                summary = o.str("summary").trim().take(600)
+            )
+        }.distinctBy { it.id }.sortedByDescending { it.createdTs }.take(MAX)
+    }
+
+    private fun write(tokens: Tokens, list: List<LookForecast>) {
+        val arr = buildJsonArray {
+            list.forEach { f ->
+                add(buildJsonObject {
+                    put("id", f.id); put("kind", f.kind); put("months", f.months); put("goal", f.goal)
+                    put("createdTs", f.createdTs); put("path", f.path)
+                    put("note", f.note); put("summary", f.summary)
+                })
+            }
+        }
+        tokens.put(KEY, arr.toString())
+    }
+
+    /** Adds [entry] and returns the kept list plus entries dropped by the limit. */
+    fun add(tokens: Tokens, entry: LookForecast): LookForecastUpdate {
+        val clean = entry.copy(
+            note = entry.note.trim().take(LOOK_FORECAST_MAX_NOTE), summary = entry.summary.trim().take(600)
+        )
+        if (clean.kind !in LOOK_FORECAST_KINDS || !validMonths(clean.months) || !validGoal(clean.kind, clean.goal) ||
+            clean.path.isBlank()
+        ) return LookForecastUpdate(load(tokens), emptyList())
+        val all = (listOf(clean) + load(tokens).filter { it.id != clean.id }).sortedByDescending { it.createdTs }
+        val kept = all.take(MAX)
+        val dropped = all.drop(MAX)
+        write(tokens, kept)
+        return LookForecastUpdate(kept, dropped)
+    }
+
+    /** Removes one entry; the returned entry holds the image path to clean up. */
+    fun remove(tokens: Tokens, id: String): Pair<List<LookForecast>, LookForecast?> {
         val old = load(tokens)
         val removed = old.firstOrNull { it.id == id }
         val next = old.filter { it.id != id }

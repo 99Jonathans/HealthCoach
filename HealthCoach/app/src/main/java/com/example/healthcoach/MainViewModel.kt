@@ -189,13 +189,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val lookDraft = MutableStateFlow(LookDraftStore.load(tokens))
     /** Saved AI hair try-ons (newest first, max 6; local images under appearance_photos). */
     val lookTryOns = MutableStateFlow(LookTryOnStore.load(tokens))
+    /** Saved AI progress previews for face/physique (newest first, max 6; local images under appearance_photos). */
+    val lookForecasts = MutableStateFlow(LookForecastStore.load(tokens))
     /** One-time Look intro shown on first open (persisted locally, not in backups). */
     val lookIntroDone = MutableStateFlow(tokens.long("look_intro_done") == 1L)
     /** In-memory Look assistant chat; older messages are dropped, reload/wipe clears it. */
     val lookAiChat = MutableStateFlow<List<LookAiMessage>>(emptyList())
     /** Unsaved skin diary editor text; lives in memory only so leaving the tab does not lose it (cleared on data reload). */
     var lookDiaryDraft: SkinDiaryDraft? = null
-    /** "photo" while a draft is saved, "analyze" during face analysis, the advice kind ("hair"/"skin"/"style") or "tryon". */
+    /** "photo" while a draft is saved, "analyze" during face analysis, the advice kind ("hair"/"skin"/"style"), "tryon" or "forecast". */
     val lookBusy = MutableStateFlow<String?>(null)
     /** Last look-tab error (shown inline on the face card and as snackbar). */
     val lookError = MutableStateFlow<String?>(null)

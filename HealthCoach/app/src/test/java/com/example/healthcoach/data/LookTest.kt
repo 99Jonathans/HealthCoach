@@ -1028,4 +1028,66 @@ class LookTest {
         LookPhotos.cleanup(ctx, tokens)
         assertFalse(img.exists())
     }
+
+    @Test
+    fun forecastStoreKeepsNewestSixValidatesAndRemoves() {
+        val tokens = Tokens(ctx)
+        val entries = (1..7).map { i ->
+            LookForecast(
+                "f$i", kind = if (i % 2 == 0) "face" else "body", months = if (i % 2 == 0) 6 else 3,
+                goal = if (i % 2 == 0) "routine" else "muscle", createdTs = i.toLong() * 1000,
+                path = "/tmp/f$i.jpg", note = "Plan $i", summary = "Ehrlich $i"
+            )
+        }
+        entries.forEach { LookForecastStore.add(tokens, it) }
+        val list = LookForecastStore.load(tokens)
+        assertEquals(LookForecastStore.MAX, list.size)
+        assertEquals(listOf("f7", "f6", "f5", "f4", "f3", "f2"), list.map { it.id })
+        val face = list.first { it.id == "f6" }
+        assertEquals("face", face.kind); assertEquals(6, face.months); assertEquals("routine", face.goal)
+        assertEquals("Plan 6", face.note); assertEquals("Ehrlich 6", face.summary)
+        // Invalid entries are ignored and never drop a valid one.
+        assertEquals(list, LookForecastStore.add(tokens, LookForecast("bad2", "legs", 6, "routine", 99_000, "/tmp/bad.jpg")).list)
+        assertEquals(list, LookForecastStore.add(tokens, LookForecast("bad3", "face", 25, "routine", 99_000, "/tmp/bad.jpg")).list)
+        assertEquals(list, LookForecastStore.add(tokens, LookForecast("bad4", "face", 6, "muscle", 99_000, "/tmp/bad.jpg")).list)
+        assertEquals(list, LookForecastStore.add(tokens, LookForecast("bad5", "face", 6, "routine", 99_000, " ")).list)
+        assertEquals(list, LookForecastStore.load(tokens))
+        val (next, removed) = LookForecastStore.remove(tokens, "f7")
+        assertEquals("f7", removed?.id)
+        assertEquals(5, next.size)
+        assertEquals(next, LookForecastStore.load(tokens))
+        LookForecastStore.clear(tokens)
+        assertTrue(LookForecastStore.load(tokens).isEmpty())
+    }
+
+    @Test
+    fun cleanupAlwaysKeepsTheSavedDraftAndForecasts() {
+        val tokens = Tokens(ctx)
+        val dir = LookPhotos.dir(ctx).apply { mkdirs() }
+        val draftFront = File(dir, "face_draft_front.jpg").apply { writeBytes(byteArrayOf(1)) }
+        val draftSide = File(dir, "face_draft_side.jpg").apply { writeBytes(byteArrayOf(2)) }
+        val tryOn = File(dir, "tryon_keep.jpg").apply { writeBytes(byteArrayOf(3)) }
+        val forecast = File(dir, "forecast_keep.jpg").apply { writeBytes(byteArrayOf(4)) }
+        val orphan = File(dir, "orphan.jpg").apply { writeBytes(byteArrayOf(5)) }
+        LookDraftStore.save(tokens, LookDraft(draftFront.absolutePath, draftSide.absolutePath))
+        LookTryOnStore.add(tokens, LookTryOn("t1", "buzz_cut", 1, tryOn.absolutePath))
+        LookForecastStore.add(tokens, LookForecast("f1", "face", 6, "routine", 2, forecast.absolutePath))
+        // No keepExtra: the saved draft and previews are protected by the cleanup itself.
+        assertEquals(1, LookPhotos.cleanup(ctx, tokens))
+        assertTrue(draftFront.exists()); assertTrue(draftSide.exists())
+        assertTrue(tryOn.exists()); assertTrue(forecast.exists())
+        assertFalse(orphan.exists())
+        // Deleting a try-on triggers a cleanup: the open draft must survive (regression).
+        LookTryOnStore.remove(tokens, "t1")
+        LookPhotos.cleanup(ctx, tokens)
+        assertTrue(draftFront.exists()); assertTrue(draftSide.exists())
+        assertFalse(tryOn.exists()); assertTrue(forecast.exists())
+        // Clearing the draft releases its photos; previews stay until they are deleted.
+        LookDraftStore.clear(tokens)
+        LookPhotos.cleanup(ctx, tokens)
+        assertFalse(draftFront.exists()); assertFalse(draftSide.exists()); assertTrue(forecast.exists())
+        LookForecastStore.clear(tokens)
+        LookPhotos.cleanup(ctx, tokens)
+        assertFalse(forecast.exists())
+    }
 }

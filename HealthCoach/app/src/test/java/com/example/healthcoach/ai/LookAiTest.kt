@@ -15,6 +15,7 @@ import com.example.healthcoach.data.LookTip
 import com.example.healthcoach.data.Measurement
 import com.example.healthcoach.data.SkinDiaryEntry
 import com.example.healthcoach.data.hairStyleById
+import com.example.healthcoach.data.skinRoutine
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -791,5 +792,86 @@ class LookAiTest {
         }
         val e = callFailure { c.tryOnHairstyle(source.absolutePath, style) }
         assertTrue(e.message!!.contains("no image"))
+    }
+
+    // ---- realistic progress previews --------------------------------------
+
+    @Test
+    fun forecastPlanAsksForCarefulHonestThinkingAndParsesBothFields() {
+        answer = """{"summary": "In 6 Monaten ist bei Konstanz eine ruhigere Haut und weniger Rötung realistisch. Narben verschwinden nicht.", "visual_brief": "Clearer skin, less redness around the cheeks, slightly fresher under-eyes."}"""
+        val profile = LookProfile(faceShape = "round", skinType = "sensitive", concerns = listOf("redness"))
+        val plan = runBlocking {
+            coach.planLookForecast(
+                "face", 6, "routine", "Vitamin C morgens, LSF 50", profile, analysis(),
+                skinRoutine(profile), "skin_routine_done_today: 4/5", german = true
+            )
+        }
+        assertEquals(
+            "In 6 Monaten ist bei Konstanz eine ruhigere Haut und weniger Rötung realistisch. Narben verschwinden nicht.",
+            plan.summary
+        )
+        assertEquals("Clearer skin, less redness around the cheeks, slightly fresher under-eyes.", plan.visualBrief)
+        assertEquals("https://ai.test/v1/chat/completions", capturedUrl)
+        val body = capturedBody!!
+        val system = body["messages"]!!.jsonArray[0].jsonObject["content"]!!.jsonPrimitive.content
+        val user = body["messages"]!!.jsonArray[1].jsonObject["content"]!!.jsonPrimitive.content
+        assertTrue(system.contains("Think carefully first"))
+        assertTrue(system.contains("Do not exaggerate"))
+        assertTrue(system.contains("do not promise results"))
+        assertTrue(system.contains("6 month(s)"))
+        assertTrue(system.contains("German"))
+        assertTrue(system.contains("\"summary\"") && system.contains("\"visual_brief\""))
+        assertTrue(system.contains("No makeup, no beauty filter"))
+        assertFalse(system.lowercase().contains("friendly"))
+        assertTrue(user.contains("Plan my realistic face forecast"))
+        assertTrue(user.contains("Vitamin C morgens, LSF 50"))
+        assertTrue(user.contains("skin_routine_done_today: 4/5"))
+        assertTrue(user.contains("sensitive"))
+        assertTrue(user.contains("Latest face analysis"))
+    }
+
+    @Test
+    fun forecastPlanParserRejectsMissingBriefAndAcceptsAliases() {
+        val ok = parseLookForecastPlan("""{"realistic": "Ehrlich", "brief": "Clearer skin"}""")
+        assertEquals("Ehrlich", ok.summary)
+        assertEquals("Clearer skin", ok.visualBrief)
+        assertTrue(callFailure { parseLookForecastPlan("kein json") }.message!!.contains("no forecast plan"))
+        assertTrue(callFailure { parseLookForecastPlan("""{"summary":"nur Text"}""") }.message!!.contains("no forecast plan"))
+    }
+
+    @Test
+    fun forecastImagePromptAndRenderKeepIdentityAndOnlyRealisticChanges() {
+        val facePlan = LookForecastPlan("Ehrlich", "Clearer skin, less redness")
+        val facePrompt = buildLookForecastImagePrompt("face", 6, "routine", facePlan)
+        assertTrue(facePrompt.contains("photorealistic preview"))
+        assertTrue(facePrompt.contains("Think carefully first"))
+        assertTrue(facePrompt.contains("Clearer skin, less redness"))
+        assertTrue(facePrompt.contains("6 month(s)"))
+        assertTrue(facePrompt.contains("Do NOT change face shape"))
+        assertTrue(facePrompt.contains("Do not beautify"))
+        assertTrue(facePrompt.contains("same person"))
+        assertTrue(facePrompt.contains("No text, no watermark"))
+        val bodyPrompt = buildLookForecastImagePrompt("body", 3, "muscle", LookForecastPlan("", "slightly broader shoulders"))
+        assertTrue(bodyPrompt.contains("3 month(s)"))
+        assertTrue(bodyPrompt.contains("slightly broader shoulders"))
+        assertTrue(bodyPrompt.contains("Do NOT exaggerate"))
+        assertTrue(bodyPrompt.contains("body composition"))
+
+        // Render uses the configured chat image route and sends the built prompt with the source photo.
+        val source = photo("face.jpg", byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 1, 2))
+        val imgB64 = Base64.encodeToString("IMG".toByteArray(), Base64.NO_WRAP)
+        capturedBody = null
+        Coach.httpCall = { r ->
+            calls++
+            capturedBody = requestJson(r)
+            Json.parseToJsonElement("""{"choices":[{"message":{"content":"","images":[{"type":"image_url","image_url":{"url":"data:image/png;base64,$imgB64"}}]}}]}""")
+        }
+        val out = runBlocking { coach.renderLookForecast(source.absolutePath, "face", 6, "routine", facePlan) }
+        assertEquals("image/png", out.mime)
+        assertEquals("IMG", String(out.bytes))
+        val sent = capturedBody!!["messages"]!!.jsonArray[0].jsonObject["content"]!!.jsonArray[0].jsonObject["text"]!!.jsonPrimitive.content
+        assertTrue(sent.contains("Clearer skin, less redness"))
+        assertTrue(sent.contains("photorealistic preview"))
+        assertTrue(sent.contains("Do not beautify"))
     }
 }

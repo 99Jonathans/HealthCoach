@@ -7,6 +7,8 @@ import com.example.healthcoach.ai.LookPhotoUnusable
 import com.example.healthcoach.ai.analyzeLookFace
 import com.example.healthcoach.ai.lookAdvice
 import com.example.healthcoach.ai.lookAssistant
+import com.example.healthcoach.ai.planLookForecast
+import com.example.healthcoach.ai.renderLookForecast
 import com.example.healthcoach.ai.tryOnHairstyle
 import com.example.healthcoach.data.ImageUtil
 import com.example.healthcoach.data.LookAdviceStore
@@ -16,6 +18,12 @@ import com.example.healthcoach.data.LookDraftStore
 import com.example.healthcoach.data.LookAnalysis
 import com.example.healthcoach.data.LookAnalysisStore
 import com.example.healthcoach.data.LookDraft
+import com.example.healthcoach.data.LookForecast
+import com.example.healthcoach.data.LookForecastStore
+import com.example.healthcoach.data.LOOK_FORECAST_GOALS
+import com.example.healthcoach.data.LOOK_FORECAST_KINDS
+import com.example.healthcoach.data.LOOK_FORECAST_MAX_NOTE
+import com.example.healthcoach.data.Measurement
 import com.example.healthcoach.data.lookAdviceSourceKey
 import com.example.healthcoach.data.LookHabitStore
 import com.example.healthcoach.data.LookPhotos
@@ -30,6 +38,8 @@ import com.example.healthcoach.data.cleanLookProfile
 import com.example.healthcoach.data.groomingChecks
 import com.example.healthcoach.data.hairStyleById
 import com.example.healthcoach.data.isGermanLanguage
+import com.example.healthcoach.data.lookHabitsDoneOn
+import com.example.healthcoach.data.progressPhotoNewest
 import com.example.healthcoach.data.skinRoutine
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -289,13 +299,133 @@ fun MainViewModel.startLookTryOn(styleId: String) = viewModelScope.launch {
     }
 }
 
-/** Deletes one saved try-on and cleans up its local image file. */
+/** Deletes one saved try-on and cleans up its local image file (the saved draft always stays). */
 fun MainViewModel.removeLookTryOn(id: String) = viewModelScope.launch {
     val (next, removed) = LookTryOnStore.remove(tokens, id)
     lookTryOns.value = next
     if (removed != null) {
         withContext(Dispatchers.IO) { runCatching { LookPhotos.cleanup(ctx, tokens) } }
         messages.tryEmit(ctx.getString(R.string.look_tryon_deleted))
+    }
+}
+
+/** Newest suitable source photo for a progress preview: newest progress photo for body, analysis or draft front for face. */
+private suspend fun MainViewModel.forecastSource(kind: String): String? {
+    val raw = when (kind) {
+        "body" -> withContext(Dispatchers.IO) {
+            runCatching { progressPhotoNewest(dao.allProgressPhotos())?.path }.getOrNull()
+        }
+        else -> lookAnalyses.value.firstOrNull { it.frontPath.isNotBlank() }?.frontPath ?: lookDraft.value.frontPath
+    }
+    return raw?.takeIf { it.isNotBlank() && java.io.File(it).isFile }
+}
+
+/** Tracking data for the thinking step: weight, measurements and training for body; routine adherence for face. */
+private suspend fun MainViewModel.forecastExtraContext(kind: String): String = withContext(Dispatchers.IO) {
+    runCatching {
+        if (kind == "body") {
+            val weights = dao.allBody().filter { it.weightKg != null && it.weightKg!! > 0.0 }.sortedBy { it.ts }
+            val latestW = weights.lastOrNull()?.weightKg
+            val firstW = weights.firstOrNull()?.weightKg
+            val measurements = dao.allMeasurements().sortedWith(compareBy<Measurement> { it.ts }.thenBy { it.id })
+            val latestM = measurements.lastOrNull()
+            val today = LocalDate.now()
+            val since = today.minusDays(28)
+            val sessions = dao.allWorkoutsList().count { w ->
+                val d = runCatching { LocalDate.parse(w.date) }.getOrNull()
+                d != null && !d.isAfter(today) && d.isAfter(since)
+            }
+            buildString {
+                if (latestW != null) append("latest_weight_kg: " + String.format(java.util.Locale.ROOT, "%.1f", latestW) + "\n")
+                if (latestW != null && firstW != null && weights.size >= 2) {
+                    append("weight_change_kg: " + String.format(java.util.Locale.ROOT, "%.1f", latestW - firstW) + "\n")
+                }
+                if (latestM != null) {
+                    append("latest_measurements_cm: waist=${latestM.waistCm}, hip=${latestM.hipCm}, chest=${latestM.chestCm}, neck=${latestM.neckCm}, arm=${latestM.armCm}\n")
+                }
+                append("workouts_last_28_days: $sessions\n")
+            }
+        } else {
+            val steps = skinRoutine(lookProfile.value, lookCustomSteps.value)
+            val done = lookHabitsDoneOn(LookHabitStore.load(tokens), LocalDate.now())
+            "skin_routine_done_today: ${steps.count { it.id in done }}/${steps.size}\n"
+        }
+    }.getOrDefault("")
+}
+
+/**
+ * Two-step AI progress preview for "face" or "body" over [months] months, ONLY on this tap: first the
+ * text model thinks through a realistic change (honest summary + visual brief), then the image model
+ * renders it from the newest suitable photo. The result stays local under filesDir/appearance_photos.
+ */
+fun MainViewModel.startLookForecast(kind: String, months: Int, goal: String, note: String = "") = viewModelScope.launch {
+    if (lookBusy.value != null) return@launch
+    val k = kind.takeIf { it in LOOK_FORECAST_KINDS } ?: return@launch
+    if (!LookForecastStore.validMonths(months)) return@launch
+    val g = goal.takeIf { LookForecastStore.validGoal(k, it) } ?: LOOK_FORECAST_GOALS[k]!!.first()
+    val source = forecastSource(k)
+    if (source == null) {
+        val msg = ctx.getString(if (k == "body") R.string.look_forecast_need_photo_body else R.string.look_forecast_need_photo_face)
+        lookError.value = msg
+        messages.tryEmit(msg)
+        return@launch
+    }
+    lookError.value = null
+    lookBusy.value = "forecast"
+    try {
+        val now = System.currentTimeMillis()
+        val cleanNote = note.trim().take(LOOK_FORECAST_MAX_NOTE)
+        val german = isGermanLanguage(ctx)
+        val profile = lookProfile.value
+        val plan = coach.planLookForecast(
+            kind = k, months = months, goal = g, note = cleanNote, profile = profile,
+            analysis = lookAnalyses.value.firstOrNull(), routine = skinRoutine(profile, lookCustomSteps.value),
+            extraContext = forecastExtraContext(k), german = german
+        )
+        val image = coach.renderLookForecast(source, k, months, g, plan)
+        val ext = when {
+            image.mime.contains("png") -> "png"
+            image.mime.contains("webp") -> "webp"
+            else -> "jpg"
+        }
+        val path = withContext(Dispatchers.IO) {
+            ImageUtil.saveBytesTo(ctx, image.bytes, LookPhotos.DIR, "forecast", ext)
+        } ?: error("Could not save the photo")
+        val entry = LookForecast(
+            id = "forecast_${now}_${java.util.UUID.randomUUID().toString().take(6)}",
+            kind = k, months = months, goal = g, createdTs = now, path = path,
+            note = cleanNote, summary = plan.summary
+        )
+        val update = LookForecastStore.add(tokens, entry)
+        lookForecasts.value = update.list
+        if (update.dropped.isNotEmpty()) {
+            withContext(Dispatchers.IO) { runCatching { LookPhotos.cleanup(ctx, tokens) } }
+        }
+        messages.tryEmit(ctx.getString(R.string.look_forecast_saved))
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        val raw = e.message.orEmpty()
+        val msg = when {
+            raw.startsWith("HTTP 400") || raw.startsWith("HTTP 404") || raw.startsWith("HTTP 422") ||
+                raw.contains("no image model") -> ctx.getString(R.string.look_forecast_error_model)
+            raw.contains("no forecast plan") -> ctx.getString(R.string.look_forecast_error_plan)
+            else -> lookErrorMessage(e)
+        }
+        lookError.value = msg
+        messages.tryEmit(msg)
+    } finally {
+        if (lookBusy.value == "forecast") lookBusy.value = null
+    }
+}
+
+/** Deletes one saved progress preview and cleans up its local image file (the saved draft always stays). */
+fun MainViewModel.removeLookForecast(id: String) = viewModelScope.launch {
+    val (next, removed) = LookForecastStore.remove(tokens, id)
+    lookForecasts.value = next
+    if (removed != null) {
+        withContext(Dispatchers.IO) { runCatching { LookPhotos.cleanup(ctx, tokens) } }
+        messages.tryEmit(ctx.getString(R.string.look_forecast_deleted))
     }
 }
 

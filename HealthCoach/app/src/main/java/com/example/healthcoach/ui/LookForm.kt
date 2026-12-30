@@ -330,6 +330,13 @@ fun LookFormSection(vm: MainViewModel) {
                 }
             }
         }
+
+        item("forecast") {
+            LookForecastCard(
+                vm, "body",
+                hasPhoto = progressPhotoNewest(photos)?.let { java.io.File(it.path).isFile } ?: false
+            )
+        }
     }
 
     if (showWeight) LookWeightSheet(vm, onDismiss = { showWeight = false })

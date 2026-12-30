@@ -101,6 +101,10 @@ fun LookFaceSection(vm: MainViewModel, onEditProfile: () -> Unit, onOpenSection:
     val selected = analyses.firstOrNull { it.id == selectedId } ?: analyses.firstOrNull()
     val selectedIndex = if (selected != null) analyses.indexOfFirst { it.id == selected.id } else -1
     val previous = analyses.getOrNull(selectedIndex + 1)
+    val faceForecastPhoto = remember(analyses, draft) {
+        (analyses.firstOrNull { it.frontPath.isNotBlank() }?.frontPath ?: draft.frontPath)
+            .let { it.isNotBlank() && java.io.File(it).isFile }
+    }
 
     fun mogLabelRes(score: Double): Int = when {
         score >= 8.0 -> R.string.look_face_mog_very_strong
@@ -413,6 +417,10 @@ fun LookFaceSection(vm: MainViewModel, onEditProfile: () -> Unit, onOpenSection:
                     }
                 }
             }
+        }
+
+        item("forecast") {
+            LookForecastCard(vm, "face", hasPhoto = faceForecastPhoto)
         }
     }
 
