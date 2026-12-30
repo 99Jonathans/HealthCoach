@@ -1,5 +1,8 @@
 package com.example.healthcoach.ai
 
+import com.example.healthcoach.data.CallTimeout
+import com.example.healthcoach.data.HairStyle
+import com.example.healthcoach.data.HttpError
 import com.example.healthcoach.data.ImageUtil
 import com.example.healthcoach.data.LOOK_BEARDS
 import com.example.healthcoach.data.LOOK_FACE_SHAPES
@@ -28,8 +31,13 @@ import com.example.healthcoach.data.rule
 import com.example.healthcoach.data.skinRoutine
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MultipartBody
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
@@ -39,6 +47,7 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
+import kotlinx.coroutines.CancellationException
 import java.time.LocalDate
 import kotlin.math.roundToInt
 
@@ -141,6 +150,15 @@ internal fun parseLookAnalysis(
         jawline = filled.getValue("jawline"), eyes = filled.getValue("eyes"), smile = filled.getValue("smile"),
         grooming = filled.getValue("grooming"), hair = filled.getValue("hair")
     )
+    // Honest "mog" rating 1.0..10.0; tolerate a 0..100 answer from a model, but never invent a value.
+    val mogObj = j.objOrNull("mog") ?: j.objOrNull("mog_rating")
+    val rawMog = mogObj?.dbl("score") ?: mogObj?.dbl("rating") ?: j.dbl("mog_score") ?: j.dbl("mog")
+    val mog = rawMog?.takeIf { it.isFinite() && it > 0.0 }?.let { v ->
+        // A value above 20 means a 0..100 scale; small values like 10.5 stay on the 1..10 scale.
+        val onTen = if (v > 20.0) v / 10.0 else v
+        (onTen.coerceIn(1.0, 10.0) * 10.0).roundToInt() / 10.0
+    }
+    val mogText = if (mog == null) "" else cleanText(readMogText(mogObj, j), 500)
 
     fun strings(vararg keys: String): List<String> {
         for (k in keys) j.arrOrNull(k)?.strings()?.let { return it }
@@ -193,9 +211,14 @@ internal fun parseLookAnalysis(
         tips = tips.distinctBy { it.title + "|" + it.text }.take(10),
         hairRecommended = rec.map { cleanText(it, 80) }.filter { it.isNotEmpty() }.distinct().take(6),
         hairAvoid = avoid.map { cleanText(it, 80) }.filter { it.isNotEmpty() }.distinct().take(4),
-        barberTip = barber, skinTips = skinTips, styleTips = styleTips
+        barberTip = barber, skinTips = skinTips, styleTips = styleTips,
+        mogScore = mog, mogText = mogText
     )
 }
+
+private fun readMogText(mogObj: JsonObject?, j: JsonObject): String =
+    mogObj?.text("text").orEmpty().ifBlank { mogObj?.text("verdict").orEmpty() }
+        .ifBlank { j.text("mog_text").ifBlank { j.text("mog_verdict") } }
 
 /** Parses one-shot advice JSON (`headline`, `points`, `avoid`). */
 internal fun parseLookAdvice(raw: String, kind: String, createdTs: Long): LookAdvice {
@@ -357,6 +380,7 @@ private fun analysisLines(a: LookAnalysis): String = buildString {
     a.scores.parts().forEach { append("${it.id}: ${it.value}\n") }
     if (a.summary.isNotBlank()) append("summary: ${a.summary.take(400)}\n")
     if (a.strengths.isNotEmpty()) append("strengths: ${a.strengths.joinToString("; ").take(300)}\n")
+    if (a.mogScore != null) append("mog_rating: ${a.mogScore}/10 - ${a.mogText.take(300)}\n")
     if (a.hairRecommended.isNotEmpty()) append("hair suggestions: ${a.hairRecommended.joinToString(", ").take(200)}\n")
     if (a.skinTips.isNotEmpty()) append("skin notes: ${a.skinTips.joinToString("; ").take(400)}\n")
     if (a.styleTips.isNotEmpty()) append("style notes: ${a.styleTips.joinToString("; ").take(400)}\n")
@@ -420,10 +444,11 @@ suspend fun Coach.lookAssistant(
         append("palette_rule: ${lookPalette(profile.undertone).rule(german)}\n")
     }
     val system = """
-        You are the practical, kind Look assistant inside a private health app. You answer questions about the user's appearance profile, face analysis, skin routine and diary, measurements, weight, hair and style, and you make changes when the user explicitly asks for them.
+        You are the practical, honest Look assistant inside a private health app. You answer questions about the user's appearance profile, face analysis, skin routine and diary, measurements, weight, hair and style, and you make changes when the user explicitly asks for them.
         Strict rules:
+        - Be honest and direct. Do not flatter and do not soften real weaknesses, bad fits or unflattering options. If a haircut, style or plan is a bad fit, or the data shows a problem, say it plainly and explain why. No empty praise and no cheerleading. No insults or shaming either.
         - Use the provided app data as facts. Only make changes the user explicitly asked for; never change data on your own. Never invent values; if a needed value or date is missing, ask ONE short question and return no action for it.
-        - Never diagnose skin disease or prescribe medication. For severe acne, changing moles, wounds or infection signs, advise a doctor/dermatologist. No insults or shaming. Never guess identity, ethnicity, age, religion or health conditions.
+        - Never diagnose skin disease or prescribe medication. For severe acne, changing moles, wounds or infection signs, advise a doctor/dermatologist. Never guess identity, ethnicity, age, religion or health conditions.
         - Dates are ISO YYYY-MM-DD. Resolve relative dates like "today" or "yesterday" from today's date in the data. Do not use future dates for diary entries or habit ticks.
         - Return ONLY one JSON object, no markdown, no code fences, no extra text.
         - All text fields MUST be written in $lang. Enum values stay lowercase English as listed.
@@ -469,12 +494,13 @@ suspend fun Coach.analyzeLookFace(
     val side = sidePath.takeIf { it.isNotBlank() }?.let { ImageUtil.fileBase64(it) }
     val lang = if (german) "German" else "English"
     val system = """
-        You are an honest, kind styling and grooming coach inside a private health app. You look at face photos and give a constructive, practical appearance check.
+        You are a direct, honest appearance analyst inside a private health app. You look at face photos and give a blunt but factual appearance check. The user explicitly asked for honest ratings without flattery, without sugar-coating and without pity points.
         Strict rules:
-        - Analyse ONLY visible styling, grooming, skin appearance and facial proportions. Never guess or mention identity, ethnicity, age, religion, health conditions or sexual orientation.
+        - Analyse ONLY what is visible in the photo: styling, grooming, skin appearance and facial proportions. Never guess or mention identity, ethnicity, age, religion, health conditions or sexual orientation.
         - Never diagnose a skin disease or prescribe medication. If you see severe painful acne, a changing or bleeding mole, a wound or signs of infection, say briefly that a doctor/dermatologist should look at it; do not name a diagnosis.
-        - Be specific and constructive. Never insult, shame or use words like ugly, inferior or unattractive. Scores are coaching estimates for styling, not objective facts about a person's worth.
-        - Scores are integers 0-100. A normal, clear photo should usually land between 55 and 90; use lower values only for clear improvement areas, never as punishment.
+        - Be honest, direct and specific. Do NOT flatter, do NOT soften real weaknesses with vague praise and do NOT invent compliments. Name clear flaws plainly and say what lowers the rating. Still be factual and respectful: no insults, no shaming and no words like ugly, worthless, hopeless or inferior. The ratings are about the visible appearance in this photo, never about the person's worth.
+        - Scores are integers 0-100. 50 is average; use the full range. A normal, clean photo often lands around 40-65. Give lower scores for clearly visible flaws and higher scores only for clearly above-average features. Never inflate scores to be nice, never set a floor and never round up. If lighting, angle, filters or photo quality limit what you can see, say so briefly and score only what is visible.
+        - "mog.score" is one honest overall attractiveness estimate for this photo from 1.0 to 10.0 (one decimal): 1 = clearly below average with several major visible flaws, 5 = average, 7 = clearly above average, 10 = exceptional. Typical people land between 3.5 and 6.5. Do NOT give participation points and do NOT round up. "mog.text" names the main reasons directly: what sets the score, what lowers it and what raises it.
         - Return ONLY one JSON object, no markdown, no code fences, no extra text.
         - All text fields MUST be written in $lang. Enum values stay in lowercase English as listed.
         JSON schema:
@@ -483,17 +509,18 @@ suspend fun Coach.analyzeLookFace(
           "face_shape": "oval|round|square|heart|oblong|diamond",
           "skin_type": "normal|dry|oily|combination|sensitive",
           "undertone": "warm|cool|neutral|olive",
+          "mog": {"score": 5.0, "text": "2-3 direct sentences in $lang: what sets the score, what lowers it and what raises it"},
           "scores": {"skin": 0, "symmetry": 0, "proportions": 0, "jawline": 0, "eyes": 0, "smile": 0, "grooming": 0, "hair": 0},
-          "summary": "2-3 friendly, specific sentences in $lang",
-          "strengths": ["2-4 visible strengths in $lang"],
+          "summary": "2-3 direct, specific sentences in $lang: what stands out, what works and what clearly does not",
+          "strengths": ["0-4 real strengths that are clearly visible in $lang; empty list when nothing is above average; never invent compliments"],
           "tips": [{"category": "skin|hair|grooming|style|face", "title": "short title in $lang", "text": "concrete action in $lang, max 25 words", "priority": 1}],
           "haircuts": {"recommended": ["2-3 haircut names, use common English style names from this list when possible: Textured Crop, Buzz Cut, Crew Cut, French Crop, Side Part, Quiff, Pompadour, Slick Back, Curtain Fringe, Middle Part, Messy Fringe, Wolf Cut, Layered Medium, Long Layers, Bun, Taper Fade, Afro Taper, Curly Crop, Bob, Pixie"], "avoid": ["1-2 cuts that work less well"], "barber_tip": "one short instruction for the barber in $lang"},
           "skin_tips": ["2-4 gentle, evidence-based skincare tips in $lang, no diagnosis"],
           "style_tips": ["2-3 tips about colors, glasses, beard or outfits in $lang"]
         }
-        Give 4-6 tips total in "tips", ordered by priority (1 = do first). Each tip category must be skin, hair, grooming, style or face.
+        Give 4-6 concrete tips in "tips", ordered by priority (1 = do first), aimed at the weakest scores. Each tip category must be skin, hair, grooming, style or face.
         If the photo does not clearly show one face (no face, too dark, heavily filtered, group photo, covered by mask), return ONLY:
-        {"photo_ok": false, "reason": "short friendly explanation in $lang"}
+        {"photo_ok": false, "reason": "short factual explanation in $lang"}
     """.trimIndent()
     val userText = buildString {
         append("Analyse the attached face photo(s). ")
@@ -548,14 +575,15 @@ suspend fun Coach.lookAdvice(
         }
     }
     val system = """
-        You are a practical, kind grooming, skin and style coach in a private health app.
+        You are a direct, honest grooming, skin and style coach in a private health app. The user wants honest advice without flattery.
         Rules:
+        - Be direct and honest: say clearly what does not suit the user, which habits are weak and what will not work. No flattery and no empty reassurance. Still be factual and respectful: no insults, no shaming, no claims that a look decides a person's worth.
         - Never diagnose skin disease or prescribe medication. For severe acne, changing moles, wounds or infection signs, advise seeing a doctor/dermatologist.
-        - Be concrete, affordable and realistic. No insults, no shaming, no claims that a look decides a person's worth.
+        - Be concrete, affordable and realistic.
         - Do not guess identity, ethnicity, age or health conditions.
         - Return ONLY one JSON object, no markdown or code fences.
         - All text fields MUST be in $lang.
-        JSON schema: {"headline": "short motivating headline in $lang", "points": ["4-6 concrete actions in $lang, each max 25 words"], "avoid": ["1-3 things to avoid in $lang, each max 18 words"]}
+        JSON schema: {"headline": "short honest verdict in $lang, no cheerleading", "points": ["4-6 concrete actions in $lang, each max 25 words, weakest point first"], "avoid": ["1-3 things that clearly do not suit the user in $lang, each max 18 words"]}
         Focus: $focus
     """.trimIndent()
     val messages = buildJsonArray {
@@ -568,4 +596,223 @@ suspend fun Coach.lookAdvice(
     val payload = standardPayload(messages, 850, 0.4)
     val raw = completion(payload, Coach.TIMEOUT_CHAT_MS)
     return parseLookAdvice(raw, k, nowMs)
+}
+
+// ---- hair try-on (image editing) -------------------------------------------
+
+const val LOOK_TRYON_MAX_BYTES = 12 * 1024 * 1024
+
+/** Image returned by the provider for a hair try-on (base64 already decoded). */
+class LookTryOnImage(val mime: String, val bytes: ByteArray)
+
+/** Detects the image type from the first bytes (the stored face photos are JPEG; tests may use other bytes). */
+internal fun sniffImageMime(bytes: ByteArray): String = when {
+    bytes.size >= 8 && bytes[0] == 0x89.toByte() && bytes[1] == 0x50.toByte() -> "image/png"
+    bytes.size >= 3 && bytes[0] == 0xFF.toByte() && bytes[1] == 0xD8.toByte() -> "image/jpeg"
+    bytes.size >= 12 && bytes[0] == 'R'.code.toByte() && bytes[8] == 'W'.code.toByte() -> "image/webp"
+    else -> "image/jpeg"
+}
+
+/** URL of Google's native generateContent endpoint, derived from the OpenAI-compatible base URL. */
+internal fun geminiNativeImageUrl(baseUrl: String, model: String): String {
+    var b = baseUrl.trim().trimEnd('/')
+    if (b.endsWith("/openai", ignoreCase = true)) b = b.dropLast("/openai".length).trimEnd('/')
+    if (!Regex("/v1(beta)?[0-9]*$").containsMatchIn(b)) b = "$b/v1beta"
+    return "$b/models/$model:generateContent"
+}
+
+/** Instruction for the image model: change only the hairstyle, never beautify or reshape the face. */
+internal fun buildHairTryOnPrompt(style: HairStyle): String = """
+    Edit the attached photo of a real person. Change ONLY the hairstyle to: ${style.nameEn}.
+    Haircut details: ${style.descEn} Barber instruction: ${style.barberEn}
+    Keep everything else exactly the same: same face, facial features, face shape, skin tone and skin texture, expression, beard, glasses, pose, camera angle, framing, background, clothes and lighting.
+    Do not beautify, slim, reshape or rejuvenate the face. Do not change the identity or age. Real hair texture and a natural hairline that fits the head.
+    Photorealistic result in the same quality and style as the input photo. No text, no watermark, no collage.
+""".trimIndent()
+
+private fun decodeImageBase64(mimeRaw: String, data: String): LookTryOnImage? {
+    val b64 = data.filterNot { it.isWhitespace() }
+    if (b64.isEmpty()) return null
+    val bytes = runCatching { java.util.Base64.getDecoder().decode(b64) }.getOrNull() ?: return null
+    if (bytes.isEmpty() || bytes.size > LOOK_TRYON_MAX_BYTES) return null
+    val mime = mimeRaw.lowercase().substringBefore(';').takeIf { it.startsWith("image/") } ?: "image/png"
+    return LookTryOnImage(mime, bytes)
+}
+
+private fun decodeImageDataUrl(raw: String): LookTryOnImage? {
+    val m = Regex("^data:(image/[a-zA-Z0-9.+-]+);base64,(.*)$", RegexOption.DOT_MATCHES_ALL).find(raw.trim()) ?: return null
+    return decodeImageBase64(m.groupValues[1], m.groupValues[2])
+}
+
+private fun imageUrlOf(el: JsonElement?): String? =
+    el?.let { e ->
+        runCatching { e.jsonObject["url"]?.jsonPrimitive?.contentOrNull }.getOrNull()
+            ?: runCatching { e.jsonPrimitive.contentOrNull }.getOrNull()
+    }
+
+/** Parses Google's native generateContent answer (`candidates[0].content.parts[].inlineData`). */
+internal fun parseGeminiImageResponse(res: JsonElement): LookTryOnImage? {
+    val parts = runCatching {
+        res.jsonObject["candidates"]?.jsonArray?.firstOrNull()?.jsonObject
+            ?.get("content")?.jsonObject?.get("parts")?.jsonArray
+    }.getOrNull() ?: return null
+    parts.forEach { el ->
+        val o = runCatching { el.jsonObject }.getOrNull() ?: return@forEach
+        val inline = runCatching { o["inlineData"]?.jsonObject }.getOrNull()
+            ?: runCatching { o["inline_data"]?.jsonObject }.getOrNull() ?: return@forEach
+        val mime = inline["mimeType"]?.jsonPrimitive?.contentOrNull
+            ?: inline["mime_type"]?.jsonPrimitive?.contentOrNull ?: "image/png"
+        val data = inline["data"]?.jsonPrimitive?.contentOrNull ?: return@forEach
+        decodeImageBase64(mime, data)?.let { return it }
+    }
+    return null
+}
+
+/** Parses OpenAI's images/edits answer (`data[0].b64_json`). */
+internal fun parseOpenAiImageResponse(res: JsonElement): LookTryOnImage? {
+    val first = runCatching { res.jsonObject["data"]?.jsonArray?.firstOrNull()?.jsonObject }.getOrNull() ?: return null
+    val b64 = first["b64_json"]?.jsonPrimitive?.contentOrNull ?: return null
+    return decodeImageBase64(first["mime_type"]?.jsonPrimitive?.contentOrNull ?: "image/png", b64)
+}
+
+/** Parses an image answer of an OpenAI-compatible chat endpoint (e.g. OpenRouter `message.images[]`). */
+internal fun parseChatImageResponse(res: JsonElement): LookTryOnImage? {
+    val msg = runCatching {
+        res.jsonObject["choices"]?.jsonArray?.firstOrNull()?.jsonObject?.get("message")?.jsonObject
+    }.getOrNull() ?: return null
+    runCatching { msg["images"]?.jsonArray }.getOrNull()?.forEach { el ->
+        val o = runCatching { el.jsonObject }.getOrNull() ?: return@forEach
+        imageUrlOf(o["image_url"])?.let { decodeImageDataUrl(it) }?.let { return it }
+        imageUrlOf(o)?.let { decodeImageDataUrl(it) }?.let { return it }
+    }
+    val content = msg["content"]
+    if (content is JsonArray) {
+        content.forEach { el ->
+            val o = runCatching { el.jsonObject }.getOrNull() ?: return@forEach
+            val type = o["type"]?.jsonPrimitive?.contentOrNull
+            if (type == "image_url" || type == "output_image") {
+                imageUrlOf(o["image_url"] ?: o["image"] ?: o)?.let { decodeImageDataUrl(it) }?.let { return it }
+            }
+        }
+    }
+    return null
+}
+
+/** Which request shape the configured base URL needs: Google native, OpenAI images/edits or chat with image output. */
+internal fun tryOnRoute(baseUrl: String): String {
+    val h = baseUrl.lowercase()
+    return when {
+        h.contains("generativelanguage.googleapis.com") -> "gemini"
+        h.contains("api.openai.com") -> "openai"
+        else -> "chat"
+    }
+}
+
+private fun imageUsageTotal(res: JsonElement): Int {
+    val o = runCatching { res.jsonObject }.getOrNull() ?: return 0
+    runCatching { o["usage"]?.jsonObject?.get("total_tokens")?.jsonPrimitive?.intOrNull }.getOrNull()?.let { return it }
+    runCatching { o["usageMetadata"]?.jsonObject?.get("totalTokenCount")?.jsonPrimitive?.intOrNull }.getOrNull()?.let { return it }
+    return 0
+}
+
+private suspend fun Coach.imageCallWithRetry(req: Request): JsonElement {
+    var attempt = 0
+    while (true) {
+        try {
+            return Coach.httpCall(req)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            attempt++
+            val retryable = e is HttpError && (e.code == 429 || e.code in 500..599)
+            if (!retryable || attempt >= Coach.MAX_ATTEMPTS) throw e
+            Coach.retrySleeper(retryDelayMs(e, attempt))
+        }
+    }
+}
+
+/**
+ * Edits a front photo with the chosen hairstyle through the configured image model, ONLY on explicit
+ * user action. Returns the generated image bytes; nothing is stored here. Never changes the face on purpose.
+ */
+suspend fun Coach.tryOnHairstyle(sourcePath: String, style: HairStyle): LookTryOnImage {
+    val settings = cfg()
+    check(settings.apiKey.isNotBlank()) { "No AI_API_KEY set in local.properties" }
+    val model = settings.effectiveImageModel
+    check(model.isNotBlank()) { "No image model configured" }
+    val bytes = runCatching { java.io.File(sourcePath).readBytes() }.getOrNull()
+    if (bytes == null || bytes.isEmpty()) error("Could not read the photo")
+    val b64 = java.util.Base64.getEncoder().encodeToString(bytes)
+    val mime = sniffImageMime(bytes)
+    val prompt = buildHairTryOnPrompt(style)
+    val base = settings.baseUrl.trimEnd('/')
+    if (!Coach.onlineCheck(ctx)) throw java.net.UnknownHostException("offline")
+    val route = tryOnRoute(base)
+    val res: JsonElement = when (route) {
+        "gemini" -> {
+            val body = buildJsonObject {
+                put("contents", buildJsonArray {
+                    add(buildJsonObject {
+                        put("role", "user")
+                        put("parts", buildJsonArray {
+                            add(buildJsonObject {
+                                put("inline_data", buildJsonObject { put("mime_type", mime); put("data", b64) })
+                            })
+                            add(buildJsonObject { put("text", prompt) })
+                        })
+                    })
+                })
+                put("generationConfig", buildJsonObject {
+                    put("responseModalities", buildJsonArray { add(JsonPrimitive("IMAGE")); add(JsonPrimitive("TEXT")) })
+                })
+            }
+            val req = Request.Builder().url(geminiNativeImageUrl(base, model))
+                .header("x-goog-api-key", settings.apiKey)
+                .tag(CallTimeout::class.java, CallTimeout(Coach.TIMEOUT_IMAGE_MS))
+                .post(body.toString().toRequestBody("application/json".toMediaType())).build()
+            imageCallWithRetry(req)
+        }
+        "openai" -> {
+            val body = MultipartBody.Builder().setType(MultipartBody.FORM)
+                .addFormDataPart("model", model)
+                .addFormDataPart("prompt", prompt)
+                .addFormDataPart("image", "face.jpg", bytes.toRequestBody(mime.toMediaType()))
+                .build()
+            val req = Request.Builder().url("$base/images/edits")
+                .header("Authorization", "Bearer ${settings.apiKey}")
+                .tag(CallTimeout::class.java, CallTimeout(Coach.TIMEOUT_IMAGE_MS))
+                .post(body).build()
+            imageCallWithRetry(req)
+        }
+        else -> {
+            val body = buildJsonObject {
+                put("model", model)
+                put("modalities", buildJsonArray { add(JsonPrimitive("image")); add(JsonPrimitive("text")) })
+                put("messages", buildJsonArray {
+                    add(buildJsonObject {
+                        put("role", "user")
+                        put("content", buildJsonArray {
+                            add(buildJsonObject { put("type", "text"); put("text", prompt) })
+                            add(buildJsonObject {
+                                put("type", "image_url")
+                                put("image_url", buildJsonObject { put("url", "data:$mime;base64,$b64") })
+                            })
+                        })
+                    })
+                })
+            }
+            val req = Request.Builder().url("$base/chat/completions")
+                .header("Authorization", "Bearer ${settings.apiKey}")
+                .tag(CallTimeout::class.java, CallTimeout(Coach.TIMEOUT_IMAGE_MS))
+                .post(body.toString().toRequestBody("application/json".toMediaType())).build()
+            imageCallWithRetry(req)
+        }
+    }
+    imageUsageTotal(res).takeIf { it > 0 }?.let { recordAiUsage(tokens, it) }
+    val image = when (route) {
+        "gemini" -> parseGeminiImageResponse(res)
+        "openai" -> parseOpenAiImageResponse(res)
+        else -> parseChatImageResponse(res)
+    }
+    return image ?: error("The AI returned no image")
 }

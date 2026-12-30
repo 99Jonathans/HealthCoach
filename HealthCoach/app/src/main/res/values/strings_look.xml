@@ -21,6 +21,9 @@
     <string name="look_score_good">Good</string>
     <string name="look_score_solid">Solid base</string>
     <string name="look_score_open">Room to grow</string>
+    <string name="look_score_average">Average</string>
+    <string name="look_score_weak">Weak</string>
+    <string name="look_score_poor">Poor</string>
     <string name="look_score_a11y">Score %1$d of 100, %2$s</string>
 
     <!-- AI advice -->
@@ -171,7 +174,14 @@
     <string name="look_face_shape_tag">Face shape: %1$s</string>
     <string name="look_face_skin_tag">Skin: %1$s</string>
     <string name="look_face_undertone_tag">Undertone: %1$s</string>
-    <string name="look_face_result_disclaimer">AI estimate, not a fact. Lighting, angle and expression change the result. Skin scores are no skin diagnosis.</string>
+    <string name="look_face_result_disclaimer">Honest AI estimate of what is visible in this photo — not a fact and not a judgment of your worth. Lighting, angle and expression change the result. Skin scores are no skin diagnosis.</string>
+    <string name="look_face_mog_title">Mog rating</string>
+    <string name="look_face_mog_very_strong">Very strong</string>
+    <string name="look_face_mog_above">Above average</string>
+    <string name="look_face_mog_average">Average</string>
+    <string name="look_face_mog_below">Below average</string>
+    <string name="look_face_mog_weak">Weak</string>
+    <string name="look_face_mog_note">Honest AI estimate for this photo only — no pity points and no rounding up. Looks are subjective; your worth as a person does not depend on this number.</string>
     <string name="look_face_scores_title">Scores in detail</string>
     <string name="look_face_strengths">What already works</string>
     <string name="look_face_tips_title">Your next steps</string>
@@ -440,4 +450,16 @@
     <string name="look_ai_change_habit_off">Habit unticked for %1$s</string>
     <string name="look_ai_skipped">%1$d detail(s) could not be applied. Please check the input.</string>
     <string name="look_ai_action_done">Saved.</string>
+    <string name="look_tryon_title">My try-ons</string>
+    <string name="look_tryon_open">Try on with AI</string>
+    <string name="look_tryon_running">Try-on running…</string>
+    <string name="look_tryon_note">AI preview: face, light and background can change slightly. The real result may look different.</string>
+    <string name="look_tryon_ai_note">Sends your front photo and the haircut request to your AI provider. The result stays on the phone.</string>
+    <string name="look_tryon_need_photo">Add a front photo in the Face tab first. The try-on uses it.</string>
+    <string name="look_tryon_to_face">Open Face tab</string>
+    <string name="look_tryon_delete">Delete try-on</string>
+    <string name="look_tryon_deleted">Try-on deleted</string>
+    <string name="look_tryon_saved">Try-on saved on the phone</string>
+    <string name="look_tryon_error_model">The image model did not return a try-on. Check the image model in Settings (for example gemini-2.5-flash-image).</string>
+    <string name="look_tryon_error_no_image">The AI returned no image. Try again or check the image model in Settings.</string>
 </resources>

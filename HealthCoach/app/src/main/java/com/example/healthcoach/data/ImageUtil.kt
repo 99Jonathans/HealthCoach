@@ -59,6 +59,19 @@ object ImageUtil {
         return f.absolutePath
     }
 
+    /** Writes [bytes] to a new file under filesDir/[dirName] and returns its absolute path, or null. */
+    fun saveBytesTo(ctx: Context, bytes: ByteArray, dirName: String, prefix: String, ext: String = "jpg"): String? =
+        runCatching {
+            if (bytes.isEmpty()) return@runCatching null
+            val dir = java.io.File(ctx.filesDir, dirName).apply { mkdirs() }
+            val safeExt = ext.lowercase().filter { it.isLetterOrDigit() }.ifBlank { "jpg" }
+            val f = java.io.File(
+                dir, "${prefix}_${System.currentTimeMillis()}_${java.util.UUID.randomUUID().toString().take(8)}.$safeExt"
+            )
+            f.writeBytes(bytes)
+            f.absolutePath
+        }.getOrNull()
+
     /** Saves a downscaled JPEG copy of [uri] under filesDir/chat_images and returns its absolute path (or null). */
     fun saveJpeg(ctx: Context, uri: Uri, maxPx: Int = 1024): String? =
         saveJpegTo(ctx, uri, "chat_images", "img", maxPx, 80)

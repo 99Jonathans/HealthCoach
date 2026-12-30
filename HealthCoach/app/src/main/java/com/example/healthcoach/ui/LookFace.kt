@@ -38,6 +38,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -54,9 +55,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -72,6 +75,7 @@ import com.example.healthcoach.data.LookAnalysis
 import com.example.healthcoach.data.isGermanLanguage
 import com.example.healthcoach.removeLookAnalysis
 import com.example.healthcoach.setLookDraftPhoto
+import java.util.Locale
 import kotlin.math.abs
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -97,6 +101,20 @@ fun LookFaceSection(vm: MainViewModel, onEditProfile: () -> Unit, onOpenSection:
     val selected = analyses.firstOrNull { it.id == selectedId } ?: analyses.firstOrNull()
     val selectedIndex = if (selected != null) analyses.indexOfFirst { it.id == selected.id } else -1
     val previous = analyses.getOrNull(selectedIndex + 1)
+
+    fun mogLabelRes(score: Double): Int = when {
+        score >= 8.0 -> R.string.look_face_mog_very_strong
+        score >= 6.5 -> R.string.look_face_mog_above
+        score >= 4.5 -> R.string.look_face_mog_average
+        score >= 3.0 -> R.string.look_face_mog_below
+        else -> R.string.look_face_mog_weak
+    }
+    fun mogColor(score: Double): Color = when {
+        score >= 7.0 -> Green
+        score >= 5.0 -> Gold
+        score >= 3.5 -> Orange
+        else -> Warn
+    }
 
     val denied = { vm.say(ctx.getString(R.string.look_camera_permission)) }
     val frontSource = rememberLookPhotoSource(onPicked = { vm.setLookDraftPhoto(it, side = false) }, onDenied = denied)
@@ -235,6 +253,33 @@ fun LookFaceSection(vm: MainViewModel, onEditProfile: () -> Unit, onOpenSection:
                         }
                     }
                     Text(stringResource(R.string.look_face_result_disclaimer), color = Muted, fontSize = 10.5.sp, lineHeight = 15.sp)
+                }
+            }
+            selected.mogScore?.let { mog ->
+                item("mog") {
+                    AppCard(
+                        stringResource(R.string.look_face_mog_title), accent = mogColor(mog),
+                        modifier = Modifier.testTag("look_mog")
+                    ) {
+                        Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                String.format(Locale.ROOT, "%.1f", mog), fontSize = 38.sp, fontWeight = FontWeight.SemiBold,
+                                fontFamily = FontFamily.Serif, color = mogColor(mog)
+                            )
+                            Text("/ 10", color = Muted, fontSize = 14.sp, modifier = Modifier.padding(bottom = 6.dp))
+                            Spacer(Modifier.weight(1f))
+                            LookTag(stringResource(mogLabelRes(mog)), mogColor(mog))
+                        }
+                        LinearProgressIndicator(
+                            progress = { (mog / 10.0).toFloat().coerceIn(0f, 1f) },
+                            modifier = Modifier.fillMaxWidth().height(6.dp), color = mogColor(mog),
+                            trackColor = mogColor(mog).copy(alpha = 0.16f), strokeCap = StrokeCap.Round, drawStopIndicator = {}
+                        )
+                        if (selected.mogText.isNotBlank()) {
+                            Text(selected.mogText, fontSize = 13.sp, lineHeight = 19.sp)
+                        }
+                        Text(stringResource(R.string.look_face_mog_note), color = Muted, fontSize = 10.5.sp, lineHeight = 15.sp)
+                    }
                 }
             }
             item("scores") {

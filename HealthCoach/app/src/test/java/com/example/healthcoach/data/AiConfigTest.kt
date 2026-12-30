@@ -80,4 +80,27 @@ class AiConfigTest {
         assertFalse(text.contains("ai_key"))
         assertFalse(text.contains("api.example.com/v1"))
     }
+
+    @Test
+    fun imageModelDefaultsPerProviderPersistsAndResets() {
+        assertEquals("gemini-2.5-flash-image", AiConfig.defaultImageModel("https://generativelanguage.googleapis.com/v1beta/openai"))
+        assertEquals("gpt-image-1", AiConfig.defaultImageModel("https://api.openai.com/v1"))
+        assertEquals("google/gemini-2.5-flash-image", AiConfig.defaultImageModel("https://openrouter.ai/api/v1"))
+        assertEquals("", AiConfig.defaultImageModel("https://api.groq.com/openai/v1"))
+        assertEquals("gemini-2.5-flash-image", AiConfig.read(ctx).effectiveImageModel)
+
+        AiConfig.save(ctx, "k", "", "", "gpt-image-1")
+        assertEquals("gpt-image-1", AiConfig.read(ctx).imageModel)
+        // null keeps the stored value, a blank string falls back to the provider suggestion.
+        AiConfig.save(ctx, "k", "", "", null)
+        assertEquals("gpt-image-1", AiConfig.read(ctx).imageModel)
+        AiConfig.save(ctx, "k", "", "", "  ")
+        assertEquals("", AiConfig.read(ctx).imageModel)
+        assertEquals("gemini-2.5-flash-image", AiConfig.read(ctx).effectiveImageModel)
+
+        AiConfig.save(ctx, "k", "", "", "custom-image-model")
+        AiConfig.reset(ctx)
+        assertEquals("", AiConfig.read(ctx).imageModel)
+        assertEquals("gemini-2.5-flash-image", AiConfig.read(ctx).effectiveImageModel)
+    }
 }

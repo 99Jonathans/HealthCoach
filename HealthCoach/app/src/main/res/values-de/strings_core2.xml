@@ -8,6 +8,8 @@
     <string name="set_ai_key_missing">Kein Key gesetzt</string>
     <string name="set_ai_base">Basis-URL</string>
     <string name="set_ai_model">Modell</string>
+    <string name="set_ai_image_model">Bildmodell (Frisuren-Anprobe)</string>
+    <string name="set_ai_image_model_note">Nur für die KI-Frisuren-Anprobe. Leer = Vorschlag für den Anbieter. Braucht ein Modell, das Bilder ausgeben kann.</string>
     <string name="set_ai_save">KI-Einstellungen speichern</string>
     <string name="set_ai_test">Verbindung testen</string>
     <string name="set_ai_testing">Teste…</string>

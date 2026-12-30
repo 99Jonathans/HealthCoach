@@ -7,6 +7,7 @@ import com.example.healthcoach.ai.LookPhotoUnusable
 import com.example.healthcoach.ai.analyzeLookFace
 import com.example.healthcoach.ai.lookAdvice
 import com.example.healthcoach.ai.lookAssistant
+import com.example.healthcoach.ai.tryOnHairstyle
 import com.example.healthcoach.data.ImageUtil
 import com.example.healthcoach.data.LookAdviceStore
 import com.example.healthcoach.data.LookAiMessage
@@ -20,11 +21,14 @@ import com.example.healthcoach.data.LookHabitStore
 import com.example.healthcoach.data.LookPhotos
 import com.example.healthcoach.data.LookProfile
 import com.example.healthcoach.data.LookProfileStore
+import com.example.healthcoach.data.LookTryOn
+import com.example.healthcoach.data.LookTryOnStore
 import com.example.healthcoach.data.LookFavoriteStore
 import com.example.healthcoach.data.SkinDiaryEntry
 import com.example.healthcoach.data.SkinDiaryStore
 import com.example.healthcoach.data.cleanLookProfile
 import com.example.healthcoach.data.groomingChecks
+import com.example.healthcoach.data.hairStyleById
 import com.example.healthcoach.data.isGermanLanguage
 import com.example.healthcoach.data.skinRoutine
 import kotlinx.coroutines.CancellationException
@@ -97,6 +101,8 @@ private fun MainViewModel.lookErrorMessage(e: Exception): String {
     if (m.contains("no face analysis") || m.contains("no usable face scores") || m.contains("no advice")) {
         return ctx.getString(if (m.contains("advice")) R.string.look_error_no_advice else R.string.look_error_no_analysis)
     }
+    if (m.contains("no image model")) return ctx.getString(R.string.look_tryon_error_model)
+    if (m.contains("no image")) return ctx.getString(R.string.look_tryon_error_no_image)
     return coach.friendly(e)
 }
 
@@ -229,6 +235,68 @@ fun MainViewModel.requestLookAdvice(kind: String) = viewModelScope.launch {
 /** Removes one saved advice card (e.g. after the profile changed). */
 fun MainViewModel.removeLookAdvice(kind: String) {
     lookAdvice.value = LookAdviceStore.remove(tokens, kind)
+}
+
+/**
+ * Runs the AI hair try-on for [styleId] with the latest front photo (or the pending draft), ONLY on
+ * this tap. Sends the photo and haircut request to the configured image model; the result stays local.
+ */
+fun MainViewModel.startLookTryOn(styleId: String) = viewModelScope.launch {
+    if (lookBusy.value != null) return@launch
+    val style = hairStyleById(styleId) ?: return@launch
+    val source = (lookAnalyses.value.firstOrNull { it.frontPath.isNotBlank() }?.frontPath
+        ?: lookDraft.value.frontPath).takeIf { it.isNotBlank() && java.io.File(it).isFile }
+    if (source == null) {
+        val msg = ctx.getString(R.string.look_tryon_need_photo)
+        lookError.value = msg
+        messages.tryEmit(msg)
+        return@launch
+    }
+    lookError.value = null
+    lookBusy.value = "tryon"
+    try {
+        val now = System.currentTimeMillis()
+        val image = coach.tryOnHairstyle(source, style)
+        val ext = when {
+            image.mime.contains("png") -> "png"
+            image.mime.contains("webp") -> "webp"
+            else -> "jpg"
+        }
+        val path = withContext(Dispatchers.IO) {
+            ImageUtil.saveBytesTo(ctx, image.bytes, LookPhotos.DIR, "tryon", ext)
+        } ?: error("Could not save the photo")
+        val entry = LookTryOn(
+            id = "tryon_${now}_${java.util.UUID.randomUUID().toString().take(6)}",
+            styleId = style.id, createdTs = now, path = path
+        )
+        val update = LookTryOnStore.add(tokens, entry)
+        lookTryOns.value = update.list
+        if (update.dropped.isNotEmpty()) {
+            withContext(Dispatchers.IO) { runCatching { LookPhotos.cleanup(ctx, tokens) } }
+        }
+        messages.tryEmit(ctx.getString(R.string.look_tryon_saved))
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        val raw = e.message.orEmpty()
+        val msg = if (raw.startsWith("HTTP 400") || raw.startsWith("HTTP 404") || raw.startsWith("HTTP 422")) {
+            ctx.getString(R.string.look_tryon_error_model)
+        } else lookErrorMessage(e)
+        lookError.value = msg
+        messages.tryEmit(msg)
+    } finally {
+        if (lookBusy.value == "tryon") lookBusy.value = null
+    }
+}
+
+/** Deletes one saved try-on and cleans up its local image file. */
+fun MainViewModel.removeLookTryOn(id: String) = viewModelScope.launch {
+    val (next, removed) = LookTryOnStore.remove(tokens, id)
+    lookTryOns.value = next
+    if (removed != null) {
+        withContext(Dispatchers.IO) { runCatching { LookPhotos.cleanup(ctx, tokens) } }
+        messages.tryEmit(ctx.getString(R.string.look_tryon_deleted))
+    }
 }
 
 /** Marks the one-time Look intro as seen (stored locally in the encrypted token store). */

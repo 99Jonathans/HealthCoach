@@ -965,4 +965,67 @@ class LookTest {
         assertFalse(dir.exists())
         backup.delete()
     }
+
+    // ---- hair try-ons and mog persistence --------------------------------
+
+    @Test
+    fun tryOnStoreKeepsNewestSixValidatesAndRemoves() {
+        val tokens = Tokens(ctx)
+        val entries = (1..7).map { i ->
+            LookTryOn("t$i", if (i % 2 == 0) "buzz_cut" else "textured_crop", i.toLong() * 1000, "/tmp/t$i.jpg")
+        }
+        entries.forEach { LookTryOnStore.add(tokens, it) }
+        val list = LookTryOnStore.load(tokens)
+        assertEquals(LookTryOnStore.MAX, list.size)
+        assertEquals(listOf("t7", "t6", "t5", "t4", "t3", "t2"), list.map { it.id })
+        // Unknown style or a blank path is ignored and never drops a valid entry.
+        assertEquals(list, LookTryOnStore.add(tokens, LookTryOn("bad", "not_a_style", 99_000, "/tmp/bad.jpg")).list)
+        assertTrue(LookTryOnStore.add(tokens, LookTryOn("bad2", "buzz_cut", 99_000, " ")).dropped.isEmpty())
+        assertEquals(list, LookTryOnStore.load(tokens))
+
+        val (next, removed) = LookTryOnStore.remove(tokens, "t7")
+        assertEquals("t7", removed?.id)
+        assertEquals(5, next.size)
+        assertEquals(next, LookTryOnStore.load(tokens))
+        LookTryOnStore.clear(tokens)
+        assertTrue(LookTryOnStore.load(tokens).isEmpty())
+    }
+
+    @Test
+    fun analysisStoreRoundTripsMogAndKeepsOlderEntriesReadable() {
+        val tokens = Tokens(ctx)
+        val dir = LookPhotos.dir(ctx).apply { mkdirs() }
+        val front = File(dir, "face_mog.jpg").apply { writeBytes(byteArrayOf(1, 2)) }
+        val a = LookAnalysis(
+            id = "mog1", createdTs = 5, date = "2026-12-30", frontPath = front.absolutePath,
+            scores = LookScores(50, 48, 45, 42, 55, 50, 44, 46), mogScore = 4.3,
+            mogText = "Ehrlich: Haut und Bart sind die Baustellen."
+        )
+        LookAnalysisStore.add(tokens, a)
+        val loaded = LookAnalysisStore.load(tokens).single()
+        assertEquals(4.3, loaded.mogScore!!, 0.0001)
+        assertEquals("Ehrlich: Haut und Bart sind die Baustellen.", loaded.mogText)
+
+        // Older entries without a mog value stay readable and do not invent one.
+        val plain = a.copy(id = "old", createdTs = 1, mogScore = null, mogText = "")
+        LookAnalysisStore.add(tokens, plain)
+        val old = LookAnalysisStore.load(tokens).first { it.id == "old" }
+        assertNull(old.mogScore)
+        assertEquals("", old.mogText)
+    }
+
+    @Test
+    fun cleanupKeepsTryOnPhotosAndRemovesThemAfterDelete() {
+        val tokens = Tokens(ctx)
+        val dir = LookPhotos.dir(ctx).apply { mkdirs() }
+        val img = File(dir, "tryon_keep.jpg").apply { writeBytes(byteArrayOf(9, 8)) }
+        val orphan = File(dir, "tryon_orphan.jpg").apply { writeBytes(byteArrayOf(7)) }
+        LookTryOnStore.add(tokens, LookTryOn("t1", "buzz_cut", 1, img.absolutePath))
+        LookPhotos.cleanup(ctx, tokens)
+        assertTrue(img.exists())
+        assertFalse(orphan.exists())
+        LookTryOnStore.remove(tokens, "t1")
+        LookPhotos.cleanup(ctx, tokens)
+        assertFalse(img.exists())
+    }
 }

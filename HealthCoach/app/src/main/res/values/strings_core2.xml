@@ -8,6 +8,8 @@
     <string name="set_ai_key_missing">No key set</string>
     <string name="set_ai_base">Base URL</string>
     <string name="set_ai_model">Model</string>
+    <string name="set_ai_image_model">Image model (hair try-on)</string>
+    <string name="set_ai_image_model_note">Only for the AI hair try-on. Empty = suggestion for the provider. Needs a model that can output images.</string>
     <string name="set_ai_save">Save AI settings</string>
     <string name="set_ai_test">Test connection</string>
     <string name="set_ai_testing">Testing…</string>

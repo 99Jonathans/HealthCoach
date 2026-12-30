@@ -24,6 +24,7 @@ import com.example.healthcoach.data.LookProfile
 import com.example.healthcoach.data.LookProfileStore
 import com.example.healthcoach.data.LookScores
 import com.example.healthcoach.data.LookTip
+import com.example.healthcoach.data.LookTryOnStore
 import com.example.healthcoach.data.SkinDiaryEntry
 import com.example.healthcoach.data.SkinDiaryStore
 import com.example.healthcoach.data.Tokens
@@ -738,6 +739,92 @@ class MainViewModelLookTest {
         assertFalse(lastBody.contains("Hallo! Wie kann ich helfen?"))
         assertFalse(vm.lookAiChat.value.last().error)
         assertEquals("Hallo! Wie kann ich helfen?", vm.lookAiChat.value.last().text)
+    }
+
+    // ---- honest mog & hair try-on ----------------------------------------
+
+    @Test
+    fun analyzeStoresMogAndKeepsItAcrossRestart() {
+        val vm = newVm()
+        val front = lookFile("front_mog.jpg", "FRONT")
+        vm.lookDraft.value = LookDraft(front.absolutePath)
+        responder = { _, _ ->
+            """{"photo_ok": true, "face_shape": "round", "skin_type": "dry", "undertone": "warm",
+                "mog": {"score": 4.1, "text": "Klare Schwächen bei Hautbild und Bart."},
+                "scores": {"skin": 52, "symmetry": 48, "proportions": 45, "jawline": 40, "eyes": 56, "smile": 50, "grooming": 44, "hair": 46},
+                "summary": "Direkt und ehrlich.", "strengths": [], "tips": []}"""
+        }
+        vm.analyzeLook()
+        waitFor { vm.lookAnalyses.value.isNotEmpty() && vm.lookBusy.value == null }
+        val a = vm.lookAnalyses.value.single()
+        assertEquals(4.1, a.mogScore!!, 0.0001)
+        assertEquals("Klare Schwächen bei Hautbild und Bart.", a.mogText)
+        assertTrue(a.strengths.isEmpty())
+        assertEquals(4.1, newVm().lookAnalyses.value.single().mogScore!!, 0.0001)
+    }
+
+    @Test
+    fun lookTryOnSavesReloadsAndRemovesTheLocalPhoto() {
+        val vm = newVm()
+        val front = lookFile("front_tryon.jpg", "FRONT")
+        vm.lookAnalyses.value = LookAnalysisStore.add(tokens, analysis("a_tryon", 10, front.absolutePath)).list
+        val imgBytes = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 1, 2, 3)
+        val imgB64 = java.util.Base64.getEncoder().encodeToString(imgBytes)
+        var requestBody = ""
+        Coach.httpCall = { req ->
+            aiCalls++
+            val buffer = Buffer()
+            req.body!!.writeTo(buffer)
+            requestBody = buffer.readUtf8()
+            Json.parseToJsonElement(
+                """{"choices":[{"message":{"content":"","images":[{"type":"image_url","image_url":{"url":"data:image/png;base64,$imgB64"}}]}}]}"""
+            )
+        }
+        vm.startLookTryOn("buzz_cut")
+        waitFor { vm.lookTryOns.value.isNotEmpty() && vm.lookBusy.value == null }
+        val t = vm.lookTryOns.value.single()
+        assertEquals("buzz_cut", t.styleId)
+        assertTrue(File(t.path).exists())
+        assertTrue(t.path.endsWith(".png"))
+        assertTrue(t.path.startsWith(LookPhotos.dir(ctx).absolutePath))
+        assertTrue(requestBody.contains("\"modalities\""))
+        assertTrue(requestBody.contains("Buzz Cut"))
+        assertEquals("RlJPTlQ=", requestBody.substringAfter("data:image/jpeg;base64,").substringBefore("\""))
+        assertEquals(listOf(t), LookTryOnStore.load(tokens))
+        assertNull(vm.lookError.value)
+
+        vm.reloadFromTokens()
+        assertEquals(listOf(t), vm.lookTryOns.value)
+        assertEquals(listOf(t), newVm().lookTryOns.value)
+
+        vm.removeLookTryOn(t.id)
+        waitFor { vm.lookTryOns.value.isEmpty() && vm.lookBusy.value == null }
+        waitFor { !File(t.path).exists() }
+        assertTrue(LookTryOnStore.load(tokens).isEmpty())
+    }
+
+    @Test
+    fun lookTryOnNeedsPhotoAndReportsNoImageOrModelErrors() {
+        val vm = newVm()
+        vm.startLookTryOn("buzz_cut")
+        waitFor { vm.lookError.value != null && vm.lookBusy.value == null }
+        assertEquals(ctx.getString(R.string.look_tryon_need_photo), vm.lookError.value)
+        assertEquals(0, aiCalls)
+
+        val front = lookFile("front_tryon_err.jpg", "FRONT")
+        vm.lookDraft.value = LookDraft(front.absolutePath)
+        responder = { _, _ -> """{"choices":[{"message":{"content":"kein Bild"}}]}""" }
+        vm.startLookTryOn("buzz_cut")
+        waitFor { vm.lookBusy.value == null && vm.lookError.value != null }
+        assertEquals(ctx.getString(R.string.look_tryon_error_no_image), vm.lookError.value)
+        assertTrue(vm.lookTryOns.value.isEmpty())
+
+        Coach.httpCall = { _ -> throw com.example.healthcoach.data.HttpError(400, "bad model") }
+        vm.clearLookError()
+        vm.startLookTryOn("buzz_cut")
+        waitFor { vm.lookBusy.value == null && vm.lookError.value != null }
+        assertEquals(ctx.getString(R.string.look_tryon_error_model), vm.lookError.value)
+        assertTrue(vm.lookTryOns.value.isEmpty())
     }
 
     companion object {

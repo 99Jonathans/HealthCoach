@@ -55,6 +55,8 @@ private fun <T> JsonObject.safeGet(k: String, f: (kotlinx.serialization.json.Jso
 
 private fun JsonObject.str(k: String): String = safeGet(k) { it.contentOrNull }.orEmpty()
 private fun JsonObject.int(k: String): Int? = safeGet(k) { it.intOrNull }
+private fun JsonObject.dbl(k: String): Double? =
+    safeGet(k) { it.contentOrNull?.trim()?.toDoubleOrNull() }?.takeIf { it.isFinite() }
 private fun JsonObject.lng(k: String): Long = safeGet(k) { it.longOrNull } ?: 0L
 private fun JsonObject.obj(k: String): JsonObject? = runCatching { this[k]?.jsonObject }.getOrNull()
 private fun JsonObject.arr(k: String): JsonArray? = runCatching { this[k]?.jsonArray }.getOrNull()
@@ -176,7 +178,10 @@ data class LookAnalysis(
     val hairAvoid: List<String> = emptyList(),
     val barberTip: String = "",
     val skinTips: List<String> = emptyList(),
-    val styleTips: List<String> = emptyList()
+    val styleTips: List<String> = emptyList(),
+    /** Honest overall "mog" rating for the photo, 1.0..10.0; null on older analyses. */
+    val mogScore: Double? = null,
+    val mogText: String = ""
 ) {
     val overall: Int get() = scores.overall
     val cleanFaceShape: String get() = faceShape.takeIf { it in LOOK_FACE_SHAPES } ?: ""
@@ -229,6 +234,8 @@ private fun LookAnalysis.toJson(): JsonObject = buildJsonObject {
     put("barberTip", barberTip)
     put("skinTips", buildJsonArray { skinTips.forEach { add(it) } })
     put("styleTips", buildJsonArray { styleTips.forEach { add(it) } })
+    mogScore?.let { put("mogScore", it) }
+    if (mogText.isNotBlank()) put("mogText", mogText)
 }
 
 private fun analysisFrom(o: JsonObject): LookAnalysis? {
@@ -237,6 +244,7 @@ private fun analysisFrom(o: JsonObject): LookAnalysis? {
     val date = o.str("date").takeIf { d -> runCatching { LocalDate.parse(d) }.isSuccess } ?: return null
     val front = o.str("frontPath").takeIf { it.isNotBlank() } ?: return null
     val scores = scoresFrom(o.obj("scores")) ?: return null
+    val mog = o.dbl("mogScore")?.takeIf { it in 1.0..10.0 }
     return LookAnalysis(
         id = id, createdTs = ts, date = date, frontPath = front, sidePath = o.str("sidePath"),
         faceShape = o.str("faceShape").takeIf { it in LOOK_FACE_SHAPES } ?: "",
@@ -246,7 +254,8 @@ private fun analysisFrom(o: JsonObject): LookAnalysis? {
         strengths = stringList(o.arr("strengths")).take(6),
         tips = tipsFrom(o.arr("tips")), hairRecommended = stringList(o.arr("hairRecommended")).take(6),
         hairAvoid = stringList(o.arr("hairAvoid")).take(4), barberTip = o.str("barberTip").take(400),
-        skinTips = stringList(o.arr("skinTips")).take(6), styleTips = stringList(o.arr("styleTips")).take(6)
+        skinTips = stringList(o.arr("skinTips")).take(6), styleTips = stringList(o.arr("styleTips")).take(6),
+        mogScore = mog, mogText = if (mog != null) o.str("mogText").take(500) else ""
     )
 }
 
@@ -278,7 +287,7 @@ object LookDraftStore {
     fun clear(tokens: Tokens) { tokens.remove(KEY) }
 }
 
-/** Local-only face photos: referenced by stored analyses or the pending draft; everything else is cleaned up. */
+/** Local-only face photos: referenced by stored analyses, try-ons or the pending draft; everything else is cleaned up. */
 object LookPhotos {
     const val DIR = "appearance_photos"
 
@@ -291,6 +300,7 @@ object LookPhotos {
                 if (a.frontPath.isNotBlank()) add(a.frontPath)
                 if (a.sidePath.isNotBlank()) add(a.sidePath)
             }
+            LookTryOnStore.load(tokens).forEach { t -> if (t.path.isNotBlank()) add(t.path) }
             keepExtra.filter { it.isNotBlank() }.forEach { add(it) }
         }
         val d = dir(ctx)
@@ -340,6 +350,64 @@ object LookAnalysisStore {
         write(tokens, next)
         return next to removed
     }
+}
+
+/** AI hair try-on result: the generated photo stays locally under filesDir/appearance_photos. */
+data class LookTryOn(val id: String, val styleId: String, val createdTs: Long, val path: String)
+
+data class LookTryOnUpdate(val list: List<LookTryOn>, val dropped: List<LookTryOn>)
+
+/**
+ * Saved hair try-ons in the token `look_tryons` (newest first, at most [MAX]).
+ * The goal photo is never edited in place; each try-on is its own local image.
+ */
+object LookTryOnStore {
+    const val KEY = "look_tryons"
+    const val MAX = 6
+
+    fun load(tokens: Tokens): List<LookTryOn> {
+        val raw = tokens.str(KEY)?.takeIf { it.isNotBlank() } ?: return emptyList()
+        val arr = runCatching { Json.parseToJsonElement(raw).jsonArray }.getOrNull() ?: return emptyList()
+        return arr.mapNotNull { el ->
+            val o = runCatching { el.jsonObject }.getOrNull() ?: return@mapNotNull null
+            val id = o.str("id").takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            val styleId = o.str("styleId").takeIf { hairStyleById(it) != null } ?: return@mapNotNull null
+            val path = o.str("path").takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            LookTryOn(id, styleId, o.lng("createdTs"), path)
+        }.distinctBy { it.id }.sortedByDescending { it.createdTs }.take(MAX)
+    }
+
+    private fun write(tokens: Tokens, list: List<LookTryOn>) {
+        val arr = buildJsonArray {
+            list.forEach { t ->
+                add(buildJsonObject {
+                    put("id", t.id); put("styleId", t.styleId); put("createdTs", t.createdTs); put("path", t.path)
+                })
+            }
+        }
+        tokens.put(KEY, arr.toString())
+    }
+
+    /** Adds [entry] and returns the kept list plus entries dropped by the limit. */
+    fun add(tokens: Tokens, entry: LookTryOn): LookTryOnUpdate {
+        if (hairStyleById(entry.styleId) == null || entry.path.isBlank()) return LookTryOnUpdate(load(tokens), emptyList())
+        val all = (listOf(entry) + load(tokens).filter { it.id != entry.id }).sortedByDescending { it.createdTs }
+        val kept = all.take(MAX)
+        val dropped = all.drop(MAX)
+        write(tokens, kept)
+        return LookTryOnUpdate(kept, dropped)
+    }
+
+    /** Removes one entry; the returned entry holds the image path to clean up. */
+    fun remove(tokens: Tokens, id: String): Pair<List<LookTryOn>, LookTryOn?> {
+        val old = load(tokens)
+        val removed = old.firstOrNull { it.id == id }
+        val next = old.filter { it.id != id }
+        write(tokens, next)
+        return next to removed
+    }
+
+    fun clear(tokens: Tokens) { tokens.remove(KEY) }
 }
 
 // ---- daily habits, skin diary, favorites, AI advice -----------------------

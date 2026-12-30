@@ -70,6 +70,8 @@ class Coach(internal val ctx: Context, private val settingsOverride: AiSettings?
         const val TIMEOUT_QUICK_MS = 45_000L
         const val TIMEOUT_CHAT_MS = 90_000L
         const val TIMEOUT_REPORT_MS = 180_000L
+        /** Image try-on calls can take longer than text replies. */
+        const val TIMEOUT_IMAGE_MS = 180_000L
         /** Valid goal weight range in tenths of a kilogram (20.0 kg .. 400.0 kg). */
         const val WEIGHT_GOAL_MIN_TENTHS = 200
         const val WEIGHT_GOAL_MAX_TENTHS = 4000

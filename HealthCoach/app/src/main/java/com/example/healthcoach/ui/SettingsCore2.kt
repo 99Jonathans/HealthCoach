@@ -43,6 +43,8 @@ private fun invalidAiBase(raw: String): Boolean {
     return t.startsWith("http://", ignoreCase = true) || !AiConfig.isValidBaseUrl(t)
 }
 
+private data class AiPreset(val label: Int, val base: String, val model: String, val imageModel: String)
+
 /** Settings card: AI key, base URL and model entered in the app (stored encrypted, never in backups). */
 @Composable
 fun AiSettingsCard(vm: MainViewModel) {
@@ -55,17 +57,19 @@ fun AiSettingsCard(vm: MainViewModel) {
     val defaultBase = remember { AiConfig.normalizeBaseUrl("") }
     var base by rememberSaveable(ai) { mutableStateOf(if (ai.isCustom) ai.baseUrl.takeIf { it != defaultBase } ?: "" else "") }
     var model by rememberSaveable(ai) { mutableStateOf(if (ai.isCustom) ai.model.takeIf { it != BuildConfig.AI_MODEL } ?: "" else "") }
+    var imageModel by rememberSaveable(ai) { mutableStateOf(ai.imageModel) }
+    val defaultImageModel = remember(base, defaultBase) { AiConfig.defaultImageModel(AiConfig.normalizeBaseUrl(base)) }
     var saved by rememberSaveable { mutableStateOf(false) }
     var showKey by rememberSaveable { mutableStateOf(false) }
     var badUrl by rememberSaveable { mutableStateOf(false) }
     var confirmReset by rememberSaveable { mutableStateOf(false) }
     val okPrefix = stringResource(R.string.ai_test_ok).substringBefore("%")
-    // Quick presets: base URL + model. Blank values mean "use the build defaults".
+    // Quick presets: base URL, text model and image model. Blank values mean "use the build defaults".
     val presets = listOf(
-        Triple(R.string.set_ai_preset_gemini, "", ""),
-        Triple(R.string.set_ai_preset_openai, "https://api.openai.com/v1", "gpt-4o-mini"),
-        Triple(R.string.set_ai_preset_openrouter, "https://openrouter.ai/api/v1", "google/gemini-2.5-flash"),
-        Triple(R.string.set_ai_preset_groq, "https://api.groq.com/openai/v1", "llama-3.3-70b-versatile")
+        AiPreset(R.string.set_ai_preset_gemini, "", "", ""),
+        AiPreset(R.string.set_ai_preset_openai, "https://api.openai.com/v1", "gpt-4o-mini", "gpt-image-1"),
+        AiPreset(R.string.set_ai_preset_openrouter, "https://openrouter.ai/api/v1", "google/gemini-2.5-flash", "google/gemini-2.5-flash-image"),
+        AiPreset(R.string.set_ai_preset_groq, "https://api.groq.com/openai/v1", "llama-3.3-70b-versatile", "")
     )
 
     AppCard(stringResource(R.string.set_ai_title), Purple) {
@@ -86,11 +90,14 @@ fun AiSettingsCard(vm: MainViewModel) {
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            presets.forEach { (label, presetBase, presetModel) ->
+            presets.forEach { preset ->
                 FilterChip(
-                    selected = base.trim() == presetBase && model.trim() == presetModel,
-                    onClick = { base = presetBase; model = presetModel; saved = false; badUrl = false },
-                    label = { Text(stringResource(label), fontSize = 11.sp) }
+                    selected = base.trim() == preset.base && model.trim() == preset.model,
+                    onClick = {
+                        base = preset.base; model = preset.model; imageModel = preset.imageModel
+                        saved = false; badUrl = false
+                    },
+                    label = { Text(stringResource(preset.label), fontSize = 11.sp) }
                 )
             }
         }
@@ -123,6 +130,12 @@ fun AiSettingsCard(vm: MainViewModel) {
             label = { Text(stringResource(R.string.set_ai_model)) },
             placeholder = { Text(BuildConfig.AI_MODEL) }
         )
+        OutlinedTextField(
+            imageModel, { imageModel = it; saved = false }, Modifier.fillMaxWidth(), singleLine = true,
+            label = { Text(stringResource(R.string.set_ai_image_model)) },
+            placeholder = { Text(defaultImageModel) },
+            supportingText = { Text(stringResource(R.string.set_ai_image_model_note), fontSize = 11.sp) }
+        )
         Text(stringResource(R.string.set_ai_test_draft_hint), color = Muted, fontSize = 11.sp)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(
@@ -130,7 +143,7 @@ fun AiSettingsCard(vm: MainViewModel) {
                     if (invalidAiBase(base)) {
                         badUrl = true
                     } else {
-                        vm.saveAiSettings(key, base, model)
+                        vm.saveAiSettings(key, base, model, imageModel)
                         key = ""; saved = true; badUrl = false
                     }
                 },
@@ -160,7 +173,7 @@ fun AiSettingsCard(vm: MainViewModel) {
         text = { Text(stringResource(R.string.set_ai_reset_confirm_text)) },
         confirmButton = {
             TextButton(onClick = {
-                vm.resetAiSettings(); key = ""; base = ""; model = ""; saved = false; badUrl = false; confirmReset = false
+                vm.resetAiSettings(); key = ""; base = ""; model = ""; imageModel = ""; saved = false; badUrl = false; confirmReset = false
             }) { Text(stringResource(R.string.set_ai_reset), color = Warn) }
         },
         dismissButton = { TextButton(onClick = { confirmReset = false }) { Text(stringResource(R.string.common_cancel)) } }

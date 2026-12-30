@@ -14,6 +14,7 @@ import com.example.healthcoach.data.LookScores
 import com.example.healthcoach.data.LookTip
 import com.example.healthcoach.data.Measurement
 import com.example.healthcoach.data.SkinDiaryEntry
+import com.example.healthcoach.data.hairStyleById
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -83,6 +84,12 @@ class LookAiTest {
         val body = Buffer()
         req.body!!.writeTo(body)
         return Json.parseToJsonElement(body.readUtf8()).jsonObject
+    }
+
+    private fun requestText(req: Request): String {
+        val body = Buffer()
+        req.body!!.writeTo(body)
+        return body.readUtf8()
     }
 
     private fun reply(content: String): JsonObject = buildJsonObject {
@@ -601,5 +608,188 @@ class LookAiTest {
             )
         }
         assertTrue(e2.message!!.contains("no look answer"))
+    }
+
+    // ---- honest mog rating ------------------------------------------------
+
+    @Test
+    fun parseAnalysisReadsHonestMogRatingAndToleratesFlatOrScaledValues() {
+        val scores = """"scores": {"skin": 60, "symmetry": 55, "proportions": 50, "jawline": 45, "eyes": 58, "smile": 52, "grooming": 48, "hair": 50}"""
+        val withMog = parseLookAnalysis(
+            """{"photo_ok": true, "mog": {"score": 4.4, "text": "Klare Schwächen bei Hautbild und Haaransatz."}, $scores}""",
+            "/tmp/f.jpg", "", 1L, "a1", today
+        )
+        assertEquals(4.4, withMog.mogScore!!, 0.0001)
+        assertEquals("Klare Schwächen bei Hautbild und Haaransatz.", withMog.mogText)
+
+        val flat = parseLookAnalysis(
+            """{"photo_ok": true, "mog_score": 8.6, "mog_text": "Starkes Gesicht.", $scores}""",
+            "/tmp/f.jpg", "", 1L, "a2", today
+        )
+        assertEquals(8.6, flat.mogScore!!, 0.0001)
+        assertEquals("Starkes Gesicht.", flat.mogText)
+
+        // A 0..100 answer is scaled down to 1..10; a value slightly above 10 stays on the 1..10 scale and is capped.
+        val scaled = parseLookAnalysis(
+            """{"photo_ok": true, "mog": {"score": 34}, $scores}""", "/tmp/f.jpg", "", 1L, "a3", today
+        )
+        assertEquals(3.4, scaled.mogScore!!, 0.0001)
+        val capped = parseLookAnalysis(
+            """{"photo_ok": true, "mog": {"score": 10.6}, $scores}""", "/tmp/f.jpg", "", 1L, "a5", today
+        )
+        assertEquals(10.0, capped.mogScore!!, 0.0001)
+
+        val old = parseLookAnalysis("""{"photo_ok": true, $scores}""", "/tmp/f.jpg", "", 1L, "a4", today)
+        assertNull(old.mogScore)
+        assertEquals("", old.mogText)
+    }
+
+    @Test
+    fun analysisPromptDemandsHonestScoresAndMogWithoutFlattery() {
+        answer = """{"photo_ok": true, "mog": {"score": 4.2, "text": "Solide Basis, aber klare Schwächen."},
+            "scores": {"skin": 55, "symmetry": 50, "proportions": 45, "jawline": 40, "eyes": 60, "smile": 50, "grooming": 45, "hair": 48}}"""
+        val front = photo("front.jpg")
+        val a = runBlocking {
+            coach.analyzeLookFace(front.absolutePath, "", LookProfile(), german = true, nowMs = 7, id = "id", today = today)
+        }
+        assertEquals(4.2, a.mogScore!!, 0.0001)
+        val system = capturedBody!!["messages"]!!.jsonArray[0].jsonObject["content"]!!.jsonPrimitive.content
+        assertTrue(system.contains("\"mog\""))
+        assertTrue(system.contains("without flattery"))
+        assertTrue(system.contains("Never inflate scores"))
+        assertTrue(system.contains("pity points"))
+        assertTrue(system.contains("do NOT invent compliments"))
+        assertFalse(system.contains("should usually land between 55 and 90"))
+        assertFalse(system.lowercase().contains("friendly"))
+    }
+
+    @Test
+    fun adviceAndAssistantPromptsAskForHonestAnswers() {
+        answer = """{"headline": "Ehrlich", "points": ["Buzz Cut lassen"], "avoid": ["Pompadour"]}"""
+        runBlocking { coach.lookAdvice("hair", LookProfile(faceShape = "round"), analysis(), german = false) }
+        val adviceSystem = capturedBody!!["messages"]!!.jsonArray[0].jsonObject["content"]!!.jsonPrimitive.content
+        assertTrue(adviceSystem.contains("without flattery"))
+        assertTrue(adviceSystem.contains("no cheerleading"))
+        assertFalse(adviceSystem.contains("motivating"))
+        assertFalse(adviceSystem.contains("kind"))
+
+        answer = """{"answer":"Ok.","actions":[]}"""
+        runBlocking {
+            coach.lookAssistant(
+                "Passt mir der Buzz Cut?", emptyList(), LookProfile(), emptyList(), emptyList(), emptyMap(),
+                emptyList(), emptyList(), emptyList(), false, today
+            )
+        }
+        val assistantSystem = capturedBody!!["messages"]!!.jsonArray[0].jsonObject["content"]!!.jsonPrimitive.content
+        assertTrue(assistantSystem.contains("Do not flatter"))
+        assertFalse(assistantSystem.contains("practical, kind"))
+    }
+
+    // ---- hair try-on requests ---------------------------------------------
+
+    private fun tryOnCoach(base: String, imageModel: String) =
+        Coach(ctx, AiSettings("tryon-key", base, "text-model", imageModel))
+
+    @Test
+    fun tryOnGeminiUsesNativeImageEditAndParsesInlineData() {
+        val source = photo("face.jpg", byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 1, 2, 3))
+        val imgB64 = Base64.encodeToString("IMG".toByteArray(), Base64.NO_WRAP)
+        var req: Request? = null
+        var body: JsonObject? = null
+        Coach.httpCall = { r ->
+            req = r; body = requestJson(r)
+            Json.parseToJsonElement("""{"candidates":[{"content":{"parts":[{"text":"done"},{"inlineData":{"mimeType":"image/png","data":"$imgB64"}}]}}]}""")
+        }
+        val c = tryOnCoach("https://generativelanguage.googleapis.com/v1beta/openai", "gemini-2.5-flash-image")
+        val out = runBlocking { c.tryOnHairstyle(source.absolutePath, hairStyleById("textured_crop")!!) }
+        assertEquals("image/png", out.mime)
+        assertEquals("IMG", String(out.bytes))
+        assertEquals(
+            "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-image:generateContent",
+            req!!.url.toString()
+        )
+        assertEquals("tryon-key", req!!.header("x-goog-api-key"))
+        val b = body!!
+        val parts = b["contents"]!!.jsonArray[0].jsonObject["parts"]!!.jsonArray
+        assertEquals("image/jpeg", parts[0].jsonObject["inline_data"]!!.jsonObject["mime_type"]!!.jsonPrimitive.content)
+        val prompt = parts[1].jsonObject["text"]!!.jsonPrimitive.content
+        assertTrue(prompt.contains("Textured Crop"))
+        assertTrue(prompt.contains("Change ONLY the hairstyle"))
+        assertTrue(prompt.contains("Do not beautify"))
+        val modalities = b["generationConfig"]!!.jsonObject["responseModalities"]!!.jsonArray.map { it.jsonPrimitive.content }
+        assertTrue(modalities.containsAll(listOf("IMAGE", "TEXT")))
+    }
+
+    @Test
+    fun tryOnOpenRouterUsesChatImageModalitiesAndParsesImages() {
+        val source = photo("face.jpg", byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 1))
+        val imgB64 = Base64.encodeToString("IMG".toByteArray(), Base64.NO_WRAP)
+        var req: Request? = null
+        var body: JsonObject? = null
+        Coach.httpCall = { r ->
+            req = r; body = requestJson(r)
+            Json.parseToJsonElement("""{"choices":[{"message":{"content":"","images":[{"type":"image_url","image_url":{"url":"data:image/jpeg;base64,$imgB64"}}]}}]}""")
+        }
+        val c = tryOnCoach("https://openrouter.ai/api/v1", "google/gemini-2.5-flash-image")
+        val out = runBlocking { c.tryOnHairstyle(source.absolutePath, hairStyleById("buzz_cut")!!) }
+        assertEquals("image/jpeg", out.mime)
+        assertEquals("IMG", String(out.bytes))
+        assertEquals("https://openrouter.ai/api/v1/chat/completions", req!!.url.toString())
+        assertEquals("Bearer tryon-key", req!!.header("Authorization"))
+        val b = body!!
+        assertEquals("google/gemini-2.5-flash-image", b["model"]!!.jsonPrimitive.content)
+        assertEquals(listOf("image", "text"), b["modalities"]!!.jsonArray.map { it.jsonPrimitive.content })
+        val content = b["messages"]!!.jsonArray[0].jsonObject["content"]!!.jsonArray
+        assertTrue(content[0].jsonObject["text"]!!.jsonPrimitive.content.contains("Buzz Cut"))
+        assertTrue(
+            content[1].jsonObject["image_url"]!!.jsonObject["url"]!!.jsonPrimitive.content.startsWith("data:image/jpeg;base64,")
+        )
+    }
+
+    @Test
+    fun tryOnOpenAiUsesMultipartEditsAndParsesB64Json() {
+        val source = photo("face.jpg", byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 1))
+        val imgB64 = Base64.encodeToString("IMG".toByteArray(), Base64.NO_WRAP)
+        var req: Request? = null
+        var raw = ""
+        Coach.httpCall = { r ->
+            req = r
+            raw = requestText(r)
+            Json.parseToJsonElement("""{"data":[{"b64_json":"$imgB64"}]}""")
+        }
+        val c = tryOnCoach("https://api.openai.com/v1", "gpt-image-1")
+        val out = runBlocking { c.tryOnHairstyle(source.absolutePath, hairStyleById("buzz_cut")!!) }
+        assertEquals("image/png", out.mime)
+        assertEquals("IMG", String(out.bytes))
+        assertEquals("https://api.openai.com/v1/images/edits", req!!.url.toString())
+        assertEquals("Bearer tryon-key", req!!.header("Authorization"))
+        assertTrue(raw.contains("name=\"model\""))
+        assertTrue(raw.contains("gpt-image-1"))
+        assertTrue(raw.contains("name=\"prompt\""))
+        assertTrue(raw.contains("Change ONLY the hairstyle"))
+        assertTrue(raw.contains("name=\"image\"; filename=\"face.jpg\""))
+        assertTrue(raw.contains("Content-Type: image/jpeg"))
+    }
+
+    @Test
+    fun tryOnFailsCleanlyWithoutKeyModelPhotoOrImage() {
+        val source = photo("face.jpg", byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 1))
+        val style = hairStyleById("buzz_cut")!!
+        val noKey = Coach(ctx, AiSettings("", "https://ai.test/v1", "test-model", "img-model"))
+        assertTrue(callFailure { noKey.tryOnHairstyle(source.absolutePath, style) }.message!!.contains("No AI_API_KEY"))
+        val noModel = Coach(ctx, AiSettings("k", "https://api.groq.com/openai/v1", "llama", " "))
+        assertTrue(callFailure { noModel.tryOnHairstyle(source.absolutePath, style) }.message!!.contains("No image model"))
+        val missing = tryOnCoach("https://ai.test/v1", "img-model")
+        assertTrue(
+            callFailure { missing.tryOnHairstyle(File(ctx.cacheDir, "nope.jpg").absolutePath, style) }
+                .message!!.contains("Could not read the photo")
+        )
+        val c = tryOnCoach("https://ai.test/v1", "img-model")
+        Coach.httpCall = { _ ->
+            calls++
+            Json.parseToJsonElement("""{"choices":[{"message":{"content":"no image here"}}]}""")
+        }
+        val e = callFailure { c.tryOnHairstyle(source.absolutePath, style) }
+        assertTrue(e.message!!.contains("no image"))
     }
 }

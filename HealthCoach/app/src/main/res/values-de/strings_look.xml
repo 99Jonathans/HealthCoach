@@ -21,6 +21,9 @@
     <string name="look_score_good">Gut</string>
     <string name="look_score_solid">Solide Basis</string>
     <string name="look_score_open">Luft nach oben</string>
+    <string name="look_score_average">Durchschnitt</string>
+    <string name="look_score_weak">Schwach</string>
+    <string name="look_score_poor">Mangelhaft</string>
     <string name="look_score_a11y">Wert %1$d von 100, %2$s</string>
 
     <!-- AI advice -->
@@ -171,7 +174,14 @@
     <string name="look_face_shape_tag">Gesichtsform: %1$s</string>
     <string name="look_face_skin_tag">Haut: %1$s</string>
     <string name="look_face_undertone_tag">Unterton: %1$s</string>
-    <string name="look_face_result_disclaimer">KI-Schätzung, keine Tatsache. Licht, Winkel und Ausdruck verändern das Ergebnis. Hautwerte sind keine Hautdiagnose.</string>
+    <string name="look_face_result_disclaimer">Ehrliche KI-Schätzung dessen, was auf dem Foto sichtbar ist — keine Tatsache und kein Urteil über deinen Wert. Licht, Winkel und Ausdruck verändern das Ergebnis. Hautwerte sind keine Hautdiagnose.</string>
+    <string name="look_face_mog_title">Mog-Bewertung</string>
+    <string name="look_face_mog_very_strong">Sehr stark</string>
+    <string name="look_face_mog_above">Über dem Durchschnitt</string>
+    <string name="look_face_mog_average">Durchschnitt</string>
+    <string name="look_face_mog_below">Unter dem Durchschnitt</string>
+    <string name="look_face_mog_weak">Schwach</string>
+    <string name="look_face_mog_note">Ehrliche KI-Einschätzung nur für dieses Foto — keine Trostpunkte, kein Aufrunden. Geschmack ist subjektiv; dein Wert als Mensch hängt nicht von dieser Zahl ab.</string>
     <string name="look_face_scores_title">Werte im Detail</string>
     <string name="look_face_strengths">Was schon gut wirkt</string>
     <string name="look_face_tips_title">Deine nächsten Schritte</string>
@@ -440,4 +450,16 @@
     <string name="look_ai_change_habit_off">Häkchen für %1$s entfernt</string>
     <string name="look_ai_skipped">%1$d Angabe(n) konnten nicht übernommen werden. Bitte Eingabe prüfen.</string>
     <string name="look_ai_action_done">Gespeichert.</string>
+    <string name="look_tryon_title">Meine Anproben</string>
+    <string name="look_tryon_open">Mit KI anprobieren</string>
+    <string name="look_tryon_running">Anprobe läuft…</string>
+    <string name="look_tryon_note">KI-Vorschau: Gesicht, Licht und Hintergrund können sich leicht verändern. Das echte Ergebnis kann anders aussehen.</string>
+    <string name="look_tryon_ai_note">Sendet dein Frontfoto und den Frisurwunsch an deinen KI-Anbieter. Das Ergebnis bleibt auf dem Handy.</string>
+    <string name="look_tryon_need_photo">Wähle zuerst im Gesicht-Tab ein Frontfoto. Die Anprobe nutzt es.</string>
+    <string name="look_tryon_to_face">Zum Gesicht-Tab</string>
+    <string name="look_tryon_delete">Anprobe löschen</string>
+    <string name="look_tryon_deleted">Anprobe gelöscht</string>
+    <string name="look_tryon_saved">Anprobe lokal gespeichert</string>
+    <string name="look_tryon_error_model">Das Bildmodell hat keine Anprobe geliefert. Prüfe das Bildmodell in den Einstellungen (z. B. gemini-2.5-flash-image).</string>
+    <string name="look_tryon_error_no_image">Die KI hat kein Bild geliefert. Versuch es erneut oder prüfe das Bildmodell in den Einstellungen.</string>
 </resources>

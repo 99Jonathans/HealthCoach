@@ -165,18 +165,21 @@ fun LookTabBar(selected: LookSection, onSelect: (LookSection) -> Unit) {
     }
 }
 
+// Plain labels with no friendly wording: 50 is average, below 35 is clearly weak.
 fun lookScoreLabelRes(score: Int): Int = when {
-    score >= 85 -> R.string.look_score_excellent
-    score >= 70 -> R.string.look_score_good
-    score >= 55 -> R.string.look_score_solid
-    else -> R.string.look_score_open
+    score >= 80 -> R.string.look_score_excellent
+    score >= 65 -> R.string.look_score_good
+    score >= 50 -> R.string.look_score_average
+    score >= 35 -> R.string.look_score_weak
+    else -> R.string.look_score_poor
 }
 
 fun lookScoreColor(score: Int): Color = when {
-    score >= 85 -> Green
-    score >= 70 -> Blue
-    score >= 55 -> Gold
-    else -> Orange
+    score >= 80 -> Green
+    score >= 65 -> Blue
+    score >= 50 -> Gold
+    score >= 35 -> Orange
+    else -> Warn
 }
 
 /** Circular 0..100 score with the number in the middle. */

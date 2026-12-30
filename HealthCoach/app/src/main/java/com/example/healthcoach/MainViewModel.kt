@@ -187,13 +187,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val lookAdvice = MutableStateFlow(LookAdviceStore.load(tokens))
     val lookCustomSteps = MutableStateFlow(LookCustomStepStore.load(tokens))
     val lookDraft = MutableStateFlow(LookDraftStore.load(tokens))
+    /** Saved AI hair try-ons (newest first, max 6; local images under appearance_photos). */
+    val lookTryOns = MutableStateFlow(LookTryOnStore.load(tokens))
     /** One-time Look intro shown on first open (persisted locally, not in backups). */
     val lookIntroDone = MutableStateFlow(tokens.long("look_intro_done") == 1L)
     /** In-memory Look assistant chat; older messages are dropped, reload/wipe clears it. */
     val lookAiChat = MutableStateFlow<List<LookAiMessage>>(emptyList())
     /** Unsaved skin diary editor text; lives in memory only so leaving the tab does not lose it (cleared on data reload). */
     var lookDiaryDraft: SkinDiaryDraft? = null
-    /** "photo" while a draft is saved, "analyze" during face analysis, or the advice kind ("hair"/"skin"/"style"). */
+    /** "photo" while a draft is saved, "analyze" during face analysis, the advice kind ("hair"/"skin"/"style") or "tryon". */
     val lookBusy = MutableStateFlow<String?>(null)
     /** Last look-tab error (shown inline on the face card and as snackbar). */
     val lookError = MutableStateFlow<String?>(null)
@@ -401,10 +403,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun consumeAction() { pendingAction.value = null }
 
     // ---- AI settings ----
-    fun saveAiSettings(key: String, baseUrl: String, model: String) {
+    fun saveAiSettings(key: String, baseUrl: String, model: String, imageModel: String? = null) {
         // An empty key field keeps the previously stored own key ("Reset to build defaults" clears it).
         val effectiveKey = if (key.isBlank()) tokens.str("ai_key").orEmpty() else key
-        AiConfig.save(ctx, effectiveKey, baseUrl, model)
+        AiConfig.save(ctx, effectiveKey, baseUrl, model, imageModel)
         aiSettings.value = AiConfig.read(ctx)
         aiTestResult.value = null
     }

@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
@@ -26,11 +27,14 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -69,13 +73,17 @@ import com.example.healthcoach.data.HairMatch
 import com.example.healthcoach.data.HairStyle
 import com.example.healthcoach.data.LookProfile
 import com.example.healthcoach.data.LookTip
+import com.example.healthcoach.data.LookTryOn
 import com.example.healthcoach.data.barberText
 import com.example.healthcoach.data.careText
 import com.example.healthcoach.data.description
 import com.example.healthcoach.data.displayName
+import com.example.healthcoach.data.hairStyleById
 import com.example.healthcoach.data.isGermanLanguage
 import com.example.healthcoach.data.matchHairNames
 import com.example.healthcoach.data.matchHairStyles
+import com.example.healthcoach.removeLookTryOn
+import com.example.healthcoach.startLookTryOn
 import com.example.healthcoach.toggleLookFavorite
 
 private val HAIR_FILTERS = listOf("all", "fav", "short", "medium", "long")
@@ -104,13 +112,20 @@ private fun hairReasonLabel(reason: String): String = stringResource(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun LookHairSection(vm: MainViewModel, onEditProfile: () -> Unit) {
+fun LookHairSection(vm: MainViewModel, onEditProfile: () -> Unit, onOpenFace: () -> Unit) {
     val ctx = LocalContext.current
     val german = remember(ctx) { isGermanLanguage(ctx) }
     val profile by vm.lookProfile.collectAsStateWithLifecycle()
     val analyses by vm.lookAnalyses.collectAsStateWithLifecycle()
     val favorites by vm.lookFavorites.collectAsStateWithLifecycle()
     val error by vm.lookError.collectAsStateWithLifecycle()
+    val draft by vm.lookDraft.collectAsStateWithLifecycle()
+    val tryOns by vm.lookTryOns.collectAsStateWithLifecycle()
+    val busy by vm.lookBusy.collectAsStateWithLifecycle()
+    val hasPhoto = remember(analyses, draft) {
+        (analyses.firstOrNull { it.frontPath.isNotBlank() }?.frontPath ?: draft.frontPath)
+            .let { it.isNotBlank() && java.io.File(it).isFile }
+    }
     val matches = remember(profile) { matchHairStyles(profile) }
     var filter by rememberSaveable { mutableStateOf("all") }
     var openStyleId by remember { mutableStateOf<String?>(null) }
@@ -224,6 +239,31 @@ fun LookHairSection(vm: MainViewModel, onEditProfile: () -> Unit) {
                 LookAiAdviceBlock("hair", Purple, vm)
             }
         }
+        if (tryOns.isNotEmpty()) {
+            item("tryons") {
+                AppCard(stringResource(R.string.look_tryon_title), Pink) {
+                    Row(
+                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        tryOns.forEach { t ->
+                            val style = hairStyleById(t.styleId) ?: return@forEach
+                            Column(
+                                Modifier.width(92.dp).clip(RoundedCornerShape(12.dp)).clickable { openStyleId = t.styleId },
+                                verticalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                LookPhotoFrame(t.path, Modifier.fillMaxWidth().height(118.dp), maxPx = 320)
+                                Text(
+                                    style.displayName(german), fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                    Text(stringResource(R.string.look_tryon_note), color = Muted, fontSize = 10.5.sp, lineHeight = 15.sp)
+                }
+            }
+        }
         item("filters") {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 SectionTitle(stringResource(R.string.look_hair_all_title, shown.size))
@@ -266,8 +306,15 @@ fun LookHairSection(vm: MainViewModel, onEditProfile: () -> Unit) {
 
     val openStyle = openStyleId?.let { id -> matches.firstOrNull { it.style.id == id } }
     if (openStyle != null) {
+        val styleTryOn = tryOns.firstOrNull { it.styleId == openStyle.style.id }
         LookHairDetailDialog(
             match = openStyle, german = german, favorite = openStyle.style.id in favorites,
+            tryOn = styleTryOn, hasPhoto = hasPhoto, actionBusy = busy != null, running = busy == "tryon",
+            error = error,
+            onTryOn = { vm.startLookTryOn(openStyle.style.id) },
+            onRemoveTryOn = { styleTryOn?.let { vm.removeLookTryOn(it.id) } },
+            onDismissError = { vm.clearLookError() },
+            onOpenFace = { openStyleId = null; onOpenFace() },
             onToggleFav = { vm.toggleLookFavorite(openStyle.style.id) },
             onCopy = { copyLookText(ctx, vm, it) }, onDismiss = { openStyleId = null }
         )
@@ -319,8 +366,10 @@ private fun LookHairCard(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun LookHairDetailDialog(
-    match: HairMatch, german: Boolean, favorite: Boolean, onToggleFav: () -> Unit,
-    onCopy: (String) -> Unit, onDismiss: () -> Unit
+    match: HairMatch, german: Boolean, favorite: Boolean,
+    tryOn: LookTryOn?, hasPhoto: Boolean, actionBusy: Boolean, running: Boolean, error: String?,
+    onTryOn: () -> Unit, onRemoveTryOn: () -> Unit, onDismissError: () -> Unit, onOpenFace: () -> Unit,
+    onToggleFav: () -> Unit, onCopy: (String) -> Unit, onDismiss: () -> Unit
 ) {
     val s = match.style
     AlertDialog(
@@ -331,6 +380,33 @@ private fun LookHairDetailDialog(
                 Modifier.heightIn(max = 470.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                if (tryOn != null) {
+                    LookPhotoFrame(tryOn.path, Modifier.fillMaxWidth().height(230.dp), maxPx = 720)
+                    TextButton(onClick = onRemoveTryOn) {
+                        Text(stringResource(R.string.look_tryon_delete), color = Warn, fontSize = 12.sp)
+                    }
+                }
+                if (error != null) LookErrorBanner(error, onDismissError)
+                Button(
+                    onClick = onTryOn, enabled = hasPhoto && !actionBusy,
+                    modifier = Modifier.fillMaxWidth().testTag("look_tryon_run")
+                ) {
+                    if (running) {
+                        CircularProgressIndicator(Modifier.size(15.dp), strokeWidth = 2.dp, color = currentColors.onAccent)
+                        Spacer(Modifier.width(7.dp))
+                        Text(stringResource(R.string.look_tryon_running), fontSize = 13.sp)
+                    } else {
+                        Icon(Icons.Filled.AutoAwesome, null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(stringResource(R.string.look_tryon_open), fontSize = 13.sp)
+                    }
+                }
+                if (hasPhoto) {
+                    Text(stringResource(R.string.look_tryon_ai_note), color = Muted, fontSize = 10.5.sp, lineHeight = 15.sp)
+                } else {
+                    Text(stringResource(R.string.look_tryon_need_photo), color = Muted, fontSize = 11.sp, lineHeight = 16.sp)
+                    TextButton(onClick = onOpenFace) { Text(stringResource(R.string.look_tryon_to_face), fontSize = 12.sp) }
+                }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Surface(
                         shape = RoundedCornerShape(16.dp), color = Surf2,

@@ -111,7 +111,9 @@ fun LookScreen(vm: MainViewModel, onOpenIntro: () -> Unit) {
                 vm, onEditProfile = { showProfile = true }, onOpenSection = { sectionName = it.name }
             )
             LookSection.FORM -> LookFormSection(vm)
-            LookSection.HAIR -> LookHairSection(vm, onEditProfile = { showProfile = true })
+            LookSection.HAIR -> LookHairSection(
+                vm, onEditProfile = { showProfile = true }, onOpenFace = { sectionName = LookSection.FACE.name }
+            )
             LookSection.SKIN -> LookSkinSection(
                 vm, onEditProfile = { showProfile = true }, onOpenSection = { sectionName = it.name }
             )
