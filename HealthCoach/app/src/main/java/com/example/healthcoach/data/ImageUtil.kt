@@ -72,6 +72,56 @@ object ImageUtil {
             f.absolutePath
         }.getOrNull()
 
+    /** True when [bytes] start with the signature of a JPEG, PNG or WebP image (rejects text/JSON/HTML). */
+    internal fun looksLikeImage(bytes: ByteArray): Boolean {
+        if (bytes.size >= 3 && bytes[0] == 0xFF.toByte() && bytes[1] == 0xD8.toByte() && bytes[2] == 0xFF.toByte()) return true
+        if (bytes.size >= 8 && bytes[0] == 0x89.toByte() && bytes[1] == 0x50.toByte() && bytes[2] == 0x4E.toByte() &&
+            bytes[3] == 0x47.toByte() && bytes[4] == 0x0D.toByte() && bytes[5] == 0x0A.toByte() &&
+            bytes[6] == 0x1A.toByte() && bytes[7] == 0x0A.toByte()
+        ) return true
+        if (bytes.size >= 12 && bytes[0] == 'R'.code.toByte() && bytes[1] == 'I'.code.toByte() && bytes[2] == 'F'.code.toByte() &&
+            bytes[3] == 'F'.code.toByte() && bytes[8] == 'W'.code.toByte() && bytes[9] == 'E'.code.toByte() &&
+            bytes[10] == 'B'.code.toByte() && bytes[11] == 'P'.code.toByte()
+        ) return true
+        return false
+    }
+
+    /**
+     * Decodes [bytes] (JPEG/PNG/WebP), scales the longer edge to at most [maxPx] and returns JPEG bytes.
+     * Returns null for bytes without an image signature or that cannot be decoded as an image.
+     */
+    fun shrinkJpeg(bytes: ByteArray, maxPx: Int = 1280, quality: Int = 86): ByteArray? = runCatching {
+        if (!looksLikeImage(bytes)) return@runCatching null
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@runCatching null
+        var sample = 1
+        while (max(bounds.outWidth, bounds.outHeight) / sample > maxPx * 2) sample *= 2
+        val bmp = BitmapFactory.decodeByteArray(
+            bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample }
+        ) ?: return@runCatching null
+        val s = maxPx.toFloat() / max(bmp.width, bmp.height)
+        val out = if (s < 1f) {
+            Bitmap.createScaledBitmap(bmp, max(1, (bmp.width * s).toInt()), max(1, (bmp.height * s).toInt()), true)
+        } else bmp
+        val bos = ByteArrayOutputStream()
+        out.compress(Bitmap.CompressFormat.JPEG, quality.coerceIn(40, 95), bos)
+        bos.toByteArray()
+    }.getOrNull()
+
+    /**
+     * Saves an AI-generated image as a JPEG (longer edge at most [maxPx]) to keep storage small, or the
+     * original bytes with [ext] when they are not a decodable image. Returns the file path or null.
+     */
+    fun saveGeneratedImageTo(
+        ctx: Context, bytes: ByteArray, dirName: String, prefix: String, ext: String = "jpg",
+        maxPx: Int = 1280, quality: Int = 86
+    ): String? {
+        val shrunk = shrinkJpeg(bytes, maxPx, quality)
+        return if (shrunk != null) saveBytesTo(ctx, shrunk, dirName, prefix, "jpg")
+        else saveBytesTo(ctx, bytes, dirName, prefix, ext)
+    }
+
     /** Saves a downscaled JPEG copy of [uri] under filesDir/chat_images and returns its absolute path (or null). */
     fun saveJpeg(ctx: Context, uri: Uri, maxPx: Int = 1024): String? =
         saveJpegTo(ctx, uri, "chat_images", "img", maxPx, 80)

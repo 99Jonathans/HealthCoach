@@ -775,6 +775,30 @@ class LookTest {
     }
 
     @Test
+    fun sourcePhotoHelpersSkipMissingFiles() {
+        val older = ProgressPhoto(id = 1, date = today.minusDays(10).toString(), ts = 10, path = "/tmp/older.jpg")
+        val newestMissing = ProgressPhoto(id = 2, date = today.toString(), ts = 20, path = "/tmp/missing.jpg")
+        val newerPresent = ProgressPhoto(id = 3, date = today.minusDays(2).toString(), ts = 30, path = "/tmp/present.jpg")
+        val exists: (String) -> Boolean = { it == "/tmp/older.jpg" || it == "/tmp/present.jpg" }
+        assertEquals(newerPresent, progressPhotoNewestAvailable(listOf(older, newestMissing, newerPresent), exists))
+        assertEquals(older, progressPhotoNewestAvailable(listOf(older, newestMissing), exists))
+        assertNull(progressPhotoNewestAvailable(listOf(newestMissing), exists))
+        assertNull(progressPhotoNewestAvailable(emptyList(), exists))
+
+        val aOld = analysis("a_old", 10, front = "/tmp/old_face.jpg")
+        val aNew = analysis("a_new", 20, front = "/tmp/new_face.jpg")
+        // Newest analysis photo is missing: the older existing analysis photo wins over the draft.
+        val oldOrDraft: (String) -> Boolean = { it == "/tmp/old_face.jpg" || it == "/tmp/draft.jpg" }
+        assertEquals("/tmp/old_face.jpg", lookFaceSourcePath(listOf(aNew, aOld), LookDraft("/tmp/draft.jpg"), oldOrDraft))
+        // No analysis photo exists: the draft photo is used.
+        assertEquals("/tmp/draft.jpg", lookFaceSourcePath(listOf(aNew, aOld), LookDraft("/tmp/draft.jpg")) { it == "/tmp/draft.jpg" })
+        // Nothing exists: blank, never a missing path.
+        assertEquals("", lookFaceSourcePath(listOf(aNew), LookDraft("/tmp/draft.jpg")) { false })
+        // Newest existing analysis wins over older analyses and the draft.
+        assertEquals("/tmp/new_face.jpg", lookFaceSourcePath(listOf(aOld, aNew), LookDraft("/tmp/draft.jpg")) { true })
+    }
+
+    @Test
     fun outfitIdeasUsePaletteColoursAndAreLocalized() {
         for (undertone in listOf("warm", "cool", "olive", "neutral", "")) {
             val palette = lookPalette(undertone)
@@ -1036,7 +1060,7 @@ class LookTest {
             LookForecast(
                 "f$i", kind = if (i % 2 == 0) "face" else "body", months = if (i % 2 == 0) 6 else 3,
                 goal = if (i % 2 == 0) "routine" else "muscle", createdTs = i.toLong() * 1000,
-                path = "/tmp/f$i.jpg", note = "Plan $i", summary = "Ehrlich $i"
+                path = "/tmp/f$i.jpg", note = "Plan $i", summary = "Ehrlich $i", sourcePath = "/tmp/f${i}_src.jpg"
             )
         }
         entries.forEach { LookForecastStore.add(tokens, it) }
@@ -1046,6 +1070,7 @@ class LookTest {
         val face = list.first { it.id == "f6" }
         assertEquals("face", face.kind); assertEquals(6, face.months); assertEquals("routine", face.goal)
         assertEquals("Plan 6", face.note); assertEquals("Ehrlich 6", face.summary)
+        assertEquals("/tmp/f6_src.jpg", face.sourcePath)
         // Invalid entries are ignored and never drop a valid one.
         assertEquals(list, LookForecastStore.add(tokens, LookForecast("bad2", "legs", 6, "routine", 99_000, "/tmp/bad.jpg")).list)
         assertEquals(list, LookForecastStore.add(tokens, LookForecast("bad3", "face", 25, "routine", 99_000, "/tmp/bad.jpg")).list)
@@ -1068,26 +1093,29 @@ class LookTest {
         val draftSide = File(dir, "face_draft_side.jpg").apply { writeBytes(byteArrayOf(2)) }
         val tryOn = File(dir, "tryon_keep.jpg").apply { writeBytes(byteArrayOf(3)) }
         val forecast = File(dir, "forecast_keep.jpg").apply { writeBytes(byteArrayOf(4)) }
+        val forecastSrc = File(dir, "forecast_src_keep.jpg").apply { writeBytes(byteArrayOf(6)) }
         val orphan = File(dir, "orphan.jpg").apply { writeBytes(byteArrayOf(5)) }
         LookDraftStore.save(tokens, LookDraft(draftFront.absolutePath, draftSide.absolutePath))
         LookTryOnStore.add(tokens, LookTryOn("t1", "buzz_cut", 1, tryOn.absolutePath))
-        LookForecastStore.add(tokens, LookForecast("f1", "face", 6, "routine", 2, forecast.absolutePath))
-        // No keepExtra: the saved draft and previews are protected by the cleanup itself.
+        LookForecastStore.add(
+            tokens, LookForecast("f1", "face", 6, "routine", 2, forecast.absolutePath, sourcePath = forecastSrc.absolutePath)
+        )
+        // No keepExtra: the saved draft and previews (incl. before-photo copies) are protected by the cleanup itself.
         assertEquals(1, LookPhotos.cleanup(ctx, tokens))
         assertTrue(draftFront.exists()); assertTrue(draftSide.exists())
-        assertTrue(tryOn.exists()); assertTrue(forecast.exists())
+        assertTrue(tryOn.exists()); assertTrue(forecast.exists()); assertTrue(forecastSrc.exists())
         assertFalse(orphan.exists())
         // Deleting a try-on triggers a cleanup: the open draft must survive (regression).
         LookTryOnStore.remove(tokens, "t1")
         LookPhotos.cleanup(ctx, tokens)
         assertTrue(draftFront.exists()); assertTrue(draftSide.exists())
-        assertFalse(tryOn.exists()); assertTrue(forecast.exists())
+        assertFalse(tryOn.exists()); assertTrue(forecast.exists()); assertTrue(forecastSrc.exists())
         // Clearing the draft releases its photos; previews stay until they are deleted.
         LookDraftStore.clear(tokens)
         LookPhotos.cleanup(ctx, tokens)
-        assertFalse(draftFront.exists()); assertFalse(draftSide.exists()); assertTrue(forecast.exists())
+        assertFalse(draftFront.exists()); assertFalse(draftSide.exists()); assertTrue(forecast.exists()); assertTrue(forecastSrc.exists())
         LookForecastStore.clear(tokens)
         LookPhotos.cleanup(ctx, tokens)
-        assertFalse(forecast.exists())
+        assertFalse(forecast.exists()); assertFalse(forecastSrc.exists())
     }
 }

@@ -122,9 +122,9 @@ fun LookHairSection(vm: MainViewModel, onEditProfile: () -> Unit, onOpenFace: ()
     val draft by vm.lookDraft.collectAsStateWithLifecycle()
     val tryOns by vm.lookTryOns.collectAsStateWithLifecycle()
     val busy by vm.lookBusy.collectAsStateWithLifecycle()
+    // Newest saved analysis photo that still exists, else the pending draft photo (never a missing file).
     val hasPhoto = remember(analyses, draft) {
-        (analyses.firstOrNull { it.frontPath.isNotBlank() }?.frontPath ?: draft.frontPath)
-            .let { it.isNotBlank() && java.io.File(it).isFile }
+        com.example.healthcoach.data.lookFaceSourcePath(analyses, draft).isNotBlank()
     }
     val matches = remember(profile) { matchHairStyles(profile) }
     var filter by rememberSaveable { mutableStateOf("all") }
@@ -252,7 +252,10 @@ fun LookHairSection(vm: MainViewModel, onEditProfile: () -> Unit, onOpenFace: ()
                                 Modifier.width(92.dp).clip(RoundedCornerShape(12.dp)).clickable { openStyleId = t.styleId },
                                 verticalArrangement = Arrangement.spacedBy(3.dp)
                             ) {
-                                LookPhotoFrame(t.path, Modifier.fillMaxWidth().height(118.dp), maxPx = 320)
+                                LookPhotoFrame(
+                                    t.path, Modifier.fillMaxWidth().height(118.dp), maxPx = 320,
+                                    contentDescription = stringResource(R.string.look_tryon_a11y, style.displayName(german))
+                                )
                                 Text(
                                     style.displayName(german), fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
                                     maxLines = 1, overflow = TextOverflow.Ellipsis
@@ -372,6 +375,7 @@ private fun LookHairDetailDialog(
     onToggleFav: () -> Unit, onCopy: (String) -> Unit, onDismiss: () -> Unit
 ) {
     val s = match.style
+    var confirmRemove by remember(s.id, tryOn?.id) { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(s.displayName(german), style = MaterialTheme.typography.titleLarge) },
@@ -381,8 +385,11 @@ private fun LookHairDetailDialog(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 if (tryOn != null) {
-                    LookPhotoFrame(tryOn.path, Modifier.fillMaxWidth().height(230.dp), maxPx = 720)
-                    TextButton(onClick = onRemoveTryOn) {
+                    LookPhotoFrame(
+                        tryOn.path, Modifier.fillMaxWidth().height(230.dp), maxPx = 720,
+                        contentDescription = stringResource(R.string.look_tryon_a11y, s.displayName(german))
+                    )
+                    TextButton(onClick = { confirmRemove = true }) {
                         Text(stringResource(R.string.look_tryon_delete), color = Warn, fontSize = 12.sp)
                     }
                 }
@@ -455,6 +462,19 @@ private fun LookHairDetailDialog(
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_close)) } }
     )
+    if (confirmRemove) {
+        AlertDialog(
+            onDismissRequest = { confirmRemove = false },
+            title = { Text(stringResource(R.string.look_tryon_delete_title)) },
+            text = { Text(stringResource(R.string.look_tryon_delete_text)) },
+            confirmButton = {
+                TextButton(onClick = { confirmRemove = false; onRemoveTryOn() }) {
+                    Text(stringResource(R.string.common_delete), color = Warn)
+                }
+            },
+            dismissButton = { TextButton(onClick = { confirmRemove = false }) { Text(stringResource(R.string.common_cancel)) } }
+        )
+    }
 }
 
 /** Stylized vector sketch of a hairstyle on a simple head; purely decorative next to the style name. */

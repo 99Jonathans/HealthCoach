@@ -20,6 +20,8 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -29,10 +31,12 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -46,6 +50,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.healthcoach.MainViewModel
 import com.example.healthcoach.R
+import com.example.healthcoach.clearLookAiChat
 import com.example.healthcoach.data.LookAiMessage
 import com.example.healthcoach.sendLookAiMessage
 
@@ -56,6 +61,7 @@ fun LookAssistantSheet(vm: MainViewModel, onDismiss: () -> Unit) {
     val messages by vm.lookAiChat.collectAsStateWithLifecycle()
     val busy by vm.lookBusy.collectAsStateWithLifecycle()
     var input by rememberSaveable { mutableStateOf("") }
+    var confirmClear by remember { mutableStateOf(false) }
     val working = busy == "assistant"
     val scroll = rememberScrollState()
 
@@ -89,6 +95,10 @@ fun LookAssistantSheet(vm: MainViewModel, onDismiss: () -> Unit) {
                     stringResource(R.string.look_assistant_title), style = MaterialTheme.typography.titleLarge,
                     modifier = Modifier.weight(1f)
                 )
+                IconButton(
+                    onClick = { confirmClear = true }, enabled = messages.isNotEmpty() && busy == null,
+                    modifier = Modifier.testTag("look_ai_clear")
+                ) { Icon(Icons.Filled.Delete, stringResource(R.string.look_assistant_clear)) }
                 IconButton(onClick = onDismiss) { Icon(Icons.Filled.Close, stringResource(R.string.look_dismiss)) }
             }
             Text(stringResource(R.string.look_assistant_hint), color = Muted, fontSize = 12.sp, lineHeight = 17.sp)
@@ -131,6 +141,19 @@ fun LookAssistantSheet(vm: MainViewModel, onDismiss: () -> Unit) {
             }
             Text(stringResource(R.string.look_assistant_privacy), color = Muted, fontSize = 10.5.sp, lineHeight = 15.sp)
         }
+    }
+    if (confirmClear) {
+        AlertDialog(
+            onDismissRequest = { confirmClear = false },
+            title = { Text(stringResource(R.string.look_assistant_clear_title)) },
+            text = { Text(stringResource(R.string.look_assistant_clear_text)) },
+            confirmButton = {
+                TextButton(onClick = { confirmClear = false; vm.clearLookAiChat() }) {
+                    Text(stringResource(R.string.common_delete), color = Warn)
+                }
+            },
+            dismissButton = { TextButton(onClick = { confirmClear = false }) { Text(stringResource(R.string.common_cancel)) } }
+        )
     }
 }
 

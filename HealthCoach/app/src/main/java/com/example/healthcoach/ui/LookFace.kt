@@ -73,6 +73,7 @@ import com.example.healthcoach.clearLookDraft
 import com.example.healthcoach.clearLookError
 import com.example.healthcoach.data.LookAnalysis
 import com.example.healthcoach.data.isGermanLanguage
+import com.example.healthcoach.data.lookFaceSourcePath
 import com.example.healthcoach.removeLookAnalysis
 import com.example.healthcoach.setLookDraftPhoto
 import java.util.Locale
@@ -101,9 +102,13 @@ fun LookFaceSection(vm: MainViewModel, onEditProfile: () -> Unit, onOpenSection:
     val selected = analyses.firstOrNull { it.id == selectedId } ?: analyses.firstOrNull()
     val selectedIndex = if (selected != null) analyses.indexOfFirst { it.id == selected.id } else -1
     val previous = analyses.getOrNull(selectedIndex + 1)
-    val faceForecastPhoto = remember(analyses, draft) {
-        (analyses.firstOrNull { it.frontPath.isNotBlank() }?.frontPath ?: draft.frontPath)
-            .let { it.isNotBlank() && java.io.File(it).isFile }
+    // Newest saved analysis photo that still exists, else the pending draft photo (never a missing file).
+    val faceSourcePath = remember(analyses, draft) { lookFaceSourcePath(analyses, draft) }
+    val faceSourceAnalysis = analyses.firstOrNull { it.frontPath == faceSourcePath }
+    val forecastSourceLabel = when {
+        faceSourcePath.isBlank() -> null
+        faceSourceAnalysis != null -> stringResource(R.string.look_forecast_source_analysis, formatIsoDate(faceSourceAnalysis.date, "MMMd"))
+        else -> stringResource(R.string.look_forecast_source_draft)
     }
 
     fun mogLabelRes(score: Double): Int = when {
@@ -420,7 +425,7 @@ fun LookFaceSection(vm: MainViewModel, onEditProfile: () -> Unit, onOpenSection:
         }
 
         item("forecast") {
-            LookForecastCard(vm, "face", hasPhoto = faceForecastPhoto)
+            LookForecastCard(vm, "face", hasPhoto = faceSourcePath.isNotBlank(), sourceLabel = forecastSourceLabel)
         }
     }
 

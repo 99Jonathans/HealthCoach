@@ -41,6 +41,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -71,10 +72,11 @@ private fun forecastMonthsText(months: Int): String =
  * Card for realistic AI progress previews: choose time frame, goal and an optional plan, let the AI
  * think first and render a realistic image, and keep the local previews (newest first, max 6).
  * Used in the Face tab (face/skin routine) and the Form tab (physique/training).
+ * [sourceLabel] names the photo that will be sent, so the user knows what goes to the AI provider.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun LookForecastCard(vm: MainViewModel, kind: String, hasPhoto: Boolean) {
+fun LookForecastCard(vm: MainViewModel, kind: String, hasPhoto: Boolean, sourceLabel: String? = null) {
     val forecasts by vm.lookForecasts.collectAsStateWithLifecycle()
     val busy by vm.lookBusy.collectAsStateWithLifecycle()
     val mine = remember(forecasts, kind) { forecasts.filter { it.kind == kind } }
@@ -84,6 +86,8 @@ fun LookForecastCard(vm: MainViewModel, kind: String, hasPhoto: Boolean) {
     var note by rememberSaveable(kind) { mutableStateOf("") }
     var openId by remember { mutableStateOf<String?>(null) }
     val running = busy == "forecast"
+    // Settings stay locked while a job runs so the result clearly matches the shown choices.
+    val inputsEnabled = busy == null
 
     AppCard(
         title = stringResource(R.string.look_forecast_title), accent = Pink,
@@ -93,11 +97,17 @@ fun LookForecastCard(vm: MainViewModel, kind: String, hasPhoto: Boolean) {
             stringResource(if (kind == "body") R.string.look_forecast_sub_body else R.string.look_forecast_sub_face),
             color = Muted, fontSize = 12.5.sp, lineHeight = 18.sp
         )
+        if (hasPhoto && !sourceLabel.isNullOrBlank()) {
+            Text(
+                stringResource(R.string.look_forecast_source, sourceLabel),
+                color = Muted, fontSize = 11.5.sp, lineHeight = 16.sp
+            )
+        }
         SectionTitle(stringResource(R.string.look_forecast_months))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             LOOK_FORECAST_MONTH_OPTIONS.forEach { m ->
                 FilterChip(
-                    selected = months == m, onClick = { months = m },
+                    selected = months == m, onClick = { months = m }, enabled = inputsEnabled,
                     label = { Text(forecastMonthsText(m), fontSize = 12.sp, maxLines = 1) },
                     modifier = Modifier.testTag("look_forecast_month_$m")
                 )
@@ -107,7 +117,7 @@ fun LookForecastCard(vm: MainViewModel, kind: String, hasPhoto: Boolean) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             goals.forEach { id ->
                 FilterChip(
-                    selected = goal == id, onClick = { goal = id },
+                    selected = goal == id, onClick = { goal = id }, enabled = inputsEnabled,
                     label = { Text(stringResource(forecastGoalRes(id)), fontSize = 12.sp, maxLines = 1) },
                     modifier = Modifier.testTag("look_forecast_goal_$id")
                 )
@@ -115,6 +125,7 @@ fun LookForecastCard(vm: MainViewModel, kind: String, hasPhoto: Boolean) {
         }
         OutlinedTextField(
             value = note, onValueChange = { note = it.take(LOOK_FORECAST_MAX_NOTE) }, modifier = Modifier.fillMaxWidth(),
+            enabled = inputsEnabled,
             label = { Text(stringResource(R.string.look_forecast_note_label), fontSize = 12.sp) },
             placeholder = { Text(stringResource(R.string.look_forecast_note_hint), fontSize = 12.sp) },
             minLines = 1, maxLines = 3
@@ -152,17 +163,22 @@ fun LookForecastCard(vm: MainViewModel, kind: String, hasPhoto: Boolean) {
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 mine.forEach { f ->
+                    val monthsText = forecastMonthsText(f.months)
+                    val goalText = stringResource(forecastGoalRes(f.goal))
                     Column(
                         Modifier.width(112.dp).clip(RoundedCornerShape(12.dp)).clickable { openId = f.id },
                         verticalArrangement = Arrangement.spacedBy(3.dp)
                     ) {
-                        LookPhotoFrame(f.path, Modifier.fillMaxWidth().height(140.dp), maxPx = 420)
+                        LookPhotoFrame(
+                            f.path, Modifier.fillMaxWidth().height(140.dp), maxPx = 420,
+                            contentDescription = stringResource(R.string.look_forecast_a11y_item, monthsText, goalText)
+                        )
                         Text(
-                            forecastMonthsText(f.months), fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
+                            monthsText, fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
                             maxLines = 1, overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            stringResource(forecastGoalRes(f.goal)), color = Muted, fontSize = 10.sp,
+                            goalText, color = Muted, fontSize = 10.sp,
                             maxLines = 1, overflow = TextOverflow.Ellipsis
                         )
                     }
@@ -173,6 +189,9 @@ fun LookForecastCard(vm: MainViewModel, kind: String, hasPhoto: Boolean) {
 
     val open = openId?.let { id -> mine.firstOrNull { it.id == id } }
     if (open != null) {
+        var confirmDelete by remember(open.id) { mutableStateOf(false) }
+        val openMonths = forecastMonthsText(open.months)
+        val openGoal = stringResource(forecastGoalRes(open.goal))
         AlertDialog(
             onDismissRequest = { openId = null },
             title = { Text(stringResource(R.string.look_forecast_title), style = MaterialTheme.typography.titleLarge) },
@@ -181,10 +200,37 @@ fun LookForecastCard(vm: MainViewModel, kind: String, hasPhoto: Boolean) {
                     Modifier.heightIn(max = 470.dp).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    LookPhotoFrame(open.path, Modifier.fillMaxWidth().height(300.dp), maxPx = 960, scale = ContentScale.Fit)
+                    val showBefore = open.sourcePath.isNotBlank() && java.io.File(open.sourcePath).isFile
+                    val previewDesc = stringResource(R.string.look_forecast_a11y_item, openMonths, openGoal)
+                    if (showBefore) {
+                        val beforeLabel = stringResource(R.string.look_form_before)
+                        val afterLabel = stringResource(R.string.look_form_after)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf(
+                                Triple(open.sourcePath, beforeLabel, stringResource(R.string.look_forecast_a11y_before)),
+                                Triple(open.path, afterLabel, previewDesc)
+                            ).forEach { (p, label, desc) ->
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    LookPhotoFrame(
+                                        p, Modifier.fillMaxWidth().height(190.dp), maxPx = 520, scale = ContentScale.Crop,
+                                        contentDescription = desc
+                                    )
+                                    Text(
+                                        label, color = Muted, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold,
+                                        textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                        LookPhotoFrame(
+                            open.path, Modifier.fillMaxWidth().height(300.dp), maxPx = 960, scale = ContentScale.Fit,
+                            contentDescription = previewDesc
+                        )
+                    }
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        LookTag(forecastMonthsText(open.months), Pink)
-                        LookTag(stringResource(forecastGoalRes(open.goal)), Purple)
+                        LookTag(openMonths, Pink)
+                        LookTag(openGoal, Purple)
                     }
                     if (open.note.isNotBlank()) {
                         Text(
@@ -197,14 +243,37 @@ fun LookForecastCard(vm: MainViewModel, kind: String, hasPhoto: Boolean) {
                         Text(open.summary, fontSize = 13.sp, lineHeight = 19.sp)
                     }
                     Text(stringResource(R.string.look_forecast_honest_note), color = Muted, fontSize = 10.5.sp, lineHeight = 15.sp)
-                    TextButton(onClick = { openId = null; vm.removeLookForecast(open.id) }) {
+                    TextButton(onClick = { confirmDelete = true }) {
                         Icon(Icons.Filled.Delete, null, tint = Warn, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
                         Text(stringResource(R.string.look_forecast_delete), color = Warn, fontSize = 12.sp)
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = { openId = null }) { Text(stringResource(R.string.common_close)) } }
+            confirmButton = { TextButton(onClick = { openId = null }) { Text(stringResource(R.string.common_close)) } },
+            dismissButton = {
+                TextButton(onClick = {
+                    months = open.months
+                    goal = open.goal
+                    note = open.note.take(LOOK_FORECAST_MAX_NOTE)
+                    openId = null
+                }) { Text(stringResource(R.string.look_forecast_reuse)) }
+            }
         )
+        if (confirmDelete) {
+            AlertDialog(
+                onDismissRequest = { confirmDelete = false },
+                title = { Text(stringResource(R.string.look_forecast_delete_title)) },
+                text = { Text(stringResource(R.string.look_forecast_delete_text)) },
+                confirmButton = {
+                    TextButton(onClick = {
+                        confirmDelete = false
+                        openId = null
+                        vm.removeLookForecast(open.id)
+                    }) { Text(stringResource(R.string.common_delete), color = Warn) }
+                },
+                dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text(stringResource(R.string.common_cancel)) } }
+            )
+        }
     }
 }

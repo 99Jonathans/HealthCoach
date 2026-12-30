@@ -491,4 +491,20 @@
     <string name="look_forecast_honest_note">KI-Illustration, kein Versprechen: Echte Ergebnisse hängen von Konstanz und Genen ab. Gezeigt wird eine realistische, erreichbare Veränderung im Zeitraum – ohne Garantie.</string>
     <string name="look_forecast_error_model">Das Bildmodell hat keine Vorschau geliefert. Prüfe das Bildmodell in den Einstellungen (z. B. gemini-2.5-flash-image).</string>
     <string name="look_forecast_error_plan">Die KI hat keinen realistischen Plan geliefert. Bitte erneut versuchen.</string>
+    <string name="look_forecast_source">Verwendetes Foto: %1$s</string>
+    <string name="look_forecast_source_draft">Entwurfsfoto (Gesicht-Tab)</string>
+    <string name="look_forecast_source_analysis">Gesichtsanalyse vom %1$s</string>
+    <string name="look_forecast_source_progress">Fortschrittsfoto vom %1$s</string>
+    <string name="look_forecast_reuse">Einstellungen übernehmen</string>
+    <string name="look_forecast_delete_title">Vorschau löschen?</string>
+    <string name="look_forecast_delete_text">Das gespeicherte Vorschaubild wird vom Handy entfernt. Das lässt sich nicht rückgängig machen.</string>
+    <string name="look_forecast_a11y_item">KI-Vorschau: %1$s, %2$s</string>
+    <string name="look_tryon_delete_title">Anprobe löschen?</string>
+    <string name="look_tryon_delete_text">Das gespeicherte Anprobebild wird vom Handy entfernt. Das lässt sich nicht rückgängig machen.</string>
+    <string name="look_tryon_a11y">KI-Anprobe: %1$s</string>
+    <string name="look_assistant_clear">Chat leeren</string>
+    <string name="look_assistant_clear_title">Diesen Chat leeren?</string>
+    <string name="look_assistant_clear_text">Alle Nachrichten im Look-KI-Chat werden entfernt.</string>
+    <string name="look_form_photo_a11y">Fortschrittsfoto vom %1$s</string>
+    <string name="look_forecast_a11y_before">Vorher-Foto</string>
 </resources>

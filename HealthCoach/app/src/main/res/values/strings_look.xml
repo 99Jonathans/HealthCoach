@@ -491,4 +491,20 @@
     <string name="look_forecast_honest_note">AI illustration, not a promise: real results depend on consistency and genetics. It shows a realistic, achievable change for the time frame – no guarantee.</string>
     <string name="look_forecast_error_model">The image model did not return a preview. Check the image model in Settings (for example gemini-2.5-flash-image).</string>
     <string name="look_forecast_error_plan">The AI returned no realistic plan. Please try again.</string>
+    <string name="look_forecast_source">Photo used: %1$s</string>
+    <string name="look_forecast_source_draft">draft photo (Face tab)</string>
+    <string name="look_forecast_source_analysis">face analysis from %1$s</string>
+    <string name="look_forecast_source_progress">progress photo from %1$s</string>
+    <string name="look_forecast_reuse">Use these settings</string>
+    <string name="look_forecast_delete_title">Delete this preview?</string>
+    <string name="look_forecast_delete_text">The saved preview image will be removed from the phone. This cannot be undone.</string>
+    <string name="look_forecast_a11y_item">AI preview: %1$s, %2$s</string>
+    <string name="look_tryon_delete_title">Delete this try-on?</string>
+    <string name="look_tryon_delete_text">The saved try-on image will be removed from the phone. This cannot be undone.</string>
+    <string name="look_tryon_a11y">AI try-on: %1$s</string>
+    <string name="look_assistant_clear">Clear chat</string>
+    <string name="look_assistant_clear_title">Clear this chat?</string>
+    <string name="look_assistant_clear_text">All messages in the Look AI chat will be removed.</string>
+    <string name="look_form_photo_a11y">Progress photo from %1$s</string>
+    <string name="look_forecast_a11y_before">Before photo</string>
 </resources>

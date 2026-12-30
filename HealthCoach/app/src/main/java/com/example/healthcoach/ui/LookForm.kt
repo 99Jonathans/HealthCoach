@@ -42,6 +42,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -63,7 +64,7 @@ import com.example.healthcoach.data.ProgressPhoto
 import com.example.healthcoach.data.ProgressPhotos
 import com.example.healthcoach.data.lookFormCheck
 import com.example.healthcoach.data.parseLookMeasureInput
-import com.example.healthcoach.data.progressPhotoNewest
+import com.example.healthcoach.data.progressPhotoNewestAvailable
 import com.example.healthcoach.data.progressPhotoOldest
 import com.example.healthcoach.deleteProgressPhoto
 import java.math.BigDecimal
@@ -96,14 +97,18 @@ fun LookFormSection(vm: MainViewModel) {
     val form = remember(measurements, body, workouts, photos, today, workoutGoal) {
         lookFormCheck(measurements, body, workouts, photos, today, workoutGoal)
     }
+    // Only photos whose local file still exists can be compared or sent to the AI provider.
+    val availablePhotos = remember(photos) { photos.filter { java.io.File(it.path).isFile } }
+    val newestAvailable = remember(availablePhotos) { progressPhotoNewestAvailable(availablePhotos) }
     val weights = remember(body) {
         body.filter { it.weightKg != null && it.weightKg > 0.0 }.sortedBy { it.ts }.map { it.weightKg!!.toFloat() }
     }
-    var showWeight by remember { mutableStateOf(false) }
-    var showMeasure by remember { mutableStateOf(false) }
-    var showAllMeasures by remember { mutableStateOf(false) }
+    var showWeight by rememberSaveable { mutableStateOf(false) }
+    var showMeasure by rememberSaveable { mutableStateOf(false) }
+    var showAllMeasures by rememberSaveable { mutableStateOf(false) }
     var deleteMeasure by remember { mutableStateOf<Measurement?>(null) }
-    var pickedPhoto by remember { mutableStateOf<Uri?>(null) }
+    // Saved across rotation (Uri is Parcelable) so the date/note dialog and the picked photo survive a turn.
+    var pickedPhoto by rememberSaveable { mutableStateOf<Uri?>(null) }
     var openPhoto by remember { mutableStateOf<ProgressPhoto?>(null) }
     var deletePhoto by remember { mutableStateOf<ProgressPhoto?>(null) }
 
@@ -286,9 +291,9 @@ fun LookFormSection(vm: MainViewModel) {
                         }
                     }
                 } else {
-                    val oldest = progressPhotoOldest(photos) ?: photos.last()
-                    val newest = progressPhotoNewest(photos) ?: photos.first()
-                    if (photos.size >= 2 && oldest.id != newest.id) {
+                    val oldest = progressPhotoOldest(availablePhotos)
+                    val newest = newestAvailable
+                    if (oldest != null && newest != null && oldest.id != newest.id) {
                         SectionTitle(stringResource(R.string.look_form_compare))
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             listOf(
@@ -300,7 +305,10 @@ fun LookFormSection(vm: MainViewModel) {
                                         onClick = { openPhoto = p }, shape = RoundedCornerShape(14.dp),
                                         color = Surf2, border = BorderStroke(1.dp, Line), modifier = Modifier.fillMaxWidth().aspectRatio(0.8f)
                                     ) {
-                                        LookPhotoFrame(p.path, Modifier.fillMaxSize(), maxPx = 420, placeholder = Icons.Filled.FitnessCenter)
+                                        LookPhotoFrame(
+                                            p.path, Modifier.fillMaxSize(), maxPx = 420, placeholder = Icons.Filled.FitnessCenter,
+                                            contentDescription = stringResource(R.string.look_form_photo_a11y, formatIsoDate(p.date, "MMMd"))
+                                        )
                                     }
                                     Text(
                                         "$label · ${formatIsoDate(p.date, "MMMd")}", color = Muted, fontSize = 10.5.sp,
@@ -318,7 +326,10 @@ fun LookFormSection(vm: MainViewModel) {
                                     onClick = { openPhoto = p }, shape = RoundedCornerShape(12.dp),
                                     color = Surf2, border = BorderStroke(1.dp, Line), modifier = Modifier.size(88.dp)
                                 ) {
-                                    LookPhotoFrame(p.path, Modifier.fillMaxSize(), maxPx = 240, placeholder = Icons.Filled.FitnessCenter)
+                                    LookPhotoFrame(
+                                        p.path, Modifier.fillMaxSize(), maxPx = 240, placeholder = Icons.Filled.FitnessCenter,
+                                        contentDescription = stringResource(R.string.look_form_photo_a11y, formatIsoDate(p.date, "MMMd"))
+                                    )
                                 }
                                 Text(
                                     formatIsoDate(p.date, "MMMd"), color = Muted, fontSize = 10.5.sp,
@@ -333,8 +344,10 @@ fun LookFormSection(vm: MainViewModel) {
 
         item("forecast") {
             LookForecastCard(
-                vm, "body",
-                hasPhoto = progressPhotoNewest(photos)?.let { java.io.File(it.path).isFile } ?: false
+                vm, "body", hasPhoto = newestAvailable != null,
+                sourceLabel = newestAvailable?.let {
+                    stringResource(R.string.look_forecast_source_progress, formatIsoDate(it.date, "MMMd"))
+                }
             )
         }
     }
@@ -343,8 +356,8 @@ fun LookFormSection(vm: MainViewModel) {
     if (showMeasure) LookMeasureSheet(vm, today, onDismiss = { showMeasure = false })
 
     pickedPhoto?.let { uri ->
-        var date by remember(uri) { mutableStateOf(today.toString()) }
-        var note by remember(uri) { mutableStateOf("") }
+        var date by rememberSaveable(uri.toString()) { mutableStateOf(today.toString()) }
+        var note by rememberSaveable(uri.toString()) { mutableStateOf("") }
         val dateIso = ProgressPhotos.validDate(date, today)
         AlertDialog(
             onDismissRequest = { pickedPhoto = null },
@@ -382,7 +395,8 @@ fun LookFormSection(vm: MainViewModel) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     LookPhotoFrame(
                         current.path, Modifier.fillMaxWidth().height(300.dp), maxPx = 960,
-                        scale = ContentScale.Fit, placeholder = Icons.Filled.FitnessCenter
+                        scale = ContentScale.Fit, placeholder = Icons.Filled.FitnessCenter,
+                        contentDescription = stringResource(R.string.look_form_photo_a11y, formatIsoDate(current.date, "MMMd"))
                     )
                     if (current.note.isNotBlank()) Text(current.note, fontSize = 13.sp, lineHeight = 18.sp)
                 }
@@ -435,7 +449,7 @@ private fun metricLabelRes(key: String): Int = when (key) {
 
 @Composable
 private fun LookWeightSheet(vm: MainViewModel, onDismiss: () -> Unit) {
-    var weight by remember { mutableStateOf("") }
+    var weight by rememberSaveable { mutableStateOf("") }
     val kg = weight.replace(',', '.').toDoubleOrNull()
     val valid = kg != null && kg in 30.0..400.0
     AppSheet(
@@ -452,12 +466,12 @@ private fun LookWeightSheet(vm: MainViewModel, onDismiss: () -> Unit) {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun LookMeasureSheet(vm: MainViewModel, today: LocalDate, onDismiss: () -> Unit) {
-    var date by remember { mutableStateOf(today.toString()) }
-    var waist by remember { mutableStateOf("") }
-    var hip by remember { mutableStateOf("") }
-    var chest by remember { mutableStateOf("") }
-    var neck by remember { mutableStateOf("") }
-    var arm by remember { mutableStateOf("") }
+    var date by rememberSaveable { mutableStateOf(today.toString()) }
+    var waist by rememberSaveable { mutableStateOf("") }
+    var hip by rememberSaveable { mutableStateOf("") }
+    var chest by rememberSaveable { mutableStateOf("") }
+    var neck by rememberSaveable { mutableStateOf("") }
+    var arm by rememberSaveable { mutableStateOf("") }
     val input = parseLookMeasureInput(date, waist, hip, chest, neck, arm, today)
     AppSheet(
         title = stringResource(R.string.look_form_measure_add), onDismiss = onDismiss,

@@ -29,6 +29,7 @@ import com.example.healthcoach.data.LookScores
 import com.example.healthcoach.data.LookTip
 import com.example.healthcoach.data.LookTryOn
 import com.example.healthcoach.data.LookTryOnStore
+import com.example.healthcoach.data.ProgressPhotos
 import com.example.healthcoach.data.SkinDiaryEntry
 import com.example.healthcoach.data.SkinDiaryStore
 import com.example.healthcoach.data.Tokens
@@ -66,6 +67,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.time.LocalDate
@@ -150,6 +152,14 @@ class MainViewModelLookTest {
     private fun lookFile(name: String, content: String = name): File {
         val dir = LookPhotos.dir(ctx).apply { mkdirs() }
         return File(dir, name).apply { writeBytes(content.toByteArray()) }
+    }
+
+    /** Real decodable PNG bytes, so AI image results are stored as JPEG like on a phone. */
+    private fun pngBytes(w: Int = 12, h: Int = 12): ByteArray {
+        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val bos = ByteArrayOutputStream()
+        bmp.compress(Bitmap.CompressFormat.PNG, 100, bos)
+        return bos.toByteArray()
     }
 
     private fun analysis(
@@ -772,7 +782,7 @@ class MainViewModelLookTest {
         val vm = newVm()
         val front = lookFile("front_tryon.jpg", "FRONT")
         vm.lookAnalyses.value = LookAnalysisStore.add(tokens, analysis("a_tryon", 10, front.absolutePath)).list
-        val imgBytes = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 1, 2, 3)
+        val imgBytes = pngBytes()
         val imgB64 = java.util.Base64.getEncoder().encodeToString(imgBytes)
         var requestBody = ""
         Coach.httpCall = { req ->
@@ -789,7 +799,8 @@ class MainViewModelLookTest {
         val t = vm.lookTryOns.value.single()
         assertEquals("buzz_cut", t.styleId)
         assertTrue(File(t.path).exists())
-        assertTrue(t.path.endsWith(".png"))
+        // Generated images are stored as a compact JPEG (longer edge max. 1280 px).
+        assertTrue(t.path.endsWith(".jpg"))
         assertTrue(t.path.startsWith(LookPhotos.dir(ctx).absolutePath))
         assertTrue(requestBody.contains("\"modalities\""))
         assertTrue(requestBody.contains("Buzz Cut"))
@@ -869,7 +880,7 @@ class MainViewModelLookTest {
         val front = lookFile("front_forecast.jpg", "FRONT")
         LookDraftStore.save(tokens, LookDraft(front.absolutePath))
         vm.lookDraft.value = LookDraft(front.absolutePath)
-        val imgBytes = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 9, 8, 7)
+        val imgBytes = pngBytes()
         val imgB64 = java.util.Base64.getEncoder().encodeToString(imgBytes)
         val bodies = ArrayList<String>()
         Coach.httpCall = { req ->
@@ -890,8 +901,13 @@ class MainViewModelLookTest {
         assertEquals("face", f.kind); assertEquals(6, f.months); assertEquals("routine", f.goal)
         assertEquals("In 6 Monaten ist ruhigere Haut realistisch, Narben bleiben.", f.summary)
         assertEquals("Vitamin C und LSF 50", f.note)
-        assertTrue(File(f.path).exists()); assertTrue(f.path.endsWith(".png"))
+        assertTrue(File(f.path).exists()); assertTrue(f.path.endsWith(".jpg"))
         assertTrue(f.path.startsWith(LookPhotos.dir(ctx).absolutePath))
+        // A small copy of the source photo is saved for the before/after view.
+        assertTrue(f.sourcePath.isNotBlank() && f.sourcePath != f.path)
+        assertTrue(File(f.sourcePath).exists())
+        assertTrue(f.sourcePath.startsWith(LookPhotos.dir(ctx).absolutePath))
+        assertTrue(f.sourcePath.endsWith(".jpg"))
         assertEquals(2, aiCalls)
         assertTrue(bodies[0].contains("Plan my realistic face forecast"))
         assertTrue(bodies[0].contains("Vitamin C und LSF 50"))
@@ -910,6 +926,7 @@ class MainViewModelLookTest {
         vm.removeLookForecast(f.id)
         waitFor { vm.lookForecasts.value.isEmpty() }
         waitFor { !File(f.path).exists() }
+        assertFalse(File(f.sourcePath).exists())
         assertTrue(LookForecastStore.load(tokens).isEmpty())
     }
 
@@ -933,7 +950,7 @@ class MainViewModelLookTest {
         runBlocking(Dispatchers.IO) {
             AppDb.get(ctx).dao().addProgressPhoto(ProgressPhoto(date = todayKey, ts = 1, path = bodyImg.absolutePath))
         }
-        val imgB64 = java.util.Base64.getEncoder().encodeToString(byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 5, 6))
+        val imgB64 = java.util.Base64.getEncoder().encodeToString(pngBytes())
         var planRequest = ""
         var imageRequest = ""
         Coach.httpCall = { req ->
@@ -974,6 +991,134 @@ class MainViewModelLookTest {
         waitFor { vm.lookBusy.value == null && vm.lookError.value != null }
         assertEquals(ctx.getString(R.string.look_forecast_error_model), vm.lookError.value)
         assertEquals(1, vm.lookForecasts.value.size)
+    }
+
+    // ---- photo safety around running AI jobs ----------------------------
+
+    @Test
+    fun clearLookDraftIsBlockedWhileALookJobRuns() {
+        val vm = newVm()
+        val front = lookFile("face_draft_busy.jpg", "DRAFT")
+        LookDraftStore.save(tokens, LookDraft(front.absolutePath))
+        vm.lookDraft.value = LookDraft(front.absolutePath)
+        // Every running Look job (photo, analysis, try-on, preview, assistant) may still read the draft photo.
+        for (job in listOf("photo", "analyze", "tryon", "forecast", "assistant")) {
+            vm.lookBusy.value = job
+            vm.clearLookDraft()
+            dispatcher.scheduler.advanceUntilIdle()
+            assertEquals(front.absolutePath, vm.lookDraft.value.frontPath)
+            assertTrue(front.exists())
+            assertEquals(front.absolutePath, LookDraftStore.load(tokens).frontPath)
+        }
+        vm.lookBusy.value = null
+        vm.clearLookDraft()
+        waitFor { vm.lookDraft.value.frontPath.isEmpty() && !front.exists() }
+        assertEquals("", LookDraftStore.load(tokens).frontPath)
+    }
+
+    @Test
+    fun lookTryOnFallsBackToDraftWhenStoredAnalysisPhotoIsMissing() {
+        val vm = newVm()
+        val missing = File(LookPhotos.dir(ctx), "gone_face.jpg").absolutePath
+        vm.lookAnalyses.value = LookAnalysisStore.add(tokens, analysis("a_missing", 10, missing)).list
+        val draft = lookFile("face_draft_fallback.jpg", "DRAFT")
+        vm.lookDraft.value = LookDraft(draft.absolutePath)
+        val imgB64 = java.util.Base64.getEncoder().encodeToString(pngBytes())
+        var requestBody = ""
+        Coach.httpCall = { req ->
+            aiCalls++
+            val buffer = Buffer()
+            req.body!!.writeTo(buffer)
+            requestBody = buffer.readUtf8()
+            Json.parseToJsonElement(
+                """{"choices":[{"message":{"content":"","images":[{"type":"image_url","image_url":{"url":"data:image/png;base64,$imgB64"}}]}}]}"""
+            )
+        }
+        vm.startLookTryOn("buzz_cut")
+        waitFor { vm.lookTryOns.value.isNotEmpty() && vm.lookBusy.value == null }
+        val expected = java.util.Base64.getEncoder().encodeToString("DRAFT".toByteArray())
+        assertTrue(requestBody.contains("data:image/jpeg;base64,$expected"))
+        assertTrue(File(vm.lookTryOns.value.single().path).exists())
+    }
+
+    @Test
+    fun lookForecastBodySkipsProgressPhotosWhoseFileIsMissing() {
+        val vm = newVm()
+        val ppDir = File(ctx.filesDir, ProgressPhotos.DIR).apply { mkdirs() }
+        val older = File(ppDir, "body_older_ok_forecast.jpg").apply { writeBytes("OLDER".toByteArray()) }
+        val newerMissing = File(ppDir, "body_newer_gone_forecast.jpg")
+        runBlocking(Dispatchers.IO) {
+            val dao = AppDb.get(ctx).dao()
+            dao.addProgressPhoto(ProgressPhoto(date = today.minusDays(3).toString(), ts = 1, path = older.absolutePath))
+            dao.addProgressPhoto(ProgressPhoto(date = today.toString(), ts = 2, path = newerMissing.absolutePath))
+        }
+        val imgB64 = java.util.Base64.getEncoder().encodeToString(pngBytes())
+        var planRequest = ""
+        var imageRequest = ""
+        Coach.httpCall = { req ->
+            aiCalls++
+            val buffer = Buffer()
+            req.body!!.writeTo(buffer)
+            val raw = buffer.readUtf8()
+            if (raw.contains("\"modalities\"")) {
+                imageRequest = raw
+                Json.parseToJsonElement("""{"choices":[{"message":{"content":"","images":[{"type":"image_url","image_url":{"url":"data:image/png;base64,$imgB64"}}]}}]}""")
+            } else {
+                planRequest = raw
+                reply("""{"summary":"Realistisch.","visual_brief":"Slightly more muscle."}""")
+            }
+        }
+        vm.startLookForecast("body", 3, "muscle", "")
+        waitFor { vm.lookForecasts.value.isNotEmpty() && vm.lookBusy.value == null }
+        assertTrue(planRequest.isNotEmpty())
+        val expected = java.util.Base64.getEncoder().encodeToString("OLDER".toByteArray())
+        assertTrue(imageRequest.contains("data:image/jpeg;base64,$expected"))
+        val saved = vm.lookForecasts.value.single()
+        assertTrue(File(saved.path).exists())
+        assertTrue(saved.sourcePath.isNotBlank() && File(saved.sourcePath).exists())
+        assertTrue(older.exists())
+        runCatching { older.delete() }
+    }
+
+    @Test
+    fun deleteProgressPhotoDuringLookJobKeepsTheFileForDeferredCleanup() {
+        val vm = newVm()
+        val ppDir = File(ctx.filesDir, ProgressPhotos.DIR).apply { mkdirs() }
+        fun addPhoto(name: String): Pair<ProgressPhoto, File> {
+            val f = File(ppDir, name).apply { writeBytes("BODY".toByteArray()) }
+            runBlocking(Dispatchers.IO) {
+                AppDb.get(ctx).dao().addProgressPhoto(ProgressPhoto(date = todayKey, ts = 1, path = f.absolutePath))
+            }
+            val row = runBlocking(Dispatchers.IO) {
+                AppDb.get(ctx).dao().allProgressPhotos().first { it.path == f.absolutePath }
+            }
+            return row to f
+        }
+        // While a Look job runs, deleting the row keeps the file so the AI call can still read it.
+        val (photo, file) = addPhoto("pp_busy_keep.jpg")
+        vm.lookBusy.value = "forecast"
+        vm.deleteProgressPhoto(photo)
+        waitFor { runBlocking(Dispatchers.IO) { AppDb.get(ctx).dao().allProgressPhotos().isEmpty() } }
+        assertTrue(file.exists())
+        // The deferred cleanup after the job removes the orphaned file.
+        runBlocking(Dispatchers.IO) { ProgressPhotos.cleanupOrphans(ctx) }
+        assertFalse(file.exists())
+        // With no Look job running the file is removed right away.
+        vm.lookBusy.value = null
+        val (photo2, file2) = addPhoto("pp_idle_delete.jpg")
+        vm.deleteProgressPhoto(photo2)
+        waitFor { !file2.exists() && runBlocking(Dispatchers.IO) { AppDb.get(ctx).dao().allProgressPhotos().isEmpty() } }
+    }
+
+    @Test
+    fun clearLookAiChatEmptiesTheConversation() {
+        val vm = newVm()
+        vm.lookAiChat.value = listOf(
+            com.example.healthcoach.data.LookAiMessage("user", "Hallo"),
+            com.example.healthcoach.data.LookAiMessage("assistant", "Hi")
+        )
+        vm.clearLookAiChat()
+        assertTrue(vm.lookAiChat.value.isEmpty())
     }
 
     companion object {

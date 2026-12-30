@@ -38,11 +38,14 @@ import com.example.healthcoach.data.cleanLookProfile
 import com.example.healthcoach.data.groomingChecks
 import com.example.healthcoach.data.hairStyleById
 import com.example.healthcoach.data.isGermanLanguage
+import com.example.healthcoach.data.ProgressPhotos
+import com.example.healthcoach.data.lookFaceSourcePath
 import com.example.healthcoach.data.lookHabitsDoneOn
-import com.example.healthcoach.data.progressPhotoNewest
+import com.example.healthcoach.data.progressPhotoNewestAvailable
 import com.example.healthcoach.data.skinRoutine
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
@@ -83,12 +86,16 @@ fun MainViewModel.setLookDraftPhoto(uri: Uri, side: Boolean = false) = viewModel
         messages.tryEmit(ctx.getString(R.string.data_could_not_read_photo))
     } finally {
         if (lookBusy.value == "photo") lookBusy.value = null
+        finishLookCleanup()
     }
 }
 
-/** Removes one pending photo ([side] = true) or both (null) and cleans up the files. */
+/**
+ * Removes one pending photo ([side] = true) or both (null) and cleans up the files.
+ * Ignored while any Look job is running, because a running analysis, try-on or preview may read the photo.
+ */
 fun MainViewModel.clearLookDraft(side: Boolean? = null) = viewModelScope.launch {
-    if (lookBusy.value == "analyze" || lookBusy.value == "photo") return@launch
+    if (lookBusy.value != null) return@launch
     val cur = lookDraft.value
     val next = LookDraftStore.save(tokens, when (side) {
         true -> cur.copy(sidePath = "")
@@ -160,6 +167,7 @@ fun MainViewModel.analyzeLook() = viewModelScope.launch {
         messages.tryEmit(msg)
     } finally {
         if (lookBusy.value == "analyze") lookBusy.value = null
+        finishLookCleanup()
     }
 }
 
@@ -167,7 +175,14 @@ fun MainViewModel.analyzeLook() = viewModelScope.launch {
 fun MainViewModel.removeLookAnalysis(id: String) = viewModelScope.launch {
     val (next, removed) = LookAnalysisStore.remove(tokens, id)
     lookAnalyses.value = next
-    withContext(Dispatchers.IO) { runCatching { LookPhotos.cleanup(ctx, tokens) } }
+    // While an AI job runs, its source photo may still be in use; the cleanup after that job removes the file.
+    if (removed != null) {
+        if (lookBusy.value == null) {
+            withContext(Dispatchers.IO) { runCatching { LookPhotos.cleanup(ctx, tokens) } }
+        } else {
+            lookCleanupPending.set(true)
+        }
+    }
     if (removed != null) messages.tryEmit(ctx.getString(R.string.look_analysis_deleted))
     dataEpoch.value += 1
 }
@@ -239,6 +254,7 @@ fun MainViewModel.requestLookAdvice(kind: String) = viewModelScope.launch {
         messages.tryEmit(msg)
     } finally {
         if (lookBusy.value == k) lookBusy.value = null
+        finishLookCleanup()
     }
 }
 
@@ -254,17 +270,19 @@ fun MainViewModel.removeLookAdvice(kind: String) {
 fun MainViewModel.startLookTryOn(styleId: String) = viewModelScope.launch {
     if (lookBusy.value != null) return@launch
     val style = hairStyleById(styleId) ?: return@launch
-    val source = (lookAnalyses.value.firstOrNull { it.frontPath.isNotBlank() }?.frontPath
-        ?: lookDraft.value.frontPath).takeIf { it.isNotBlank() && java.io.File(it).isFile }
-    if (source == null) {
-        val msg = ctx.getString(R.string.look_tryon_need_photo)
-        lookError.value = msg
-        messages.tryEmit(msg)
-        return@launch
-    }
+    // Busy and error are set before the first suspension so the UI reacts at once and no stale error stays.
     lookError.value = null
     lookBusy.value = "tryon"
     try {
+        // Newest saved analysis photo that still exists, else the draft photo (never a missing file).
+        val source = withContext(Dispatchers.IO) { lookFaceSourcePath(lookAnalyses.value, lookDraft.value) }
+            .takeIf { it.isNotBlank() }
+        if (source == null) {
+            val msg = ctx.getString(R.string.look_tryon_need_photo)
+            lookError.value = msg
+            messages.tryEmit(msg)
+            return@launch
+        }
         val now = System.currentTimeMillis()
         val image = coach.tryOnHairstyle(source, style)
         val ext = when {
@@ -273,7 +291,7 @@ fun MainViewModel.startLookTryOn(styleId: String) = viewModelScope.launch {
             else -> "jpg"
         }
         val path = withContext(Dispatchers.IO) {
-            ImageUtil.saveBytesTo(ctx, image.bytes, LookPhotos.DIR, "tryon", ext)
+            ImageUtil.saveGeneratedImageTo(ctx, image.bytes, LookPhotos.DIR, "tryon", ext)
         } ?: error("Could not save the photo")
         val entry = LookTryOn(
             id = "tryon_${now}_${java.util.UUID.randomUUID().toString().take(6)}",
@@ -281,9 +299,8 @@ fun MainViewModel.startLookTryOn(styleId: String) = viewModelScope.launch {
         )
         val update = LookTryOnStore.add(tokens, entry)
         lookTryOns.value = update.list
-        if (update.dropped.isNotEmpty()) {
-            withContext(Dispatchers.IO) { runCatching { LookPhotos.cleanup(ctx, tokens) } }
-        }
+        // Keeps the new try-on and every still saved photo, removes dropped ones and orphans.
+        withContext(Dispatchers.IO) { runCatching { LookPhotos.cleanup(ctx, tokens) } }
         messages.tryEmit(ctx.getString(R.string.look_tryon_saved))
     } catch (e: CancellationException) {
         throw e
@@ -296,6 +313,7 @@ fun MainViewModel.startLookTryOn(styleId: String) = viewModelScope.launch {
         messages.tryEmit(msg)
     } finally {
         if (lookBusy.value == "tryon") lookBusy.value = null
+        finishLookCleanup()
     }
 }
 
@@ -304,20 +322,42 @@ fun MainViewModel.removeLookTryOn(id: String) = viewModelScope.launch {
     val (next, removed) = LookTryOnStore.remove(tokens, id)
     lookTryOns.value = next
     if (removed != null) {
-        withContext(Dispatchers.IO) { runCatching { LookPhotos.cleanup(ctx, tokens) } }
+        if (lookBusy.value == null) {
+            withContext(Dispatchers.IO) { runCatching { LookPhotos.cleanup(ctx, tokens) } }
+        } else {
+            lookCleanupPending.set(true)
+        }
         messages.tryEmit(ctx.getString(R.string.look_tryon_deleted))
     }
 }
 
-/** Newest suitable source photo for a progress preview: newest progress photo for body, analysis or draft front for face. */
-private suspend fun MainViewModel.forecastSource(kind: String): String? {
-    val raw = when (kind) {
-        "body" -> withContext(Dispatchers.IO) {
-            runCatching { progressPhotoNewest(dao.allProgressPhotos())?.path }.getOrNull()
-        }
-        else -> lookAnalyses.value.firstOrNull { it.frontPath.isNotBlank() }?.frontPath ?: lookDraft.value.frontPath
+/**
+ * Cleans up local files that were removed while an AI job was still running, plus orphaned progress
+ * photos. Does nothing when nothing is pending, so a normal job never starts an extra cleanup that
+ * could race with a freshly picked photo.
+ */
+private suspend fun MainViewModel.finishLookCleanup() {
+    if (lookBusy.value != null || !lookCleanupPending.get()) return
+    withContext(NonCancellable + Dispatchers.IO) {
+        runCatching {
+            LookPhotos.cleanup(ctx, tokens)
+            ProgressPhotos.cleanupOrphans(ctx)
+            lookCleanupPending.set(false)
+        }.onFailure { lookCleanupPending.set(true) }
     }
-    return raw?.takeIf { it.isNotBlank() && java.io.File(it).isFile }
+}
+
+/**
+ * Newest suitable source photo for a progress preview: newest progress photo whose file exists for body,
+ * analysis front photo or draft front for face. Never returns a missing file.
+ */
+private suspend fun MainViewModel.forecastSource(kind: String): String? = withContext(Dispatchers.IO) {
+    val raw = if (kind == "body") {
+        runCatching { progressPhotoNewestAvailable(dao.allProgressPhotos())?.path }.getOrNull()
+    } else {
+        lookFaceSourcePath(lookAnalyses.value, lookDraft.value)
+    }
+    raw?.takeIf { it.isNotBlank() && java.io.File(it).isFile }
 }
 
 /** Tracking data for the thinking step: weight, measurements and training for body; routine adherence for face. */
@@ -363,16 +403,17 @@ fun MainViewModel.startLookForecast(kind: String, months: Int, goal: String, not
     val k = kind.takeIf { it in LOOK_FORECAST_KINDS } ?: return@launch
     if (!LookForecastStore.validMonths(months)) return@launch
     val g = goal.takeIf { LookForecastStore.validGoal(k, it) } ?: LOOK_FORECAST_GOALS[k]!!.first()
-    val source = forecastSource(k)
-    if (source == null) {
-        val msg = ctx.getString(if (k == "body") R.string.look_forecast_need_photo_body else R.string.look_forecast_need_photo_face)
-        lookError.value = msg
-        messages.tryEmit(msg)
-        return@launch
-    }
+    // Busy and error are set before the first suspension so the UI reacts at once and no stale error stays.
     lookError.value = null
     lookBusy.value = "forecast"
     try {
+        val source = forecastSource(k)
+        if (source == null) {
+            val msg = ctx.getString(if (k == "body") R.string.look_forecast_need_photo_body else R.string.look_forecast_need_photo_face)
+            lookError.value = msg
+            messages.tryEmit(msg)
+            return@launch
+        }
         val now = System.currentTimeMillis()
         val cleanNote = note.trim().take(LOOK_FORECAST_MAX_NOTE)
         val german = isGermanLanguage(ctx)
@@ -389,18 +430,24 @@ fun MainViewModel.startLookForecast(kind: String, months: Int, goal: String, not
             else -> "jpg"
         }
         val path = withContext(Dispatchers.IO) {
-            ImageUtil.saveBytesTo(ctx, image.bytes, LookPhotos.DIR, "forecast", ext)
+            ImageUtil.saveGeneratedImageTo(ctx, image.bytes, LookPhotos.DIR, "forecast", ext)
         } ?: error("Could not save the photo")
+        // Small copy of the source photo so the saved preview can show before/after even if the original goes away.
+        val sourceCopy = withContext(Dispatchers.IO) {
+            runCatching {
+                val bytes = java.io.File(source).readBytes()
+                ImageUtil.saveGeneratedImageTo(ctx, bytes, LookPhotos.DIR, "forecastsrc", "jpg", maxPx = 960, quality = 82)
+            }.getOrNull()
+        }.orEmpty()
         val entry = LookForecast(
             id = "forecast_${now}_${java.util.UUID.randomUUID().toString().take(6)}",
             kind = k, months = months, goal = g, createdTs = now, path = path,
-            note = cleanNote, summary = plan.summary
+            note = cleanNote, summary = plan.summary, sourcePath = sourceCopy
         )
         val update = LookForecastStore.add(tokens, entry)
         lookForecasts.value = update.list
-        if (update.dropped.isNotEmpty()) {
-            withContext(Dispatchers.IO) { runCatching { LookPhotos.cleanup(ctx, tokens) } }
-        }
+        // Keeps the new preview and every still saved photo, removes dropped ones and orphans.
+        withContext(Dispatchers.IO) { runCatching { LookPhotos.cleanup(ctx, tokens) } }
         messages.tryEmit(ctx.getString(R.string.look_forecast_saved))
     } catch (e: CancellationException) {
         throw e
@@ -416,6 +463,7 @@ fun MainViewModel.startLookForecast(kind: String, months: Int, goal: String, not
         messages.tryEmit(msg)
     } finally {
         if (lookBusy.value == "forecast") lookBusy.value = null
+        finishLookCleanup()
     }
 }
 
@@ -424,10 +472,17 @@ fun MainViewModel.removeLookForecast(id: String) = viewModelScope.launch {
     val (next, removed) = LookForecastStore.remove(tokens, id)
     lookForecasts.value = next
     if (removed != null) {
-        withContext(Dispatchers.IO) { runCatching { LookPhotos.cleanup(ctx, tokens) } }
+        if (lookBusy.value == null) {
+            withContext(Dispatchers.IO) { runCatching { LookPhotos.cleanup(ctx, tokens) } }
+        } else {
+            lookCleanupPending.set(true)
+        }
         messages.tryEmit(ctx.getString(R.string.look_forecast_deleted))
     }
 }
+
+/** Clears the in-memory Look assistant chat. */
+fun MainViewModel.clearLookAiChat() { lookAiChat.value = emptyList() }
 
 /** Marks the one-time Look intro as seen (stored locally in the encrypted token store). */
 fun MainViewModel.completeLookIntro() {
@@ -579,5 +634,6 @@ fun MainViewModel.sendLookAiMessage(raw: String) = viewModelScope.launch {
         lookAiChat.value = (lookAiChat.value + LookAiMessage("assistant", lookErrorMessage(e), error = true)).takeLast(24)
     } finally {
         if (lookBusy.value == "assistant") lookBusy.value = null
+        finishLookCleanup()
     }
 }

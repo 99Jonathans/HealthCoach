@@ -322,6 +322,7 @@ internal fun MainViewModel.reloadFromTokens() {
     lookDiaryDraft = null
     lookError.value = null
     lookBusy.value = null
+    lookCleanupPending.set(false)
     appLock.value = tokens.long("app_lock") == 1L
     appLockDelay.value = tokens.long("app_lock_delay").toInt().takeIf { it in setOf(0, 60, 300) } ?: 0
     syncWeeklyFocus()

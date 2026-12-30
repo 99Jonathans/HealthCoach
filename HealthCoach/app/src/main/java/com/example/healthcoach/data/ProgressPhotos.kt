@@ -40,10 +40,15 @@ object ProgressPhotos {
         return photo.copy(id = id)
     }
 
-    /** Deletes the database row first, then the local file unless another row still uses it. */
-    suspend fun delete(ctx: Context, photo: ProgressPhoto) {
+    /**
+     * Deletes the database row first, then the local file unless another row still uses it.
+     * With [keepFile] = true (e.g. a running AI preview may still read the photo) only the row is removed;
+     * [cleanupOrphans] deletes the file later.
+     */
+    suspend fun delete(ctx: Context, photo: ProgressPhoto, keepFile: Boolean = false) {
         val dao = AppDb.get(ctx).dao()
         dao.deleteProgressPhoto(photo.id)
+        if (keepFile) return
         val stillUsed = runCatching { dao.allProgressPhotos().any { it.path == photo.path } }.getOrDefault(true)
         if (!stillUsed) runCatching { File(photo.path).delete() }
     }

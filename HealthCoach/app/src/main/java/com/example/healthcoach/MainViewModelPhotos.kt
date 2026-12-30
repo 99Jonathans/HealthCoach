@@ -24,5 +24,8 @@ fun MainViewModel.addProgressPhoto(uri: Uri, date: String, note: String = "") = 
 
 /** Removes a progress photo (database row and local file). */
 fun MainViewModel.deleteProgressPhoto(photo: ProgressPhoto) = viewModelScope.launch {
-    withContext(Dispatchers.IO) { runCatching { ProgressPhotos.delete(ctx, photo) } }
+    // A running AI preview/try-on may still read this file; the cleanup after that job removes it then.
+    val keepFile = lookBusy.value != null
+    if (keepFile) lookCleanupPending.set(true)
+    withContext(Dispatchers.IO) { runCatching { ProgressPhotos.delete(ctx, photo, keepFile = keepFile) } }
 }

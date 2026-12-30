@@ -201,6 +201,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val lookBusy = MutableStateFlow<String?>(null)
     /** Last look-tab error (shown inline on the face card and as snackbar). */
     val lookError = MutableStateFlow<String?>(null)
+    /** Set when a photo was removed during a Look job; that job removes the file when it finishes. */
+    val lookCleanupPending = java.util.concurrent.atomic.AtomicBoolean(false)
     /** Optional structured diet preferences (diet type, allergies, dislikes) for suggestions and the AI prompt. */
     val dietProfile = MutableStateFlow(DietProfileStore.load(tokens))
     /** Optional app lock (device PIN/pattern/password/fingerprint); off by default, never part of backups. */

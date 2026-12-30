@@ -304,7 +304,10 @@ object LookPhotos {
                 if (a.sidePath.isNotBlank()) add(a.sidePath)
             }
             LookTryOnStore.load(tokens).forEach { t -> if (t.path.isNotBlank()) add(t.path) }
-            LookForecastStore.load(tokens).forEach { f -> if (f.path.isNotBlank()) add(f.path) }
+            LookForecastStore.load(tokens).forEach { f ->
+                if (f.path.isNotBlank()) add(f.path)
+                if (f.sourcePath.isNotBlank()) add(f.sourcePath)
+            }
             val draft = LookDraftStore.load(tokens)
             if (draft.frontPath.isNotBlank()) add(draft.frontPath)
             if (draft.sidePath.isNotBlank()) add(draft.sidePath)
@@ -433,7 +436,9 @@ const val LOOK_FORECAST_MAX_NOTE = 240
  */
 data class LookForecast(
     val id: String, val kind: String, val months: Int, val goal: String, val createdTs: Long, val path: String,
-    val note: String = "", val summary: String = ""
+    val note: String = "", val summary: String = "",
+    /** Optional small copy of the source photo for a before/after view; blank on older entries. */
+    val sourcePath: String = ""
 )
 
 data class LookForecastUpdate(val list: List<LookForecast>, val dropped: List<LookForecast>)
@@ -462,7 +467,8 @@ object LookForecastStore {
             LookForecast(
                 id, kind, months, goal, o.lng("createdTs"), path,
                 note = o.str("note").trim().take(LOOK_FORECAST_MAX_NOTE),
-                summary = o.str("summary").trim().take(600)
+                summary = o.str("summary").trim().take(600),
+                sourcePath = o.str("sourcePath").trim()
             )
         }.distinctBy { it.id }.sortedByDescending { it.createdTs }.take(MAX)
     }
@@ -473,7 +479,7 @@ object LookForecastStore {
                 add(buildJsonObject {
                     put("id", f.id); put("kind", f.kind); put("months", f.months); put("goal", f.goal)
                     put("createdTs", f.createdTs); put("path", f.path)
-                    put("note", f.note); put("summary", f.summary)
+                    put("note", f.note); put("summary", f.summary); put("sourcePath", f.sourcePath)
                 })
             }
         }
@@ -483,7 +489,8 @@ object LookForecastStore {
     /** Adds [entry] and returns the kept list plus entries dropped by the limit. */
     fun add(tokens: Tokens, entry: LookForecast): LookForecastUpdate {
         val clean = entry.copy(
-            note = entry.note.trim().take(LOOK_FORECAST_MAX_NOTE), summary = entry.summary.trim().take(600)
+            note = entry.note.trim().take(LOOK_FORECAST_MAX_NOTE), summary = entry.summary.trim().take(600),
+            sourcePath = entry.sourcePath.trim()
         )
         if (clean.kind !in LOOK_FORECAST_KINDS || !validMonths(clean.months) || !validGoal(clean.kind, clean.goal) ||
             clean.path.isBlank()
@@ -1127,6 +1134,23 @@ fun progressPhotoOldest(photos: List<ProgressPhoto>): ProgressPhoto? =
 /** Latest progress photo by the date it shows. */
 fun progressPhotoNewest(photos: List<ProgressPhoto>): ProgressPhoto? =
     photos.maxWithOrNull(compareBy<ProgressPhoto> { it.date }.thenBy { it.ts }.thenBy { it.id })
+
+/** Latest progress photo by shown date whose image file still exists (default check: local file). */
+fun progressPhotoNewestAvailable(
+    photos: List<ProgressPhoto>, exists: (String) -> Boolean = { it.isNotBlank() && java.io.File(it).isFile }
+): ProgressPhoto? = progressPhotoNewest(photos.filter { exists(it.path) })
+
+/**
+ * Front photo for AI try-ons and face previews: the newest saved analysis photo that still exists,
+ * otherwise the pending draft front photo when it exists, otherwise blank. Never returns a missing file.
+ */
+fun lookFaceSourcePath(
+    analyses: List<LookAnalysis>, draft: LookDraft,
+    exists: (String) -> Boolean = { it.isNotBlank() && java.io.File(it).isFile }
+): String {
+    analyses.sortedByDescending { it.createdTs }.forEach { a -> if (exists(a.frontPath)) return a.frontPath }
+    return draft.frontPath.takeIf { exists(it) }.orEmpty()
+}
 
 /**
  * Transparent form progress check: training consistency (last 28 days vs weekly goal),

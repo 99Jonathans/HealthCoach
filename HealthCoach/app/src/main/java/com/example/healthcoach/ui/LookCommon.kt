@@ -67,6 +67,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -108,6 +109,7 @@ import com.example.healthcoach.data.LOOK_SKIN_TYPES
 import com.example.healthcoach.data.LOOK_STYLE_GOALS
 import com.example.healthcoach.data.LOOK_UNDERTONES
 import com.example.healthcoach.data.LookProfile
+import com.example.healthcoach.data.cleanLookProfile
 import com.example.healthcoach.data.LookAdviceStore
 import com.example.healthcoach.data.lookAdviceSourceKey
 import kotlinx.coroutines.Dispatchers
@@ -242,7 +244,8 @@ fun LookErrorBanner(error: String, onDismiss: () -> Unit) {
 @Composable
 fun LookPhotoFrame(
     path: String, modifier: Modifier = Modifier, maxPx: Int = 480,
-    scale: ContentScale = ContentScale.Crop, placeholder: ImageVector = Icons.Filled.Face
+    scale: ContentScale = ContentScale.Crop, placeholder: ImageVector = Icons.Filled.Face,
+    contentDescription: String? = null
 ) {
     val bmp by produceState<Bitmap?>(null, path, maxPx) {
         value = withContext(Dispatchers.IO) { if (path.isBlank()) null else ImageUtil.thumbnail(path, maxPx) }
@@ -253,9 +256,9 @@ fun LookPhotoFrame(
     ) {
         val b = bmp
         if (b != null) {
-            Image(b.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = scale)
+            Image(b.asImageBitmap(), contentDescription, Modifier.fillMaxSize(), contentScale = scale)
         } else {
-            Icon(placeholder, null, tint = Muted.copy(alpha = 0.55f), modifier = Modifier.size(30.dp))
+            Icon(placeholder, contentDescription, tint = Muted.copy(alpha = 0.55f), modifier = Modifier.size(30.dp))
         }
     }
 }
@@ -417,12 +420,33 @@ fun ProfileChipGroup(title: String, group: String, ids: List<String>, selected: 
     }
 }
 
+/** Saves the unsaved profile form across rotation as one compact string (validated again on restore). */
+private val LookProfileSaver: Saver<LookProfile, String> = Saver(
+    save = { p ->
+        listOf(
+            p.faceShape, p.skinType, p.concerns.joinToString(","), p.hairTexture, p.hairLength, p.hairEffort,
+            p.styleGoal, p.undertone, p.beard, p.glasses.toString(), p.notes.replace('\u001F', ' ')
+        ).joinToString("\u001F")
+    },
+    restore = { raw ->
+        val parts = raw.split('\u001F')
+        if (parts.size < 11) null else cleanLookProfile(
+            LookProfile(
+                faceShape = parts[0], skinType = parts[1], concerns = parts[2].split(",").filter { it.isNotBlank() },
+                hairTexture = parts[3], hairLength = parts[4], hairEffort = parts[5], styleGoal = parts[6],
+                undertone = parts[7], beard = parts[8], glasses = parts[9] == "true", notes = parts[10]
+            )
+        )
+    }
+)
+
 /** Profile editor for face shape, skin, hair and style preferences. */
 @Composable
 fun LookProfileSheet(vm: MainViewModel, onDismiss: () -> Unit) {
     val saved by vm.lookProfile.collectAsStateWithLifecycle()
     // Initial value only: a profile update in the background (e.g. a running analysis) must not wipe unsaved edits.
-    var draft by remember { mutableStateOf(saved) }
+    // rememberSaveable keeps those unsaved edits across rotation.
+    var draft by rememberSaveable(stateSaver = LookProfileSaver) { mutableStateOf(saved) }
     fun single(value: String, wanted: String, set: (String) -> Unit) { set(if (value == wanted) "" else wanted) }
     AppSheet(
         title = stringResource(R.string.look_profile_title), onDismiss = onDismiss,
