@@ -66,7 +66,7 @@
             android:action="android.intent.action.VIEW"
             android:targetPackage="@string/shortcut_target_package"
             android:targetClass="com.example.healthcoach.ui.MainActivity">
-            <extra android:name="tab" android:value="4" />
+            <extra android:name="tab" android:value="5" />
             <extra android:name="persona" android:value="general" />
         </intent>
     </shortcut>

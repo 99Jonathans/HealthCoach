@@ -7,6 +7,7 @@
     <string name="ui_tab_nutrition">Ernährung</string>
     <string name="ui_tab_training">Training</string>
     <string name="ui_tab_health">Gesundheit</string>
+    <string name="ui_tab_look">Aussehen</string>
     <string name="ui_tab_coach">Coach</string>
 
     <!-- Onboarding -->

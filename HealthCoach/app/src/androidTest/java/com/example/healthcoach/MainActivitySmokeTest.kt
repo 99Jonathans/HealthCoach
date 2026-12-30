@@ -69,6 +69,7 @@ class MainActivitySmokeTest {
         awaitText(ctx.getString(R.string.ui_tab_nutrition))
         awaitText(ctx.getString(R.string.ui_tab_training))
         awaitText(ctx.getString(R.string.ui_tab_health))
+        awaitText(ctx.getString(R.string.ui_tab_look))
         awaitText(ctx.getString(R.string.ui_tab_coach))
     }
 }

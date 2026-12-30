@@ -705,6 +705,7 @@ object Backup {
             runCatching { File(ctx.filesDir, "chat_images").deleteRecursively() }
             runCatching { File(ctx.filesDir, "chat_files").deleteRecursively() }
             runCatching { File(ctx.filesDir, ProgressPhotos.DIR).deleteRecursively() }
+            runCatching { File(ctx.filesDir, LookPhotos.DIR).deleteRecursively() }
             runCatching { File(ctx.cacheDir, "photos").deleteRecursively() }
             runCatching { ctx.getSharedPreferences("live_workout", Context.MODE_PRIVATE).edit().clear().commit() }
         }
@@ -770,6 +771,7 @@ object Backup {
         runCatching { File(ctx.filesDir, "chat_images").deleteRecursively() }
         runCatching { File(ctx.filesDir, "chat_files").deleteRecursively() }
         runCatching { File(ctx.filesDir, ProgressPhotos.DIR).deleteRecursively() }
+        runCatching { File(ctx.filesDir, LookPhotos.DIR).deleteRecursively() }
         runCatching { File(ctx.cacheDir, "photos").deleteRecursively() }
         runCatching { ctx.getSharedPreferences("live_workout", Context.MODE_PRIVATE).edit().clear().commit() }
         if (includeBackups) {

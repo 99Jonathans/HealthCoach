@@ -178,6 +178,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val dataIssues = MutableStateFlow<List<DataIssue>>(emptyList())
     /** Optional local progress photos (filesDir/progress_photos; only inside encrypted .hcb backups). */
     val progressPhotos = dao.progressPhotos().state(emptyList())
+    /** Look tab (appearance): profile, face analyses, skin routine habits/diary, hair favorites and AI advice. */
+    val lookProfile = MutableStateFlow(LookProfileStore.load(tokens))
+    val lookAnalyses = MutableStateFlow(LookAnalysisStore.load(tokens))
+    val lookHabits = MutableStateFlow(LookHabitStore.load(tokens))
+    val lookDiary = MutableStateFlow(SkinDiaryStore.load(tokens))
+    val lookFavorites = MutableStateFlow(LookFavoriteStore.load(tokens))
+    val lookAdvice = MutableStateFlow(LookAdviceStore.load(tokens))
+    val lookDraft = MutableStateFlow(LookDraft())
+    /** "photo" while a draft is saved, "analyze" during face analysis, or the advice kind ("hair"/"skin"/"style"). */
+    val lookBusy = MutableStateFlow<String?>(null)
+    /** Last look-tab error (shown inline on the face card and as snackbar). */
+    val lookError = MutableStateFlow<String?>(null)
     /** Optional structured diet preferences (diet type, allergies, dislikes) for suggestions and the AI prompt. */
     val dietProfile = MutableStateFlow(DietProfileStore.load(tokens))
     /** Optional app lock (device PIN/pattern/password/fingerprint); off by default, never part of backups. */
@@ -281,6 +293,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         // The backup check lists local/SAF folders, so it runs off the main thread.
         viewModelScope.launch(Dispatchers.IO) {
             runCatching { lastBackupMs.value = AutoBackup.lastMs(ctx) }
+        }
+        // Remove unreferenced face photos left behind by an interrupted save or export.
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { LookPhotos.cleanup(ctx, tokens) }
         }
     }
 

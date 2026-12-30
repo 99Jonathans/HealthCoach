@@ -1,0 +1,502 @@
+package com.example.healthcoach
+
+import android.app.Application
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.net.Uri
+import androidx.test.core.app.ApplicationProvider
+import com.example.healthcoach.ai.Coach
+import com.example.healthcoach.data.AppDb
+import com.example.healthcoach.data.Backup
+import com.example.healthcoach.data.LookAdvice
+import com.example.healthcoach.data.LookAdviceStore
+import com.example.healthcoach.data.LookAnalysis
+import com.example.healthcoach.data.LookAnalysisStore
+import com.example.healthcoach.data.LookDraft
+import com.example.healthcoach.data.LookFavoriteStore
+import com.example.healthcoach.data.LookHabitStore
+import com.example.healthcoach.data.LookPhotos
+import com.example.healthcoach.data.LookProfile
+import com.example.healthcoach.data.LookProfileStore
+import com.example.healthcoach.data.LookScores
+import com.example.healthcoach.data.LookTip
+import com.example.healthcoach.data.SkinDiaryEntry
+import com.example.healthcoach.data.SkinDiaryStore
+import com.example.healthcoach.data.Tokens
+import com.example.healthcoach.data.lookHabitsDoneOn
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.add
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.put
+import okhttp3.Request
+import okio.Buffer
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.io.File
+import java.io.FileOutputStream
+import java.time.LocalDate
+
+@OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [33], application = Application::class)
+class MainViewModelLookTest {
+    private lateinit var app: Application
+    private lateinit var ctx: Context
+    private lateinit var tokens: Tokens
+    private val dispatcher = StandardTestDispatcher()
+    private val today: LocalDate = LocalDate.now()
+    private val todayKey: String = today.toString()
+    private var aiCalls = 0
+    private var lastBody = ""
+    private var responder: (Request, String) -> String = { _, _ -> ANALYSIS_OK }
+
+    @Before
+    fun setUp() {
+        Dispatchers.setMain(dispatcher)
+        app = ApplicationProvider.getApplicationContext()
+        ctx = app
+        for (name in listOf("secure_prefs_fallback", "secure_prefs")) {
+            ctx.getSharedPreferences(name, Context.MODE_PRIVATE).edit().clear().commit()
+        }
+        runBlocking(Dispatchers.IO) { AppDb.get(ctx).clearAllTables() }
+        LookPhotos.dir(ctx).deleteRecursively()
+        tokens = Tokens(ctx)
+        tokens.put("ai_key", "test-key")
+        tokens.put("ai_base", "https://ai.test/v1")
+        tokens.put("ai_model", "test-model")
+        aiCalls = 0
+        lastBody = ""
+        responder = { _, _ -> ANALYSIS_OK }
+        Coach.onlineCheck = { true }
+        Coach.httpCall = { req ->
+            aiCalls++
+            val buffer = Buffer()
+            req.body!!.writeTo(buffer)
+            lastBody = buffer.readUtf8()
+            reply(responder(req, lastBody))
+        }
+    }
+
+    @After
+    fun tearDown() {
+        Coach.resetHooks()
+        Dispatchers.resetMain()
+        LookPhotos.dir(ctx).deleteRecursively()
+    }
+
+    private fun reply(content: String): JsonObject = buildJsonObject {
+        put("choices", buildJsonArray {
+            add(buildJsonObject { put("message", buildJsonObject { put("content", content) }) })
+        })
+    }
+
+    private fun waitFor(timeoutMs: Long = 60_000, cond: () -> Boolean) {
+        val end = System.currentTimeMillis() + timeoutMs
+        while (true) {
+            dispatcher.scheduler.advanceUntilIdle()
+            if (cond()) return
+            if (System.currentTimeMillis() > end) fail("Condition was not met in ${timeoutMs}ms")
+            Thread.sleep(10)
+        }
+    }
+
+    private fun newVm(): MainViewModel {
+        val vm = MainViewModel(app)
+        waitFor { vm.activeThread.value > 0L }
+        return vm
+    }
+
+    private fun collectMessages(vm: MainViewModel): Pair<MutableList<String>, Job> {
+        val msgs = mutableListOf<String>()
+        val job = CoroutineScope(SupervisorJob() + dispatcher).launch { vm.messages.collect { msgs += it } }
+        dispatcher.scheduler.advanceUntilIdle()
+        return msgs to job
+    }
+
+    private fun lookFile(name: String, content: String = name): File {
+        val dir = LookPhotos.dir(ctx).apply { mkdirs() }
+        return File(dir, name).apply { writeBytes(content.toByteArray()) }
+    }
+
+    private fun analysis(
+        id: String, ts: Long, front: String, side: String = "",
+        scores: LookScores = LookScores(80, 78, 74, 70, 82, 76, 72, 68)
+    ) = LookAnalysis(
+        id = id, createdTs = ts, date = todayKey, frontPath = front, sidePath = side, scores = scores,
+        summary = "Guter Start", strengths = listOf("Augen"), tips = listOf(LookTip("skin", "SPF", "Jeden Morgen", 1)),
+        hairRecommended = listOf("Textured Crop"), hairAvoid = listOf("Pompadour"), barberTip = "Seiten kurz",
+        skinTips = listOf("Reinigen"), styleTips = listOf("Marineblau")
+    )
+
+    private fun adviceJson(headline: String, points: List<String>, avoid: List<String> = emptyList()): String =
+        buildJsonObject {
+            put("headline", headline)
+            put("points", buildJsonArray { points.forEach { add(it) } })
+            put("avoid", buildJsonArray { avoid.forEach { add(it) } })
+        }.toString()
+
+    // ---- face analysis ---------------------------------------------------
+
+    @Test
+    fun analyzeLookStoresResultFillsProfileGapsAndCleansUp() {
+        val vm = newVm()
+        val front = lookFile("front.jpg", "FRONT")
+        val side = lookFile("side.jpg", "SIDE")
+        vm.saveLookProfile(LookProfile(skinType = "dry", hairTexture = "curly", concerns = listOf("blemishes")))
+        vm.lookDraft.value = LookDraft(front.absolutePath, side.absolutePath)
+        val orphan = lookFile("orphan.jpg", "ORPHAN")
+        val (msgs, job) = collectMessages(vm)
+
+        vm.analyzeLook()
+        waitFor { vm.lookAnalyses.value.isNotEmpty() && vm.lookBusy.value == null }
+
+        assertEquals(1, aiCalls)
+        assertTrue(lastBody.contains("image_url"))
+        assertTrue(lastBody.contains("data:image/jpeg;base64,"))
+        assertTrue(lastBody.contains("face_shape: dry") || lastBody.contains("skin_type: dry"))
+        val a = vm.lookAnalyses.value.single()
+        assertTrue(a.id.startsWith("look_"))
+        assertEquals(todayKey, a.date)
+        assertEquals(front.absolutePath, a.frontPath)
+        assertEquals(side.absolutePath, a.sidePath)
+        assertEquals("round", a.faceShape)
+        assertEquals("sensitive", a.skinType)
+        assertEquals("warm", a.undertone)
+        assertEquals(LookScores(80, 78, 74, 70, 82, 76, 72, 68), a.scores)
+        assertEquals(listOf("Textured Crop"), a.hairRecommended)
+        assertEquals("Seiten kurz", a.barberTip)
+
+        // Profile gaps are filled; existing values stay.
+        val profile = vm.lookProfile.value
+        assertEquals("round", profile.faceShape)
+        assertEquals("dry", profile.skinType)
+        assertEquals("warm", profile.undertone)
+        assertEquals("curly", profile.hairTexture)
+        assertEquals(listOf("blemishes"), profile.concerns)
+        assertEquals(profile, LookProfileStore.load(tokens))
+        assertEquals(listOf(a), LookAnalysisStore.load(tokens))
+
+        assertEquals(LookDraft(), vm.lookDraft.value)
+        assertNull(vm.lookError.value)
+        assertTrue(front.exists())
+        assertTrue(side.exists())
+        assertFalse(orphan.exists())
+        waitFor { msgs.any { it == ctx.getString(R.string.look_analysis_saved) } }
+        job.cancel()
+    }
+
+    @Test
+    fun analyzeFailureKeepsDraftAndMapsErrors() {
+        val vm = newVm()
+        val front = lookFile("front.jpg", "FRONT")
+        val draft = LookDraft(front.absolutePath, "")
+        vm.lookDraft.value = draft
+
+        responder = { _, _ -> """{"photo_ok": false, "reason": "Zu dunkel"}""" }
+        vm.analyzeLook()
+        waitFor { vm.lookError.value != null && vm.lookBusy.value == null }
+        assertEquals(ctx.getString(R.string.look_photo_unusable, "Zu dunkel"), vm.lookError.value)
+        assertTrue(vm.lookAnalyses.value.isEmpty())
+        assertEquals(draft, vm.lookDraft.value)
+        assertTrue(front.exists())
+
+        vm.clearLookError()
+        assertNull(vm.lookError.value)
+        responder = { _, _ -> "Das Foto ist leider nicht nutzbar." }
+        vm.analyzeLook()
+        waitFor { vm.lookError.value != null && vm.lookBusy.value == null }
+        assertEquals(ctx.getString(R.string.look_error_no_analysis), vm.lookError.value)
+        assertEquals(draft, vm.lookDraft.value)
+        assertEquals(2, aiCalls)
+
+        vm.clearLookError()
+        responder = { _, _ -> ANALYSIS_OK }
+        vm.analyzeLook()
+        waitFor { vm.lookAnalyses.value.isNotEmpty() && vm.lookBusy.value == null }
+        assertEquals(LookDraft(), vm.lookDraft.value)
+        assertNull(vm.lookError.value)
+        assertEquals(3, aiCalls)
+    }
+
+    @Test
+    fun analyzeWithoutFrontPhotoAsksForPhotoAndDoesNotCallAi() {
+        val vm = newVm()
+        val (msgs, job) = collectMessages(vm)
+        vm.analyzeLook()
+        dispatcher.scheduler.advanceUntilIdle()
+        assertEquals(0, aiCalls)
+        assertNull(vm.lookError.value)
+        assertNull(vm.lookBusy.value)
+        assertTrue(vm.lookAnalyses.value.isEmpty())
+        waitFor { msgs.any { it == ctx.getString(R.string.look_photo_need) } }
+        job.cancel()
+    }
+
+    @Test
+    fun removeLookAnalysisDeletesItsPhotosAndKeepsShared() {
+        val front1 = lookFile("front1.jpg", "1")
+        val front2 = lookFile("front2.jpg", "2")
+        val sharedSide = lookFile("shared_side.jpg", "S")
+        LookAnalysisStore.add(tokens, analysis("a1", 100, front1.absolutePath, sharedSide.absolutePath))
+        LookAnalysisStore.add(tokens, analysis("a2", 200, front2.absolutePath, sharedSide.absolutePath))
+        val vm = newVm()
+        assertEquals(listOf("a2", "a1"), vm.lookAnalyses.value.map { it.id })
+        val (msgs, job) = collectMessages(vm)
+
+        vm.removeLookAnalysis("a1")
+        waitFor { !front1.exists() }
+        assertEquals(listOf("a2"), vm.lookAnalyses.value.map { it.id })
+        assertTrue(front2.exists())
+        assertTrue(sharedSide.exists())
+        assertEquals(listOf("a2"), LookAnalysisStore.load(tokens).map { it.id })
+        waitFor { msgs.any { it == ctx.getString(R.string.look_analysis_deleted) } }
+
+        vm.removeLookAnalysis("a2")
+        waitFor { vm.lookAnalyses.value.isEmpty() && !front2.exists() && !sharedSide.exists() }
+        assertTrue(LookAnalysisStore.load(tokens).isEmpty())
+        job.cancel()
+    }
+
+    // ---- advice ----------------------------------------------------------
+
+    @Test
+    fun lookAdviceSavesPerKindUsesAnalysisAndRemovesPersistently() {
+        val vm = newVm()
+        vm.saveLookProfile(LookProfile(faceShape = "round", hairTexture = "curly", hairEffort = "low", styleGoal = "clean"))
+        vm.lookAnalyses.value = listOf(analysis("a1", 100, "/tmp/f.jpg"))
+        responder = { _, body ->
+            when {
+                body.contains("Create my hair advice.") -> adviceJson("Frisurplan", listOf("Crop testen", "Seiten kurz"), listOf("Pompadour"))
+                body.contains("Create my skin advice.") -> adviceJson("Hautplan", listOf("SPF täglich", "Sanft reinigen"))
+                body.contains("Create my style advice.") -> adviceJson("Stilplan", listOf("Marineblau"))
+                else -> adviceJson("Unbekannt", listOf("?"))
+            }
+        }
+
+        // Unknown kinds are ignored without a request.
+        vm.requestLookAdvice("bogus")
+        dispatcher.scheduler.advanceUntilIdle()
+        assertEquals(0, aiCalls)
+        assertTrue(vm.lookAdvice.value.isEmpty())
+
+        vm.requestLookAdvice("hair")
+        waitFor { vm.lookAdvice.value.containsKey("hair") && vm.lookBusy.value == null }
+        val hair = vm.lookAdvice.value.getValue("hair")
+        assertEquals("hair", hair.kind)
+        assertEquals("Frisurplan", hair.headline)
+        assertEquals(listOf("Crop testen", "Seiten kurz"), hair.points)
+        assertEquals(listOf("Pompadour"), hair.avoid)
+        assertTrue(lastBody.contains("Create my hair advice."))
+        assertTrue(lastBody.contains("Latest face analysis (AI estimate, data only)"))
+        assertTrue(lastBody.contains("hair_texture: curly"))
+        assertEquals("Frisurplan", LookAdviceStore.load(tokens).getValue("hair").headline)
+
+        vm.requestLookAdvice("skin")
+        waitFor { vm.lookAdvice.value.containsKey("skin") && vm.lookBusy.value == null }
+        assertEquals("Hautplan", vm.lookAdvice.value.getValue("skin").headline)
+        assertEquals(setOf("hair", "skin"), vm.lookAdvice.value.keys)
+        assertEquals(setOf("hair", "skin"), LookAdviceStore.load(tokens).keys)
+
+        vm.removeLookAdvice("hair")
+        assertEquals(setOf("skin"), vm.lookAdvice.value.keys)
+        assertEquals(setOf("skin"), LookAdviceStore.load(tokens).keys)
+        assertEquals("Hautplan", LookAdviceStore.load(tokens).getValue("skin").headline)
+    }
+
+    @Test
+    fun lookAdviceFailureShowsErrorWithoutSaving() {
+        val vm = newVm()
+        responder = { _, _ -> "Keine Beratung möglich." }
+        vm.requestLookAdvice("style")
+        waitFor { vm.lookError.value != null && vm.lookBusy.value == null }
+        assertEquals(ctx.getString(R.string.look_error_no_advice), vm.lookError.value)
+        assertTrue(vm.lookAdvice.value.isEmpty())
+        assertTrue(LookAdviceStore.load(tokens).isEmpty())
+        assertEquals(1, aiCalls)
+
+        vm.clearLookError()
+        responder = { _, _ -> adviceJson("Stilplan", listOf("Marineblau"), listOf("Neon")) }
+        vm.requestLookAdvice("style")
+        waitFor { vm.lookAdvice.value.containsKey("style") && vm.lookBusy.value == null }
+        assertNull(vm.lookError.value)
+        assertEquals("Stilplan", vm.lookAdvice.value.getValue("style").headline)
+        assertEquals(listOf("Neon"), vm.lookAdvice.value.getValue("style").avoid)
+        assertEquals(2, aiCalls)
+    }
+
+    // ---- profile, habits, diary, favorites --------------------------------
+
+    @Test
+    fun profileHabitsDiaryAndFavoritesPersistAndReload() {
+        val vm = newVm()
+        val (msgs, job) = collectMessages(vm)
+
+        vm.saveLookProfile(LookProfile(faceShape = "oval", skinType = "dry", concerns = listOf("blemishes", "nope"), notes = "  Hallo  "))
+        assertEquals("oval", vm.lookProfile.value.faceShape)
+        assertEquals(listOf("blemishes"), vm.lookProfile.value.concerns)
+        assertEquals("Hallo", vm.lookProfile.value.notes)
+        assertEquals(vm.lookProfile.value, LookProfileStore.load(tokens))
+        waitFor { msgs.any { it == ctx.getString(R.string.look_profile_saved) } }
+
+        vm.toggleLookHabit("am_spf", today)
+        vm.toggleLookHabit("gr_teeth", today)
+        assertEquals(setOf("am_spf", "gr_teeth"), lookHabitsDoneOn(vm.lookHabits.value, today))
+        assertEquals(vm.lookHabits.value, LookHabitStore.load(tokens))
+        vm.toggleLookHabit("am_spf", today)
+        assertEquals(setOf("gr_teeth"), lookHabitsDoneOn(vm.lookHabits.value, today))
+
+        vm.saveSkinDiary(4, "  gut  ", today)
+        assertEquals(listOf(SkinDiaryEntry(todayKey, 4, "gut", vm.lookDiary.value.single().ts)), vm.lookDiary.value)
+        assertEquals(vm.lookDiary.value, SkinDiaryStore.load(tokens))
+        waitFor { msgs.any { it == ctx.getString(R.string.look_diary_saved) } }
+        vm.saveSkinDiary(2, "besser", today)
+        assertEquals(1, vm.lookDiary.value.size)
+        assertEquals(2, vm.lookDiary.value.single().condition)
+        assertEquals("besser", vm.lookDiary.value.single().note)
+
+        vm.toggleLookFavorite("buzz_cut")
+        assertEquals(setOf("buzz_cut"), vm.lookFavorites.value)
+        vm.toggleLookFavorite("not-a-style")
+        assertEquals(setOf("buzz_cut"), vm.lookFavorites.value)
+        assertEquals(setOf("buzz_cut"), LookFavoriteStore.load(tokens))
+
+        // A fresh ViewModel loads the persisted state; reloadFromTokens behaves the same and clears transient state.
+        vm.lookDraft.value = LookDraft("/tmp/draft.jpg")
+        vm.lookError.value = "old error"
+        vm.lookBusy.value = "analyze"
+        vm.reloadFromTokens()
+        assertEquals("oval", vm.lookProfile.value.faceShape)
+        assertEquals("besser", vm.lookDiary.value.single().note)
+        assertEquals(setOf("gr_teeth"), lookHabitsDoneOn(vm.lookHabits.value, today))
+        assertEquals(setOf("buzz_cut"), vm.lookFavorites.value)
+        assertEquals(LookDraft(), vm.lookDraft.value)
+        assertNull(vm.lookError.value)
+        assertNull(vm.lookBusy.value)
+
+        val vm2 = newVm()
+        assertEquals("oval", vm2.lookProfile.value.faceShape)
+        assertEquals(setOf("buzz_cut"), vm2.lookFavorites.value)
+        assertEquals("besser", vm2.lookDiary.value.single().note)
+        assertEquals(setOf("gr_teeth"), lookHabitsDoneOn(vm2.lookHabits.value, today))
+
+        vm.deleteSkinDiary(todayKey)
+        assertTrue(vm.lookDiary.value.isEmpty())
+        assertTrue(SkinDiaryStore.load(tokens).isEmpty())
+        vm.toggleLookFavorite("buzz_cut")
+        assertTrue(vm.lookFavorites.value.isEmpty())
+        job.cancel()
+    }
+
+    @Test
+    fun wipeAllDataClearsLookStateAndAppearancePhotos() {
+        val vm = newVm()
+        vm.saveLookProfile(LookProfile(faceShape = "oval", skinType = "dry"))
+        vm.toggleLookHabit("am_spf", today)
+        vm.saveSkinDiary(3, "ok", today)
+        vm.toggleLookFavorite("buzz_cut")
+        LookAdviceStore.save(tokens, LookAdvice("hair", "Plan", listOf("A"), emptyList(), 1))
+        vm.lookAdvice.value = LookAdviceStore.load(tokens)
+        val photo = lookFile("face_wipe.jpg", "X")
+        vm.lookDraft.value = LookDraft(photo.absolutePath)
+
+        vm.wipeAllData()
+        waitFor { vm.lookProfile.value == LookProfile() && vm.lookHabits.value.isEmpty() && !LookPhotos.dir(ctx).exists() }
+        assertTrue(vm.lookAnalyses.value.isEmpty())
+        assertTrue(vm.lookDiary.value.isEmpty())
+        assertTrue(vm.lookFavorites.value.isEmpty())
+        assertTrue(vm.lookAdvice.value.isEmpty())
+        assertEquals(LookDraft(), vm.lookDraft.value)
+        assertNull(vm.lookError.value)
+        assertNull(vm.lookBusy.value)
+        assertFalse(photo.exists())
+        assertTrue(LookProfileStore.load(tokens) == LookProfile())
+        assertTrue(LookAdviceStore.load(tokens).isEmpty())
+    }
+
+    // ---- draft photos ----------------------------------------------------
+
+    @Test
+    fun draftPhotoSavesSideRemovesAndUpdatesCleanup() {
+        val bmp = Bitmap.createBitmap(40, 52, Bitmap.Config.ARGB_8888)
+        bmp.eraseColor(Color.rgb(120, 150, 180))
+        val source = File(ctx.cacheDir, "look_source.jpg")
+        FileOutputStream(source).use { out -> bmp.compress(Bitmap.CompressFormat.JPEG, 90, out) }
+        val vm = newVm()
+
+        vm.setLookDraftPhoto(Uri.fromFile(source), side = false)
+        waitFor { vm.lookDraft.value.frontPath.isNotBlank() && vm.lookBusy.value == null }
+        val front = vm.lookDraft.value.frontPath
+        assertTrue(front.startsWith(LookPhotos.dir(ctx).absolutePath))
+        assertTrue(File(front).exists() && File(front).length() > 0)
+        assertTrue(vm.lookDraft.value.sidePath.isEmpty())
+
+        vm.setLookDraftPhoto(Uri.fromFile(source), side = true)
+        waitFor { vm.lookDraft.value.sidePath.isNotBlank() && vm.lookBusy.value == null }
+        val side = vm.lookDraft.value.sidePath
+        assertTrue(side.startsWith(LookPhotos.dir(ctx).absolutePath))
+        assertNotEquals(front, side)
+        assertTrue(File(front).exists() && File(side).exists())
+
+        vm.clearLookDraft(side = true)
+        waitFor { vm.lookDraft.value.sidePath.isEmpty() && !File(side).exists() }
+        assertEquals(front, vm.lookDraft.value.frontPath)
+        assertTrue(File(front).exists())
+
+        // Replacing the front photo removes the previous unreferenced draft file.
+        vm.setLookDraftPhoto(Uri.fromFile(source), side = false)
+        waitFor { vm.lookDraft.value.frontPath.isNotBlank() && vm.lookDraft.value.frontPath != front && vm.lookBusy.value == null }
+        val newFront = vm.lookDraft.value.frontPath
+        waitFor { !File(front).exists() }
+        assertTrue(File(newFront).exists())
+
+        vm.clearLookDraft()
+        waitFor { vm.lookDraft.value.frontPath.isEmpty() && !File(newFront).exists() }
+        source.delete()
+    }
+
+    @Test
+    fun draftPhotoWithUnreadableUriKeepsDraftAndShowsMessage() {
+        val vm = newVm()
+        val (msgs, job) = collectMessages(vm)
+        vm.setLookDraftPhoto(Uri.parse("content://com.example.healthcoach.test/missing"), side = false)
+        waitFor { vm.lookBusy.value == null && msgs.any { it == ctx.getString(R.string.data_could_not_read_photo) } }
+        assertEquals(LookDraft(), vm.lookDraft.value)
+        assertNull(vm.lookError.value)
+        job.cancel()
+    }
+
+    companion object {
+        private val ANALYSIS_OK = """
+            {"photo_ok": true, "face_shape": "round", "skin_type": "sensitive", "undertone": "warm",
+             "scores": {"skin": 80, "symmetry": 78, "proportions": 74, "jawline": 70, "eyes": 82, "smile": 76, "grooming": 72, "hair": 68},
+             "summary": "Guter Start", "strengths": ["Augen"], "tips": [{"category":"skin","title":"SPF","text":"Jeden Morgen","priority":1}],
+             "haircuts": {"recommended": ["Textured Crop"], "avoid": ["Pompadour"], "barber_tip": "Seiten kurz"},
+             "skin_tips": ["Reinigen"], "style_tips": ["Marineblau"]}
+        """.trimIndent()
+    }
+}

@@ -306,6 +306,15 @@ internal fun MainViewModel.reloadFromTokens() {
     wellbeing.value = WellbeingStore.load(tokens)
     minimumDay.value = MinimumDayStore.load(tokens)
     dietProfile.value = DietProfileStore.load(tokens)
+    lookProfile.value = LookProfileStore.load(tokens)
+    lookAnalyses.value = LookAnalysisStore.load(tokens)
+    lookHabits.value = LookHabitStore.load(tokens)
+    lookDiary.value = SkinDiaryStore.load(tokens)
+    lookFavorites.value = LookFavoriteStore.load(tokens)
+    lookAdvice.value = LookAdviceStore.load(tokens)
+    lookDraft.value = LookDraft()
+    lookError.value = null
+    lookBusy.value = null
     appLock.value = tokens.long("app_lock") == 1L
     appLockDelay.value = tokens.long("app_lock_delay").toInt().takeIf { it in setOf(0, 60, 300) } ?: 0
     syncWeeklyFocus()

@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Face
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FitnessCenter
 import androidx.compose.material.icons.filled.Home
@@ -272,10 +273,11 @@ private val TABS = listOf(
     TabDef(R.string.ui_tab_nutrition, Icons.Filled.Restaurant),
     TabDef(R.string.ui_tab_training, Icons.Filled.FitnessCenter),
     TabDef(R.string.ui_tab_health, Icons.Filled.Favorite),
+    TabDef(R.string.ui_tab_look, Icons.Filled.Face),
     TabDef(R.string.ui_tab_coach, Icons.Filled.AutoAwesome)
 )
 
-private const val TAB_COACH = 4
+private const val TAB_COACH = 5
 private val TAB_PERSONAS = listOf("general", "nutrition", "training", "health")
 
 /** The hosting Activity behind a (possibly wrapped) Compose context. */
@@ -596,6 +598,7 @@ fun Root(vm: MainViewModel) {
                     1 -> NutritionScreen(vm, snackbar, onAskCoach = { tabChat = true })
                     2 -> TrainingScreen(vm, snackbar, onAskCoach = { tabChat = true })
                     3 -> HealthScreen(vm, onAskCoach = { tabChat = true }, onOpenSettings = { showSettings = true })
+                    4 -> LookScreen(vm)
                     11 -> ChatScreen(vm, fixedContext = "nutrition", onClose = { tabChat = false })
                     12 -> ChatScreen(vm, fixedContext = "training", onClose = { tabChat = false })
                     13 -> ChatScreen(vm, fixedContext = "health", onClose = { tabChat = false })

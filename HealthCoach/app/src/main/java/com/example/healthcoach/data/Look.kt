@@ -1,0 +1,1348 @@
+package com.example.healthcoach.data
+
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.add
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
+import kotlinx.serialization.json.put
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.temporal.ChronoUnit
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+// ---------------------------------------------------------------------------
+// Look tab: profile, face analysis, skin routine, hair library, style colors
+// and form progress. All data stays in the encrypted token store or private
+// app files; no Room schema change and no automatic upload.
+// ---------------------------------------------------------------------------
+
+val LOOK_FACE_SHAPES = listOf("oval", "round", "square", "heart", "oblong", "diamond")
+val LOOK_SKIN_TYPES = listOf("normal", "dry", "oily", "combination", "sensitive")
+val LOOK_SKIN_CONCERNS = listOf("blemishes", "redness", "pores", "dryness", "pigmentation", "under_eyes", "fine_lines", "dullness")
+val LOOK_HAIR_TEXTURES = listOf("straight", "wavy", "curly", "coily")
+val LOOK_HAIR_LENGTHS = listOf("short", "medium", "long")
+val LOOK_HAIR_EFFORTS = listOf("low", "medium", "high")
+val LOOK_STYLE_GOALS = listOf("clean", "classic", "modern", "soft", "edgy")
+val LOOK_UNDERTONES = listOf("warm", "cool", "neutral", "olive")
+val LOOK_BEARDS = listOf("none", "stubble", "short", "full", "unsure")
+
+data class LookProfile(
+    val faceShape: String = "",
+    val skinType: String = "",
+    val concerns: List<String> = emptyList(),
+    val hairTexture: String = "",
+    val hairLength: String = "",
+    val hairEffort: String = "",
+    val styleGoal: String = "",
+    val undertone: String = "",
+    val beard: String = "",
+    val glasses: Boolean = false,
+    val notes: String = ""
+)
+
+private fun <T> JsonObject.safeGet(k: String, f: (kotlinx.serialization.json.JsonPrimitive) -> T?): T? =
+    runCatching { this[k]?.jsonPrimitive?.let(f) }.getOrNull()
+
+private fun JsonObject.str(k: String): String = safeGet(k) { it.contentOrNull }.orEmpty()
+private fun JsonObject.int(k: String): Int? = safeGet(k) { it.intOrNull }
+private fun JsonObject.lng(k: String): Long = safeGet(k) { it.longOrNull } ?: 0L
+private fun JsonObject.obj(k: String): JsonObject? = runCatching { this[k]?.jsonObject }.getOrNull()
+private fun JsonObject.arr(k: String): JsonArray? = runCatching { this[k]?.jsonArray }.getOrNull()
+
+private fun stringList(a: JsonArray?): List<String> =
+    a?.mapNotNull { runCatching { it.jsonPrimitive.contentOrNull }.getOrNull()?.trim()?.takeIf { s -> s.isNotEmpty() } }
+        ?.distinct().orEmpty()
+
+fun cleanLookProfile(p: LookProfile): LookProfile = LookProfile(
+    faceShape = p.faceShape.takeIf { it in LOOK_FACE_SHAPES } ?: "",
+    skinType = p.skinType.takeIf { it in LOOK_SKIN_TYPES } ?: "",
+    concerns = p.concerns.filter { it in LOOK_SKIN_CONCERNS }.distinct(),
+    hairTexture = p.hairTexture.takeIf { it in LOOK_HAIR_TEXTURES } ?: "",
+    hairLength = p.hairLength.takeIf { it in LOOK_HAIR_LENGTHS } ?: "",
+    hairEffort = p.hairEffort.takeIf { it in LOOK_HAIR_EFFORTS } ?: "",
+    styleGoal = p.styleGoal.takeIf { it in LOOK_STYLE_GOALS } ?: "",
+    undertone = p.undertone.takeIf { it in LOOK_UNDERTONES } ?: "",
+    beard = p.beard.takeIf { it in LOOK_BEARDS } ?: "",
+    glasses = p.glasses,
+    notes = p.notes.trim().take(300)
+)
+
+private fun LookProfile.toJson(): JsonObject = buildJsonObject {
+    put("faceShape", faceShape)
+    put("skinType", skinType)
+    put("concerns", buildJsonArray { concerns.forEach { add(it) } })
+    put("hairTexture", hairTexture)
+    put("hairLength", hairLength)
+    put("hairEffort", hairEffort)
+    put("styleGoal", styleGoal)
+    put("undertone", undertone)
+    put("beard", beard)
+    put("glasses", glasses)
+    put("notes", notes)
+}
+
+private fun profileFrom(o: JsonObject): LookProfile = cleanLookProfile(
+    LookProfile(
+        faceShape = o.str("faceShape"), skinType = o.str("skinType"), concerns = stringList(o.arr("concerns")),
+        hairTexture = o.str("hairTexture"), hairLength = o.str("hairLength"), hairEffort = o.str("hairEffort"),
+        styleGoal = o.str("styleGoal"), undertone = o.str("undertone"), beard = o.str("beard"),
+        glasses = o.safeGet("glasses") { it.contentOrNull } == "true" || o.safeGet("glasses") { it.contentOrNull } == "1",
+        notes = o.str("notes")
+    )
+)
+
+object LookProfileStore {
+    const val KEY = "look_profile"
+
+    fun load(tokens: Tokens): LookProfile {
+        val raw = tokens.str(KEY)?.takeIf { it.isNotBlank() } ?: return LookProfile()
+        val o = runCatching { Json.parseToJsonElement(raw).jsonObject }.getOrNull() ?: return LookProfile()
+        return runCatching { profileFrom(o) }.getOrDefault(LookProfile())
+    }
+
+    fun save(tokens: Tokens, p: LookProfile): LookProfile {
+        val clean = cleanLookProfile(p)
+        tokens.put(KEY, clean.toJson().toString())
+        return clean
+    }
+}
+
+// ---- scores and analysis ---------------------------------------------------
+
+/** Eight face/styling scores, each 0..100. [overall] weights controllable areas a little more. */
+data class LookScores(
+    val skin: Int = 0, val symmetry: Int = 0, val proportions: Int = 0, val jawline: Int = 0,
+    val eyes: Int = 0, val smile: Int = 0, val grooming: Int = 0, val hair: Int = 0
+) {
+    val overall: Int
+        get() = ((skin.coerceIn(0, 100) * 18 + symmetry.coerceIn(0, 100) * 14 + proportions.coerceIn(0, 100) * 12 +
+            jawline.coerceIn(0, 100) * 10 + eyes.coerceIn(0, 100) * 10 + smile.coerceIn(0, 100) * 10 +
+            grooming.coerceIn(0, 100) * 14 + hair.coerceIn(0, 100) * 12) / 100.0).roundToInt().coerceIn(0, 100)
+
+    /** Ordered for bars and overview cards. */
+    fun parts(): List<ScorePart> = listOf(
+        ScorePart("skin", skin), ScorePart("symmetry", symmetry), ScorePart("proportions", proportions),
+        ScorePart("jawline", jawline), ScorePart("eyes", eyes), ScorePart("smile", smile),
+        ScorePart("grooming", grooming), ScorePart("hair", hair)
+    )
+
+    /** Lowest score category, used for the "biggest lever" hint. */
+    val lowestPart: ScorePart? get() = parts().minByOrNull { it.value }
+    val highestPart: ScorePart? get() = parts().maxByOrNull { it.value }
+
+    fun sameAs(other: LookScores): Boolean = parts().map { it.value } == other.parts().map { it.value }
+
+    internal fun toJson(): JsonObject = buildJsonObject {
+        put("skin", skin.coerceIn(0, 100)); put("symmetry", symmetry.coerceIn(0, 100))
+        put("proportions", proportions.coerceIn(0, 100)); put("jawline", jawline.coerceIn(0, 100))
+        put("eyes", eyes.coerceIn(0, 100)); put("smile", smile.coerceIn(0, 100))
+        put("grooming", grooming.coerceIn(0, 100)); put("hair", hair.coerceIn(0, 100))
+    }
+}
+
+data class ScorePart(val id: String, val value: Int)
+
+data class LookTip(
+    val category: String = "style", // skin | hair | grooming | style | face
+    val title: String = "",
+    val text: String = "",
+    val priority: Int = 2 // 1 = first step, 2 = next, 3 = extra
+)
+
+data class LookAnalysis(
+    val id: String,
+    val createdTs: Long,
+    val date: String,
+    val frontPath: String,
+    val sidePath: String = "",
+    val faceShape: String = "",
+    val skinType: String = "",
+    val undertone: String = "",
+    val scores: LookScores = LookScores(),
+    val summary: String = "",
+    val strengths: List<String> = emptyList(),
+    val tips: List<LookTip> = emptyList(),
+    val hairRecommended: List<String> = emptyList(),
+    val hairAvoid: List<String> = emptyList(),
+    val barberTip: String = "",
+    val skinTips: List<String> = emptyList(),
+    val styleTips: List<String> = emptyList()
+) {
+    val overall: Int get() = scores.overall
+    val cleanFaceShape: String get() = faceShape.takeIf { it in LOOK_FACE_SHAPES } ?: ""
+    val cleanSkinType: String get() = skinType.takeIf { it in LOOK_SKIN_TYPES } ?: ""
+    val cleanUndertone: String get() = undertone.takeIf { it in LOOK_UNDERTONES } ?: ""
+}
+
+private fun scoresFrom(o: JsonObject?): LookScores? {
+    o ?: return null
+    val skin = o.int("skin") ?: return null
+    val symmetry = o.int("symmetry") ?: o.int("harmony") ?: return null
+    val proportions = o.int("proportions") ?: return null
+    val jawline = o.int("jawline") ?: return null
+    val eyes = o.int("eyes") ?: return null
+    val smile = o.int("smile") ?: return null
+    val grooming = o.int("grooming") ?: return null
+    val hair = o.int("hair") ?: return null
+    return LookScores(
+        skin.coerceIn(0, 100), symmetry.coerceIn(0, 100), proportions.coerceIn(0, 100), jawline.coerceIn(0, 100),
+        eyes.coerceIn(0, 100), smile.coerceIn(0, 100), grooming.coerceIn(0, 100), hair.coerceIn(0, 100)
+    )
+}
+
+private fun tipsFrom(a: JsonArray?): List<LookTip> = a?.mapNotNull { el ->
+    val o = runCatching { el.jsonObject }.getOrNull() ?: return@mapNotNull null
+    val title = o.str("title").trim().take(120)
+    val text = o.str("text").trim().take(420)
+    if (title.isBlank() && text.isBlank()) return@mapNotNull null
+    LookTip(
+        category = o.str("category").trim().lowercase().takeIf { it in setOf("skin", "hair", "grooming", "style", "face") } ?: "style",
+        title = title.ifBlank { text.take(60) }, text = text, priority = (o.int("priority") ?: 2).coerceIn(1, 3)
+    )
+}?.distinctBy { it.title + "|" + it.text }?.take(10).orEmpty()
+
+private fun LookAnalysis.toJson(): JsonObject = buildJsonObject {
+    put("id", id); put("createdTs", createdTs); put("date", date)
+    put("frontPath", frontPath); put("sidePath", sidePath)
+    put("faceShape", faceShape); put("skinType", skinType); put("undertone", undertone)
+    put("scores", scores.toJson())
+    put("summary", summary); put("strengths", buildJsonArray { strengths.forEach { add(it) } })
+    put("tips", buildJsonArray {
+        tips.forEach { t ->
+            add(buildJsonObject {
+                put("category", t.category); put("title", t.title); put("text", t.text); put("priority", t.priority)
+            })
+        }
+    })
+    put("hairRecommended", buildJsonArray { hairRecommended.forEach { add(it) } })
+    put("hairAvoid", buildJsonArray { hairAvoid.forEach { add(it) } })
+    put("barberTip", barberTip)
+    put("skinTips", buildJsonArray { skinTips.forEach { add(it) } })
+    put("styleTips", buildJsonArray { styleTips.forEach { add(it) } })
+}
+
+private fun analysisFrom(o: JsonObject): LookAnalysis? {
+    val id = o.str("id").takeIf { it.isNotBlank() } ?: return null
+    val ts = o.lng("createdTs")
+    val date = o.str("date").takeIf { d -> runCatching { LocalDate.parse(d) }.isSuccess } ?: return null
+    val front = o.str("frontPath").takeIf { it.isNotBlank() } ?: return null
+    val scores = scoresFrom(o.obj("scores")) ?: return null
+    return LookAnalysis(
+        id = id, createdTs = ts, date = date, frontPath = front, sidePath = o.str("sidePath"),
+        faceShape = o.str("faceShape").takeIf { it in LOOK_FACE_SHAPES } ?: "",
+        skinType = o.str("skinType").takeIf { it in LOOK_SKIN_TYPES } ?: "",
+        undertone = o.str("undertone").takeIf { it in LOOK_UNDERTONES } ?: "",
+        scores = scores, summary = o.str("summary").take(600),
+        strengths = stringList(o.arr("strengths")).take(6),
+        tips = tipsFrom(o.arr("tips")), hairRecommended = stringList(o.arr("hairRecommended")).take(6),
+        hairAvoid = stringList(o.arr("hairAvoid")).take(4), barberTip = o.str("barberTip").take(400),
+        skinTips = stringList(o.arr("skinTips")).take(6), styleTips = stringList(o.arr("styleTips")).take(6)
+    )
+}
+
+data class LookAnalysisUpdate(val list: List<LookAnalysis>, val dropped: List<LookAnalysis>)
+
+/** Pending photos for the next face analysis (private files under filesDir/appearance_photos). */
+data class LookDraft(val frontPath: String = "", val sidePath: String = "")
+
+/** Local-only face photos: referenced by stored analyses or the pending draft; everything else is cleaned up. */
+object LookPhotos {
+    const val DIR = "appearance_photos"
+
+    fun dir(ctx: android.content.Context): java.io.File = java.io.File(ctx.filesDir, DIR)
+
+    /** Deletes files in [DIR] that no stored analysis and no path in [keepExtra] references. Returns removed count. */
+    fun cleanup(ctx: android.content.Context, tokens: Tokens, keepExtra: Set<String> = emptySet()): Int {
+        val keep = buildSet {
+            LookAnalysisStore.load(tokens).forEach { a ->
+                if (a.frontPath.isNotBlank()) add(a.frontPath)
+                if (a.sidePath.isNotBlank()) add(a.sidePath)
+            }
+            keepExtra.filter { it.isNotBlank() }.forEach { add(it) }
+        }
+        val d = dir(ctx)
+        if (!d.isDirectory) return 0
+        var removed = 0
+        d.listFiles()?.forEach { f ->
+            if (f.isFile && f.absolutePath !in keep && runCatching { f.delete() }.getOrDefault(false)) removed++
+        }
+        return removed
+    }
+}
+
+/**
+ * Analysis history in the token `look_analyses` (newest first, at most [MAX]).
+ * Photos live under filesDir/appearance_photos; removed entries return their files for cleanup.
+ */
+object LookAnalysisStore {
+    const val KEY = "look_analyses"
+    const val MAX = 8
+
+    fun load(tokens: Tokens): List<LookAnalysis> {
+        val raw = tokens.str(KEY)?.takeIf { it.isNotBlank() } ?: return emptyList()
+        val arr = runCatching { Json.parseToJsonElement(raw).jsonArray }.getOrNull() ?: return emptyList()
+        return arr.mapNotNull { el -> runCatching { analysisFrom(el.jsonObject) }.getOrNull() }
+            .distinctBy { it.id }.sortedByDescending { it.createdTs }.take(MAX)
+    }
+
+    private fun write(tokens: Tokens, list: List<LookAnalysis>) {
+        val arr = buildJsonArray { list.forEach { add(it.toJson()) } }
+        tokens.put(KEY, arr.toString())
+    }
+
+    /** Adds [a] and returns the kept list plus entries dropped by the history limit. */
+    fun add(tokens: Tokens, a: LookAnalysis): LookAnalysisUpdate {
+        val all = (listOf(a) + load(tokens).filter { it.id != a.id }).sortedByDescending { it.createdTs }
+        val kept = all.take(MAX)
+        val dropped = all.drop(MAX)
+        write(tokens, kept)
+        return LookAnalysisUpdate(kept, dropped)
+    }
+
+    /** Removes one entry; the returned analysis holds the photo paths to delete. */
+    fun remove(tokens: Tokens, id: String): Pair<List<LookAnalysis>, LookAnalysis?> {
+        val old = load(tokens)
+        val removed = old.firstOrNull { it.id == id }
+        val next = old.filter { it.id != id }
+        write(tokens, next)
+        return next to removed
+    }
+}
+
+// ---- daily habits, skin diary, favorites, AI advice -----------------------
+
+/** Checked habits per ISO date: skin routine steps (`am_*`, `pm_*`) and grooming items (`gr_*`). */
+object LookHabitStore {
+    const val KEY = "look_habits"
+    const val MAX_DAYS = 60
+
+    fun load(tokens: Tokens): Map<String, Set<String>> {
+        val raw = tokens.str(KEY)?.takeIf { it.isNotBlank() } ?: return emptyMap()
+        val o = runCatching { Json.parseToJsonElement(raw).jsonObject }.getOrNull() ?: return emptyMap()
+        val out = LinkedHashMap<String, Set<String>>()
+        o.forEach { (k, v) ->
+            if (runCatching { LocalDate.parse(k) }.isSuccess) {
+                val ids = runCatching { stringList(v.jsonArray).filter { it.length <= 32 } }.getOrDefault(emptyList())
+                if (ids.isNotEmpty()) out[k] = ids.toSet()
+            }
+        }
+        return out.toSortedMap().entries.toList().takeLast(MAX_DAYS).associate { it.key to it.value }
+    }
+
+    fun save(tokens: Tokens, map: Map<String, Set<String>>): Map<String, Set<String>> {
+        val clean = map.entries.filter { it.value.isNotEmpty() && runCatching { LocalDate.parse(it.key) }.isSuccess }
+            .sortedBy { it.key }.takeLast(MAX_DAYS).associate { it.key to it.value.toSet() }
+        val o = buildJsonObject { clean.forEach { (k, v) -> put(k, buildJsonArray { v.sorted().forEach { add(it) } }) } }
+        tokens.put(KEY, o.toString())
+        return clean
+    }
+
+    fun toggle(tokens: Tokens, date: LocalDate, id: String): Map<String, Set<String>> {
+        val key = date.toString()
+        val cur = load(tokens)
+        val today = cur[key].orEmpty()
+        val next = if (id in today) today - id else today + id
+        val map = cur.toMutableMap()
+        if (next.isEmpty()) map.remove(key) else map[key] = next
+        return save(tokens, map)
+    }
+}
+
+data class SkinDiaryEntry(val date: String, val condition: Int, val note: String = "", val ts: Long = 0L)
+
+/** Daily skin feeling (1 = very irritated, 5 = calm and clear) with an optional short note. */
+object SkinDiaryStore {
+    const val KEY = "look_diary"
+    const val MAX = 120
+    const val MAX_NOTE = 160
+
+    fun load(tokens: Tokens): List<SkinDiaryEntry> {
+        val raw = tokens.str(KEY)?.takeIf { it.isNotBlank() } ?: return emptyList()
+        val arr = runCatching { Json.parseToJsonElement(raw).jsonArray }.getOrNull() ?: return emptyList()
+        return arr.mapNotNull { el ->
+            val o = runCatching { el.jsonObject }.getOrNull() ?: return@mapNotNull null
+            val date = o.str("date").takeIf { d -> runCatching { LocalDate.parse(d) }.isSuccess } ?: return@mapNotNull null
+            val c = o.int("condition")?.takeIf { it in 1..5 } ?: return@mapNotNull null
+            SkinDiaryEntry(date, c, o.str("note").trim().take(MAX_NOTE), o.lng("ts"))
+        }.distinctBy { it.date }.sortedBy { it.date }.takeLast(MAX)
+    }
+
+    private fun write(tokens: Tokens, list: List<SkinDiaryEntry>) {
+        val arr = buildJsonArray {
+            list.forEach { e ->
+                add(buildJsonObject {
+                    put("date", e.date); put("condition", e.condition); put("note", e.note); put("ts", e.ts)
+                })
+            }
+        }
+        tokens.put(KEY, arr.toString())
+    }
+
+    fun save(tokens: Tokens, entry: SkinDiaryEntry): List<SkinDiaryEntry> {
+        val clean = entry.copy(
+            condition = entry.condition.coerceIn(1, 5), note = entry.note.trim().take(MAX_NOTE)
+        )
+        val next = (load(tokens).filter { it.date != clean.date } + clean).sortedBy { it.date }.takeLast(MAX)
+        write(tokens, next)
+        return next
+    }
+
+    fun remove(tokens: Tokens, date: String): List<SkinDiaryEntry> {
+        val next = load(tokens).filter { it.date != date }
+        write(tokens, next)
+        return next
+    }
+}
+
+/** Favorite hairstyle ids, stored as a JSON array in the encrypted token store. */
+object LookFavoriteStore {
+    const val KEY = "look_hair_favs"
+
+    fun load(tokens: Tokens): Set<String> {
+        val raw = tokens.str(KEY)?.takeIf { it.isNotBlank() } ?: return emptySet()
+        val arr = runCatching { Json.parseToJsonElement(raw).jsonArray }.getOrNull() ?: return emptySet()
+        return stringList(arr).filter { id -> LOOK_HAIR_STYLES.any { it.id == id } }.toSet()
+    }
+
+    fun save(tokens: Tokens, ids: Set<String>): Set<String> {
+        val clean = ids.filter { id -> LOOK_HAIR_STYLES.any { it.id == id } }.toSet()
+        tokens.put(KEY, buildJsonArray { clean.sorted().forEach { add(it) } }.toString())
+        return clean
+    }
+
+    fun toggle(tokens: Tokens, id: String): Set<String> {
+        if (LOOK_HAIR_STYLES.none { it.id == id }) return load(tokens)
+        val cur = load(tokens)
+        return save(tokens, if (id in cur) cur - id else cur + id)
+    }
+}
+
+data class LookAdvice(
+    val kind: String, // hair | skin | style
+    val headline: String,
+    val points: List<String>,
+    val avoid: List<String>,
+    val createdTs: Long = 0L
+)
+
+/** Personalized one-shot AI advice per topic, stored locally in `look_advice`. */
+object LookAdviceStore {
+    const val KEY = "look_advice"
+
+    fun load(tokens: Tokens): Map<String, LookAdvice> {
+        val raw = tokens.str(KEY)?.takeIf { it.isNotBlank() } ?: return emptyMap()
+        val o = runCatching { Json.parseToJsonElement(raw).jsonObject }.getOrNull() ?: return emptyMap()
+        val out = LinkedHashMap<String, LookAdvice>()
+        o.forEach { (k, v) ->
+            val a = runCatching { v.jsonObject }.getOrNull() ?: return@forEach
+            val headline = a.str("headline").take(160)
+            val points = stringList(a.arr("points")).take(8)
+            if (headline.isBlank() && points.isEmpty()) return@forEach
+            out[k] = LookAdvice(k, headline, points, stringList(a.arr("avoid")).take(5), a.lng("createdTs"))
+        }
+        return out
+    }
+
+    fun save(tokens: Tokens, advice: LookAdvice): Map<String, LookAdvice> {
+        val next = load(tokens).toMutableMap()
+        next[advice.kind] = advice
+        val o = buildJsonObject {
+            next.forEach { (k, a) ->
+                put(k, buildJsonObject {
+                    put("headline", a.headline)
+                    put("points", buildJsonArray { a.points.forEach { add(it) } })
+                    put("avoid", buildJsonArray { a.avoid.forEach { add(it) } })
+                    put("createdTs", a.createdTs)
+                })
+            }
+        }
+        tokens.put(KEY, o.toString())
+        return next
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Skin routine and tips
+// ---------------------------------------------------------------------------
+
+data class LookRoutineStep(
+    val id: String, val period: String, // am | pm
+    val titleEn: String, val titleDe: String,
+    val bodyEn: String, val bodyDe: String,
+    val custom: Boolean = false
+)
+
+data class LookCheckItem(val id: String, val titleEn: String, val titleDe: String, val bodyEn: String, val bodyDe: String)
+
+fun skinRoutine(p: LookProfile): List<LookRoutineStep> {
+    val c = p.concerns
+    val steps = ArrayList<LookRoutineStep>()
+    steps += LookRoutineStep(
+        "am_cleanse", "am", "Gentle cleanse", "Sanft reinigen",
+        "Lukewarm water and a mild cleanser. Dry or sensitive skin can rinse with water only in the morning.",
+        "Lauwarmes Wasser und ein mildes Reinigungsgel. Trockene oder empfindliche Haut kann morgens nur mit Wasser spülen."
+    )
+    if ("pigmentation" in c || "dullness" in c) steps += LookRoutineStep(
+        "am_antiox", "am", "Antioxidant serum", "Antioxidans-Serum",
+        "Vitamin C or niacinamide on dry skin, then let it absorb. Start slowly if your skin is sensitive.",
+        "Vitamin C oder Niacinamid auf trockener Haut, kurz einziehen lassen. Bei empfindlicher Haut langsam starten."
+    )
+    steps += LookRoutineStep(
+        "am_moist", "am", "Moisturizer", "Feuchtigkeitspflege",
+        "Light gel for oily skin, richer cream for dry skin. This protects the skin barrier.",
+        "Leichtes Gel bei öliger Haut, reichhaltige Creme bei trockener Haut. Das schützt die Hautbarriere."
+    )
+    steps += LookRoutineStep(
+        "am_spf", "am", "Sunscreen SPF 30+", "Sonnenschutz LSF 30+",
+        "About two finger-lengths for face and neck. The most effective step against spots and early aging — every day, also indoors near windows.",
+        "Etwa zwei Fingerlängen für Gesicht und Hals. Der wirksamste Schritt gegen Flecken und frühe Hautalterung — jeden Tag, auch am Fenster."
+    )
+    steps += LookRoutineStep(
+        "pm_cleanse", "pm", "Evening cleanse", "Abendreinigung",
+        "Remove sunscreen, sweat and dirt. No harsh scrubs and no squeaky-clean feeling.",
+        "Sonnenschutz, Schweiß und Schmutz entfernen. Keine groben Peels und kein Spannungsgefühl."
+    )
+    if ("under_eyes" in c) steps += LookRoutineStep(
+        "pm_eye", "pm", "Eye care", "Augenpflege",
+        "A gentle eye cream with caffeine or peptides. Sleep and cool compresses help more than strong products.",
+        "Eine sanfte Augencreme mit Koffein oder Peptiden. Schlaf und kühle Kompressen helfen mehr als starke Produkte."
+    )
+    if ("blemishes" in c || "pores" in c) steps += LookRoutineStep(
+        "pm_blemish", "pm", "Blemish care", "Pflege bei Unreinheiten",
+        "Try a gentle salicylic-acid (BHA) product 2–3 evenings per week, not every day. Do not squeeze spots.",
+        "Salicylsäure (BHA) an 2–3 Abenden pro Woche, nicht täglich. Pickel nicht ausdrücken."
+    )
+    if ("redness" in c) steps += LookRoutineStep(
+        "pm_soothe", "pm", "Calming care", "Beruhigende Pflege",
+        "Niacinamide or azelaic acid can calm redness. Skip fragrances, essential oils and strong peels.",
+        "Niacinamid oder Azelainsäure können Rötungen beruhigen. Duftstoffe, ätherische Öle und starke Peels meiden."
+    )
+    if ("fine_lines" in c || "pigmentation" in c) steps += LookRoutineStep(
+        "pm_renew", "pm", "Renewing care (slow start)", "Zellerneuerung (langsam starten)",
+        "A low-strength retinoid 1–2 evenings per week at first. Use very little, moisturize well and never mix with acids on the same night. Skip if pregnant or breastfeeding and ask a doctor or pharmacist first.",
+        "Niedrig dosiertes Retinoid anfangs 1–2 Abende pro Woche. Sehr wenig verwenden, gut eincremen und nicht in derselben Nacht mit Säuren mischen. In Schwangerschaft und Stillzeit nicht verwenden und vorher Arzt oder Apotheke fragen."
+    )
+    if ("dryness" in c || p.skinType == "dry" || p.skinType == "sensitive") steps += LookRoutineStep(
+        "pm_barrier", "pm", "Barrier care", "Barrierepflege",
+        "Ceramides, squalane or panthenol, fragrance-free. A thin layer of ointment on very dry spots helps overnight.",
+        "Ceramide, Squalan oder Panthenol, ohne Duftstoffe. Eine dünne Schicht Salbe auf sehr trockenen Stellen hilft über Nacht."
+    )
+    steps += LookRoutineStep(
+        "pm_moist", "pm", "Moisturizer", "Feuchtigkeitspflege",
+        "Lock in moisture while the skin is still slightly damp.",
+        "Feuchtigkeit einschließen, solange die Haut noch leicht feucht ist."
+    )
+    return steps
+}
+
+/** Non-essential habits that make a visible difference and take little time. */
+fun groomingChecks(p: LookProfile): List<LookCheckItem> {
+    val items = ArrayList<LookCheckItem>()
+    items += LookCheckItem(
+        "gr_teeth", "Brush & floss", "Zähne & Zahnseide",
+        "Twice a day, two minutes, plus floss. A clean smile is one of the strongest first impressions.",
+        "Zweimal täglich zwei Minuten plus Zahnseide. Ein gepflegtes Lächeln ist einer der stärksten ersten Eindrücke."
+    )
+    items += LookCheckItem(
+        "gr_brows", "Brows tidy", "Augenbrauen pflegen",
+        "Only stray hairs outside the natural line. Do not over-pluck — full brows look awake.",
+        "Nur einzelne Härchen außerhalb der natürlichen Linie. Nicht überzupfen — volle Brauen wirken wach."
+    )
+    items += LookCheckItem(
+        "gr_nails", "Clean, short nails", "Saubere, kurze Nägel",
+        "Short, clean nails and cared-for cuticles. Small detail, big effect.",
+        "Kurze, saubere Nägel und gepflegte Nagelhaut. Kleines Detail, große Wirkung."
+    )
+    if (p.beard != "none" || p.beard.isEmpty() || p.beard == "unsure") items += LookCheckItem(
+        "gr_contour", "Beard / hairline contour", "Bart-/Haarlinien-Kontur",
+        "Check the neckline and sideburns. A clean contour makes the whole face look sharper.",
+        "Halslinie und Koteletten kontrollieren. Eine saubere Kontur lässt das ganze Gesicht klarer wirken."
+    )
+    items += LookCheckItem(
+        "gr_posture", "Open posture", "Aufrechte Haltung",
+        "Shoulders relaxed and back, chin level. Two minutes of stretching or a short walk helps.",
+        "Schultern locker und hinten, Kinn waagerecht. Zwei Minuten Dehnen oder ein kurzer Spaziergang helfen."
+    )
+    items += LookCheckItem(
+        "gr_sleep", "7–8 h sleep", "7–8 h Schlaf",
+        "Sleep is when skin repairs itself. A steady bedtime beats any cream.",
+        "Im Schlaf repariert sich die Haut. Eine feste Schlafenszeit wirkt besser als jede Creme."
+    )
+    return items
+}
+
+data class SkinTip(
+    val id: String, val category: String, // protect | cleanse | treat | habit
+    val titleEn: String, val titleDe: String, val textEn: String, val textDe: String,
+    val concerns: List<String> = emptyList()
+)
+
+val LOOK_SKIN_TIPS: List<SkinTip> = listOf(
+    SkinTip(
+        "spf", "protect", "Sunscreen is the foundation", "Sonnenschutz ist die Basis",
+        "UV rays cause most visible skin aging and make dark spots darker. Use SPF 30+ every morning and reapply after long sun exposure.",
+        "UV-Strahlen verursachen den größten Teil sichtbarer Hautalterung und dunkeln Pigmentflecken nach. Jeden Morgen LSF 30+ und nach langer Sonne nachcremen.",
+        listOf("pigmentation", "fine_lines")
+    ),
+    SkinTip(
+        "gentle", "cleanse", "Gentle beats harsh", "Sanft schlägt aggressiv",
+        "Harsh scrubs and foaming cleansers can damage the skin barrier and cause more oil or redness. Mild cleansing twice a day is enough.",
+        "Grobe Peels und stark schäumende Reiniger können die Hautbarriere schädigen und mehr Öl oder Rötungen auslösen. Milde Reinigung zweimal täglich reicht.",
+        listOf("redness", "dryness", "blemishes")
+    ),
+    SkinTip(
+        "slow", "treat", "One new product at a time", "Ein neues Produkt pro Mal",
+        "Introduce actives one at a time and start with 2–3 evenings per week. Wait two weeks before adding the next product, so you can tell what helps.",
+        "Wirkstoffe einzeln starten, anfangs 2–3 Abende pro Woche. Zwei Wochen warten, bevor das nächste Produkt dazukommt, damit du erkennst, was hilft.",
+        listOf("blemishes", "redness", "fine_lines")
+    ),
+    SkinTip(
+        "bha", "treat", "BHA for clogged pores", "BHA bei verstopften Poren",
+        "Salicylic acid (BHA) dissolves oil in pores and helps with blemishes and blackheads. Start 2–3 times per week and skip it on peeling or irritated skin.",
+        "Salicylsäure (BHA) löst Öl in den Poren und hilft bei Unreinheiten und Mitessern. 2–3 Mal pro Woche starten und bei Schuppen oder Reizung pausieren.",
+        listOf("blemishes", "pores")
+    ),
+    SkinTip(
+        "niacinamide", "treat", "Niacinamide is a good all-rounder", "Niacinamid ist ein guter Allrounder",
+        "2–5 % niacinamide can support the barrier, calm redness and balance oil. It fits most skin types and combines well with most routines.",
+        "2–5 % Niacinamid kann die Barriere unterstützen, Rötungen beruhigen und Öl balancieren. Es passt zu den meisten Hauttypen und kombiniert sich gut.",
+        listOf("oily", "redness", "pores", "dullness")
+    ),
+    SkinTip(
+        "moisture", "treat", "Moisture for every skin type", "Feuchtigkeit für jeden Hauttyp",
+        "Oily skin also needs moisturizer — dehydrated skin often produces more oil. Pick a light gel for oily skin and ceramides for dry skin.",
+        "Auch ölige Haut braucht Feuchtigkeit — ausgetrocknete Haut produziert oft mehr Öl. Leichtes Gel bei öliger Haut, Ceramide bei trockener Haut.",
+        listOf("dryness", "oily", "sensitive")
+    ),
+    SkinTip(
+        "hands", "habit", "Hands off spots", "Finger weg von Pickeln",
+        "Picking and squeezing makes inflammation last longer and often leaves dark marks or scars. A hydrocolloid patch helps the urge to touch.",
+        "Ausdrücken verlängert die Entzündung und hinterlässt oft dunkle Flecken oder Narben. Ein Hydrokolloid-Pflaster hilft gegen den Drang, anzufassen.",
+        listOf("blemishes", "pigmentation")
+    ),
+    SkinTip(
+        "pillow", "habit", "Clean pillowcase & phone", "Sauberer Kissenbezug & Handy",
+        "Oil, sweat and bacteria collect on pillowcases and phone screens. Change the pillowcase every few days and clean your phone regularly.",
+        "Öl, Schweiß und Bakterien sammeln sich auf Kissenbezügen und Displays. Kissenbezug alle paar Tage wechseln und das Handy regelmäßig reinigen.",
+        listOf("blemishes", "pores")
+    ),
+    SkinTip(
+        "sleep", "habit", "Sleep is skin care", "Schlaf ist Hautpflege",
+        "Skin repairs itself overnight. Seven to eight hours and a steady bedtime improve tone and under-eye shadows more than most creams.",
+        "Die Haut repariert sich über Nacht. Sieben bis acht Stunden und eine feste Schlafenszeit verbessern Teint und Augenringe mehr als die meisten Cremes.",
+        listOf("under_eyes", "dullness")
+    ),
+    SkinTip(
+        "smoking", "habit", "Skip smoke and too much alcohol", "Rauch und zu viel Alkohol meiden",
+        "Smoking and regular heavy drinking reduce blood flow to the skin and speed up visible aging. Less is one of the most effective free upgrades.",
+        "Rauchen und regelmäßig viel Alkohol verringern die Durchblutung der Haut und beschleunigen sichtbare Alterung. Weniger ist eines der wirksamsten kostenlosen Upgrades.",
+        listOf("dullness", "fine_lines")
+    ),
+    SkinTip(
+        "diet", "habit", "Steady blood sugar helps", "Stabiler Blutzucker hilft",
+        "Protein, vegetables and healthy fats at meals keep energy steady. This is not a cure for acne, but many people see calmer skin with a balanced diet.",
+        "Protein, Gemüse und gesunde Fette bei den Mahlzeiten halten den Energiepegel stabil. Das heilt keine Akne, aber viele sehen mit ausgewogener Ernährung ruhigere Haut.",
+        listOf("blemishes", "dullness")
+    ),
+    SkinTip(
+        "doctor", "protect", "Know when to see a doctor", "Wann du zum Arzt solltest",
+        "See a dermatologist for painful deep spots, sudden many new moles, a mole that changes colour/shape/bleeds, or skin problems that do not improve after 8–12 weeks. This app cannot diagnose skin disease.",
+        "Bei schmerzhaften tiefen Knoten, plötzlich vielen neuen Muttermalen, einem Muttermal, das Farbe/Form ändert oder blutet, oder Beschwerden ohne Besserung nach 8–12 Wochen zur Dermatologin/zum Dermatologen. Die App kann keine Hauterkrankung diagnostizieren.",
+        listOf("blemishes", "pigmentation")
+    ),
+    SkinTip(
+        "retinoid", "treat", "Retinoids need patience", "Retinoide brauchen Geduld",
+        "Start low, twice a week, and use moisturizer before and after. Peeling and a little redness in the first weeks are common; stop if it burns. Not in pregnancy or breastfeeding without medical advice.",
+        "Niedrig starten, zweimal pro Woche, und vorher sowie nachher eincremen. Schuppen und leichte Rötung in den ersten Wochen sind normal; bei Brennen stoppen. Nicht in Schwangerschaft oder Stillzeit ohne ärztlichen Rat.",
+        listOf("fine_lines", "pigmentation")
+    )
+)
+
+/** Tips sorted so concerns from the profile come first; all general tips stay available. */
+fun skinTipsFor(p: LookProfile): List<SkinTip> {
+    val c = p.concerns.toSet()
+    val extraType = when (p.skinType) { "dry" -> "dryness"; "oily", "combination" -> "oily"; "sensitive" -> "sensitive"; else -> "" }
+    fun relevant(t: SkinTip) = t.concerns.any { it in c || (extraType.isNotEmpty() && it == extraType) }
+    return LOOK_SKIN_TIPS.sortedWith(compareByDescending<SkinTip> { relevant(it) }.thenBy { it.id })
+}
+
+// ---------------------------------------------------------------------------
+// Daily tips (Overview "Tipp des Tages")
+// ---------------------------------------------------------------------------
+
+data class DailyLookTip(
+    val id: String, val category: String, val titleEn: String, val titleDe: String, val textEn: String, val textDe: String
+)
+
+val LOOK_DAILY_TIPS: List<DailyLookTip> = listOf(
+    DailyLookTip("t1", "skin", "SPF first", "LSF zuerst", "Sunscreen every morning is the cheapest anti-aging step — even on cloudy days.", "Sonnenschutz jeden Morgen ist der günstigste Anti-Aging-Schritt — auch bei Wolken."),
+    DailyLookTip("t2", "grooming", "The 2-minute rule", "Die 2-Minuten-Regel", "Clean nails, tidy brows, fresh breath: tiny details that change the first impression.", "Saubere Nägel, gepflegte Brauen, frischer Atem: kleine Details, die den ersten Eindruck ändern."),
+    DailyLookTip("t3", "hair", "Bring a reference photo", "Referenzfoto mitbringen", "Barbers and stylists guess less when you show two photos: one front, one side.", "Friseure raten weniger, wenn du zwei Fotos zeigst: einmal vorne, einmal seitlich."),
+    DailyLookTip("t4", "style", "Fit beats brand", "Passform schlägt Marke", "Well-fitting clothes look better than expensive clothes that are too tight or too loose.", "Gut sitzende Kleidung wirkt besser als teure Kleidung, die zu eng oder zu weit ist."),
+    DailyLookTip("t5", "form", "Same light, same spot", "Gleiches Licht, gleicher Platz", "Progress photos only show real change when light, distance and angle stay the same.", "Fortschrittsfotos zeigen echte Veränderung nur, wenn Licht, Abstand und Winkel gleich bleiben."),
+    DailyLookTip("t6", "skin", "Damp is enough", "Feucht ist genug", "Apply moisturizer to slightly damp skin — it locks in water instead of sealing dry skin.", "Feuchtigkeitscreme auf leicht feuchte Haut auftragen — so wird Wasser eingeschlossen statt trockene Haut versiegelt."),
+    DailyLookTip("t7", "hair", "Cut with your texture", "Mit deiner Haarstruktur gehen", "Curly hair needs different cuts than straight hair. Work with your texture, not against it.", "Lockiges Haar braucht andere Schnitte als glattes. Arbeite mit deiner Struktur, nicht dagegen."),
+    DailyLookTip("t8", "grooming", "Teeth: two minutes, twice", "Zähne: zweimal zwei Minuten", "A soft brush, two minutes, twice a day and floss once. The smile shows in every photo.", "Weiche Bürste, zweimal zwei Minuten täglich und einmal Zahnseide. Das Lächeln sieht man auf jedem Foto."),
+    DailyLookTip("t9", "style", "One accent per outfit", "Ein Akzent pro Outfit", "Keep the rest calm: one strong colour or one statement piece is enough.", "Der Rest bleibt ruhig: Eine kräftige Farbe oder ein Statement-Stück reicht."),
+    DailyLookTip("t10", "skin", "Do not over-wash", "Nicht zu viel waschen", "Squeaky-clean skin is often a damaged barrier. Mild cleansing twice a day is enough.", "Quietschsaubere Haut ist oft eine geschädigte Barriere. Milde Reinigung zweimal täglich reicht."),
+    DailyLookTip("t11", "form", "Measure, don't guess", "Messen statt raten", "Waist, chest and arm once a month show progress that the scale hides.", "Taille, Brust und Arm einmal im Monat zeigen Fortschritt, den die Waage versteckt."),
+    DailyLookTip("t12", "grooming", "Posture is free", "Haltung ist kostenlos", "Shoulders back, chin level, phone at eye height. It changes how your jawline reads.", "Schultern zurück, Kinn waagerecht, Handy auf Augenhöhe. Das verändert, wie deine Kieferlinie wirkt."),
+    DailyLookTip("t13", "hair", "Less product, more roots", "Weniger Produkt, mehr Ansatz", "Use a little product on damp hair and lift the roots while drying. Volume starts at the scalp.", "Wenig Produkt in feuchtes Haar geben und den Ansatz beim Föhnen anheben. Volumen beginnt an der Kopfhaut."),
+    DailyLookTip("t14", "skin", "Change the pillowcase", "Kissenbezug wechseln", "Change it every few days. Oil and sweat from hair and face stay in the fabric.", "Alle paar Tage wechseln. Öl und Schweiß aus Haar und Gesicht bleiben im Stoff."),
+    DailyLookTip("t15", "style", "Colour near the face", "Farbe nah am Gesicht", "The colour closest to your face matters most. Hold fabric under your chin in daylight to test it.", "Die Farbe direkt am Gesicht zählt am meisten. Halte den Stoff im Tageslicht unter das Kinn."),
+    DailyLookTip("t16", "form", "Consistency beats intensity", "Konstanz schlägt Intensität", "Three steady sessions a week and a monthly photo check show more than one hard week.", "Drei regelmäßige Einheiten pro Woche und ein monatlicher Fotocheck bringen mehr als eine harte Woche."),
+    DailyLookTip("t17", "grooming", "Brows frame the eyes", "Brauen rahmen die Augen", "Only clean up stray hairs outside the natural shape. Over-plucking looks tired.", "Nur einzelne Härchen außerhalb der natürlichen Form entfernen. Überzupfen wirkt müde."),
+    DailyLookTip("t18", "skin", "Sleep is the night shift", "Schlaf ist die Nachtschicht", "Seven to eight hours of sleep help your skin more than most extra creams.", "Sieben bis acht Stunden Schlaf helfen deiner Haut mehr als die meisten zusätzlichen Cremes.")
+)
+
+fun dailyLookTip(today: LocalDate): DailyLookTip {
+    val idx = Math.floorMod(today.dayOfYear - 1, LOOK_DAILY_TIPS.size)
+    return LOOK_DAILY_TIPS[idx]
+}
+
+fun lookHabitsDoneOn(habits: Map<String, Set<String>>, date: LocalDate): Set<String> = habits[date.toString()].orEmpty()
+
+/** Adherence of the inclusive last [days] days (from the first recorded day at most) in percent, 0..100. */
+fun skinAdherence(
+    habits: Map<String, Set<String>>, p: LookProfile, today: LocalDate, days: Int = 7
+): Int {
+    val ids = skinRoutine(p).map { it.id }.toSet()
+    if (ids.isEmpty() || habits.isEmpty()) return 0
+    val first = habits.keys.minOfOrNull { it }?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: return 0
+    val windowStart = today.minusDays((days - 1).coerceAtLeast(0).toLong())
+    var start = if (first.isAfter(windowStart)) first else windowStart
+    if (start.isAfter(today)) start = today
+    val span = (ChronoUnit.DAYS.between(start, today).toInt() + 1).coerceAtLeast(1)
+    var done = 0
+    for (i in 0 until span) {
+        val d = start.plusDays(i.toLong()).toString()
+        done += habits[d].orEmpty().count { it in ids }
+    }
+    return ((done * 100.0) / (ids.size * span)).roundToInt().coerceIn(0, 100)
+}
+
+// ---------------------------------------------------------------------------
+// Form progress (photos, measurements, training consistency)
+// ---------------------------------------------------------------------------
+
+data class MetricDelta(val first: Double, val latest: Double, val delta: Double)
+data class FormCheck(
+    val score: Int? = null,
+    val trainingScore: Int? = null,
+    val measurementScore: Int? = null,
+    val checkinScore: Int? = null,
+    val sessionsLast28: Int = 0,
+    val weeklyGoal: Int = 3,
+    val photosLast30: Int = 0,
+    val measurementsLast60: Int = 0,
+    val latestWeightKg: Double? = null,
+    val weightChange30d: Double? = null,
+    val measurementDeltas: Map<String, MetricDelta> = emptyMap()
+)
+
+fun measurementValue(m: Measurement, key: String): Double = when (key) {
+    "waist" -> m.waistCm; "hip" -> m.hipCm; "chest" -> m.chestCm; "neck" -> m.neckCm; "arm" -> m.armCm; else -> 0.0
+}
+
+private fun round1(v: Double): Double = (v * 10.0).roundToInt() / 10.0
+
+/**
+ * Transparent form progress check: training consistency (last 28 days vs weekly goal),
+ * measurement routine (completeness + regularity) and photo check-ins (last 30 days).
+ * It scores the tracking habit, not how attractive a body is. Null when there is no data.
+ */
+fun lookFormCheck(
+    measurements: List<Measurement>, body: List<Body>, workouts: List<Workout>, photos: List<ProgressPhoto>,
+    today: LocalDate, workoutGoal: Int
+): FormCheck {
+    val goal = workoutGoal.coerceAtLeast(1)
+    val from28 = today.minusDays(27).toString()
+    val to = today.toString()
+    val recentWorkouts = workouts.count { it.date in from28..to }
+    val trainingScore = if (workouts.isEmpty()) null else ((recentWorkouts * 100.0) / (goal * 4)).roundToInt().coerceIn(0, 100)
+
+    val measurementScore = if (measurements.isEmpty()) null else {
+        val latest = measurements.maxWithOrNull(compareBy<Measurement> { it.ts }.thenBy { it.id })
+        val fields = listOf("waist", "hip", "chest", "neck", "arm").count { key -> latest?.let { measurementValue(it, key) > 0.0 } == true }
+        val from60 = today.minusDays(59).toString()
+        val recent = measurements.count { it.date in from60..to }
+        (((fields / 5.0) * 60.0) + (minOf(1.0, recent / 4.0) * 40.0)).roundToInt().coerceIn(0, 100)
+    }
+
+    val from30 = today.minusDays(29).toString()
+    val photosLast30 = photos.count { it.date in from30..to }
+    val checkinScore = if (photos.isEmpty()) null else {
+        if (photosLast30 > 0) (30 + photosLast30 * 20).coerceAtMost(100) else 20
+    }
+
+    val parts = listOfNotNull(
+        trainingScore?.let { it to 0.40 }, measurementScore?.let { it to 0.30 }, checkinScore?.let { it to 0.30 }
+    )
+    val score = if (parts.isEmpty()) null else (parts.sumOf { it.first * it.second } / parts.sumOf { it.second }).roundToInt().coerceIn(0, 100)
+
+    val weights = body.filter { it.weightKg != null && it.weightKg > 0.0 }.sortedBy { it.ts }
+    val latestWeight = weights.lastOrNull()?.weightKg
+    val zone = ZoneId.systemDefault()
+    val recentWeights = weights.filter {
+        val d = Instant.ofEpochMilli(it.ts).atZone(zone).toLocalDate()
+        !d.isBefore(today.minusDays(29)) && !d.isAfter(today)
+    }
+    val weightChange = if (recentWeights.size >= 2) round1(recentWeights.last().weightKg!! - recentWeights.first().weightKg!!) else null
+
+    val sortedM = measurements.sortedWith(compareBy<Measurement> { it.ts }.thenBy { it.id })
+    val deltas = LinkedHashMap<String, MetricDelta>()
+    listOf("waist", "hip", "chest", "neck", "arm").forEach { key ->
+        val vals = sortedM.mapNotNull { m -> measurementValue(m, key).takeIf { it > 0.0 } }
+        if (vals.size >= 2) {
+            val first = vals.first(); val last = vals.last()
+            deltas[key] = MetricDelta(round1(first), round1(last), round1(last - first))
+        }
+    }
+
+    return FormCheck(
+        score = score, trainingScore = trainingScore, measurementScore = measurementScore, checkinScore = checkinScore,
+        sessionsLast28 = recentWorkouts, weeklyGoal = goal, photosLast30 = photosLast30,
+        measurementsLast60 = measurements.count { it.date in today.minusDays(59).toString()..to },
+        latestWeightKg = latestWeight, weightChange30d = weightChange, measurementDeltas = deltas
+    )
+}
+
+// ---------------------------------------------------------------------------
+// Overall view and next steps
+// ---------------------------------------------------------------------------
+
+data class LookOverview(
+    val overall: Int? = null,
+    val faceScore: Int? = null,
+    val faceDelta: Int? = null,
+    val formScore: Int? = null,
+    val skinScore: Int? = null,
+    val skinAdherence: Int = 0,
+    val strongest: String? = null,
+    val focus: String? = null
+)
+
+/** Mixes the latest face analysis (55 %), form progress (25 %) and skin routine (20 %); missing parts are skipped. */
+fun lookOverview(
+    analyses: List<LookAnalysis>, form: FormCheck, habits: Map<String, Set<String>>, profile: LookProfile, today: LocalDate
+): LookOverview {
+    val sorted = analyses.sortedByDescending { it.createdTs }
+    val latest = sorted.firstOrNull()
+    val face = latest?.overall
+    val faceDelta = if (sorted.size >= 2) sorted[0].overall - sorted[1].overall else null
+    val adherence = skinAdherence(habits, profile, today)
+    val skin = when {
+        latest != null && adherence > 0 -> ((latest.scores.skin + adherence) / 2.0).roundToInt()
+        latest != null -> latest.scores.skin
+        adherence > 0 -> adherence
+        else -> null
+    }
+    val parts = ArrayList<Pair<String, Int>>()
+    if (face != null) parts += "face" to face
+    if (form.score != null) parts += "form" to form.score
+    if (skin != null) parts += "skin" to skin
+    val weights = mapOf("face" to 0.55, "form" to 0.25, "skin" to 0.20)
+    val overall = if (parts.isEmpty()) null else {
+        (parts.sumOf { it.second * (weights[it.first] ?: 0.0) } / parts.sumOf { weights[it.first] ?: 0.0 }).roundToInt().coerceIn(0, 100)
+    }
+    return LookOverview(
+        overall = overall, faceScore = face, faceDelta = faceDelta, formScore = form.score, skinScore = skin,
+        skinAdherence = adherence,
+        strongest = if (parts.size >= 2) parts.maxByOrNull { it.second }?.first else null,
+        focus = if (parts.size >= 2) parts.minByOrNull { it.second }?.first else null
+    )
+}
+
+/** Short action ids for the overview "next steps"; the UI maps them to localized text and sections. */
+fun lookNextStepIds(
+    profile: LookProfile, analyses: List<LookAnalysis>, habits: Map<String, Set<String>>, today: LocalDate,
+    formPhotos: Int, measurementCount: Int
+): List<String> {
+    val out = ArrayList<String>()
+    if (analyses.isEmpty()) out += "face_scan"
+    if (profile.faceShape.isBlank() || profile.hairTexture.isBlank()) out += "profile"
+    val done = lookHabitsDoneOn(habits, today)
+    val steps = skinRoutine(profile)
+    if (steps.any { it.id !in done }) out += "skin_today"
+    if (formPhotos < 2) out += "form_photo"
+    if (measurementCount == 0) out += "form_measure"
+    if (analyses.size == 1) out += "face_progress"
+    if (out.size < 4 && profile.hairEffort.isBlank()) out += "hair_profile"
+    return out.take(4)
+}
+
+// ---------------------------------------------------------------------------
+// Hairstyle library and matching
+// ---------------------------------------------------------------------------
+
+data class HairStyle(
+    val id: String, val nameEn: String, val nameDe: String,
+    val descEn: String, val descDe: String,
+    val barberEn: String, val barberDe: String,
+    val careEn: String, val careDe: String,
+    val faceShapes: List<String>, val avoidFaces: List<String>,
+    val textures: List<String>, val length: String, val effort: String,
+    val vibes: List<String>, val glyph: String
+)
+
+private val ALL_TEXTURES = listOf("straight", "wavy", "curly", "coily")
+private val ALL_FACES = LOOK_FACE_SHAPES
+
+val LOOK_HAIR_STYLES: List<HairStyle> = listOf(
+    HairStyle(
+        "textured_crop", "Textured Crop", "Textured Crop",
+        "Short on the sides with a messy, textured top. Fresh, low-maintenance and easy to style.",
+        "Kurz an den Seiten, oben locker und strukturiert. Frisch, pflegeleicht und schnell gestylt.",
+        "Kurz an den Seiten (Scissor oder Low Fade), oben 4–6 cm lassen und mit Textur schneiden. Vorne leichte Fransen, die nicht zu gerade sitzen.",
+        "Short on the sides (scissors or low fade), 4–6 cm on top with texture. Light fringe in front, not a straight line.",
+        "Matte Paste or sea-salt spray on damp hair, scrunch with fingers and let it dry naturally.",
+        "Matte Paste oder Meersalz-Spray in feuchtes Haar, mit den Fingern kneten und lufttrocknen lassen.",
+        listOf("oval", "round", "square", "heart", "diamond"), listOf("oblong"),
+        listOf("straight", "wavy", "curly"), "short", "low", listOf("clean", "modern"), "crop"
+    ),
+    HairStyle(
+        "buzz_cut", "Buzz Cut", "Buzz Cut",
+        "Very short all over. Clean, bold and zero styling time — it puts the focus on face and jawline.",
+        "Rundum sehr kurz. Klar, mutig und ohne Styling-Zeit — das Gesicht und die Kieferlinie stehen im Fokus.",
+        "One length all over: 3 mm on top and 1–2 mm on the sides. Ask for a soft fade on the hairline so it grows out neatly.",
+        "Eine Länge überall: 3 mm oben, 1–2 mm an den Seiten. Eine weiche Fade an der Haarlinie fragen, damit es sauber herauswächst.",
+        "Almost no care. Moisturize the scalp and use SPF on the head in strong sun.",
+        "Fast keine Pflege. Kopfhaut eincremen und bei starker Sonne Sonnenschutz auf dem Kopf auftragen.",
+        listOf("oval", "square", "diamond"), listOf("round", "heart"),
+        ALL_TEXTURES, "short", "low", listOf("clean", "edgy"), "buzz"
+    ),
+    HairStyle(
+        "crew_cut", "Crew Cut", "Crew Cut",
+        "Classic short cut, slightly longer on top and tapered at the sides. Works at the office and in the gym.",
+        "Klassischer Kurzhaarschnitt, oben etwas länger und an den Seiten verjüngt. Passt ins Büro und ins Gym.",
+        "2–4 cm on top, tapered sides, squared or soft front. Keep the neckline natural, not too high.",
+        "2–4 cm oben, verjüngte Seiten, gerade oder weiche Front. Die Halslinie natürlich halten, nicht zu hoch.",
+        "A tiny amount of matte styling cream or nothing at all. Towel-dry and go.",
+        "Etwas matte Stylingcreme oder gar nichts. Handtuchtrocken und los.",
+        listOf("oval", "round", "square", "heart", "diamond", "oblong"), emptyList(),
+        listOf("straight", "wavy"), "short", "low", listOf("clean", "classic"), "crew"
+    ),
+    HairStyle(
+        "french_crop", "French Crop", "French Crop",
+        "Short sides with a straight fringe across the forehead. Modern and forgiving on the hairline.",
+        "Kurze Seiten mit gerader Fransen über der Stirn. Modern und verzeiht eine hohe Haarlinie.",
+        "Fade or taper on the sides, fringe just above the brows. Blend the top into the sides, no hard shelf.",
+        "Fade oder Taper an den Seiten, Franse knapp über den Brauen. Oben weich in die Seiten übergehen lassen, keine harte Kante.",
+        "Blow-dry the fringe forward, finish with matte clay or texture powder.",
+        "Die Franse nach vorne föhnen, mit mattem Clay oder Texturpuder fixieren.",
+        listOf("oval", "oblong", "round", "heart", "diamond"), listOf("square"),
+        listOf("straight", "wavy", "curly"), "short", "low", listOf("modern", "clean"), "french"
+    ),
+    HairStyle(
+        "side_part", "Side Part", "Seitenscheitel",
+        "Tidy, timeless and sharp. A clean side part adds structure and looks good with glasses or a beard.",
+        "Ordentlich, zeitlos und scharf. Ein klarer Seitenscheitel gibt Struktur und passt zu Brille oder Bart.",
+        "Scissor cut or taper on the sides, 5–8 cm on top. Part on the natural side, keep the front slightly swept.",
+        "Scherenschnitt oder Taper an den Seiten, 5–8 cm oben. Scheitel auf der natürlichen Seite, die Front leicht seitlich kämmen.",
+        "Blow-dry with a round brush or comb, set with a small amount of pomade or cream.",
+        "Mit Rundbürste oder Kamm föhnen, mit wenig Pomade oder Creme fixieren.",
+        listOf("oval", "round", "square", "heart", "diamond", "oblong"), emptyList(),
+        listOf("straight", "wavy"), "medium", "medium", listOf("classic", "clean"), "side"
+    ),
+    HairStyle(
+        "quiff", "Quiff", "Quiff",
+        "Volume on top, swept up and back. Adds height and presence, especially with a taper on the sides.",
+        "Volumen oben, nach oben und hinten gekämmt. Gibt Größe und Präsenz, besonders mit Taper an den Seiten.",
+        "Tapered sides, 6–8 cm on top, shorter at the front hairline for the lift. Blend the back smoothly.",
+        "Verjüngte Seiten, 6–8 cm oben, an der vorderen Haarlinie kürzer für den Auftrieb. Den Hinterkopf weich übergehen.",
+        "Blow-dry upward with a brush, then a small amount of matte paste or pomade.",
+        "Nach oben mit der Bürste föhnen, dann wenig matte Paste oder Pomade.",
+        listOf("round", "oval", "heart", "oblong"), listOf("square"),
+        listOf("straight", "wavy"), "medium", "medium", listOf("modern", "classic"), "quiff"
+    ),
+    HairStyle(
+        "pompadour", "Pompadour", "Pompadour",
+        "Big, smooth volume swept back. A statement style that needs a little styling every day.",
+        "Großes, glattes Volumen nach hinten. Ein Statement-Style, der täglich etwas Styling braucht.",
+        "Sides tapered but not skin-short, top 8–10 cm, front longer for the sweep. Ask for a lot of volume in the front.",
+        "Seiten verjüngt, aber nicht auf Null, oben 8–10 cm, vorne länger für den Schwung. Um viel Volumen vorne bitten.",
+        "Blow-dry over a round brush to lift the roots, finish with pomade or a light hairspray.",
+        "Über einer Rundbürste föhnen, den Ansatz anheben, mit Pomade oder leichtem Haarspray fixieren.",
+        listOf("oval", "round", "heart"), listOf("oblong", "square"),
+        listOf("straight", "wavy"), "medium", "high", listOf("classic", "modern"), "pomp"
+    ),
+    HairStyle(
+        "slick_back", "Slick Back", "Slick Back",
+        "Sleek hair combed back from the forehead. Sharp with a suit, relaxed with a messy top and beard.",
+        "Glatt nach hinten gekämmtes Haar. Scharf zum Anzug, lässig mit lockeren Strähnen und Bart.",
+        "Taper the sides, keep 6–8 cm on top. Not too short in front, otherwise it will not stay back.",
+        "Seiten verjüngen, oben 6–8 cm lassen. Vorne nicht zu kurz, sonst hält es nicht nach hinten.",
+        "Towel-dry, apply a water-based pomade or gel and comb back. Re-wet to restyle the next day.",
+        "Handtuchtrocken, wasserlösliche Pomade oder Gel auftragen und nach hinten kämmen. Am nächsten Tag anfeuchten und neu formen.",
+        listOf("oval", "square", "diamond", "heart"), listOf("round"),
+        listOf("straight", "wavy"), "medium", "medium", listOf("classic", "edgy"), "slick"
+    ),
+    HairStyle(
+        "curtain_fringe", "Curtain Fringe", "Curtain Fringe",
+        "Medium-length hair parted in the middle, falling softly to both sides. Framing and laid-back.",
+        "Mittellanges Haar mit Mittelscheitel, das weich zu beiden Seiten fällt. Rahmengebend und lässig.",
+        "Medium layers, fringe around brow to cheekbone length. Cut so it opens in the middle and blends into the sides.",
+        "Mittellange Stufen, Franse von Brauen- bis Wangenknochenlänge. So schneiden, dass sie sich in der Mitte öffnet und in die Seiten übergeht.",
+        "Blow-dry bangs to each side with a round brush, use a little sea-salt spray for texture.",
+        "Die Fransen mit der Rundbürste zu den Seiten föhnen, etwas Meersalz-Spray für Textur.",
+        listOf("oval", "oblong", "heart", "diamond", "round"), emptyList(),
+        listOf("straight", "wavy"), "medium", "medium", listOf("soft", "modern"), "curtain"
+    ),
+    HairStyle(
+        "middle_part", "Middle Part", "Mittelscheitel",
+        "Clean, low-effort middle part. Soft, relaxed and easy to grow out.",
+        "Klarer Mittelscheitel mit wenig Aufwand. Weich, lässig und wächst gut heraus.",
+        "Scissor cut, 5–8 cm on top, slightly layered at the ends. Part in the middle, softer around the ears.",
+        "Scherenschnitt, 5–8 cm oben, an den Spitzen leicht durchgestuft. Mittig scheiteln, um die Ohren weicher.",
+        "Air-dry, smooth with a light cream. A round brush helps on straight hair.",
+        "Lufttrocknen und mit leichter Creme glätten. Bei glattem Haar hilft eine Rundbürste.",
+        listOf("oval", "oblong", "round", "heart"), listOf("square"),
+        listOf("straight", "wavy"), "medium", "low", listOf("soft", "modern"), "middle"
+    ),
+    HairStyle(
+        "messy_fringe", "Messy Fringe", "Messy Fringe",
+        "Relaxed, textured medium cut with a loose fringe. Youthful without looking childlike.",
+        "Lässiger, strukturierter Mittelschnitt mit lockerer Frange. Jung, ohne kindlich zu wirken.",
+        "Layered top, taper on the sides, fringe just above or at the brows. Point-cut the ends so it falls loosely.",
+        "Durchgestuftes Oberhaar, Taper an den Seiten, Franse knapp über oder an den Brauen. Spitzen mit der Schere ausdünnen, damit sie locker fallen.",
+        "Scrunch in a small amount of matte clay or curl cream on almost-dry hair.",
+        "Wenig mattes Clay oder Lockencreme in fast trockenes Haar kneten.",
+        listOf("oval", "round", "square", "heart", "oblong"), emptyList(),
+        listOf("straight", "wavy", "curly"), "medium", "medium", listOf("modern", "edgy"), "messy"
+    ),
+    HairStyle(
+        "wolf_cut", "Wolf Cut", "Wolf Cut",
+        "Shaggy layers with volume on top and textured ends. Bold, trendy and full of movement.",
+        "Shaggy Stufen mit Volumen oben und strukturierten Spitzen. Mutig, angesagt und voller Bewegung.",
+        "Lots of layers, shorter at the crown and longer at the bottom, curtain fringe optional. Take bulk out of heavy hair.",
+        "Viele Stufen, oben kürzer und unten länger, Curtain-Fransen optional. Bei schwerem Haar Volumen herausnehmen.",
+        "Blow-dry with a diffuser or let it air-dry, then define with texture spray or mousse.",
+        "Mit Diffusor föhnen oder lufttrocknen, dann mit Texturspray oder Mousse definieren.",
+        listOf("oval", "round", "heart", "diamond"), listOf("square"),
+        listOf("straight", "wavy", "curly"), "medium", "medium", listOf("edgy", "modern"), "wolf"
+    ),
+    HairStyle(
+        "layered_medium", "Layered Medium", "Durchgestuft mittel",
+        "Shoulder-length layers that frame the face. A safe, versatile upgrade for any texture.",
+        "Schulterlange Stufen, die das Gesicht rahmen. Ein sicherer, vielseitiger Upgrade für jede Struktur.",
+        "Medium layers starting around the jaw or chin, blended into the length. Keep the ends light, not blunt.",
+        "Mittellange Stufen ab Kinn oder Kiefer, in die Länge übergehen lassen. Spitzen leicht halten, nicht stumpf.",
+        "Air-dry or blow-dry with a brush; a little leave-in conditioner or light oil on the ends.",
+        "Lufttrocknen oder mit Bürste föhnen; etwas Leave-in-Conditioner oder leichtes Öl in die Spitzen.",
+        listOf("oval", "round", "heart", "oblong", "square", "diamond"), emptyList(),
+        ALL_TEXTURES, "medium", "low", listOf("soft", "classic"), "layer"
+    ),
+    HairStyle(
+        "long_layers", "Long Layers", "Lange Stufen",
+        "Long hair with soft layers. Calm, versatile and easy to tie back.",
+        "Langes Haar mit weichen Stufen. Ruhig, vielseitig und leicht zurückzubinden.",
+        "Long layers from the collarbone down, face-framing pieces around the jaw. Ask to remove weight at the ends.",
+        "Lange Stufen ab Schlüsselbein, gesichtsrahmende Strähnen um den Kiefer. Am Ende um Gewichtsreduktion bitten.",
+        "Use a wide comb and a light oil or serum on damp ends. Avoid heavy wax at the roots.",
+        "Weiten Kamm und leichtes Öl oder Serum in feuchte Spitzen geben. Kein schweres Wachs am Ansatz.",
+        listOf("oval", "round", "heart", "oblong", "square", "diamond"), emptyList(),
+        ALL_TEXTURES, "long", "low", listOf("soft", "classic"), "long"
+    ),
+    HairStyle(
+        "bun", "Bun / Top Knot", "Dutt / Top Knot",
+        "Hair tied up and away from the face. Clean, practical and highlights neck and jawline.",
+        "Haar zurückgebunden und vom Gesicht weg. Klar, praktisch und betont Hals und Kieferlinie.",
+        "Keep enough length for a high or mid bun; ask for clean edges around the ears and neck.",
+        "Genug Länge für einen hohen oder mittleren Dutt lassen; saubere Kanten um Ohren und Nacken schneiden.",
+        "Brush back with a light gel or edge control. Do not pull too tight to protect the hairline.",
+        "Mit leichtem Gel oder Edge-Control nach hinten kämmen. Nicht zu straff ziehen, um die Haarlinie zu schonen.",
+        listOf("oval", "square", "heart", "diamond"), listOf("round"),
+        ALL_TEXTURES, "long", "low", listOf("clean", "edgy"), "bun"
+    ),
+    HairStyle(
+        "taper_fade", "Taper Fade + Top", "Taper Fade + oben",
+        "Clean faded sides with length on top. Sharp, modern and works with curls or straight hair.",
+        "Sauber auslaufende Seiten mit Länge oben. Scharf, modern und passt zu Locken oder glattem Haar.",
+        "Taper fade on sides and neck, 4–7 cm on top. Leave the top natural, no hard line in front.",
+        "Taper Fade an Seiten und Nacken, 4–7 cm oben. Oben natürlich lassen, keine harte Linie vorne.",
+        "Define curls with cream or style the top with matte clay. Refresh the fade every 3–4 weeks.",
+        "Locken mit Creme definieren oder oben mit mattem Clay stylen. Fade alle 3–4 Wochen auffrischen.",
+        listOf("oval", "round", "square", "diamond", "oblong"), emptyList(),
+        ALL_TEXTURES, "short", "medium", listOf("clean", "modern"), "fade"
+    ),
+    HairStyle(
+        "afro_taper", "Afro Taper", "Afro Taper",
+        "Natural volume on top with a tapered outline at the sides and neck. Celebrates texture, low styling time.",
+        "Natürliches Volumen oben mit verjüngter Kontur an Seiten und Nacken. Betont die Struktur, wenig Styling.",
+        "Keep the natural shape on top, taper the sides and neckline without cutting into the volume. Shape the outline with a trimmer.",
+        "Die natürliche Form oben erhalten, Seiten und Halslinie verjüngen, ohne ins Volumen zu schneiden. Kontur mit Trimmer formen.",
+        "Spray with water or leave-in conditioner daily, define with a light cream. Sleep with a satin cap to protect the shape.",
+        "Täglich mit Wasser oder Leave-in befeuchten, mit leichter Creme definieren. Mit Satin-Haube schlafen, um die Form zu schützen.",
+        listOf("oval", "round", "diamond", "heart", "oblong"), listOf("square"),
+        listOf("coily", "curly"), "short", "low", listOf("modern", "clean"), "afro"
+    ),
+    HairStyle(
+        "curly_crop", "Curly Crop", "Curly Crop",
+        "Short cut that lets curls sit naturally on top. Fresh and effortless for wavy to coily hair.",
+        "Kurzer Schnitt, der Locken oben natürlich sitzen lässt. Frisch und mühelos für welliges bis krauses Haar.",
+        "Taper the sides lightly, keep 3–6 cm of curls on top. Cut curl by curl so the shape stays round, not flat.",
+        "Seiten leicht verjüngen, 3–6 cm Locken oben lassen. Locke für Locke schneiden, damit die Form rund bleibt, nicht flach.",
+        "Apply curl cream to damp hair and scrunch. Do not brush dry curls — it creates frizz.",
+        "Lockencreme in feuchtes Haar geben und kneten. Trockene Locken nicht bürsten — das erzeugt Frizz.",
+        listOf("oval", "round", "square", "heart", "diamond"), emptyList(),
+        listOf("curly", "coily", "wavy"), "short", "low", listOf("modern", "soft"), "curly"
+    ),
+    HairStyle(
+        "bob", "Bob", "Bob",
+        "Classic chin- to jaw-length cut with a clean line. Polished, timeless and easy to maintain.",
+        "Klassischer Schnitt auf Kinn- bis Kieferlänge mit klarer Linie. Gepflegt, zeitlos und pflegeleicht.",
+        "One-length or softly graduated bob between chin and collarbone. Decide together whether it can be tucked behind the ears.",
+        "Bob in einer Länge oder weich gestuft zwischen Kinn und Schlüsselbein. Gemeinsam entscheiden, ob es hinter die Ohren passt.",
+        "Blow-dry smooth with a brush, use a light serum on the ends. Touch up the line every 4–6 weeks.",
+        "Glatt mit der Bürste föhnen, leichtes Serum in die Spitzen. Die Linie alle 4–6 Wochen nachschneiden.",
+        listOf("oval", "heart", "oblong"), listOf("round", "square"),
+        listOf("straight", "wavy"), "short", "medium", listOf("classic", "clean"), "bob"
+    ),
+    HairStyle(
+        "pixie", "Pixie", "Pixie",
+        "Very short, light and expressive. Shows cheekbones and eyes and needs little styling.",
+        "Sehr kurz, leicht und ausdrucksstark. Betont Wangenknochen und Augen und braucht wenig Styling.",
+        "Short around the ears and neck, a little longer on top, soft piecey fringe. Keep the sides light, not bulky.",
+        "Kurz um Ohren und Nacken, oben etwas länger, weiche Stückelfransen. Seiten leicht halten, nicht voluminös.",
+        "Use a small amount of matte paste or texture powder on damp hair. A trim every 4–5 weeks keeps the shape.",
+        "Wenig matte Paste oder Texturpuder in feuchtes Haar. Ein Schnitt alle 4–5 Wochen hält die Form.",
+        listOf("oval", "heart", "diamond", "oblong"), listOf("round", "square"),
+        listOf("straight", "wavy"), "short", "low", listOf("edgy", "clean"), "pixie"
+    )
+)
+
+fun HairStyle.localized(lang: String, en: String, de: String): String = if (lang == "de") de else en
+
+data class HairMatch(val style: HairStyle, val score: Int, val reasons: List<String>)
+
+/**
+ * Ranks the hair library for a profile. Score 0..98: face shape (34), texture (16), length (12),
+ * effort (9) and style goal (8) on a base of 48, minus penalties for clear mismatches.
+ * Reasons are stable ids ("face", "texture", "length", "effort", "goal") for localized labels.
+ */
+fun matchHairStyles(p: LookProfile, limit: Int? = null): List<HairMatch> {
+    val clean = cleanLookProfile(p)
+    var scored = LOOK_HAIR_STYLES.map { s ->
+        var score = 48
+        val reasons = ArrayList<String>()
+        if (clean.faceShape.isNotEmpty()) {
+            when (clean.faceShape) {
+                in s.faceShapes -> { score += 34; reasons += "face" }
+                in s.avoidFaces -> score -= 22
+                else -> score += 7
+            }
+        }
+        if (clean.hairTexture.isNotEmpty()) {
+            if (clean.hairTexture in s.textures) { score += 16; reasons += "texture" } else score += 3
+        }
+        if (clean.hairLength.isNotEmpty() && clean.hairLength in LOOK_HAIR_LENGTHS) {
+            val want = LOOK_HAIR_LENGTHS.indexOf(clean.hairLength)
+            val have = LOOK_HAIR_LENGTHS.indexOf(s.length).coerceAtLeast(0)
+            when {
+                want == have -> { score += 12; reasons += "length" }
+                abs(want - have) == 1 -> score += 5
+                else -> score -= 4
+            }
+        }
+        if (clean.hairEffort.isNotEmpty() && clean.hairEffort in LOOK_HAIR_EFFORTS) {
+            val want = LOOK_HAIR_EFFORTS.indexOf(clean.hairEffort)
+            val have = LOOK_HAIR_EFFORTS.indexOf(s.effort).coerceAtLeast(0)
+            when {
+                want == have -> { score += 9; reasons += "effort" }
+                have < want -> score += 5
+                want == 0 -> score -= 6 // low effort wanted, style needs high effort
+                else -> score += 2
+            }
+        }
+        if (clean.styleGoal.isNotEmpty()) {
+            if (clean.styleGoal in s.vibes) { score += 8; reasons += "goal" } else score += 2
+        }
+        HairMatch(s, score.coerceIn(25, 98), reasons.toList())
+    }
+    // Stable sort keeps catalog order for ties; favorites do not change the score.
+    scored = scored.sortedWith(compareByDescending<HairMatch> { it.score })
+    return if (limit != null) scored.take(limit.coerceAtLeast(0)) else scored
+}
+
+fun hairStyleById(id: String): HairStyle? = LOOK_HAIR_STYLES.firstOrNull { it.id == id }
+
+/** Matches AI haircut names (English or German, e.g. "Textured Crop", "Buzz Cut", "Fade") to library ids. */
+fun matchHairNames(names: List<String>): List<HairStyle> {
+    val out = LinkedHashSet<String>()
+    for (raw in names) {
+        val n = raw.lowercase()
+            .replace("ä", "ae").replace("ö", "oe").replace("ü", "ue").replace("ß", "ss")
+            .replace(Regex("[^a-z0-9 ]"), " ").replace(Regex("\\s+"), " ").trim()
+        if (n.isEmpty()) continue
+        val direct = LOOK_HAIR_STYLES.firstOrNull { s ->
+            val en = s.nameEn.lowercase().replace(Regex("[^a-z0-9 ]"), " ").replace(Regex("\\s+"), " ").trim()
+            val de = s.nameDe.lowercase()
+                .replace("ä", "ae").replace("ö", "oe").replace("ü", "ue").replace("ß", "ss")
+                .replace(Regex("[^a-z0-9 ]"), " ").replace(Regex("\\s+"), " ").trim()
+            en.isNotEmpty() && (n == en || n.contains(en) || en.contains(n)) ||
+                de.isNotEmpty() && (n == de || n.contains(de) || de.contains(n))
+        }
+        if (direct != null) out += direct.id
+    }
+    return out.mapNotNull { hairStyleById(it) }
+}
+
+// ---------------------------------------------------------------------------
+// Palettes and style rules
+// ---------------------------------------------------------------------------
+
+data class ColorSwatch(val hex: Long, val nameEn: String, val nameDe: String)
+
+data class LookPalette(
+    val undertone: String, val base: List<ColorSwatch>, val accent: List<ColorSwatch>, val avoid: List<ColorSwatch>,
+    val ruleEn: String, val ruleDe: String
+)
+
+fun lookPalette(undertone: String): LookPalette = when (undertone) {
+    "warm" -> LookPalette(
+        "warm",
+        listOf(
+            ColorSwatch(0xFFF2E3C6, "Cream", "Creme"), ColorSwatch(0xFFB88A5A, "Camel", "Camel"),
+            ColorSwatch(0xFF5B3A29, "Chocolate", "Schokobraun"), ColorSwatch(0xFF6B7746, "Olive", "Oliv")
+        ),
+        listOf(
+            ColorSwatch(0xFFC56A4A, "Terracotta", "Terrakotta"), ColorSwatch(0xFFC9A24B, "Gold", "Gold"),
+            ColorSwatch(0xFF3F6B55, "Forest", "Waldgrün"), ColorSwatch(0xFFA34E2E, "Rust", "Rost")
+        ),
+        listOf(
+            ColorSwatch(0xFF8A97A8, "Cool grey", "Kaltgrau"), ColorSwatch(0xFFBFD9EA, "Icy blue", "Eisblau"),
+            ColorSwatch(0xFFF0529C, "Neon pink", "Neonpink")
+        ),
+        "Warm, earthy colors make your skin glow. Keep black and icy blue away from the face.",
+        "Warme, erdige Farben lassen deine Haut leuchten. Schwarz und Eisblau lieber nicht direkt am Gesicht."
+    )
+    "cool" -> LookPalette(
+        "cool",
+        listOf(
+            ColorSwatch(0xFF2F3540, "Charcoal", "Anthrazit"), ColorSwatch(0xFF1E3554, "Navy", "Marineblau"),
+            ColorSwatch(0xFFF5F6F8, "True white", "Reinweiß"), ColorSwatch(0xFF9AA4B2, "Cool grey", "Kaltgrau")
+        ),
+        listOf(
+            ColorSwatch(0xFF1F6F5C, "Emerald", "Smaragd"), ColorSwatch(0xFF8F3D62, "Berry", "Beere"),
+            ColorSwatch(0xFF2F5DA8, "Royal blue", "Königsblau"), ColorSwatch(0xFFC5CBD5, "Silver", "Silber")
+        ),
+        listOf(
+            ColorSwatch(0xFFD9772E, "Orange", "Orange"), ColorSwatch(0xFFC9A227, "Mustard", "Senf"),
+            ColorSwatch(0xFFD8C3A5, "Warm beige", "Warmbeige")
+        ),
+        "Cool, clear colors sharpen your look. Navy, white and emerald are safe anchors.",
+        "Kühle, klare Farben schärfen deinen Look. Marineblau, Weiß und Smaragd sind sichere Anker."
+    )
+    "olive" -> LookPalette(
+        "olive",
+        listOf(
+            ColorSwatch(0xFFF1E6CE, "Cream", "Creme"), ColorSwatch(0xFF55392A, "Chocolate", "Schokobraun"),
+            ColorSwatch(0xFF22364F, "Navy", "Marineblau"), ColorSwatch(0xFF30363A, "Charcoal", "Anthrazit")
+        ),
+        listOf(
+            ColorSwatch(0xFF6D7A42, "Olive", "Oliv"), ColorSwatch(0xFF7B2E3A, "Burgundy", "Burgund"),
+            ColorSwatch(0xFFC49A3A, "Mustard", "Senf"), ColorSwatch(0xFFB55E3D, "Terracotta", "Terrakotta")
+        ),
+        listOf(
+            ColorSwatch(0xFFF2B8C6, "Pastel pink", "Pastellrosa"), ColorSwatch(0xFFBFE0EE, "Icy blue", "Eisblau"),
+            ColorSwatch(0xFF9B5DE5, "Neon violet", "Neonviolett")
+        ),
+        "Olive skin works with earthy tones and deep contrasts. Cream and navy are your base.",
+        "Olivfarbene Haut harmoniert mit Erdtönen und tiefen Kontrasten. Creme und Marineblau sind deine Basis."
+    )
+    else -> LookPalette(
+        if (undertone == "neutral") "neutral" else "neutral",
+        listOf(
+            ColorSwatch(0xFFF3EFE6, "Ivory", "Elfenbein"), ColorSwatch(0xFF22364F, "Navy", "Marineblau"),
+            ColorSwatch(0xFFA79684, "Taupe", "Taupe"), ColorSwatch(0xFF34383D, "Charcoal", "Anthrazit")
+        ),
+        listOf(
+            ColorSwatch(0xFF2E6653, "Forest", "Waldgrün"), ColorSwatch(0xFF7A2E3A, "Burgundy", "Burgund"),
+            ColorSwatch(0xFFB58A5E, "Camel", "Camel"), ColorSwatch(0xFF5B7896, "Slate blue", "Schieferblau")
+        ),
+        listOf(
+            ColorSwatch(0xFFE8F03A, "Neon yellow", "Neongelb"), ColorSwatch(0xFFF0529C, "Neon pink", "Neonpink"),
+            ColorSwatch(0xFF7AFFB2, "Neon mint", "Neonminze")
+        ),
+        "Neutral skin suits most colors. If you are unsure about your undertone, start with navy, ivory, olive and camel.",
+        "Neutrale Haut passt zu den meisten Farben. Wenn du unsicher bist, starte mit Marineblau, Elfenbein, Oliv und Camel."
+    )
+}
+
+data class StyleRule(val id: String, val titleEn: String, val titleDe: String, val textEn: String, val textDe: String)
+
+fun lookStyleRules(p: LookProfile): List<StyleRule> {
+    val out = ArrayList<StyleRule>()
+    out += StyleRule(
+        "fit", "Fit first", "Passform zuerst",
+        "Shoulders, sleeves and trouser length matter more than the label. A tailored basic beats a loose designer piece.",
+        "Schultern, Ärmel und Hosenlänge zählen mehr als das Label. Ein gut sitzendes Basic schlägt ein weites Designerteil."
+    )
+    out += StyleRule(
+        "contrast", "One accent, calm base", "Ein Akzent, ruhige Basis",
+        "Use two neutral basics and one accent color or texture. Clean shoes and a well-kept belt finish the look.",
+        "Zwei neutrale Basics und eine Akzentfarbe oder Textur. Saubere Schuhe und ein gepflegter Gürtel runden den Look ab."
+    )
+    if (p.glasses) {
+        val t = when (p.faceShape) {
+            "round" -> "Angular frames (square, rectangle, wayfarer) add structure to a soft face." to "Eckige Fassungen (Quadrat, Rechteck, Wayfarer) geben einem weichen Gesicht Struktur."
+            "square" -> "Round or oval frames soften the jaw. Thin metal also keeps the look light." to "Runde oder ovale Fassungen mildern die Kieferlinie. Dünnes Metall wirkt zusätzlich leicht."
+            "heart" -> "Thin frames with a lighter bottom or rimless styles balance a wider forehead." to "Dünne Fassungen mit leichter Unterkante oder randlose Modelle balancieren eine breitere Stirn aus."
+            "oblong" -> "Wider or deeper frames break up a long face; avoid tiny narrow lenses." to "Breitere oder höhere Fassungen unterbrechen ein langes Gesicht; winzige schmale Gläser meiden."
+            "diamond" -> "Cat-eye or oval frames with soft top edges highlight cheekbones." to "Cat-Eye- oder ovale Fassungen mit weicher Oberkante betonen die Wangenknochen."
+            else -> "Oval and rectangular frames are flexible classics for most faces." to "Ovale und rechteckige Fassungen sind flexible Klassiker für die meisten Gesichter."
+        }
+        out += StyleRule("glasses", "Glasses for your face", "Brille für dein Gesicht", t.first, t.second)
+    }
+    if (!p.beard.isNullOrEmpty() && p.beard != "none" && p.beard != "unsure") {
+        val t = when (p.faceShape) {
+            "round" -> "Short stubble or a goatee with clean sides adds angles and length to a round face." to "Kurze Stoppeln oder ein Kinnbart mit sauberen Seiten geben einem runden Gesicht Kanten und Länge."
+            "square" -> "Full or short beard with soft edges works well; do not square the cheek line too hard." to "Voller oder kurzer Bart mit weichen Kanten passt gut; die Wangenlinie nicht zu hart quadratisch schneiden."
+            "heart" -> "Light stubble or a short beard without heavy cheek volume balances a narrower chin." to "Leichte Stoppeln oder ein kurzer Bart ohne viel Wangenvolumen gleichen ein schmaleres Kinn aus."
+            "oblong" -> "A fuller beard on the sides with a shorter chin adds width; avoid a very long chin beard." to "Ein vollerer Bart an den Seiten mit kürzerem Kinn gibt Breite; einen sehr langen Kinnbart meiden."
+            "diamond" -> "Stubble or a short boxed beard softens strong cheekbones and fills the jaw." to "Stoppeln oder ein kurzer getrimmter Bart mildern starke Wangenknochen und füllen die Kieferlinie."
+            else -> "Short stubble or a trimmed full beard suits an oval face; keep the neckline clean." to "Kurze Stoppeln oder ein getrimmter Vollbart passen zu einem ovalen Gesicht; die Halslinie sauber halten."
+        }
+        out += StyleRule("beard", "Beard shape", "Bartform", t.first, t.second)
+    }
+    out += StyleRule(
+        "details", "Small details", "Kleine Details",
+        "Clean shoes, fresh nails, a non-overpowering fragrance and a phone kept away from the face during photos. Details read as care.",
+        "Saubere Schuhe, gepflegte Nägel, ein dezenter Duft und das Handy beim Foto nicht direkt vors Gesicht. Details wirken wie Fürsorge."
+    )
+    return out
+}
+
+// ---------------------------------------------------------------------------
+// Localization helpers for data-driven content
+// ---------------------------------------------------------------------------
+
+fun isGermanLanguage(ctx: android.content.Context): Boolean =
+    runCatching { ctx.resources.configuration.locales[0].language.equals("de", ignoreCase = true) }.getOrDefault(false)
+
+fun LookRoutineStep.title(german: Boolean): String = if (german) titleDe else titleEn
+fun LookRoutineStep.body(german: Boolean): String = if (german) bodyDe else bodyEn
+fun LookCheckItem.title(german: Boolean): String = if (german) titleDe else titleEn
+fun LookCheckItem.body(german: Boolean): String = if (german) bodyDe else bodyEn
+fun SkinTip.title(german: Boolean): String = if (german) titleDe else titleEn
+fun SkinTip.body(german: Boolean): String = if (german) textDe else textEn
+fun DailyLookTip.title(german: Boolean): String = if (german) titleDe else titleEn
+fun DailyLookTip.body(german: Boolean): String = if (german) textDe else textEn
+fun HairStyle.displayName(german: Boolean): String = if (german) nameDe else nameEn
+fun HairStyle.description(german: Boolean): String = if (german) descDe else descEn
+fun HairStyle.barberText(german: Boolean): String = if (german) barberDe else barberEn
+fun HairStyle.careText(german: Boolean): String = if (german) careDe else careEn
+fun ColorSwatch.name(german: Boolean): String = if (german) nameDe else nameEn
+fun LookPalette.rule(german: Boolean): String = if (german) ruleDe else ruleEn
+fun StyleRule.title(german: Boolean): String = if (german) titleDe else titleEn
+fun StyleRule.body(german: Boolean): String = if (german) textDe else textEn
