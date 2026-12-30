@@ -7,9 +7,12 @@ import com.example.healthcoach.ai.analyzeLookFace
 import com.example.healthcoach.ai.lookAdvice
 import com.example.healthcoach.data.ImageUtil
 import com.example.healthcoach.data.LookAdviceStore
+import com.example.healthcoach.data.LookCustomStepStore
+import com.example.healthcoach.data.LookDraftStore
 import com.example.healthcoach.data.LookAnalysis
 import com.example.healthcoach.data.LookAnalysisStore
 import com.example.healthcoach.data.LookDraft
+import com.example.healthcoach.data.lookAdviceSourceKey
 import com.example.healthcoach.data.LookHabitStore
 import com.example.healthcoach.data.LookPhotos
 import com.example.healthcoach.data.LookProfile
@@ -37,7 +40,8 @@ fun MainViewModel.saveLookProfile(profile: LookProfile) {
  * draft. Old unreferenced drafts are removed. Nothing is uploaded here.
  */
 fun MainViewModel.setLookDraftPhoto(uri: Uri, side: Boolean = false) = viewModelScope.launch {
-    if (lookBusy.value == "analyze") return@launch
+    // One photo at a time: a second save could race the cleanup of the first one.
+    if (lookBusy.value != null) return@launch
     lookBusy.value = "photo"
     try {
         val saved = withContext(Dispatchers.IO) {
@@ -49,7 +53,7 @@ fun MainViewModel.setLookDraftPhoto(uri: Uri, side: Boolean = false) = viewModel
         }
         lookError.value = null
         val cur = lookDraft.value
-        val next = if (side) cur.copy(sidePath = saved) else cur.copy(frontPath = saved)
+        val next = LookDraftStore.save(tokens, if (side) cur.copy(sidePath = saved) else cur.copy(frontPath = saved))
         lookDraft.value = next
         withContext(Dispatchers.IO) {
             runCatching { LookPhotos.cleanup(ctx, tokens, keepExtra = setOf(next.frontPath, next.sidePath)) }
@@ -65,12 +69,13 @@ fun MainViewModel.setLookDraftPhoto(uri: Uri, side: Boolean = false) = viewModel
 
 /** Removes one pending photo ([side] = true) or both (null) and cleans up the files. */
 fun MainViewModel.clearLookDraft(side: Boolean? = null) = viewModelScope.launch {
+    if (lookBusy.value == "analyze" || lookBusy.value == "photo") return@launch
     val cur = lookDraft.value
-    val next = when (side) {
+    val next = LookDraftStore.save(tokens, when (side) {
         true -> cur.copy(sidePath = "")
         false -> cur.copy(frontPath = "")
         null -> LookDraft()
-    }
+    })
     lookDraft.value = next
     withContext(Dispatchers.IO) {
         runCatching { LookPhotos.cleanup(ctx, tokens, keepExtra = setOf(next.frontPath, next.sidePath)) }
@@ -121,6 +126,7 @@ fun MainViewModel.analyzeLook() = viewModelScope.launch {
         )
         if (merged != cur) lookProfile.value = LookProfileStore.save(tokens, merged)
         lookDraft.value = LookDraft()
+        LookDraftStore.clear(tokens)
         withContext(Dispatchers.IO) { runCatching { LookPhotos.cleanup(ctx, tokens) } }
         dataEpoch.value += 1
         messages.tryEmit(ctx.getString(R.string.look_analysis_saved))
@@ -158,6 +164,25 @@ fun MainViewModel.saveSkinDiary(condition: Int, note: String, date: LocalDate = 
 
 fun MainViewModel.deleteSkinDiary(date: String) {
     lookDiary.value = SkinDiaryStore.remove(tokens, date)
+    messages.tryEmit(ctx.getString(R.string.look_diary_deleted))
+}
+
+/** Adds an own skin routine step (title required, period am/pm). */
+fun MainViewModel.addLookCustomStep(period: String, title: String, note: String = "") {
+    val old = lookCustomSteps.value
+    val next = LookCustomStepStore.add(tokens, period, title, note)
+    if (next == old) return
+    lookCustomSteps.value = next
+    messages.tryEmit(ctx.getString(R.string.look_skin_custom_saved))
+}
+
+/** Removes an own skin routine step. Past habit ticks stay stored but no longer count. */
+fun MainViewModel.removeLookCustomStep(id: String) {
+    val old = lookCustomSteps.value
+    val next = LookCustomStepStore.remove(tokens, id)
+    if (next == old) return
+    lookCustomSteps.value = next
+    messages.tryEmit(ctx.getString(R.string.look_skin_custom_deleted))
 }
 
 fun MainViewModel.toggleLookFavorite(styleId: String) {
@@ -176,10 +201,12 @@ fun MainViewModel.requestLookAdvice(kind: String) = viewModelScope.launch {
     lookError.value = null
     lookBusy.value = k
     try {
+        val profile = lookProfile.value
+        val analysis = lookAnalyses.value.firstOrNull()
         val result = coach.lookAdvice(
-            kind = k, profile = lookProfile.value, analysis = lookAnalyses.value.firstOrNull(),
+            kind = k, profile = profile, analysis = analysis,
             german = isGermanLanguage(ctx), nowMs = System.currentTimeMillis()
-        )
+        ).copy(sourceKey = lookAdviceSourceKey(k, profile, analysis))
         lookAdvice.value = LookAdviceStore.save(tokens, result)
         messages.tryEmit(ctx.getString(R.string.look_advice_saved))
     } catch (e: CancellationException) {
@@ -195,10 +222,5 @@ fun MainViewModel.requestLookAdvice(kind: String) = viewModelScope.launch {
 
 /** Removes one saved advice card (e.g. after the profile changed). */
 fun MainViewModel.removeLookAdvice(kind: String) {
-    val next = LookAdviceStore.load(tokens).toMutableMap()
-    next.remove(kind)
-    // Re-write through the store with the remaining entries so a removed key does not come back.
-    tokens.remove(LookAdviceStore.KEY)
-    next.values.forEach { LookAdviceStore.save(tokens, it) }
-    lookAdvice.value = next
+    lookAdvice.value = LookAdviceStore.remove(tokens, kind)
 }

@@ -62,6 +62,9 @@ import com.example.healthcoach.data.Measurement
 import com.example.healthcoach.data.ProgressPhoto
 import com.example.healthcoach.data.ProgressPhotos
 import com.example.healthcoach.data.lookFormCheck
+import com.example.healthcoach.data.parseLookMeasureInput
+import com.example.healthcoach.data.progressPhotoNewest
+import com.example.healthcoach.data.progressPhotoOldest
 import com.example.healthcoach.deleteProgressPhoto
 import java.math.BigDecimal
 import java.math.RoundingMode
@@ -78,17 +81,6 @@ private fun signed1(v: Double): String = when {
 }
 
 private val METRIC_KEYS = listOf("waist", "hip", "chest", "neck", "arm")
-
-@Composable
-private fun metricLabel(key: String): String = stringResource(
-    when (key) {
-        "waist" -> R.string.look_form_waist
-        "hip" -> R.string.look_form_hip
-        "chest" -> R.string.look_form_chest
-        "neck" -> R.string.look_form_neck
-        else -> R.string.look_form_arm
-    }
-)
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -128,7 +120,9 @@ fun LookFormSection(vm: MainViewModel) {
                 if (form.score == null) {
                     Text(stringResource(R.string.look_form_empty_title), style = MaterialTheme.typography.titleMedium)
                     Text(stringResource(R.string.look_form_empty_text), color = Muted, fontSize = 13.sp, lineHeight = 19.sp)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
                         OutlinedButton(onClick = { showMeasure = true }) {
                             Icon(Icons.Filled.FitnessCenter, null, Modifier.size(15.dp))
                             Spacer(Modifier.width(5.dp))
@@ -218,9 +212,9 @@ fun LookFormSection(vm: MainViewModel) {
                                 Text(formatIsoDate(m.date, "yMMMd"), color = Muted, fontSize = 11.sp)
                                 val text = METRIC_KEYS.mapNotNull { key ->
                                     val v = com.example.healthcoach.data.measurementValue(m, key)
-                                    if (v > 0.0) stringResource(metricLabelRes(key)) + " " + fmt1(v) else null
+                                    if (v > 0.0) stringResource(metricLabelRes(key)) + " " + fmt1(v) + " cm" else null
                                 }.joinToString(" · ")
-                                Text("$text cm", fontSize = 12.5.sp)
+                                Text(text, fontSize = 12.5.sp)
                             }
                             IconButton(onClick = { deleteMeasure = m }, modifier = Modifier.size(30.dp)) {
                                 Icon(Icons.Filled.Delete, stringResource(R.string.common_delete), tint = Muted, modifier = Modifier.size(16.dp))
@@ -292,8 +286,8 @@ fun LookFormSection(vm: MainViewModel) {
                         }
                     }
                 } else {
-                    val oldest = photos.minByOrNull { it.ts } ?: photos.last()
-                    val newest = photos.maxByOrNull { it.ts } ?: photos.first()
+                    val oldest = progressPhotoOldest(photos) ?: photos.last()
+                    val newest = progressPhotoNewest(photos) ?: photos.first()
                     if (photos.size >= 2 && oldest.id != newest.id) {
                         SectionTitle(stringResource(R.string.look_form_compare))
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -451,19 +445,35 @@ private fun LookWeightSheet(vm: MainViewModel, onDismiss: () -> Unit) {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun LookMeasureSheet(vm: MainViewModel, today: LocalDate, onDismiss: () -> Unit) {
+    var date by remember { mutableStateOf(today.toString()) }
     var waist by remember { mutableStateOf("") }
     var hip by remember { mutableStateOf("") }
     var chest by remember { mutableStateOf("") }
     var neck by remember { mutableStateOf("") }
     var arm by remember { mutableStateOf("") }
-    fun parse(s: String): Double? = s.replace(',', '.').toDoubleOrNull()?.takeIf { it in 20.0..300.0 }
-    val any = listOf(waist, hip, chest, neck, arm).any { parse(it) != null }
+    val input = parseLookMeasureInput(date, waist, hip, chest, neck, arm, today)
     AppSheet(
         title = stringResource(R.string.look_form_measure_add), onDismiss = onDismiss,
-        confirmLabel = stringResource(R.string.common_save), confirmEnabled = any,
-        onConfirm = { vm.addMeasurement(today, parse(waist), parse(hip), parse(chest), parse(neck), parse(arm)) }
+        confirmLabel = stringResource(R.string.common_save), confirmEnabled = input.canSave,
+        onConfirm = {
+            val day = input.date?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+            if (day != null) vm.addMeasurement(day, input.waist, input.hip, input.chest, input.neck, input.arm)
+        }
     ) {
         Text(stringResource(R.string.look_form_measure_sheet_note), color = Muted, fontSize = 12.sp)
+        OutlinedTextField(
+            date, { date = it.take(10) }, Modifier.fillMaxWidth(), singleLine = true,
+            label = { Text(stringResource(R.string.look_form_photo_date)) },
+            isError = input.invalidDate,
+            supportingText = {
+                Text(
+                    stringResource(
+                        if (input.invalidDate) R.string.look_form_measure_date_invalid else R.string.look_form_photo_date_hint
+                    ),
+                    fontSize = 11.sp
+                )
+            }
+        )
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             DecimalField(stringResource(R.string.look_form_waist), waist, Modifier.weight(1f)) { waist = it }
             DecimalField(stringResource(R.string.look_form_hip), hip, Modifier.weight(1f)) { hip = it }
@@ -475,6 +485,9 @@ private fun LookMeasureSheet(vm: MainViewModel, today: LocalDate, onDismiss: () 
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             DecimalField(stringResource(R.string.look_form_arm), arm, Modifier.weight(1f)) { arm = it }
             Spacer(Modifier.weight(1f))
+        }
+        if (input.invalidValue) {
+            Text(stringResource(R.string.look_form_measure_invalid), color = Warn, fontSize = 11.5.sp, lineHeight = 16.sp)
         }
         Text(stringResource(R.string.look_form_measure_hint), color = Muted, fontSize = 11.sp, lineHeight = 16.sp)
     }

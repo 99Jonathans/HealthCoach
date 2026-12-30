@@ -2,6 +2,7 @@ package com.example.healthcoach.ui
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,9 +21,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -32,18 +35,21 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -51,16 +57,22 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.healthcoach.MainViewModel
 import com.example.healthcoach.R
+import com.example.healthcoach.addLookCustomStep
 import com.example.healthcoach.clearLookError
+import com.example.healthcoach.data.LookCustomStep
+import com.example.healthcoach.data.LookCustomStepStore
+import com.example.healthcoach.data.SkinDiaryDraft
 import com.example.healthcoach.data.body
 import com.example.healthcoach.data.groomingChecks
 import com.example.healthcoach.data.isGermanLanguage
 import com.example.healthcoach.data.lookHabitsDoneOn
 import com.example.healthcoach.data.skinAdherence
 import com.example.healthcoach.data.skinRoutine
+import com.example.healthcoach.data.skinRoutineHistory
 import com.example.healthcoach.data.skinTipsFor
 import com.example.healthcoach.data.title
 import com.example.healthcoach.deleteSkinDiary
+import com.example.healthcoach.removeLookCustomStep
 import com.example.healthcoach.saveSkinDiary
 import com.example.healthcoach.toggleLookHabit
 import java.time.LocalDate
@@ -90,29 +102,53 @@ fun LookSkinSection(vm: MainViewModel, onEditProfile: () -> Unit, onOpenSection:
     val german = remember(ctx) { isGermanLanguage(ctx) }
     val profile by vm.lookProfile.collectAsStateWithLifecycle()
     val habits by vm.lookHabits.collectAsStateWithLifecycle()
+    val customSteps by vm.lookCustomSteps.collectAsStateWithLifecycle()
     val diary by vm.lookDiary.collectAsStateWithLifecycle()
     val analyses by vm.lookAnalyses.collectAsStateWithLifecycle()
     val error by vm.lookError.collectAsStateWithLifecycle()
     val todayKey by vm.todayKey.collectAsStateWithLifecycle()
     val today = remember(todayKey) { runCatching { LocalDate.parse(todayKey) }.getOrDefault(LocalDate.now()) }
-    val routine = remember(profile) { skinRoutine(profile) }
+    val routine = remember(profile, customSteps) { skinRoutine(profile, customSteps) }
     val grooming = remember(profile) { groomingChecks(profile) }
     val doneToday = lookHabitsDoneOn(habits, today)
-    val adherence = remember(habits, profile, today) { skinAdherence(habits, profile, today) }
+    val adherence = remember(habits, profile, today, customSteps) {
+        skinAdherence(habits, profile, today, customSteps = customSteps)
+    }
+    val week = remember(habits, profile, today, customSteps) {
+        skinRoutineHistory(habits, profile, today, 7, customSteps)
+    }
     val tips = remember(profile) { skinTipsFor(profile) }
     val latest = analyses.firstOrNull()
-    val todayEntry = diary.firstOrNull { it.date == todayKey }
     val doneCount = routine.count { it.id in doneToday }
     val progress = if (routine.isEmpty()) 0f else doneCount.toFloat() / routine.size
 
-    var condition by remember { mutableStateOf(todayEntry?.condition ?: 0) }
-    var note by remember { mutableStateOf(todayEntry?.note.orEmpty()) }
-    LaunchedEffect(todayKey, todayEntry?.ts, todayEntry?.condition, todayEntry?.note) {
-        condition = todayEntry?.condition ?: 0
-        note = todayEntry?.note.orEmpty()
+    // Diary editor: today by default, a tapped history row can be edited or deleted as well.
+    // Unsaved text is mirrored into the ViewModel draft so switching tabs or sections keeps it.
+    val initialDraft = remember { vm.lookDiaryDraft }
+    var editDate by rememberSaveable(todayKey) {
+        mutableStateOf(initialDraft?.date?.takeIf { it.isNotBlank() } ?: todayKey)
     }
+    val isToday = editDate == todayKey
+    val editEntry = diary.firstOrNull { it.date == editDate }
+    var condition by rememberSaveable(todayKey) {
+        mutableStateOf((initialDraft?.condition ?: editEntry?.condition ?: 0).coerceIn(0, 5))
+    }
+    var note by rememberSaveable(todayKey) { mutableStateOf(initialDraft?.note ?: editEntry?.note.orEmpty()) }
+    fun keepDraft(date: String = editDate, cond: Int = condition, text: String = note) {
+        vm.lookDiaryDraft = SkinDiaryDraft(date, cond, text)
+    }
+    fun loadEntry(date: String) {
+        editDate = date
+        val entry = diary.firstOrNull { it.date == date }
+        condition = entry?.condition ?: 0
+        note = entry?.note.orEmpty()
+        vm.lookDiaryDraft = if (date == todayKey) null else SkinDiaryDraft(date, condition, note)
+    }
+    var showAllDiary by rememberSaveable { mutableStateOf(false) }
+    var deleteDiaryDate by remember { mutableStateOf<String?>(null) }
+    var showCustomSheet by rememberSaveable { mutableStateOf(false) }
+    var removeCustom by remember { mutableStateOf<LookCustomStep?>(null) }
     var showAllTips by remember { mutableStateOf(false) }
-    var askDeleteDiary by remember { mutableStateOf(false) }
 
     LazyColumn(
         Modifier.fillMaxSize().imePadding(),
@@ -125,7 +161,7 @@ fun LookSkinSection(vm: MainViewModel, onEditProfile: () -> Unit, onOpenSection:
                 stringResource(R.string.look_skin_routine_title), Pink,
                 trailing = { LookLinkButton(stringResource(R.string.look_profile_edit)) { onEditProfile() } }
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
                         stringResource(R.string.look_skin_today_progress, doneCount, routine.size),
                         fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f)
@@ -136,16 +172,79 @@ fun LookSkinSection(vm: MainViewModel, onEditProfile: () -> Unit, onOpenSection:
                     progress = { progress }, modifier = Modifier.fillMaxWidth().height(6.dp), color = Pink,
                     trackColor = Pink.copy(alpha = 0.16f), strokeCap = StrokeCap.Round, drawStopIndicator = {}
                 )
+                SectionTitle(stringResource(R.string.look_skin_week_title))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    week.forEach { day ->
+                        val dayLabel = formatIsoDate(day.date.toString(), "EEEEE")
+                        val a11y = stringResource(
+                            R.string.look_skin_week_a11y, formatIsoDate(day.date.toString(), "MMMd"), day.done, day.total
+                        )
+                        val col = when {
+                            day.complete -> Green
+                            day.done > 0 -> Gold
+                            else -> Muted
+                        }
+                        Column(
+                            Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(dayLabel, color = Muted, fontSize = 9.5.sp, maxLines = 1)
+                            Box(
+                                Modifier.size(26.dp).clip(CircleShape)
+                                    .background(col.copy(alpha = if (day.done > 0) 0.16f else 0.08f))
+                                    .border(1.dp, col.copy(alpha = if (day.done > 0) 0.45f else 0.22f), CircleShape)
+                                    .clearAndSetSemantics { contentDescription = a11y },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (day.complete) {
+                                    Icon(Icons.Filled.Check, null, tint = Green, modifier = Modifier.size(14.dp))
+                                } else {
+                                    Text(
+                                        if (day.done > 0) day.done.toString() else "·",
+                                        color = col, fontSize = 10.sp, fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
                 listOf("am" to Gold, "pm" to Pink).forEach { (period, accent) ->
                     val steps = routine.filter { it.period == period }
                     if (steps.isNotEmpty()) {
                         SectionTitle(lookOptionLabel("period", period))
                         steps.forEach { step ->
+                            val removeSlot: (@Composable () -> Unit)? = if (step.custom) {
+                                {
+                                    IconButton(onClick = {
+                                        removeCustom = customSteps.firstOrNull { it.id == step.id }
+                                    }, modifier = Modifier.size(32.dp)) {
+                                        Icon(
+                                            Icons.Filled.Delete, stringResource(R.string.common_delete),
+                                            tint = Muted, modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                }
+                            } else null
                             LookCheckRow(
                                 id = step.id, checked = step.id in doneToday, title = step.title(german),
-                                body = step.body(german), accent = accent
-                            ) { vm.toggleLookHabit(step.id, today) }
+                                body = step.body(german), accent = accent,
+                                onToggle = { vm.toggleLookHabit(step.id, today) }, trailing = removeSlot
+                            )
                         }
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    TextButton(
+                        onClick = { showCustomSheet = true }, enabled = customSteps.size < LookCustomStepStore.MAX,
+                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp)
+                    ) {
+                        Text(stringResource(R.string.look_skin_custom_add), fontSize = 12.sp)
+                    }
+                    if (customSteps.size >= LookCustomStepStore.MAX) {
+                        Text(
+                            stringResource(R.string.look_skin_custom_max, LookCustomStepStore.MAX),
+                            color = Muted, fontSize = 10.5.sp, lineHeight = 14.sp, modifier = Modifier.weight(1f)
+                        )
                     }
                 }
                 Text(stringResource(R.string.look_skin_routine_note, adherence), color = Muted, fontSize = 11.5.sp, lineHeight = 16.sp)
@@ -158,13 +257,24 @@ fun LookSkinSection(vm: MainViewModel, onEditProfile: () -> Unit, onOpenSection:
                     Sparkline(diary.takeLast(30).map { it.condition.toFloat() }, Purple, height = 46.dp)
                     Text(stringResource(R.string.look_skin_diary_trend), color = Muted, fontSize = 10.5.sp)
                 }
-                SectionTitle(stringResource(R.string.look_skin_diary_today, formatIsoDate(todayKey, "MMMd")))
+                SectionTitle(
+                    if (isToday) stringResource(R.string.look_skin_diary_today, formatIsoDate(todayKey, "MMMd"))
+                    else stringResource(R.string.look_skin_diary_edit_date, formatIsoDate(editDate, "yMMMd"))
+                )
+                if (!isToday) {
+                    TextButton(
+                        onClick = { loadEntry(todayKey) },
+                        contentPadding = PaddingValues(horizontal = 2.dp, vertical = 0.dp)
+                    ) {
+                        Text(stringResource(R.string.look_skin_diary_back_today), fontSize = 12.sp)
+                    }
+                }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     (1..5).forEach { i ->
                         val sel = condition == i
                         val accent = skinConditionColor(i)
                         Surface(
-                            onClick = { condition = i }, shape = CircleShape,
+                            onClick = { condition = i; keepDraft(cond = i) }, shape = CircleShape,
                             color = if (sel) accent.copy(alpha = 0.18f) else Surf2.copy(alpha = 0.6f),
                             border = BorderStroke(1.5.dp, if (sel) accent else Line),
                             modifier = Modifier.weight(1f).height(42.dp).testTag("look_diary_cond_$i")
@@ -176,38 +286,67 @@ fun LookSkinSection(vm: MainViewModel, onEditProfile: () -> Unit, onOpenSection:
                     }
                 }
                 Text(
-                    if (condition in 1..5) skinConditionLabel(condition) else stringResource(R.string.look_skin_diary_pick),
+                    when {
+                        condition in 1..5 -> skinConditionLabel(condition)
+                        isToday -> stringResource(R.string.look_skin_diary_pick)
+                        else -> stringResource(R.string.look_skin_diary_pick_date)
+                    },
                     color = if (condition in 1..5) skinConditionColor(condition) else Muted,
                     fontSize = 12.sp, fontWeight = if (condition in 1..5) FontWeight.SemiBold else FontWeight.Normal,
                     textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
-                    note, { note = it.take(160) }, Modifier.fillMaxWidth(),
+                    note, { val v = it.take(160); note = v; keepDraft(text = v) }, Modifier.fillMaxWidth(),
                     label = { Text(stringResource(R.string.look_skin_diary_note_label)) },
                     placeholder = { Text(stringResource(R.string.look_skin_diary_note_hint), fontSize = 12.sp) },
                     minLines = 2, maxLines = 4
                 )
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Button(
-                        onClick = { vm.saveSkinDiary(condition, note, today) },
-                        enabled = condition in 1..5, modifier = Modifier.weight(1f).testTag("look_diary_save")
+                        onClick = {
+                            val day = runCatching { LocalDate.parse(editDate) }.getOrDefault(today)
+                            vm.saveSkinDiary(condition, note, day)
+                            if (!isToday) loadEntry(todayKey) else vm.lookDiaryDraft = null
+                        },
+                        enabled = condition in 1..5, modifier = Modifier.fillMaxWidth().testTag("look_diary_save")
                     ) {
-                        Text(stringResource(if (todayEntry != null) R.string.look_skin_diary_update else R.string.look_skin_diary_save), fontSize = 13.sp)
+                        Text(
+                            stringResource(if (editEntry != null) R.string.look_skin_diary_update else R.string.look_skin_diary_save),
+                            fontSize = 13.sp
+                        )
                     }
-                    if (todayEntry != null) {
-                        TextButton(onClick = { askDeleteDiary = true }) {
+                    if (editEntry != null) {
+                        TextButton(
+                            onClick = { deleteDiaryDate = editDate },
+                            modifier = Modifier.align(Alignment.End)
+                        ) {
                             Icon(Icons.Filled.Delete, null, Modifier.size(15.dp))
                             Spacer(Modifier.width(3.dp))
-                            Text(stringResource(R.string.look_skin_diary_delete_today), fontSize = 12.sp, color = Muted)
+                            Text(
+                                stringResource(
+                                    if (isToday) R.string.look_skin_diary_delete_today else R.string.look_skin_diary_delete_entry
+                                ),
+                                fontSize = 12.sp, color = Muted
+                            )
                         }
                     }
                 }
                 if (diary.isNotEmpty()) {
                     HorizontalDivider(color = Line.copy(alpha = 0.5f))
                     SectionTitle(stringResource(R.string.look_skin_diary_history))
-                    diary.reversed().take(8).forEachIndexed { idx, e ->
+                    Text(stringResource(R.string.look_skin_diary_tap_hint), color = Muted, fontSize = 10.5.sp, lineHeight = 15.sp)
+                    val history = diary.reversed()
+                    val shown = if (showAllDiary) history else history.take(8)
+                    shown.forEachIndexed { idx, e ->
                         val col = skinConditionColor(e.condition)
-                        Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.Top) {
+                        val selected = e.date == editDate
+                        Row(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+                                .background(if (selected) Purple.copy(alpha = 0.10f) else Color.Transparent)
+                                .clickable { loadEntry(e.date) }
+                                .padding(vertical = 4.dp, horizontal = 2.dp),
+                            verticalAlignment = Alignment.Top
+                        ) {
                             Surface(shape = CircleShape, color = col.copy(alpha = 0.16f), modifier = Modifier.padding(top = 1.dp).size(24.dp)) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Text(e.condition.toString(), color = col, fontSize = 11.sp, fontWeight = FontWeight.Bold)
@@ -221,8 +360,24 @@ fun LookSkinSection(vm: MainViewModel, onEditProfile: () -> Unit, onOpenSection:
                                 )
                                 if (e.note.isNotBlank()) Text(e.note, color = Muted, fontSize = 12.sp, lineHeight = 17.sp)
                             }
+                            IconButton(
+                                onClick = { deleteDiaryDate = e.date },
+                                modifier = Modifier.size(30.dp)
+                            ) {
+                                Icon(
+                                    Icons.Filled.Delete, stringResource(R.string.look_skin_diary_delete_entry),
+                                    tint = Muted, modifier = Modifier.size(15.dp)
+                                )
+                            }
                         }
-                        if (idx != minOf(diary.size, 8) - 1) HorizontalDivider(color = Line.copy(alpha = 0.35f))
+                        if (idx != shown.lastIndex) HorizontalDivider(color = Line.copy(alpha = 0.35f))
+                    }
+                    if (diary.size > 8) {
+                        LookLinkButton(
+                            stringResource(
+                                if (showAllDiary) R.string.look_form_show_less else R.string.look_form_show_all, diary.size
+                            )
+                        ) { showAllDiary = !showAllDiary }
                     }
                 }
             }
@@ -255,8 +410,8 @@ fun LookSkinSection(vm: MainViewModel, onEditProfile: () -> Unit, onOpenSection:
                 grooming.forEach { item ->
                     LookCheckRow(
                         id = item.id, checked = item.id in doneToday, title = item.title(german),
-                        body = item.body(german), accent = Blue
-                    ) { vm.toggleLookHabit(item.id, today) }
+                        body = item.body(german), accent = Blue, onToggle = { vm.toggleLookHabit(item.id, today) }
+                    )
                 }
             }
         }
@@ -287,18 +442,93 @@ fun LookSkinSection(vm: MainViewModel, onEditProfile: () -> Unit, onOpenSection:
         }
     }
 
-    if (askDeleteDiary) {
+    if (showCustomSheet) {
+        LookCustomStepSheet(
+            onAdd = { period, title, note ->
+                vm.addLookCustomStep(period, title, note)
+                showCustomSheet = false
+            },
+            onDismiss = { showCustomSheet = false }
+        )
+    }
+
+    removeCustom?.let { step ->
         AlertDialog(
-            onDismissRequest = { askDeleteDiary = false },
-            title = { Text(stringResource(R.string.look_skin_diary_delete_title)) },
-            text = { Text(stringResource(R.string.look_skin_diary_delete_text)) },
+            onDismissRequest = { removeCustom = null },
+            title = { Text(stringResource(R.string.look_skin_custom_remove_title)) },
+            text = { Text(stringResource(R.string.look_skin_custom_remove_text, step.title)) },
             confirmButton = {
                 TextButton(onClick = {
-                    vm.deleteSkinDiary(todayKey)
-                    askDeleteDiary = false
+                    vm.removeLookCustomStep(step.id)
+                    removeCustom = null
                 }) { Text(stringResource(R.string.common_delete), color = Warn) }
             },
-            dismissButton = { TextButton(onClick = { askDeleteDiary = false }) { Text(stringResource(R.string.common_cancel)) } }
+            dismissButton = { TextButton(onClick = { removeCustom = null }) { Text(stringResource(R.string.common_cancel)) } }
+        )
+    }
+
+    deleteDiaryDate?.let { date ->
+        val label = formatIsoDate(date, "yMMMd")
+        AlertDialog(
+            onDismissRequest = { deleteDiaryDate = null },
+            title = {
+                Text(stringResource(
+                    if (date == todayKey) R.string.look_skin_diary_delete_title else R.string.look_skin_diary_delete_entry_title
+                ))
+            },
+            text = {
+                Text(
+                    if (date == todayKey) stringResource(R.string.look_skin_diary_delete_text)
+                    else stringResource(R.string.look_skin_diary_delete_entry_text, label)
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    vm.deleteSkinDiary(date)
+                    deleteDiaryDate = null
+                    if (editDate == date) {
+                        // Reset to today without resurrecting the deleted values.
+                        val todayEntry = if (date != todayKey) diary.firstOrNull { it.date == todayKey } else null
+                        editDate = todayKey
+                        condition = todayEntry?.condition ?: 0
+                        note = todayEntry?.note.orEmpty()
+                        vm.lookDiaryDraft = null
+                    }
+                }) { Text(stringResource(R.string.common_delete), color = Warn) }
+            },
+            dismissButton = { TextButton(onClick = { deleteDiaryDate = null }) { Text(stringResource(R.string.common_cancel)) } }
+        )
+    }
+}
+
+@Composable
+private fun LookCustomStepSheet(onAdd: (String, String, String) -> Unit, onDismiss: () -> Unit) {
+    var period by rememberSaveable { mutableStateOf("am") }
+    var title by rememberSaveable { mutableStateOf("") }
+    var note by rememberSaveable { mutableStateOf("") }
+    AppSheet(
+        title = stringResource(R.string.look_skin_custom_title), onDismiss = onDismiss,
+        confirmLabel = stringResource(R.string.common_save), confirmEnabled = title.trim().isNotEmpty(),
+        onConfirm = { onAdd(period, title, note) }
+    ) {
+        SectionTitle(stringResource(R.string.look_skin_custom_period))
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf("am", "pm").forEach { id ->
+                FilterChip(
+                    selected = period == id, onClick = { period = id },
+                    label = { Text(lookOptionLabel("period", id), fontSize = 12.sp) }
+                )
+            }
+        }
+        OutlinedTextField(
+            title, { title = it.take(LookCustomStepStore.MAX_TITLE) }, Modifier.fillMaxWidth(), singleLine = true,
+            label = { Text(stringResource(R.string.look_skin_custom_name)) }
+        )
+        OutlinedTextField(
+            note, { note = it.take(LookCustomStepStore.MAX_NOTE) }, Modifier.fillMaxWidth(),
+            label = { Text(stringResource(R.string.look_skin_custom_note)) },
+            placeholder = { Text(stringResource(R.string.look_skin_custom_note_hint), fontSize = 12.sp) },
+            minLines = 2, maxLines = 4
         )
     }
 }

@@ -13,7 +13,6 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,6 +28,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -56,10 +58,12 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -100,6 +104,7 @@ import com.example.healthcoach.data.LOOK_STYLE_GOALS
 import com.example.healthcoach.data.LOOK_UNDERTONES
 import com.example.healthcoach.data.LookProfile
 import com.example.healthcoach.data.LookAdviceStore
+import com.example.healthcoach.data.lookAdviceSourceKey
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -117,11 +122,17 @@ enum class LookSection(@StringRes val labelRes: Int, val icon: ImageVector) {
 @Composable
 fun LookTabBar(selected: LookSection, onSelect: (LookSection) -> Unit) {
     val haptic = LocalHapticFeedback.current
-    Row(
-        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+    val state = rememberLazyListState()
+    // Keep the active sub-tab visible when the section is opened from a tile, link or next step.
+    LaunchedEffect(selected) {
+        val index = LookSection.entries.indexOf(selected)
+        if (index >= 0) runCatching { state.animateScrollToItem(index) }
+    }
+    LazyRow(
+        Modifier.fillMaxWidth(), state = state,
         horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically
     ) {
-        LookSection.entries.forEach { s ->
+        items(LookSection.entries, key = { it.name }) { s ->
             val sel = s == selected
             Surface(
                 onClick = {
@@ -244,7 +255,8 @@ fun LookPhotoFrame(
 /** Checkable row for skin routine steps and grooming habits. */
 @Composable
 fun LookCheckRow(
-    id: String, checked: Boolean, title: String, body: String, accent: Color, onToggle: () -> Unit
+    id: String, checked: Boolean, title: String, body: String, accent: Color, onToggle: () -> Unit,
+    trailing: (@Composable () -> Unit)? = null
 ) {
     val haptic = LocalHapticFeedback.current
     Surface(
@@ -271,6 +283,7 @@ fun LookCheckRow(
                     Text(body, fontSize = 11.5.sp, lineHeight = 16.sp, color = Muted)
                 }
             }
+            if (trailing != null) trailing()
         }
     }
 }
@@ -399,7 +412,8 @@ private fun ProfileChipGroup(title: String, group: String, ids: List<String>, se
 @Composable
 fun LookProfileSheet(vm: MainViewModel, onDismiss: () -> Unit) {
     val saved by vm.lookProfile.collectAsStateWithLifecycle()
-    var draft by remember(saved) { mutableStateOf(saved) }
+    // Initial value only: a profile update in the background (e.g. a running analysis) must not wipe unsaved edits.
+    var draft by remember { mutableStateOf(saved) }
     fun single(value: String, wanted: String, set: (String) -> Unit) { set(if (value == wanted) "" else wanted) }
     AppSheet(
         title = stringResource(R.string.look_profile_title), onDismiss = onDismiss,
@@ -459,15 +473,35 @@ class LookPhotoSource(val openGallery: () -> Unit, val openCamera: () -> Unit)
 @Composable
 fun rememberLookPhotoSource(onPicked: (Uri) -> Unit, onDenied: () -> Unit): LookPhotoSource {
     val ctx = LocalContext.current
-    var cameraUri by remember { mutableStateOf<Uri?>(null) }
+    val authority = "${ctx.packageName}.fileprovider"
+    // The temp file path survives rotation and process death while the camera app is in front.
+    var cameraPath by rememberSaveable { mutableStateOf<String?>(null) }
+    fun uriFor(path: String): Uri? = runCatching {
+        FileProvider.getUriForFile(ctx, authority, File(path))
+    }.getOrNull()
     val cameraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
-        if (ok) cameraUri?.let { onPicked(it) }
+        val path = cameraPath
+        cameraPath = null
+        if (ok && path != null) {
+            val uri = uriFor(path)
+            if (uri != null) onPicked(uri) else onDenied()
+        } else if (!ok && path != null) {
+            // Cancelled capture: remove the empty temp file right away.
+            runCatching { File(path).delete() }
+        }
     }
     fun startCamera() {
-        val dir = File(ctx.cacheDir, "photos").apply { mkdirs() }
-        val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", File.createTempFile("look_", ".jpg", dir))
-        cameraUri = uri
-        runCatching { cameraLauncher.launch(uri) }.onFailure { onDenied() }
+        runCatching {
+            cameraPath?.let { old -> runCatching { File(old).delete() } }
+            val dir = File(ctx.cacheDir, "photos").apply { mkdirs() }
+            val file = File.createTempFile("look_", ".jpg", dir)
+            val uri = FileProvider.getUriForFile(ctx, authority, file)
+            cameraPath = file.absolutePath
+            cameraLauncher.launch(uri)
+        }.onFailure {
+            cameraPath = null
+            onDenied()
+        }
     }
     val gallery = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) onPicked(uri)
@@ -480,21 +514,43 @@ fun rememberLookPhotoSource(onPicked: (Uri) -> Unit, onDenied: () -> Unit): Look
     }
     val cameraAction: () -> Unit = {
         if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) startCamera()
-        else perm.launch(Manifest.permission.CAMERA)
+        else runCatching { perm.launch(Manifest.permission.CAMERA) }.onFailure { onDenied() }
     }
     return LookPhotoSource(galleryAction, cameraAction)
 }
 
 /** Shared one-shot AI advice block (hair, skin or style). */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun LookAiAdviceBlock(kind: String, accent: Color, vm: MainViewModel) {
     val adviceMap by vm.lookAdvice.collectAsStateWithLifecycle()
     val busy by vm.lookBusy.collectAsStateWithLifecycle()
+    val profile by vm.lookProfile.collectAsStateWithLifecycle()
+    val analyses by vm.lookAnalyses.collectAsStateWithLifecycle()
     val advice = adviceMap[kind]
     val working = busy == kind
+    val stale = advice != null && advice.sourceKey.isNotBlank() &&
+        advice.sourceKey != lookAdviceSourceKey(kind, profile, analyses.firstOrNull())
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (advice != null) {
             if (advice.headline.isNotBlank()) Text(advice.headline, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+            if (advice.createdTs > 0L) {
+                Text(
+                    stringResource(R.string.look_ai_created, formatLocalDateMillis(advice.createdTs)),
+                    color = Muted, fontSize = 10.5.sp
+                )
+            }
+            if (stale) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp), color = Warn.copy(alpha = 0.12f),
+                    border = BorderStroke(1.dp, Warn.copy(alpha = 0.35f))
+                ) {
+                    Row(Modifier.fillMaxWidth().padding(9.dp), verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                        Icon(Icons.Filled.Warning, null, tint = Warn, modifier = Modifier.size(15.dp))
+                        Text(stringResource(R.string.look_ai_outdated), color = TextPrimary, fontSize = 11.5.sp, lineHeight = 16.sp)
+                    }
+                }
+            }
             advice.points.forEach { point ->
                 Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                     Box(Modifier.padding(top = 7.dp).size(4.dp).background(accent, CircleShape))
@@ -510,7 +566,7 @@ fun LookAiAdviceBlock(kind: String, accent: Color, vm: MainViewModel) {
                     }
                 }
             }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            FlowRow(verticalArrangement = Arrangement.spacedBy(2.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 OutlinedButton(onClick = { vm.requestLookAdvice(kind) }, enabled = !working && busy == null) {
                     if (working) {
                         CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp, color = accent)

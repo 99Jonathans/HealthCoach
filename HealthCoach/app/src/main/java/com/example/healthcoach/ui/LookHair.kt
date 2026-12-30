@@ -2,6 +2,7 @@ package com.example.healthcoach.ui
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -25,6 +26,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
@@ -44,6 +46,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -124,6 +127,13 @@ fun LookHairSection(vm: MainViewModel, onEditProfile: () -> Unit) {
         profile.hairLength.isNotBlank() || profile.hairEffort.isNotBlank() || profile.styleGoal.isNotBlank()
     val latest = analyses.firstOrNull()
     val recStyles = remember(latest?.id, latest?.hairRecommended) { matchHairNames(latest?.hairRecommended.orEmpty()) }
+    val copy = { text: String ->
+        runCatching {
+            val cm = ctx.getSystemService(android.content.ClipboardManager::class.java)
+            cm?.setPrimaryClip(android.content.ClipData.newPlainText("barber", text))
+        }
+        vm.say(ctx.getString(R.string.look_copied))
+    }
 
     LazyColumn(
         Modifier.fillMaxSize().imePadding(),
@@ -147,7 +157,8 @@ fun LookHairSection(vm: MainViewModel, onEditProfile: () -> Unit) {
                 AppCard(stringResource(R.string.look_hair_top_title), Purple) {
                     matches.take(3).forEachIndexed { idx, m ->
                         Row(
-                            Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+                                .clickable { openStyleId = m.style.id }.padding(vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Surface(shape = CircleShape, color = Purple.copy(alpha = 0.16f), modifier = Modifier.size(26.dp)) {
@@ -167,9 +178,7 @@ fun LookHairSection(vm: MainViewModel, onEditProfile: () -> Unit) {
                                 }
                             }
                             LookTag(stringResource(R.string.look_hair_match_score, m.score), Purple)
-                            IconButton(onClick = { openStyleId = m.style.id }, modifier = Modifier.size(28.dp)) {
-                                Icon(Icons.Filled.StarBorder, stringResource(R.string.look_hair_details), tint = Muted, modifier = Modifier.size(16.dp))
-                            }
+                            Icon(Icons.Filled.ChevronRight, null, tint = Muted, modifier = Modifier.size(18.dp))
                         }
                         if (idx < 2) androidx.compose.material3.HorizontalDivider(color = Line.copy(alpha = 0.4f))
                     }
@@ -213,7 +222,17 @@ fun LookHairSection(vm: MainViewModel, onEditProfile: () -> Unit) {
                     if (latest.barberTip.isNotBlank()) {
                         Surface(shape = RoundedCornerShape(12.dp), color = Surf2.copy(alpha = 0.6f)) {
                             Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                SectionTitle(stringResource(R.string.look_face_barber))
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    SectionTitle(stringResource(R.string.look_face_barber), modifier = Modifier.weight(1f))
+                                    TextButton(
+                                        onClick = { copy(latest.barberTip) },
+                                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
+                                    ) {
+                                        Icon(Icons.Filled.ContentCopy, null, Modifier.size(14.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(stringResource(R.string.look_copy), fontSize = 11.sp)
+                                    }
+                                }
                                 Text(latest.barberTip, fontSize = 12.5.sp, lineHeight = 18.sp)
                             }
                         }
@@ -269,17 +288,9 @@ fun LookHairSection(vm: MainViewModel, onEditProfile: () -> Unit) {
 
     val openStyle = openStyleId?.let { id -> matches.firstOrNull { it.style.id == id } }
     if (openStyle != null) {
-        val close = { openStyleId = null }
-        val copy = { text: String ->
-            runCatching {
-                val cm = ctx.getSystemService(android.content.ClipboardManager::class.java)
-                cm?.setPrimaryClip(android.content.ClipData.newPlainText("barber", text))
-            }
-            vm.say(ctx.getString(R.string.look_copied))
-        }
         LookHairDetailDialog(
             match = openStyle, german = german, favorite = openStyle.style.id in favorites,
-            onToggleFav = { vm.toggleLookFavorite(openStyle.style.id) }, onCopy = copy, onDismiss = close
+            onToggleFav = { vm.toggleLookFavorite(openStyle.style.id) }, onCopy = { copy(it) }, onDismiss = { openStyleId = null }
         )
     }
 }

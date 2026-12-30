@@ -255,6 +255,29 @@ data class LookAnalysisUpdate(val list: List<LookAnalysis>, val dropped: List<Lo
 /** Pending photos for the next face analysis (private files under filesDir/appearance_photos). */
 data class LookDraft(val frontPath: String = "", val sidePath: String = "")
 
+/** Pending face photos saved in the encrypted token store so a restart does not lose them. */
+object LookDraftStore {
+    const val KEY = "look_draft"
+
+    fun load(tokens: Tokens): LookDraft {
+        val raw = tokens.str(KEY)?.takeIf { it.isNotBlank() } ?: return LookDraft()
+        val o = runCatching { Json.parseToJsonElement(raw).jsonObject }.getOrNull() ?: return LookDraft()
+        return LookDraft(frontPath = o.str("frontPath").trim(), sidePath = o.str("sidePath").trim())
+    }
+
+    fun save(tokens: Tokens, draft: LookDraft): LookDraft {
+        val clean = LookDraft(draft.frontPath.trim(), draft.sidePath.trim())
+        if (clean.frontPath.isBlank() && clean.sidePath.isBlank()) {
+            tokens.remove(KEY)
+        } else {
+            tokens.put(KEY, buildJsonObject { put("frontPath", clean.frontPath); put("sidePath", clean.sidePath) }.toString())
+        }
+        return clean
+    }
+
+    fun clear(tokens: Tokens) { tokens.remove(KEY) }
+}
+
 /** Local-only face photos: referenced by stored analyses or the pending draft; everything else is cleaned up. */
 object LookPhotos {
     const val DIR = "appearance_photos"
@@ -360,6 +383,9 @@ object LookHabitStore {
 
 data class SkinDiaryEntry(val date: String, val condition: Int, val note: String = "", val ts: Long = 0L)
 
+/** In-memory draft of the skin diary editor (kept in the ViewModel so tab/section switches keep unsaved text). */
+data class SkinDiaryDraft(val date: String = "", val condition: Int = 0, val note: String = "")
+
 /** Daily skin feeling (1 = very irritated, 5 = calm and clear) with an optional short note. */
 object SkinDiaryStore {
     const val KEY = "look_diary"
@@ -432,8 +458,29 @@ data class LookAdvice(
     val headline: String,
     val points: List<String>,
     val avoid: List<String>,
-    val createdTs: Long = 0L
+    val createdTs: Long = 0L,
+    /** Fingerprint of the profile and latest analysis this advice was made for; blank = unknown (older data). */
+    val sourceKey: String = ""
 )
+
+/** Stable fingerprint of the inputs used for AI advice; changes when the profile or latest analysis changes. */
+fun lookAdviceSourceKey(kind: String, profile: LookProfile, analysis: LookAnalysis?): String {
+    val p = cleanLookProfile(profile)
+    val profilePart = listOf(
+        kind, p.faceShape, p.skinType, p.concerns.sorted().joinToString(","), p.hairTexture, p.hairLength,
+        p.hairEffort, p.styleGoal, p.undertone, p.beard, p.glasses.toString(), p.notes
+    ).joinToString("|")
+    val analysisPart = analysis?.let { a ->
+        listOf(
+            a.id, a.date, a.faceShape, a.skinType, a.undertone, a.overall.toString(),
+            a.hairRecommended.joinToString(","), a.hairAvoid.joinToString(","),
+            a.skinTips.joinToString(";"), a.styleTips.joinToString(";"), a.summary
+        ).joinToString("|")
+    } ?: "-"
+    val digest = java.security.MessageDigest.getInstance("SHA-256")
+        .digest((profilePart + "||" + analysisPart).toByteArray(Charsets.UTF_8))
+    return digest.take(12).joinToString("") { "%02x".format(it.toInt() and 0xFF) }
+}
 
 /** Personalized one-shot AI advice per topic, stored locally in `look_advice`. */
 object LookAdviceStore {
@@ -448,25 +495,44 @@ object LookAdviceStore {
             val headline = a.str("headline").take(160)
             val points = stringList(a.arr("points")).take(8)
             if (headline.isBlank() && points.isEmpty()) return@forEach
-            out[k] = LookAdvice(k, headline, points, stringList(a.arr("avoid")).take(5), a.lng("createdTs"))
+            out[k] = LookAdvice(k, headline, points, stringList(a.arr("avoid")).take(5), a.lng("createdTs"), a.str("sourceKey").take(64))
         }
         return out
     }
 
-    fun save(tokens: Tokens, advice: LookAdvice): Map<String, LookAdvice> {
-        val next = load(tokens).toMutableMap()
-        next[advice.kind] = advice
+    private fun write(tokens: Tokens, map: Map<String, LookAdvice>) {
         val o = buildJsonObject {
-            next.forEach { (k, a) ->
+            map.forEach { (k, a) ->
                 put(k, buildJsonObject {
                     put("headline", a.headline)
                     put("points", buildJsonArray { a.points.forEach { add(it) } })
                     put("avoid", buildJsonArray { a.avoid.forEach { add(it) } })
                     put("createdTs", a.createdTs)
+                    put("sourceKey", a.sourceKey)
                 })
             }
         }
         tokens.put(KEY, o.toString())
+    }
+
+    fun save(tokens: Tokens, advice: LookAdvice): Map<String, LookAdvice> {
+        val clean = advice.copy(
+            headline = advice.headline.trim().take(160),
+            points = advice.points.map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(8),
+            avoid = advice.avoid.map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(5),
+            sourceKey = advice.sourceKey.trim().take(64)
+        )
+        val next = load(tokens).toMutableMap()
+        next[clean.kind] = clean
+        write(tokens, next)
+        return next
+    }
+
+    /** Removes one advice card and rewrites the remaining entries. */
+    fun remove(tokens: Tokens, kind: String): Map<String, LookAdvice> {
+        val next = load(tokens).toMutableMap()
+        next.remove(kind)
+        if (next.isEmpty()) tokens.remove(KEY) else write(tokens, next)
         return next
     }
 }
@@ -484,7 +550,70 @@ data class LookRoutineStep(
 
 data class LookCheckItem(val id: String, val titleEn: String, val titleDe: String, val bodyEn: String, val bodyDe: String)
 
-fun skinRoutine(p: LookProfile): List<LookRoutineStep> {
+/** User-defined routine step (own product or habit) in AM or PM, stored in the encrypted token store. */
+data class LookCustomStep(val id: String, val period: String, val title: String, val note: String = "") {
+    fun asRoutineStep(): LookRoutineStep = LookRoutineStep(
+        id = id, period = period, titleEn = title, titleDe = title, bodyEn = note, bodyDe = note, custom = true
+    )
+}
+
+object LookCustomStepStore {
+    const val KEY = "look_custom_steps"
+    const val MAX = 8
+    const val MAX_TITLE = 60
+    const val MAX_NOTE = 140
+
+    fun load(tokens: Tokens): List<LookCustomStep> {
+        val raw = tokens.str(KEY)?.takeIf { it.isNotBlank() } ?: return emptyList()
+        val arr = runCatching { Json.parseToJsonElement(raw).jsonArray }.getOrNull() ?: return emptyList()
+        return arr.mapNotNull { el ->
+            val o = runCatching { el.jsonObject }.getOrNull() ?: return@mapNotNull null
+            val id = o.str("id").trim().takeIf { it.length in 3..32 && it.startsWith("cs_") } ?: return@mapNotNull null
+            val period = o.str("period").trim().takeIf { it == "am" || it == "pm" } ?: return@mapNotNull null
+            val title = o.str("title").trim().take(MAX_TITLE).takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+            LookCustomStep(id, period, title, o.str("note").trim().take(MAX_NOTE))
+        }.distinctBy { it.id }.take(MAX)
+    }
+
+    fun clean(list: List<LookCustomStep>): List<LookCustomStep> = list.mapNotNull { step ->
+        val id = step.id.trim().takeIf { it.length in 3..32 && it.startsWith("cs_") } ?: return@mapNotNull null
+        val period = step.period.takeIf { it == "am" || it == "pm" } ?: "am"
+        val title = step.title.trim().take(MAX_TITLE).takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+        LookCustomStep(id, period, title, step.note.trim().take(MAX_NOTE))
+    }.distinctBy { it.id }.take(MAX)
+
+    fun save(tokens: Tokens, steps: List<LookCustomStep>): List<LookCustomStep> {
+        val clean = clean(steps)
+        if (clean.isEmpty()) {
+            tokens.remove(KEY)
+        } else {
+            val arr = buildJsonArray {
+                clean.forEach { st ->
+                    add(buildJsonObject {
+                        put("id", st.id); put("period", st.period); put("title", st.title); put("note", st.note)
+                    })
+                }
+            }
+            tokens.put(KEY, arr.toString())
+        }
+        return clean
+    }
+
+    /** Adds a step (blank titles are ignored; a full list of [MAX] stays unchanged). */
+    fun add(tokens: Tokens, period: String, title: String, note: String = "", nowMs: Long = System.currentTimeMillis()): List<LookCustomStep> {
+        val cur = load(tokens)
+        val cleanTitle = title.trim().take(MAX_TITLE)
+        if (cleanTitle.isEmpty() || cur.size >= MAX) return cur
+        var ts = nowMs
+        while (cur.any { it.id == "cs_$ts" }) ts++
+        val per = if (period == "pm") "pm" else "am"
+        return save(tokens, cur + LookCustomStep("cs_$ts", per, cleanTitle, note.trim().take(MAX_NOTE)))
+    }
+
+    fun remove(tokens: Tokens, id: String): List<LookCustomStep> = save(tokens, load(tokens).filter { it.id != id })
+}
+
+fun skinRoutine(p: LookProfile, customSteps: List<LookCustomStep> = emptyList()): List<LookRoutineStep> {
     val c = p.concerns
     val steps = ArrayList<LookRoutineStep>()
     steps += LookRoutineStep(
@@ -542,7 +671,26 @@ fun skinRoutine(p: LookProfile): List<LookRoutineStep> {
         "Lock in moisture while the skin is still slightly damp.",
         "Feuchtigkeit einschließen, solange die Haut noch leicht feucht ist."
     )
+    customSteps.forEach { steps += it.asRoutineStep() }
     return steps
+}
+
+data class SkinDayProgress(val date: LocalDate, val done: Int, val total: Int) {
+    val percent: Int get() = if (total <= 0) 0 else ((done * 100.0) / total).roundToInt().coerceIn(0, 100)
+    val complete: Boolean get() = total > 0 && done >= total
+}
+
+/** Completion per day for the inclusive last [days] days (oldest first), based on the current routine. */
+fun skinRoutineHistory(
+    habits: Map<String, Set<String>>, p: LookProfile, today: LocalDate, days: Int = 7,
+    customSteps: List<LookCustomStep> = emptyList()
+): List<SkinDayProgress> {
+    val ids = skinRoutine(p, customSteps).map { it.id }.toSet()
+    val span = days.coerceIn(1, 60)
+    return (span - 1 downTo 0).map { back ->
+        val d = today.minusDays(back.toLong())
+        SkinDayProgress(d, habits[d.toString()].orEmpty().count { it in ids }, ids.size)
+    }
 }
 
 /** Non-essential habits that make a visible difference and take little time. */
@@ -714,9 +862,10 @@ fun lookHabitsDoneOn(habits: Map<String, Set<String>>, date: LocalDate): Set<Str
 
 /** Adherence of the inclusive last [days] days (from the first recorded day at most) in percent, 0..100. */
 fun skinAdherence(
-    habits: Map<String, Set<String>>, p: LookProfile, today: LocalDate, days: Int = 7
+    habits: Map<String, Set<String>>, p: LookProfile, today: LocalDate, days: Int = 7,
+    customSteps: List<LookCustomStep> = emptyList()
 ): Int {
-    val ids = skinRoutine(p).map { it.id }.toSet()
+    val ids = skinRoutine(p, customSteps).map { it.id }.toSet()
     if (ids.isEmpty() || habits.isEmpty()) return 0
     val first = habits.keys.minOfOrNull { it }?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: return 0
     val windowStart = today.minusDays((days - 1).coerceAtLeast(0).toLong())
@@ -755,6 +904,44 @@ fun measurementValue(m: Measurement, key: String): Double = when (key) {
 }
 
 private fun round1(v: Double): Double = (v * 10.0).roundToInt() / 10.0
+
+/** Parsed measurement sheet input; invalid non-blank values and dates are reported instead of silently dropped. */
+data class LookMeasureInput(
+    val date: String?, val waist: Double?, val hip: Double?, val chest: Double?, val neck: Double?, val arm: Double?,
+    val invalidDate: Boolean, val invalidValue: Boolean, val anyValue: Boolean
+) {
+    val canSave: Boolean get() = date != null && !invalidDate && !invalidValue && anyValue
+}
+
+/** Parses the measurement sheet. Blank fields are skipped, non-blank values outside 20..300 cm are flagged. */
+fun parseLookMeasureInput(
+    dateRaw: String, waistRaw: String, hipRaw: String, chestRaw: String, neckRaw: String, armRaw: String,
+    today: LocalDate = LocalDate.now()
+): LookMeasureInput {
+    fun parse(raw: String): Pair<Double?, Boolean> {
+        val t = raw.trim()
+        if (t.isEmpty()) return null to false
+        val v = t.replace(',', '.').toDoubleOrNull()
+        return if (v != null && v.isFinite() && v in 20.0..300.0) v to false else null to true
+    }
+    val waist = parse(waistRaw); val hip = parse(hipRaw); val chest = parse(chestRaw)
+    val neck = parse(neckRaw); val arm = parse(armRaw)
+    val date = ProgressPhotos.validDate(dateRaw, today)
+    val invalidValue = listOf(waist, hip, chest, neck, arm).any { it.second }
+    val any = listOf(waist, hip, chest, neck, arm).any { it.first != null }
+    return LookMeasureInput(
+        date = date, waist = waist.first, hip = hip.first, chest = chest.first, neck = neck.first, arm = arm.first,
+        invalidDate = date == null, invalidValue = invalidValue, anyValue = any
+    )
+}
+
+/** Earliest progress photo by the date it shows (backfilled photos sort by that date, not by upload time). */
+fun progressPhotoOldest(photos: List<ProgressPhoto>): ProgressPhoto? =
+    photos.minWithOrNull(compareBy<ProgressPhoto> { it.date }.thenBy { it.ts }.thenBy { it.id })
+
+/** Latest progress photo by the date it shows. */
+fun progressPhotoNewest(photos: List<ProgressPhoto>): ProgressPhoto? =
+    photos.maxWithOrNull(compareBy<ProgressPhoto> { it.date }.thenBy { it.ts }.thenBy { it.id })
 
 /**
  * Transparent form progress check: training consistency (last 28 days vs weekly goal),
@@ -834,13 +1021,14 @@ data class LookOverview(
 
 /** Mixes the latest face analysis (55 %), form progress (25 %) and skin routine (20 %); missing parts are skipped. */
 fun lookOverview(
-    analyses: List<LookAnalysis>, form: FormCheck, habits: Map<String, Set<String>>, profile: LookProfile, today: LocalDate
+    analyses: List<LookAnalysis>, form: FormCheck, habits: Map<String, Set<String>>, profile: LookProfile, today: LocalDate,
+    customSteps: List<LookCustomStep> = emptyList()
 ): LookOverview {
     val sorted = analyses.sortedByDescending { it.createdTs }
     val latest = sorted.firstOrNull()
     val face = latest?.overall
     val faceDelta = if (sorted.size >= 2) sorted[0].overall - sorted[1].overall else null
-    val adherence = skinAdherence(habits, profile, today)
+    val adherence = skinAdherence(habits, profile, today, customSteps = customSteps)
     val skin = when {
         latest != null && adherence > 0 -> ((latest.scores.skin + adherence) / 2.0).roundToInt()
         latest != null -> latest.scores.skin
@@ -866,17 +1054,23 @@ fun lookOverview(
 /** Short action ids for the overview "next steps"; the UI maps them to localized text and sections. */
 fun lookNextStepIds(
     profile: LookProfile, analyses: List<LookAnalysis>, habits: Map<String, Set<String>>, today: LocalDate,
-    formPhotos: Int, measurementCount: Int
+    formPhotos: Int, measurementCount: Int, customSteps: List<LookCustomStep> = emptyList()
 ): List<String> {
     val out = ArrayList<String>()
     if (analyses.isEmpty()) out += "face_scan"
     if (profile.faceShape.isBlank() || profile.hairTexture.isBlank()) out += "profile"
     val done = lookHabitsDoneOn(habits, today)
-    val steps = skinRoutine(profile)
+    val steps = skinRoutine(profile, customSteps)
     if (steps.any { it.id !in done }) out += "skin_today"
     if (formPhotos < 2) out += "form_photo"
     if (measurementCount == 0) out += "form_measure"
-    if (analyses.size == 1) out += "face_progress"
+    val latest = analyses.maxByOrNull { it.createdTs }
+    if (analyses.size == 1) {
+        out += "face_progress"
+    } else if (analyses.size >= 2 && latest != null) {
+        val age = runCatching { ChronoUnit.DAYS.between(LocalDate.parse(latest.date), today) }.getOrDefault(0)
+        if (age >= 30) out += "face_recheck"
+    }
     if (out.size < 4 && profile.hairEffort.isBlank()) out += "hair_profile"
     return out.take(4)
 }
@@ -903,8 +1097,8 @@ val LOOK_HAIR_STYLES: List<HairStyle> = listOf(
         "textured_crop", "Textured Crop", "Textured Crop",
         "Short on the sides with a messy, textured top. Fresh, low-maintenance and easy to style.",
         "Kurz an den Seiten, oben locker und strukturiert. Frisch, pflegeleicht und schnell gestylt.",
-        "Kurz an den Seiten (Scissor oder Low Fade), oben 4–6 cm lassen und mit Textur schneiden. Vorne leichte Fransen, die nicht zu gerade sitzen.",
         "Short on the sides (scissors or low fade), 4–6 cm on top with texture. Light fringe in front, not a straight line.",
+        "Kurz an den Seiten (Scissor oder Low Fade), oben 4–6 cm lassen und mit Textur schneiden. Vorne leichte Fransen, die nicht zu gerade sitzen.",
         "Matte Paste or sea-salt spray on damp hair, scrunch with fingers and let it dry naturally.",
         "Matte Paste oder Meersalz-Spray in feuchtes Haar, mit den Fingern kneten und lufttrocknen lassen.",
         listOf("oval", "round", "square", "heart", "diamond"), listOf("oblong"),
@@ -1012,7 +1206,7 @@ val LOOK_HAIR_STYLES: List<HairStyle> = listOf(
     HairStyle(
         "messy_fringe", "Messy Fringe", "Messy Fringe",
         "Relaxed, textured medium cut with a loose fringe. Youthful without looking childlike.",
-        "Lässiger, strukturierter Mittelschnitt mit lockerer Frange. Jung, ohne kindlich zu wirken.",
+        "Lässiger, strukturierter Mittelschnitt mit lockerer Franse. Jung, ohne kindlich zu wirken.",
         "Layered top, taper on the sides, fringe just above or at the brows. Point-cut the ends so it falls loosely.",
         "Durchgestuftes Oberhaar, Taper an den Seiten, Franse knapp über oder an den Brauen. Spitzen mit der Schere ausdünnen, damit sie locker fallen.",
         "Scrunch in a small amount of matte clay or curl cream on almost-dry hair.",
@@ -1223,7 +1417,7 @@ fun lookPalette(undertone: String): LookPalette = when (undertone) {
             ColorSwatch(0xFF8A97A8, "Cool grey", "Kaltgrau"), ColorSwatch(0xFFBFD9EA, "Icy blue", "Eisblau"),
             ColorSwatch(0xFFF0529C, "Neon pink", "Neonpink")
         ),
-        "Warm, earthy colors make your skin glow. Keep black and icy blue away from the face.",
+        "Warm, earthy colors make your skin glow. Keep cool grey, icy blue and neon away from the face.",
         "Warme, erdige Farben lassen deine Haut leuchten. Schwarz und Eisblau lieber nicht direkt am Gesicht."
     )
     "cool" -> LookPalette(
@@ -1276,6 +1470,60 @@ fun lookPalette(undertone: String): LookPalette = when (undertone) {
         ),
         "Neutral skin suits most colors. If you are unsure about your undertone, start with navy, ivory, olive and camel.",
         "Neutrale Haut passt zu den meisten Farben. Wenn du unsicher bist, starte mit Marineblau, Elfenbein, Oliv und Camel."
+    )
+}
+
+data class LookOutfit(
+    val id: String, val occasionEn: String, val occasionDe: String,
+    val titleEn: String, val titleDe: String,
+    val piecesEn: List<String>, val piecesDe: List<String>, val colors: List<ColorSwatch>
+)
+
+/**
+ * Six outfit formulas that use only basics and accents from the undertone palette.
+ * The pieces stay general so they work for any wardrobe; the swatches show which colours to pick.
+ */
+fun lookOutfits(undertone: String): List<LookOutfit> {
+    val p = lookPalette(undertone)
+    val b = p.base
+    val a = p.accent
+    return listOf(
+        LookOutfit(
+            "everyday", "Everyday", "Alltag", "Easy everyday", "Lockerer Alltag",
+            listOf("Plain tee in a base colour", "Open overshirt or light jacket", "Straight trousers", "Clean minimal sneakers"),
+            listOf("Schlichtes Shirt in einer Basisfarbe", "Offenes Hemd oder leichte Jacke", "Gerade Hose", "Saubere, schlichte Sneaker"),
+            listOf(b[0], b[2], a[0])
+        ),
+        LookOutfit(
+            "work", "Work", "Arbeit", "Smart office", "Gepflegt im Büro",
+            listOf("Fine knit or button-down shirt", "Tailored trousers or dark denim", "Blazer or cardigan", "Leather shoes or clean loafers"),
+            listOf("Feiner Strick oder Hemd", "Angepasste Hose oder dunkle Jeans", "Blazer oder Strickjacke", "Lederschuhe oder saubere Loafer"),
+            listOf(b[1], b[0], a[1])
+        ),
+        LookOutfit(
+            "evening", "Evening", "Abend", "Evening accent", "Abend mit Akzent",
+            listOf("Dark base layer", "One accent piece (jacket, shirt or scarf)", "Minimal watch or jewellery", "Polished shoes"),
+            listOf("Dunkles Basis-Teil", "Ein Akzentstück (Jacke, Hemd oder Schal)", "Schlichte Uhr oder Schmuck", "Gepflegte Schuhe"),
+            listOf(b[2], a[1], b[3])
+        ),
+        LookOutfit(
+            "weekend", "Weekend", "Wochenende", "Relaxed weekend", "Entspanntes Wochenende",
+            listOf("Soft hoodie or sweater", "Chinos or relaxed trousers", "Layered tee underneath", "Everyday sneakers"),
+            listOf("Weicher Hoodie oder Pullover", "Chino oder lockere Hose", "T-Shirt darunter", "Alltagssneaker"),
+            listOf(b[1], b[0], a[2])
+        ),
+        LookOutfit(
+            "date", "Date & friends", "Date & Freunde", "Smart casual", "Locker-schick",
+            listOf("Well-fitting shirt or blouse", "Dark jeans or chinos", "Light knit over the shoulders or a blazer", "Clean shoes and a subtle fragrance"),
+            listOf("Gut sitzendes Hemd oder Bluse", "Dunkle Jeans oder Chino", "Leichter Strick über den Schultern oder Blazer", "Saubere Schuhe und ein dezenter Duft"),
+            listOf(b[0], b[2], a[0])
+        ),
+        LookOutfit(
+            "active", "Active", "Sport", "Clean activewear", "Schlichter Sportlook",
+            listOf("Breathable tee", "Training shorts or joggers", "Light jacket", "Neutral trainers"),
+            listOf("Atmungsaktives Shirt", "Trainingsshorts oder Jogger", "Leichte Jacke", "Neutrale Turnschuhe"),
+            listOf(b[3], a[2], b[0])
+        )
     )
 }
 

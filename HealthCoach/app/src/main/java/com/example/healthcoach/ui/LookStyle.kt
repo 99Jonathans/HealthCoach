@@ -42,11 +42,13 @@ import com.example.healthcoach.clearLookError
 import com.example.healthcoach.data.ColorSwatch
 import com.example.healthcoach.data.body
 import com.example.healthcoach.data.isGermanLanguage
+import com.example.healthcoach.data.lookOutfits
 import com.example.healthcoach.data.lookPalette
 import com.example.healthcoach.data.lookStyleRules
 import com.example.healthcoach.data.name
 import com.example.healthcoach.data.rule
 import com.example.healthcoach.data.title
+import java.util.Locale
 
 @Composable
 fun LookStyleSection(vm: MainViewModel, onEditProfile: () -> Unit) {
@@ -57,6 +59,7 @@ fun LookStyleSection(vm: MainViewModel, onEditProfile: () -> Unit) {
     val error by vm.lookError.collectAsStateWithLifecycle()
     val palette = remember(profile.undertone) { lookPalette(profile.undertone) }
     val rules = remember(profile) { lookStyleRules(profile) }
+    val outfits = remember(profile.undertone) { lookOutfits(profile.undertone) }
     val latest = analyses.firstOrNull()
 
     LazyColumn(
@@ -95,6 +98,30 @@ fun LookStyleSection(vm: MainViewModel, onEditProfile: () -> Unit) {
                     }
                 }
                 Text(stringResource(R.string.look_style_palette_note), color = Muted, fontSize = 10.5.sp, lineHeight = 15.sp)
+            }
+        }
+        item("outfits") {
+            AppCard(stringResource(R.string.look_style_outfits_title), Blue) {
+                Text(stringResource(R.string.look_style_outfits_note), color = Muted, fontSize = 12.sp, lineHeight = 17.sp)
+                outfits.forEachIndexed { idx, outfit ->
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            LookTag(if (german) outfit.occasionDe else outfit.occasionEn, Blue)
+                            Text(
+                                if (german) outfit.titleDe else outfit.titleEn,
+                                fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f)
+                            )
+                        }
+                        OutfitColors(outfit.colors, german)
+                        (if (german) outfit.piecesDe else outfit.piecesEn).forEach { piece ->
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text("•", color = Blue, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                Text(piece, fontSize = 12.5.sp, lineHeight = 17.sp, color = Muted, modifier = Modifier.weight(1f))
+                            }
+                        }
+                    }
+                    if (idx != outfits.lastIndex) HorizontalDivider(color = Line.copy(alpha = 0.45f))
+                }
             }
         }
         if (latest != null && latest.styleTips.isNotEmpty()) {
@@ -159,12 +186,28 @@ private fun SwatchGroup(title: String, swatches: List<ColorSwatch>, german: Bool
                         Column {
                             Text(sw.name(german), fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
                             Text(
-                                String.format("#%06X", 0xFFFFFF and sw.hex.toInt()),
+                                String.format(Locale.ROOT, "#%06X", 0xFFFFFF and sw.hex.toInt()),
                                 color = Muted, fontSize = 9.5.sp, maxLines = 1
                             )
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun OutfitColors(colors: List<ColorSwatch>, german: Boolean) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        colors.forEach { sw ->
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Box(
+                    Modifier.size(14.dp).clip(RoundedCornerShape(4.dp)).background(Color(sw.hex))
+                        .border(1.dp, Line.copy(alpha = 0.55f), RoundedCornerShape(4.dp))
+                )
+                Text(sw.name(german), fontSize = 10.5.sp, color = Muted, maxLines = 1)
             }
         }
     }

@@ -312,7 +312,10 @@ internal fun MainViewModel.reloadFromTokens() {
     lookDiary.value = SkinDiaryStore.load(tokens)
     lookFavorites.value = LookFavoriteStore.load(tokens)
     lookAdvice.value = LookAdviceStore.load(tokens)
+    lookCustomSteps.value = LookCustomStepStore.load(tokens)
     lookDraft.value = LookDraft()
+    LookDraftStore.clear(tokens)
+    lookDiaryDraft = null
     lookError.value = null
     lookBusy.value = null
     appLock.value = tokens.long("app_lock") == 1L

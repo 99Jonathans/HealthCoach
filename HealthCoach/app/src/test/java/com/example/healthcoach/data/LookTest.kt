@@ -231,16 +231,27 @@ class LookTest {
         LookAdviceStore.save(tokens, LookAdvice("hair", "Old", listOf("A"), listOf("X"), 1))
         val saved = LookAdviceStore.save(
             tokens,
-            LookAdvice("hair", "Hair headline", listOf("Cut", "Style", "Cut"), listOf("Avoid"), 2)
+            LookAdvice("hair", "  Hair headline  ", listOf("Cut", "Style", "Cut", " "), listOf("Avoid", "Avoid"), 2, "fp1")
         )
-        LookAdviceStore.save(tokens, LookAdvice("skin", "Skin headline", listOf("SPF"), emptyList(), 3))
+        LookAdviceStore.save(tokens, LookAdvice("skin", "Skin headline", listOf("SPF"), emptyList(), 3, "fp2"))
         assertEquals(setOf("hair"), saved.keys)
+        assertEquals(listOf("Cut", "Style"), saved.getValue("hair").points)
         val loaded = LookAdviceStore.load(tokens)
         assertEquals(setOf("hair", "skin"), loaded.keys)
         assertEquals("Hair headline", loaded.getValue("hair").headline)
         assertEquals(listOf("Cut", "Style"), loaded.getValue("hair").points)
+        assertEquals(listOf("Avoid"), loaded.getValue("hair").avoid)
         assertEquals(2L, loaded.getValue("hair").createdTs)
+        assertEquals("fp1", loaded.getValue("hair").sourceKey)
         assertEquals("skin", loaded.getValue("skin").kind)
+        assertEquals("fp2", loaded.getValue("skin").sourceKey)
+        // Removing one card keeps the other; removing the last card clears the token.
+        val afterRemove = LookAdviceStore.remove(tokens, "hair")
+        assertEquals(setOf("skin"), afterRemove.keys)
+        assertEquals(setOf("skin"), LookAdviceStore.load(tokens).keys)
+        assertTrue(LookAdviceStore.remove(tokens, "skin").isEmpty())
+        assertNull(tokens.str(LookAdviceStore.KEY))
+        assertTrue(LookAdviceStore.load(tokens).isEmpty())
         tokens.put(LookAdviceStore.KEY, """{"hair":{"headline":"","points":[]}}""")
         assertTrue(LookAdviceStore.load(tokens).isEmpty())
     }
@@ -549,6 +560,242 @@ class LookTest {
             listOf("face_scan", "form_photo", "form_measure"),
             lookNextStepIds(filled, emptyList(), mapOf(today.toString() to ids), today, 1, 0)
         )
+        // Two analyses, but the latest is older than 30 days -> a new check is suggested.
+        val oldLatest = analysis("a3", 3, date = today.minusDays(35).toString())
+        val older = analysis("a2", 2, date = today.minusDays(60).toString())
+        assertEquals(
+            listOf("face_recheck"),
+            lookNextStepIds(filled, listOf(oldLatest, older), mapOf(today.toString() to ids), today, 2, 1)
+        )
+        // A recent latest analysis does not trigger the reminder.
+        val recent = analysis("a4", 4, date = today.minusDays(29).toString())
+        assertTrue(lookNextStepIds(filled, listOf(recent, oldLatest), mapOf(today.toString() to ids), today, 2, 1).isEmpty())
+        // Own routine steps count for the daily routine hint.
+        val custom = listOf(LookCustomStep("cs_1", "pm", "Retinol", "Pea-sized"))
+        assertEquals(
+            listOf("skin_today", "face_progress"),
+            lookNextStepIds(filled, listOf(oneAnalysis), mapOf(today.toString() to ids), today, 2, 1, custom)
+        )
+        val allDone = mapOf(today.toString() to (ids + "cs_1"))
+        assertEquals(
+            listOf("face_progress"),
+            lookNextStepIds(filled, listOf(oneAnalysis), allDone, today, 2, 1, custom)
+        )
+    }
+
+    @Test
+    fun adviceSourceKeyIsStableAndTracksInputs() {
+        val profile = LookProfile(faceShape = "round", skinType = "dry", concerns = listOf("redness", "blemishes"), hairTexture = "curly")
+        val a1 = analysis("a1", 1)
+        val k1 = lookAdviceSourceKey("skin", profile, a1)
+        assertEquals(24, k1.length)
+        assertTrue(k1.all { it in "0123456789abcdef" })
+        assertEquals(k1, lookAdviceSourceKey("skin", profile.copy(concerns = listOf("blemishes", "redness"), notes = "  "), a1))
+        assertTrue(k1 != lookAdviceSourceKey("hair", profile, a1))
+        assertTrue(k1 != lookAdviceSourceKey("skin", profile.copy(skinType = "oily"), a1))
+        assertTrue(k1 != lookAdviceSourceKey("skin", profile.copy(glasses = true), a1))
+        assertTrue(k1 != lookAdviceSourceKey("skin", profile, null))
+        assertTrue(k1 != lookAdviceSourceKey("skin", profile, a1.copy(scores = LookScores(70, 70, 70, 70, 70, 70, 70, 70))))
+        assertEquals(k1, lookAdviceSourceKey("skin", profile, a1.copy()))
+    }
+
+    @Test
+    fun draftStoreRoundTripsAndClears() {
+        assertEquals(LookDraft(), LookDraftStore.load(tokens))
+        tokens.put(LookDraftStore.KEY, "not json")
+        assertEquals(LookDraft(), LookDraftStore.load(tokens))
+
+        val saved = LookDraftStore.save(tokens, LookDraft("  /tmp/front.jpg ", "/tmp/side.jpg"))
+        assertEquals(LookDraft("/tmp/front.jpg", "/tmp/side.jpg"), saved)
+        assertEquals(saved, LookDraftStore.load(tokens))
+
+        // Saving an empty draft clears the stored token.
+        assertEquals(LookDraft(), LookDraftStore.save(tokens, LookDraft()))
+        assertNull(tokens.str(LookDraftStore.KEY))
+        LookDraftStore.save(tokens, saved)
+        LookDraftStore.clear(tokens)
+        assertNull(tokens.str(LookDraftStore.KEY))
+        assertEquals(LookDraft(), LookDraftStore.load(tokens))
+    }
+
+    @Test
+    fun customStepStoreAddsCleansLimitsAndRemoves() {
+        assertTrue(LookCustomStepStore.load(tokens).isEmpty())
+        var list = LookCustomStepStore.add(tokens, "pm", "  Retinol  ", "  Pea-sized  ", 100)
+        assertEquals(1, list.size)
+        assertEquals(LookCustomStep("cs_100", "pm", "Retinol", "Pea-sized"), list.single())
+        assertEquals(list, LookCustomStepStore.load(tokens))
+
+        // Same timestamp gets a new id; weird period falls back to AM; blank titles are ignored.
+        list = LookCustomStepStore.add(tokens, "morning", "SPF", "", 100)
+        assertEquals(listOf("cs_100", "cs_101"), list.map { it.id })
+        assertEquals("am", list.last().period)
+        assertEquals(list, LookCustomStepStore.add(tokens, "am", "   ", "note", 500))
+
+        // Fill up to MAX, further additions stay unchanged.
+        for (i in 0 until 10) list = LookCustomStepStore.add(tokens, "am", "Step $i", "", 200L + i)
+        assertEquals(LookCustomStepStore.MAX, list.size)
+        assertEquals(list, LookCustomStepStore.add(tokens, "am", "Overflow", "", 999))
+        assertEquals(list.size, list.map { it.id }.distinct().size)
+
+        // Removing one id keeps the rest; removing all clears the token.
+        val first = list.first().id
+        val next = LookCustomStepStore.remove(tokens, first)
+        assertEquals(list.size - 1, next.size)
+        assertTrue(next.none { it.id == first })
+        assertEquals(next, LookCustomStepStore.load(tokens))
+        assertTrue(LookCustomStepStore.remove(tokens, "missing").size == next.size)
+        LookCustomStepStore.save(tokens, emptyList())
+        assertNull(tokens.str(LookCustomStepStore.KEY))
+
+        // Corrupt or invalid entries are dropped; long text is clamped.
+        tokens.put(LookCustomStepStore.KEY, """[{"id":"bad","period":"am","title":"X"},{"id":"cs_1","period":"night","title":"X"},{"id":"cs_2","period":"am","title":"  "},{"id":"cs_3","period":"pm","title":"Good","note":"N"}]""")
+        assertEquals(listOf("cs_3"), LookCustomStepStore.load(tokens).map { it.id })
+        val cleaned = LookCustomStepStore.save(
+            tokens,
+            listOf(
+                LookCustomStep("nope", "am", "X"),
+                LookCustomStep("cs_9", "weird", "  " + "t".repeat(100), "n".repeat(300)),
+                LookCustomStep("cs_9", "pm", "Duplicate id", "")
+            )
+        )
+        assertEquals(1, cleaned.size)
+        assertEquals("cs_9", cleaned.single().id)
+        assertEquals("am", cleaned.single().period)
+        assertEquals(LookCustomStepStore.MAX_TITLE, cleaned.single().title.length)
+        assertEquals(LookCustomStepStore.MAX_NOTE, cleaned.single().note.length)
+    }
+
+    @Test
+    fun customStepsExtendRoutineAdherenceAndWeekHistory() {
+        val p = LookProfile(concerns = listOf("blemishes"))
+        val custom = listOf(
+            LookCustomStep("cs_1", "pm", "Retinol", "Pea-sized"),
+            LookCustomStep("cs_2", "am", "Vitamin C", "")
+        )
+        val base = skinRoutine(p).map { it.id }.toSet()
+        val routine = skinRoutine(p, custom)
+        assertEquals(base + setOf("cs_1", "cs_2"), routine.map { it.id }.toSet())
+        assertEquals(routine.size, routine.map { it.id }.distinct().size)
+        val step = routine.first { it.id == "cs_1" }
+        assertTrue(step.custom)
+        assertEquals("Retinol", step.title(true))
+        assertEquals("Retinol", step.title(false))
+        assertEquals("Pea-sized", step.body(true))
+        assertEquals("am", routine.first { it.id == "cs_2" }.period)
+        assertEquals(custom[0].asRoutineStep(), step)
+
+        val ids = routine.map { it.id }.toSet()
+        val total = ids.size
+        // Only the custom step checked today -> 1/total percent adherence and 1 done in the week grid.
+        val habits = mapOf(today.toString() to setOf("cs_1"))
+        val expected = ((1 * 100.0) / total).toInt().let { if ((1 * 100.0) / total - it >= 0.5) it + 1 else it }
+        assertEquals(expected, skinAdherence(habits, p, today, customSteps = custom))
+        // Without the custom step in the routine, the same habit does not count.
+        assertEquals(0, skinAdherence(habits, p, today))
+
+        val week = skinRoutineHistory(habits, p, today, 7, custom)
+        assertEquals(7, week.size)
+        assertEquals(today.minusDays(6), week.first().date)
+        assertEquals(today, week.last().date)
+        assertEquals(0, week.first().done)
+        assertEquals(1, week.last().done)
+        assertEquals(total, week.last().total)
+        assertTrue(!week.last().complete)
+        assertEquals(expected, week.last().percent)
+
+        val fullToday = mapOf(today.toString() to ids, today.minusDays(1).toString() to ids)
+        val fullWeek = skinRoutineHistory(fullToday, p, today, 7, custom)
+        assertTrue(fullWeek.last().complete)
+        assertEquals(100, fullWeek.last().percent)
+        assertTrue(fullWeek[fullWeek.size - 2].complete)
+        assertTrue(!fullWeek.first().complete)
+        assertEquals(100, skinAdherence(fullToday, p, today, customSteps = custom) / 1) // two complete days -> 100 %
+        assertTrue(skinRoutineHistory(habits, p, today, 0, custom).size == 1)
+        assertTrue(skinRoutineHistory(habits, p, today, 100, custom).size == 60)
+    }
+
+    @Test
+    fun measureInputValidatesDateValuesAndSkipsBlanks() {
+        val ok = parseLookMeasureInput(today.toString(), "86,5", "", " 101 ", "38.0", "", today)
+        assertTrue(ok.canSave)
+        assertEquals(today.toString(), ok.date)
+        assertEquals(86.5, ok.waist!!, 0.0)
+        assertNull(ok.hip)
+        assertEquals(101.0, ok.chest!!, 0.0)
+        assertEquals(38.0, ok.neck!!, 0.0)
+        assertNull(ok.arm)
+        assertTrue(ok.anyValue && !ok.invalidDate && !ok.invalidValue)
+
+        val empty = parseLookMeasureInput(today.toString(), "", "", "", "", "", today)
+        assertTrue(!empty.canSave && !empty.anyValue && !empty.invalidValue && !empty.invalidDate)
+
+        val badValue = parseLookMeasureInput(today.toString(), "5", "", "abc", "", "", today)
+        assertTrue(badValue.invalidValue && !badValue.canSave && !badValue.anyValue)
+        assertNull(badValue.waist)
+        assertTrue(!badValue.invalidDate)
+
+        val tooLarge = parseLookMeasureInput(today.toString(), "", "", "", "", "301", today)
+        assertTrue(tooLarge.invalidValue && !tooLarge.canSave && !tooLarge.anyValue)
+
+        val future = parseLookMeasureInput(today.plusDays(1).toString(), "80", "", "", "", "", today)
+        assertTrue(future.invalidDate && !future.canSave && future.anyValue && future.date == null)
+
+        val badDate = parseLookMeasureInput("30.12.2026", "80", "", "", "", "", today)
+        assertTrue(badDate.invalidDate && !badDate.canSave)
+
+        // Past date is allowed for backfilling; boundaries are inclusive.
+        val past = parseLookMeasureInput(today.minusDays(30).toString(), "20", "300", "", "", "", today)
+        assertTrue(past.canSave)
+        assertEquals(today.minusDays(30).toString(), past.date)
+        assertEquals(20.0, past.waist!!, 0.0)
+        assertEquals(300.0, past.hip!!, 0.0)
+    }
+
+    @Test
+    fun progressPhotosSortByShownDateNotUploadTime() {
+        val oldShown = ProgressPhoto(id = 1, date = today.minusDays(20).toString(), ts = 900, path = "/tmp/old.jpg")
+        val midShown = ProgressPhoto(id = 2, date = today.minusDays(5).toString(), ts = 100, path = "/tmp/mid.jpg")
+        val newShown = ProgressPhoto(id = 3, date = today.toString(), ts = 50, path = "/tmp/new.jpg")
+        val list = listOf(newShown, oldShown, midShown)
+        assertEquals(oldShown, progressPhotoOldest(list))
+        assertEquals(newShown, progressPhotoNewest(list))
+        assertNull(progressPhotoOldest(emptyList()))
+        assertNull(progressPhotoNewest(emptyList()))
+        // Same shown date: upload time and id break ties.
+        val sameTodayEarly = ProgressPhoto(id = 4, date = today.toString(), ts = 10, path = "/tmp/a.jpg")
+        val sameTodayLate = ProgressPhoto(id = 5, date = today.toString(), ts = 20, path = "/tmp/b.jpg")
+        assertEquals(sameTodayEarly, progressPhotoOldest(listOf(sameTodayLate, sameTodayEarly)))
+        assertEquals(sameTodayLate, progressPhotoNewest(listOf(sameTodayEarly, sameTodayLate, midShown)))
+        assertEquals(oldShown, progressPhotoOldest(listOf(sameTodayLate, sameTodayEarly, oldShown)))
+        // Same shown date and same upload time: the id breaks the tie.
+        val tieA = ProgressPhoto(id = 6, date = today.toString(), ts = 20, path = "/tmp/c.jpg")
+        assertEquals(sameTodayLate, progressPhotoOldest(listOf(tieA, sameTodayLate)))
+        assertEquals(tieA, progressPhotoNewest(listOf(tieA, sameTodayLate)))
+    }
+
+    @Test
+    fun outfitIdeasUsePaletteColoursAndAreLocalized() {
+        for (undertone in listOf("warm", "cool", "olive", "neutral", "")) {
+            val palette = lookPalette(undertone)
+            val allowed = palette.base + palette.accent
+            val outfits = lookOutfits(undertone)
+            assertEquals(6, outfits.size)
+            assertEquals(outfits.size, outfits.map { it.id }.distinct().size)
+            outfits.forEach { o ->
+                assertTrue(o.occasionEn.isNotBlank() && o.occasionDe.isNotBlank() && o.occasionEn != o.occasionDe)
+                assertTrue(o.titleEn.isNotBlank() && o.titleDe.isNotBlank() && o.titleEn != o.titleDe)
+                assertEquals(4, o.piecesEn.size)
+                assertEquals(4, o.piecesDe.size)
+                assertEquals(o.piecesEn.size, o.piecesDe.size)
+                assertTrue(o.piecesEn.all { it.isNotBlank() } && o.piecesDe.all { it.isNotBlank() })
+                assertEquals(3, o.colors.size)
+                assertTrue(o.colors.all { c -> c in allowed })
+            }
+        }
+        assertEquals(lookOutfits(""), lookOutfits("neutral"))
+        assertTrue(lookOutfits("warm").first().colors.first().hex != lookOutfits("cool").first().colors.first().hex)
+        assertEquals(listOf("everyday", "work", "evening", "weekend", "date", "active"), lookOutfits("warm").map { it.id })
     }
 
     // ---- hair ------------------------------------------------------------
@@ -572,7 +819,16 @@ class LookTest {
             assertEquals(s.barberEn, s.barberText(false))
             assertEquals(s.careEn, s.careText(false))
             assertEquals(s.descDe, s.description(true))
+            // English and German instructions differ so a swapped pair is caught.
+            assertTrue("barber text ${s.id}", s.barberEn != s.barberDe)
+            assertTrue("care text ${s.id}", s.careEn != s.careDe)
         }
+        val crop = hairStyleById("textured_crop")!!
+        assertTrue(crop.barberEn.contains("Short on the sides"))
+        assertTrue(crop.barberDe.contains("Kurz an den Seiten"))
+        assertTrue(crop.careEn.contains("Matte Paste"))
+        assertTrue(crop.careDe.contains("Matte Paste"))
+        assertTrue(crop.careEn.contains("sea-salt spray") && crop.careDe.contains("Meersalz-Spray"))
 
         val empty = matchHairStyles(LookProfile())
         assertEquals(20, empty.size)

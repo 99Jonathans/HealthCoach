@@ -130,8 +130,7 @@ internal fun parseLookAnalysis(
     }
 
     val tips = ArrayList<LookTip>()
-    for (key in listOf("tips", "improvements", "recommendations")) {
-        val arr = j.arrOrNull(key) ?: continue
+    fun addTips(arr: JsonArray) {
         arr.forEach { el ->
             val o = runCatching { el.jsonObject }.getOrNull()
             if (o != null) {
@@ -146,7 +145,11 @@ internal fun parseLookAnalysis(
                 if (s.isNotBlank()) tips += LookTip("style", s.take(60), s, 2)
             }
         }
-        break
+    }
+    for (key in listOf("tips", "improvements", "recommendations")) {
+        val arr = j.arrOrNull(key) ?: continue
+        addTips(arr)
+        if (tips.isNotEmpty()) break
     }
 
     val haircuts = j.objOrNull("haircuts") ?: j.objOrNull("hair") ?: JsonObject(emptyMap())
@@ -154,7 +157,10 @@ internal fun parseLookAnalysis(
         (j.arrOrNull("hair_recommended")?.strings() ?: emptyList()) +
         (j.arrOrNull("recommended_haircuts")?.strings() ?: emptyList())
     val avoid = (haircuts.arrOrNull("avoid")?.strings() ?: emptyList()).ifEmpty { j.arrOrNull("hair_avoid")?.strings().orEmpty() }
-    val barber = cleanText(haircuts.text("barber_tip").ifBlank { haircuts.text("barber") }, 400)
+    val barber = cleanText(
+        haircuts.text("barber_tip").ifBlank { haircuts.text("barber").ifBlank { j.text("barber_tip").ifBlank { j.text("barber") } } },
+        400
+    )
     val summary = cleanText(j.text("summary").ifBlank { j.text("overview") }, 600)
     val strengths = (strings("strengths", "highlights", "strong_points")).map { cleanText(it, 220) }.filter { it.isNotEmpty() }.take(6)
     val skinTips = (strings("skin_tips", "skincare_tips")).map { cleanText(it, 320) }.filter { it.isNotEmpty() }.take(6)

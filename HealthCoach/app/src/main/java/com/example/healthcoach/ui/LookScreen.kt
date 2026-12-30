@@ -1,11 +1,14 @@
 package com.example.healthcoach.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -58,6 +61,7 @@ import com.example.healthcoach.MainViewModel
 import com.example.healthcoach.R
 import com.example.healthcoach.clearLookError
 import com.example.healthcoach.data.LookAnalysis
+import com.example.healthcoach.data.LookCustomStep
 import com.example.healthcoach.data.body
 import com.example.healthcoach.data.title
 import com.example.healthcoach.data.LookOverview
@@ -106,6 +110,8 @@ fun LookScreen(vm: MainViewModel) {
         }
     }
     if (showProfile) LookProfileSheet(vm, onDismiss = { showProfile = false })
+    // Back from a sub-section returns to the overview instead of leaving the app.
+    BackHandler(enabled = section != LookSection.OVERVIEW && !showProfile) { sectionName = LookSection.OVERVIEW.name }
 }
 
 @Composable
@@ -117,6 +123,7 @@ private fun LookOverviewSection(
     val profile by vm.lookProfile.collectAsStateWithLifecycle()
     val analyses by vm.lookAnalyses.collectAsStateWithLifecycle()
     val habits by vm.lookHabits.collectAsStateWithLifecycle()
+    val customSteps by vm.lookCustomSteps.collectAsStateWithLifecycle()
     val measurements by vm.measurements.collectAsStateWithLifecycle()
     val body by vm.body.collectAsStateWithLifecycle()
     val workouts by vm.allWorkouts.collectAsStateWithLifecycle()
@@ -128,9 +135,11 @@ private fun LookOverviewSection(
     val form = remember(measurements, body, workouts, photos, today, workoutGoal) {
         lookFormCheck(measurements, body, workouts, photos, today, workoutGoal)
     }
-    val overview = remember(analyses, form, habits, profile, today) { lookOverview(analyses, form, habits, profile, today) }
-    val stepIds = remember(profile, analyses, habits, today, photos.size, measurements.size) {
-        lookNextStepIds(profile, analyses, habits, today, photos.size, measurements.size)
+    val overview = remember(analyses, form, habits, profile, today, customSteps) {
+        lookOverview(analyses, form, habits, profile, today, customSteps)
+    }
+    val stepIds = remember(profile, analyses, habits, today, photos.size, measurements.size, customSteps) {
+        lookNextStepIds(profile, analyses, habits, today, photos.size, measurements.size, customSteps)
     }
     val latest = analyses.firstOrNull()
 
@@ -157,32 +166,35 @@ private fun LookOverviewSection(
             }
         }
         item("metrics") {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 LookMetricTile(
                     label = stringResource(R.string.look_comp_face), score = overview.faceScore,
                     caption = latest?.date?.let { formatIsoDate(it, "MMMd") } ?: stringResource(R.string.look_metric_no_scan),
                     color = overview.faceScore?.let { lookScoreColor(it) } ?: Muted,
-                    onClick = { onOpenSection(LookSection.FACE) }, testTag = "look_metric_face", modifier = Modifier.weight(1f)
+                    onClick = { onOpenSection(LookSection.FACE) }, testTag = "look_metric_face",
+                    modifier = Modifier.weight(1f).fillMaxHeight()
                 )
                 LookMetricTile(
                     label = stringResource(R.string.look_comp_form), score = overview.formScore,
                     caption = form.score?.let { stringResource(R.string.look_metric_sessions, form.sessionsLast28) }
                         ?: stringResource(R.string.look_metric_no_data),
                     color = overview.formScore?.let { lookScoreColor(it) } ?: Muted,
-                    onClick = { onOpenSection(LookSection.FORM) }, testTag = "look_metric_form", modifier = Modifier.weight(1f)
+                    onClick = { onOpenSection(LookSection.FORM) }, testTag = "look_metric_form",
+                    modifier = Modifier.weight(1f).fillMaxHeight()
                 )
                 LookMetricTile(
                     label = stringResource(R.string.look_comp_skin), score = overview.skinScore,
                     caption = if (overview.skinAdherence > 0) stringResource(R.string.look_metric_routine, overview.skinAdherence)
                         else stringResource(R.string.look_metric_no_data),
                     color = overview.skinScore?.let { lookScoreColor(it) } ?: Muted,
-                    onClick = { onOpenSection(LookSection.SKIN) }, testTag = "look_metric_skin", modifier = Modifier.weight(1f)
+                    onClick = { onOpenSection(LookSection.SKIN) }, testTag = "look_metric_skin",
+                    modifier = Modifier.weight(1f).fillMaxHeight()
                 )
             }
         }
         item("today") {
             LookTodayCard(
-                vm, german, today, onOpenSkin = { onOpenSection(LookSection.SKIN) }
+                vm, german, today, customSteps, onOpenSkin = { onOpenSection(LookSection.SKIN) }
             )
         }
         item("daily_tip") {
@@ -198,7 +210,7 @@ private fun LookOverviewSection(
                 stepIds, onAction = { id ->
                     when (id) {
                         "profile", "hair_profile" -> onEditProfile()
-                        "face_scan", "face_progress" -> onOpenSection(LookSection.FACE)
+                        "face_scan", "face_progress", "face_recheck" -> onOpenSection(LookSection.FACE)
                         "skin_today" -> onOpenSection(LookSection.SKIN)
                         "form_photo", "form_measure" -> onOpenSection(LookSection.FORM)
                     }
@@ -222,6 +234,7 @@ private fun TextButtonSmall(text: String, onClick: () -> Unit) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun LookOverviewHero(
     overview: LookOverview, latest: LookAnalysis?, onOpenSection: () -> Unit, onEditProfile: () -> Unit
@@ -234,7 +247,9 @@ private fun LookOverviewHero(
         if (overall == null) {
             Text(stringResource(R.string.look_overview_empty_title), style = MaterialTheme.typography.titleMedium)
             Text(stringResource(R.string.look_overview_empty_text), color = Muted, fontSize = 13.sp, lineHeight = 19.sp)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
                 Button(onClick = onOpenSection) {
                     Icon(Icons.Filled.AutoAwesome, null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
@@ -327,10 +342,12 @@ private fun LookMetricTile(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun LookTodayCard(vm: MainViewModel, german: Boolean, today: LocalDate, onOpenSkin: () -> Unit) {
+private fun LookTodayCard(
+    vm: MainViewModel, german: Boolean, today: LocalDate, customSteps: List<LookCustomStep>, onOpenSkin: () -> Unit
+) {
     val profile by vm.lookProfile.collectAsStateWithLifecycle()
     val habits by vm.lookHabits.collectAsStateWithLifecycle()
-    val steps = remember(profile) { skinRoutine(profile) }
+    val steps = remember(profile, customSteps) { skinRoutine(profile, customSteps) }
     val grooming = remember(profile) { groomingChecks(profile) }
     val done = lookHabitsDoneOn(habits, today)
     val doneCount = steps.count { it.id in done }
@@ -407,6 +424,7 @@ private fun LookNextStepsCard(stepIds: List<String>, onAction: (String) -> Unit)
                 "form_photo" -> R.string.look_next_form_photo_title to R.string.look_next_form_photo_desc
                 "form_measure" -> R.string.look_next_form_measure_title to R.string.look_next_form_measure_desc
                 "face_progress" -> R.string.look_next_face_progress_title to R.string.look_next_face_progress_desc
+                "face_recheck" -> R.string.look_next_face_recheck_title to R.string.look_next_face_recheck_desc
                 else -> R.string.look_next_hair_profile_title to R.string.look_next_hair_profile_desc
             }
             Row(

@@ -44,6 +44,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -87,6 +88,8 @@ fun LookFaceSection(vm: MainViewModel, onEditProfile: () -> Unit, onOpenSection:
     val selected = analyses.firstOrNull { it.id == selectedId } ?: analyses.firstOrNull()
     val selectedIndex = if (selected != null) analyses.indexOfFirst { it.id == selected.id } else -1
     val previous = analyses.getOrNull(selectedIndex + 1)
+    // A newly saved analysis (or a changed latest entry) becomes the shown result instead of an older selection.
+    LaunchedEffect(analyses.firstOrNull()?.id) { selectedId = null }
 
     val denied = { vm.say(ctx.getString(R.string.look_camera_permission)) }
     val frontSource = rememberLookPhotoSource(onPicked = { vm.setLookDraftPhoto(it, side = false) }, onDenied = denied)
@@ -125,12 +128,12 @@ fun LookFaceSection(vm: MainViewModel, onEditProfile: () -> Unit, onOpenSection:
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     LookPhotoSlot(
                         title = stringResource(R.string.look_face_front), optional = false,
-                        path = draft.frontPath, source = frontSource, busy = busy == "photo",
+                        path = draft.frontPath, source = frontSource, busy = busy != null,
                         onRemove = { vm.clearLookDraft(side = false) }, modifier = Modifier.weight(1f)
                     )
                     LookPhotoSlot(
                         title = stringResource(R.string.look_face_side), optional = true,
-                        path = draft.sidePath, source = sideSource, busy = busy == "photo",
+                        path = draft.sidePath, source = sideSource, busy = busy != null,
                         onRemove = { vm.clearLookDraft(side = true) }, modifier = Modifier.weight(1f)
                     )
                 }
@@ -152,7 +155,7 @@ fun LookFaceSection(vm: MainViewModel, onEditProfile: () -> Unit, onOpenSection:
                     }
                 }
                 if (draft.frontPath.isNotBlank() || draft.sidePath.isNotBlank()) {
-                    TextButton(onClick = { vm.clearLookDraft() }, enabled = !analyzing && busy != "photo") {
+                    TextButton(onClick = { vm.clearLookDraft() }, enabled = busy == null) {
                         Text(stringResource(R.string.look_face_clear_draft), fontSize = 12.sp)
                     }
                 }
@@ -182,9 +185,9 @@ fun LookFaceSection(vm: MainViewModel, onEditProfile: () -> Unit, onOpenSection:
                     }
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        LookPhotoFrame(selected.frontPath, Modifier.width(72.dp).height(88.dp), maxPx = 320)
+                        LookPhotoFrame(selected.frontPath, Modifier.width(64.dp).height(80.dp), maxPx = 320)
                         Spacer(Modifier.width(10.dp))
-                        LookScoreRing(selected.overall, lookScoreColor(selected.overall), size = 92.dp, caption = null)
+                        LookScoreRing(selected.overall, lookScoreColor(selected.overall), size = 84.dp, caption = null)
                         Spacer(Modifier.width(10.dp))
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                             Text(
@@ -192,18 +195,24 @@ fun LookFaceSection(vm: MainViewModel, onEditProfile: () -> Unit, onOpenSection:
                                 color = lookScoreColor(selected.overall)
                             )
                             Text(formatIsoDate(selected.date, "yMMMd"), color = Muted, fontSize = 11.5.sp)
-                            if (previous != null) {
-                                val d = selected.overall - previous.overall
-                                LookTag(
-                                    when {
-                                        d > 0 -> stringResource(R.string.look_face_delta_up, abs(d))
-                                        d < 0 -> stringResource(R.string.look_face_delta_down, abs(d))
-                                        else -> stringResource(R.string.look_face_delta_same)
-                                    },
-                                    when { d > 0 -> Green; d < 0 -> Orange; else -> Muted }
+                            if (selected.sidePath.isNotBlank()) {
+                                Text(
+                                    stringResource(R.string.look_face_side_included), color = Muted, fontSize = 10.5.sp,
+                                    maxLines = 1
                                 )
                             }
                         }
+                    }
+                    if (previous != null) {
+                        val d = selected.overall - previous.overall
+                        LookTag(
+                            when {
+                                d > 0 -> stringResource(R.string.look_face_delta_up, abs(d))
+                                d < 0 -> stringResource(R.string.look_face_delta_down, abs(d))
+                                else -> stringResource(R.string.look_face_delta_same)
+                            },
+                            when { d > 0 -> Green; d < 0 -> Orange; else -> Muted }
+                        )
                     }
                     if (selected.summary.isNotBlank()) {
                         Text(selected.summary, fontSize = 13.sp, lineHeight = 19.sp)

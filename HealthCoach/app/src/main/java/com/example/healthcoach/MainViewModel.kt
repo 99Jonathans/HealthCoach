@@ -185,7 +185,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val lookDiary = MutableStateFlow(SkinDiaryStore.load(tokens))
     val lookFavorites = MutableStateFlow(LookFavoriteStore.load(tokens))
     val lookAdvice = MutableStateFlow(LookAdviceStore.load(tokens))
-    val lookDraft = MutableStateFlow(LookDraft())
+    val lookCustomSteps = MutableStateFlow(LookCustomStepStore.load(tokens))
+    val lookDraft = MutableStateFlow(LookDraftStore.load(tokens))
+    /** Unsaved skin diary editor text; lives in memory only so leaving the tab does not lose it (cleared on data reload). */
+    var lookDiaryDraft: SkinDiaryDraft? = null
     /** "photo" while a draft is saved, "analyze" during face analysis, or the advice kind ("hair"/"skin"/"style"). */
     val lookBusy = MutableStateFlow<String?>(null)
     /** Last look-tab error (shown inline on the face card and as snackbar). */
@@ -296,7 +299,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
         // Remove unreferenced face photos left behind by an interrupted save or export.
         viewModelScope.launch(Dispatchers.IO) {
-            runCatching { LookPhotos.cleanup(ctx, tokens) }
+            val draft = lookDraft.value
+            runCatching { LookPhotos.cleanup(ctx, tokens, keepExtra = setOf(draft.frontPath, draft.sidePath)) }
         }
     }
 

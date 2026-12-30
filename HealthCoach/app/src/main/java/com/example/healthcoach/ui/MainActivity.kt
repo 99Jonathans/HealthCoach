@@ -48,6 +48,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.healthcoach.AppLanguage
@@ -552,10 +553,10 @@ fun Root(vm: MainViewModel) {
                                         },
                                         icon = { Icon(t.icon, stringResource(t.labelRes)) },
                                         label = {
-                                            // Smaller labels keep all five tab names readable with large text.
+                                            // Compact labels keep all six tab names readable on narrow screens and with large text.
                                             Text(
-                                                stringResource(t.labelRes), fontSize = 10.sp, maxLines = 1,
-                                                letterSpacing = 0.sp, textAlign = TextAlign.Center,
+                                                stringResource(t.labelRes), fontSize = 9.5.sp, maxLines = 1,
+                                                letterSpacing = 0.sp, textAlign = TextAlign.Center, overflow = TextOverflow.Ellipsis,
                                                 fontWeight = if (!showSettings && tab == i) FontWeight.SemiBold else FontWeight.Normal
                                             )
                                         },

@@ -13,8 +13,11 @@ import com.example.healthcoach.data.LookAdvice
 import com.example.healthcoach.data.LookAdviceStore
 import com.example.healthcoach.data.LookAnalysis
 import com.example.healthcoach.data.LookAnalysisStore
+import com.example.healthcoach.data.LookCustomStepStore
 import com.example.healthcoach.data.LookDraft
+import com.example.healthcoach.data.LookDraftStore
 import com.example.healthcoach.data.LookFavoriteStore
+import com.example.healthcoach.data.SkinDiaryDraft
 import com.example.healthcoach.data.LookHabitStore
 import com.example.healthcoach.data.LookPhotos
 import com.example.healthcoach.data.LookProfile
@@ -24,6 +27,7 @@ import com.example.healthcoach.data.LookTip
 import com.example.healthcoach.data.SkinDiaryEntry
 import com.example.healthcoach.data.SkinDiaryStore
 import com.example.healthcoach.data.Tokens
+import com.example.healthcoach.data.lookAdviceSourceKey
 import com.example.healthcoach.data.lookHabitsDoneOn
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -202,6 +206,7 @@ class MainViewModelLookTest {
         assertEquals(listOf(a), LookAnalysisStore.load(tokens))
 
         assertEquals(LookDraft(), vm.lookDraft.value)
+        assertEquals(LookDraft(), LookDraftStore.load(tokens))
         assertNull(vm.lookError.value)
         assertTrue(front.exists())
         assertTrue(side.exists())
@@ -315,6 +320,10 @@ class MainViewModelLookTest {
         assertTrue(lastBody.contains("Latest face analysis (AI estimate, data only)"))
         assertTrue(lastBody.contains("hair_texture: curly"))
         assertEquals("Frisurplan", LookAdviceStore.load(tokens).getValue("hair").headline)
+        val expectedKey = lookAdviceSourceKey("hair", vm.lookProfile.value, vm.lookAnalyses.value.first())
+        assertEquals(expectedKey, hair.sourceKey)
+        assertEquals(24, hair.sourceKey.length)
+        assertEquals(expectedKey, LookAdviceStore.load(tokens).getValue("hair").sourceKey)
 
         vm.requestLookAdvice("skin")
         waitFor { vm.lookAdvice.value.containsKey("skin") && vm.lookBusy.value == null }
@@ -326,6 +335,17 @@ class MainViewModelLookTest {
         assertEquals(setOf("skin"), vm.lookAdvice.value.keys)
         assertEquals(setOf("skin"), LookAdviceStore.load(tokens).keys)
         assertEquals("Hautplan", LookAdviceStore.load(tokens).getValue("skin").headline)
+        assertEquals(
+            lookAdviceSourceKey("skin", vm.lookProfile.value, vm.lookAnalyses.value.first()),
+            vm.lookAdvice.value.getValue("skin").sourceKey
+        )
+
+        // A later profile change makes the saved advice stale according to the fingerprint.
+        val oldKey = vm.lookAdvice.value.getValue("skin").sourceKey
+        vm.saveLookProfile(vm.lookProfile.value.copy(skinType = "oily"))
+        assertNotEquals(oldKey, lookAdviceSourceKey("skin", vm.lookProfile.value, vm.lookAnalyses.value.first()))
+        // The stored card stays until the user recreates or removes it.
+        assertEquals(oldKey, vm.lookAdvice.value.getValue("skin").sourceKey)
     }
 
     @Test
@@ -387,6 +407,7 @@ class MainViewModelLookTest {
 
         // A fresh ViewModel loads the persisted state; reloadFromTokens behaves the same and clears transient state.
         vm.lookDraft.value = LookDraft("/tmp/draft.jpg")
+        vm.lookDiaryDraft = SkinDiaryDraft(today.toString(), 4, "unsaved diary text")
         vm.lookError.value = "old error"
         vm.lookBusy.value = "analyze"
         vm.reloadFromTokens()
@@ -395,6 +416,7 @@ class MainViewModelLookTest {
         assertEquals(setOf("gr_teeth"), lookHabitsDoneOn(vm.lookHabits.value, today))
         assertEquals(setOf("buzz_cut"), vm.lookFavorites.value)
         assertEquals(LookDraft(), vm.lookDraft.value)
+        assertNull(vm.lookDiaryDraft)
         assertNull(vm.lookError.value)
         assertNull(vm.lookBusy.value)
 
@@ -419,18 +441,26 @@ class MainViewModelLookTest {
         vm.toggleLookHabit("am_spf", today)
         vm.saveSkinDiary(3, "ok", today)
         vm.toggleLookFavorite("buzz_cut")
+        vm.addLookCustomStep("am", "Vitamin C", "Nach dem Waschen")
+        vm.saveLookProfile(vm.lookProfile.value)
         LookAdviceStore.save(tokens, LookAdvice("hair", "Plan", listOf("A"), emptyList(), 1))
         vm.lookAdvice.value = LookAdviceStore.load(tokens)
         val photo = lookFile("face_wipe.jpg", "X")
         vm.lookDraft.value = LookDraft(photo.absolutePath)
+        LookDraftStore.save(tokens, vm.lookDraft.value)
 
         vm.wipeAllData()
-        waitFor { vm.lookProfile.value == LookProfile() && vm.lookHabits.value.isEmpty() && !LookPhotos.dir(ctx).exists() }
+        waitFor {
+            vm.lookProfile.value == LookProfile() && vm.lookHabits.value.isEmpty() &&
+                vm.lookCustomSteps.value.isEmpty() && !LookPhotos.dir(ctx).exists()
+        }
         assertTrue(vm.lookAnalyses.value.isEmpty())
         assertTrue(vm.lookDiary.value.isEmpty())
         assertTrue(vm.lookFavorites.value.isEmpty())
         assertTrue(vm.lookAdvice.value.isEmpty())
         assertEquals(LookDraft(), vm.lookDraft.value)
+        assertEquals(LookDraft(), LookDraftStore.load(tokens))
+        assertTrue(LookCustomStepStore.load(tokens).isEmpty())
         assertNull(vm.lookError.value)
         assertNull(vm.lookBusy.value)
         assertFalse(photo.exists())
@@ -487,6 +517,95 @@ class MainViewModelLookTest {
         waitFor { vm.lookBusy.value == null && msgs.any { it == ctx.getString(R.string.data_could_not_read_photo) } }
         assertEquals(LookDraft(), vm.lookDraft.value)
         assertNull(vm.lookError.value)
+        job.cancel()
+    }
+
+    @Test
+    fun draftPhotosSurviveRestartAndAreRemovedAfterReload() {
+        val bmp = Bitmap.createBitmap(40, 52, Bitmap.Config.ARGB_8888)
+        bmp.eraseColor(Color.rgb(90, 120, 150))
+        val source = File(ctx.cacheDir, "look_draft_source.jpg")
+        FileOutputStream(source).use { out -> bmp.compress(Bitmap.CompressFormat.JPEG, 90, out) }
+        val vm = newVm()
+
+        vm.setLookDraftPhoto(Uri.fromFile(source), side = false)
+        waitFor { vm.lookDraft.value.frontPath.isNotBlank() && vm.lookBusy.value == null }
+        val front = vm.lookDraft.value.frontPath
+        assertEquals(vm.lookDraft.value, LookDraftStore.load(tokens))
+        assertTrue(File(front).exists())
+
+        // A fresh ViewModel (simulated process restart) restores the draft and keeps its photo.
+        val vm2 = newVm()
+        assertEquals(front, vm2.lookDraft.value.frontPath)
+        Thread.sleep(250)
+        assertTrue("init cleanup must keep draft photos", File(front).exists())
+
+        // Restore/wipe reload clears the draft and its stored token; the next start removes the orphan photo.
+        vm2.reloadFromTokens()
+        waitFor { vm2.lookDraft.value == LookDraft() }
+        assertEquals(LookDraft(), LookDraftStore.load(tokens))
+        val vm3 = newVm()
+        assertEquals(LookDraft(), vm3.lookDraft.value)
+        waitFor(10_000) { !File(front).exists() }
+        source.delete()
+    }
+
+    @Test
+    fun setLookDraftPhotoDoesNotStartWhileBusy() {
+        val vm = newVm()
+        val source = File(ctx.cacheDir, "look_busy_source.jpg")
+        source.writeBytes(byteArrayOf(1, 2, 3))
+        vm.lookBusy.value = "photo"
+        vm.setLookDraftPhoto(Uri.fromFile(source), side = false)
+        dispatcher.scheduler.advanceUntilIdle()
+        assertEquals(LookDraft(), vm.lookDraft.value)
+        assertEquals(LookDraft(), LookDraftStore.load(tokens))
+        assertEquals("photo", vm.lookBusy.value)
+        vm.lookBusy.value = null
+        source.delete()
+    }
+
+    @Test
+    fun customStepsPersistReloadAndReportChanges() {
+        val vm = newVm()
+        val (msgs, job) = collectMessages(vm)
+        vm.addLookCustomStep("pm", "  Retinol  ", "  Erbsengroß  ")
+        val step = vm.lookCustomSteps.value.single()
+        assertEquals("pm", step.period)
+        assertEquals("Retinol", step.title)
+        assertEquals("Erbsengroß", step.note)
+        assertEquals(vm.lookCustomSteps.value, LookCustomStepStore.load(tokens))
+        waitFor { msgs.any { it == ctx.getString(R.string.look_skin_custom_saved) } }
+
+        // Blank titles and a full list do not add entries.
+        val before = vm.lookCustomSteps.value
+        msgs.clear()
+        vm.addLookCustomStep("am", "   ", "")
+        dispatcher.scheduler.advanceUntilIdle()
+        assertEquals(before, vm.lookCustomSteps.value)
+        assertTrue(msgs.none { it == ctx.getString(R.string.look_skin_custom_saved) })
+        for (i in 0 until LookCustomStepStore.MAX) vm.addLookCustomStep("am", "Step $i", "")
+        assertEquals(LookCustomStepStore.MAX, vm.lookCustomSteps.value.size)
+        val full = vm.lookCustomSteps.value
+        dispatcher.scheduler.advanceUntilIdle()
+        msgs.clear()
+        vm.addLookCustomStep("am", "Overflow", "")
+        dispatcher.scheduler.advanceUntilIdle()
+        assertEquals(full, vm.lookCustomSteps.value)
+        assertTrue(msgs.none { it == ctx.getString(R.string.look_skin_custom_saved) })
+
+        // Remove one step and persist through reload and a fresh ViewModel.
+        dispatcher.scheduler.advanceUntilIdle()
+        msgs.clear()
+        vm.removeLookCustomStep(step.id)
+        assertEquals(full.size - 1, vm.lookCustomSteps.value.size)
+        assertTrue(vm.lookCustomSteps.value.none { it.id == step.id })
+        assertEquals(vm.lookCustomSteps.value, LookCustomStepStore.load(tokens))
+        waitFor { msgs.any { it == ctx.getString(R.string.look_skin_custom_deleted) } }
+
+        vm.reloadFromTokens()
+        assertEquals(full.size - 1, vm.lookCustomSteps.value.size)
+        assertEquals(full.size - 1, newVm().lookCustomSteps.value.size)
         job.cancel()
     }
 

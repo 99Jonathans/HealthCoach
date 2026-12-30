@@ -200,6 +200,34 @@ class LookAiTest {
     }
 
     @Test
+    fun parseAnalysisFallsBackToAlternativeTipsAndTopLevelBarber() {
+        // Empty "tips" must not hide "recommendations"; a top-level barber_tip is accepted as well.
+        val raw = """
+            {"scores":{"skin":80,"symmetry":70,"proportions":60,"jawline":50,"eyes":90,"smile":80,"grooming":70,"hair":60},
+             "tips": [],
+             "recommendations": [{"title":"Pflege","text":"Sanft reinigen","priority":1}],
+             "barber_tip": "Seiten 6 mm, oben länger", "hair": 60}
+        """.trimIndent()
+        val a = parseLookAnalysis(raw, "/tmp/f.jpg", "", 1L, "id", today)
+        assertEquals(1, a.tips.size)
+        assertEquals("Pflege", a.tips.single().title)
+        assertEquals("Sanft reinigen", a.tips.single().text)
+        assertEquals("Seiten 6 mm, oben länger", a.barberTip)
+        assertEquals(LookScores(80, 70, 60, 50, 90, 80, 70, 60), a.scores)
+
+        // Non-empty tips win over later aliases; nested barber_tip wins over the top-level one.
+        val raw2 = """
+            {"scores":{"skin":80,"symmetry":70,"proportions":60,"jawline":50,"eyes":90,"smile":80,"grooming":70,"hair":60},
+             "tips": [{"title":"T1","text":"A"}],
+             "recommendations": [{"title":"T2","text":"B"}],
+             "haircuts": {"barber_tip":"Nested"}, "barber_tip":"Top"}
+        """.trimIndent()
+        val b = parseLookAnalysis(raw2, "/tmp/f.jpg", "", 1L, "id", today)
+        assertEquals(listOf("T1"), b.tips.map { it.title })
+        assertEquals("Nested", b.barberTip)
+    }
+
+    @Test
     fun parseAnalysisPhotoUnusableAndInvalidAnswers() {
         val ex = callFailure { parseLookAnalysis("""{"photo_ok": false, "reason": "<i>Zu dunkel</i>"}""", "/tmp/f.jpg", "", 1, "id", today) }
         assertTrue(ex is LookPhotoUnusable)
