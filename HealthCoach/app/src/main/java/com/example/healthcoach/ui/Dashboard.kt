@@ -215,14 +215,15 @@ fun DashboardScreen(vm: MainViewModel, onNavigate: (Int) -> Unit, onOpenSettings
     val weight = body.firstOrNull { it.weightKg != null }?.weightKg
     val weightTrendData = remember(body, weightGoal, todayStr) { weightTrend(body, weightGoal, System.currentTimeMillis()) }
     val autopilotMode by vm.autopilot.collectAsStateWithLifecycle()
-    // Local proactive suggestions (no API call, works offline): readiness, hydration, macro gap, sleep debt, review.
+    // Local proactive suggestions (no API call, works offline): readiness, hydration, stalled lifts, macro gap, sleep debt, review.
     // The readiness check only warns before a planned routine; a completed session is not a plan.
     val proactive = remember(
-        daily, workouts, food, todayWater, waterGoal, targets, autopilotMode, sleepGoal, hour, today, plannedRoutines, todays.isEmpty()
+        daily, workouts, setsByWorkout, food, todayWater, waterGoal, targets, autopilotMode, sleepGoal, hour, today, plannedRoutines, todays.isEmpty()
     ) {
         buildProactiveSuggestions(
             ctx, daily, workouts, food, todayWater, waterGoal, targets, hour, today, sleepGoal.toLong(), autopilotMode,
-            plannedToday = if (todays.isEmpty()) plannedRoutines.map { it.name } else emptyList()
+            plannedToday = if (todays.isEmpty()) plannedRoutines.map { it.name } else emptyList(),
+            setsByWorkout = setsByWorkout
         )
     }
     var hiddenProactive by rememberSaveable { mutableStateOf(ArrayList<String>()) }

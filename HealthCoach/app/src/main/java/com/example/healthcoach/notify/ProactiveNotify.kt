@@ -49,7 +49,7 @@ object ProactiveNotify {
     const val KEY = "proactive_notified"
     const val ACTION_LOG_WATER = "com.example.healthcoach.PROACTIVE_LOG_WATER"
     const val EXTRA_ML = "ml"
-    private val ORDER = listOf("readiness", "water", "gap", "sleep", "weekly")
+    private val ORDER = listOf("readiness", "water", "gap", "sleep", "weekly", "stall")
 
     /** Test seams: notification delivery, permission check, channel check and clock. */
     internal var deliver: (Context, ProactiveSuggestion) -> Unit = { c, s -> show(c, s) }
@@ -100,7 +100,9 @@ object ProactiveNotify {
         val dao = AppDb.get(ctx).dao()
         val today = at.toLocalDate()
         val daily = dao.dailySince(today.minusDays(30).toString())
-        val workouts = dao.workoutsSince(today.minusDays(1).toString())
+        // 30 days so the stall check has the same window as the Training tab; readiness uses planned routines.
+        val workouts = dao.workoutsSince(today.minusDays(30).toString())
+        val setsByWorkout = runCatching { dao.allSets().groupBy { it.workoutId } }.getOrDefault(emptyMap())
         val foodToday = dao.foodOnList(today.toString())
         val waterToday = dao.waterTotalNow(today.toString())
         val targets = t.readTargets()
@@ -110,7 +112,8 @@ object ProactiveNotify {
         }.getOrDefault(emptyList())
         return buildProactiveSuggestions(
             ctx, daily, workouts, foodToday, waterToday, waterGoalMl(ctx), targets,
-            at.hour, today, sleepGoalMinutes(ctx).toLong(), mode, plannedToday = plannedToday
+            at.hour, today, sleepGoalMinutes(ctx).toLong(), mode, plannedToday = plannedToday,
+            setsByWorkout = setsByWorkout
         )
     }
 

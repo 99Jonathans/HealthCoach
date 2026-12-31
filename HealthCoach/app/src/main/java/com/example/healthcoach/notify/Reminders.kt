@@ -541,6 +541,14 @@ class ReminderHealthWorker(ctx: Context, p: WorkerParameters) : CoroutineWorker(
 /** Restores alarms after reboot, app update or a time/time zone change. */
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        // Only react to the system broadcasts from the manifest filter; ignore anything else.
+        if (intent.action !in setOf(
+                Intent.ACTION_BOOT_COMPLETED,
+                Intent.ACTION_MY_PACKAGE_REPLACED,
+                Intent.ACTION_TIME_CHANGED,
+                Intent.ACTION_TIMEZONE_CHANGED
+            )
+        ) return
         val c = context.applicationContext
         val pending = goAsync()
         CoroutineScope(Dispatchers.IO).launch {

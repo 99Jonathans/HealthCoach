@@ -256,11 +256,11 @@ fun SetEditor(
                             }
                         }
                         // Validation stays visible while typing instead of silently dropping the value on save.
-                        val errors = buildList<String> {
-                            if (setEditorRpeInvalid(s)) add(stringResource(R.string.r2_rpe_invalid))
-                            if (setEditorWeightInvalid(s)) add(stringResource(R.string.r2_weight_invalid))
-                            if (setEditorRepsInvalid(s)) add(stringResource(R.string.r2_reps_invalid))
-                        }
+                        val errors = listOfNotNull(
+                            stringResource(R.string.r2_rpe_invalid).takeIf { setEditorRpeInvalid(s) },
+                            stringResource(R.string.r2_weight_invalid).takeIf { setEditorWeightInvalid(s) },
+                            stringResource(R.string.r2_reps_invalid).takeIf { setEditorRepsInvalid(s) }
+                        )
                         if (errors.isNotEmpty()) Text(errors.joinToString(" · "), color = Warn, fontSize = 10.sp)
                     }
                 }

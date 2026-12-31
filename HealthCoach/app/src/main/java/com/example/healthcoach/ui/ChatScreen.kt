@@ -884,9 +884,8 @@ internal fun FileChip(name: String) {
 
 @Composable
 internal fun ImageThumb(path: String, maxHeight: Int = 150) {
-    val bmp by produceState<Bitmap?>(null, path) {
-        value = withContext(Dispatchers.IO) { ImageUtil.thumbnail(path, 360) }
-    }
+    var bmp by remember(path) { mutableStateOf<Bitmap?>(null) }
+    LaunchedEffect(path) { bmp = withContext(Dispatchers.IO) { ImageUtil.thumbnail(path, 360) } }
     bmp?.let {
         Image(
             it.asImageBitmap(), null,
@@ -899,8 +898,9 @@ internal fun ImageThumb(path: String, maxHeight: Int = 150) {
 @Composable
 internal fun UriThumb(uri: Uri) {
     val ctx = LocalContext.current
-    val bmp by produceState<Bitmap?>(null, uri) {
-        value = withContext(Dispatchers.IO) {
+    var bmp by remember(uri) { mutableStateOf<Bitmap?>(null) }
+    LaunchedEffect(uri) {
+        bmp = withContext(Dispatchers.IO) {
             runCatching {
                 ctx.contentResolver.openInputStream(uri)?.use {
                     BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = 8 })
@@ -983,9 +983,8 @@ fun Bubble(
                     var docIndex = 0
                     paths.forEach { p ->
                         if (FileUtil.isImagePath(p)) {
-                            val bmp by produceState<Bitmap?>(null, p) {
-                                value = withContext(Dispatchers.IO) { ImageUtil.thumbnail(p) }
-                            }
+                            var bmp by remember(p) { mutableStateOf<Bitmap?>(null) }
+                            LaunchedEffect(p) { bmp = withContext(Dispatchers.IO) { ImageUtil.thumbnail(p) } }
                             bmp?.let {
                                 Image(
                                     it.asImageBitmap(), attName ?: stringResource(R.string.chat_photo),

@@ -64,7 +64,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.Saver
@@ -247,8 +246,9 @@ fun LookPhotoFrame(
     scale: ContentScale = ContentScale.Crop, placeholder: ImageVector = Icons.Filled.Face,
     contentDescription: String? = null
 ) {
-    val bmp by produceState<Bitmap?>(null, path, maxPx) {
-        value = withContext(Dispatchers.IO) { if (path.isBlank()) null else ImageUtil.thumbnail(path, maxPx) }
+    var bmp by remember(path, maxPx) { mutableStateOf<Bitmap?>(null) }
+    LaunchedEffect(path, maxPx) {
+        bmp = withContext(Dispatchers.IO) { if (path.isBlank()) null else ImageUtil.thumbnail(path, maxPx) }
     }
     Box(
         modifier.clip(RoundedCornerShape(14.dp)).background(Surf2),

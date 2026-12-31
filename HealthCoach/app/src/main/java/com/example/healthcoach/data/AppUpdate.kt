@@ -204,10 +204,9 @@ object AppUpdate {
         else String.format(Locale.getDefault(), "%.1f MB", mb)
     }
 
-    /** True when the system may show the package installer for this app (Android 8+ per-app switch). */
+    /** True when the system may show the package installer for this app (per-app switch, minSdk 28+). */
     fun canInstall(ctx: Context): Boolean =
-        Build.VERSION.SDK_INT < Build.VERSION_CODES.O ||
-            runCatching { ctx.packageManager.canRequestPackageInstalls() }.getOrDefault(false)
+        runCatching { ctx.packageManager.canRequestPackageInstalls() }.getOrDefault(false)
 
     fun unknownSourcesSettingsIntent(ctx: Context): Intent =
         Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${ctx.packageName}"))

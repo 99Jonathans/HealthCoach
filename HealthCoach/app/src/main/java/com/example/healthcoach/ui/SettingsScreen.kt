@@ -686,8 +686,9 @@ private fun DiagnosticsCard(vm: MainViewModel) {
     val folderLast = remember(refresh) { tokens.str("wf_last")?.takeIf { it.isNotBlank() } }
     val syncError = remember(refresh) { tokens.str("err_hc")?.takeIf { it.isNotBlank() } }
     // Listing a SAF backup folder can touch the network/disk provider: never on the main thread.
-    val backupInfo by produceState(Triple<Long, String?, Boolean>(0L, null, false), refresh) {
-        value = withContext(Dispatchers.IO) {
+    var backupInfo by remember(refresh) { mutableStateOf(Triple<Long, String?, Boolean>(0L, null, false)) }
+    LaunchedEffect(refresh) {
+        backupInfo = withContext(Dispatchers.IO) {
             Triple(
                 runCatching { AutoBackup.lastMs(ctx) }.getOrDefault(0L),
                 runCatching { AutoBackup.lastError(ctx) }.getOrNull(),

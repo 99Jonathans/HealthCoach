@@ -320,8 +320,9 @@ fun BackupCard(vm: MainViewModel) {
         )
         is RestorePreviewState.Error -> {
             // A failed restore leaves the data untouched and the pre-restore safety copy on the phone.
-            val snapName by produceState<String?>(null, p.message, p.uri) {
-                value = withContext(Dispatchers.IO) {
+            var snapName by remember(p.message, p.uri) { mutableStateOf<String?>(null) }
+            LaunchedEffect(p.message, p.uri) {
+                snapName = withContext(Dispatchers.IO) {
                     runCatching { vm.safetySnapshots().firstOrNull()?.name }.getOrNull()
                 }
             }

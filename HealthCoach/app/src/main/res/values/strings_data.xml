@@ -196,6 +196,8 @@
     <string name="data_proactive_readiness_text">Readiness is %1$d/100 and "%2$s" is planned today. A lighter session or rest may fit better.</string>
     <string name="data_proactive_water_title">Hydration gap</string>
     <string name="data_proactive_water_text">You still need %1$d ml today. A quick +%2$d ml helps.</string>
+    <string name="data_proactive_stall_title">Plateau check</string>
+    <string name="data_proactive_stall_text">No progress on \"%1$s\" for 3 sessions. A lighter deload week may help.</string>
     <string name="data_proactive_gap_title">Remaining macros</string>
     <string name="data_proactive_gap_text">%1$d kcal and %2$d g protein are left today. Ask for quick food ideas.</string>
     <string name="data_proactive_sleep_title">Sleep debt</string>

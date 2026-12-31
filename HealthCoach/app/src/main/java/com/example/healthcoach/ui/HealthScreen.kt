@@ -548,9 +548,8 @@ private fun ProgressPhotosCard(vm: MainViewModel) {
                 Text(stringResource(R.string.h2_photos_compare_hint), color = Muted, fontSize = 10.5.sp)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf(oldest to stringResource(R.string.h2_photos_before), newest to stringResource(R.string.h2_photos_after)).forEach { (p, label) ->
-                        val bmp by produceState<Bitmap?>(null, p.path) {
-                            value = withContext(Dispatchers.IO) { ImageUtil.thumbnail(p.path, 360) }
-                        }
+                        var bmp by remember(p.path) { mutableStateOf<Bitmap?>(null) }
+                        LaunchedEffect(p.path) { bmp = withContext(Dispatchers.IO) { ImageUtil.thumbnail(p.path, 360) } }
                         Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                             Surface(
                                 onClick = { open = p }, shape = RoundedCornerShape(12.dp),
@@ -570,9 +569,8 @@ private fun ProgressPhotosCard(vm: MainViewModel) {
             }
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(photos, key = { it.id }) { p ->
-                    val bmp by produceState<Bitmap?>(null, p.path) {
-                        value = withContext(Dispatchers.IO) { ImageUtil.thumbnail(p.path, 240) }
-                    }
+                    var bmp by remember(p.path) { mutableStateOf<Bitmap?>(null) }
+                    LaunchedEffect(p.path) { bmp = withContext(Dispatchers.IO) { ImageUtil.thumbnail(p.path, 240) } }
                     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(92.dp)) {
                         Surface(
                             onClick = { open = p }, shape = RoundedCornerShape(12.dp),
@@ -627,9 +625,8 @@ private fun ProgressPhotosCard(vm: MainViewModel) {
             title = { Text(shortDay(current.date, loc)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    val bmp by produceState<Bitmap?>(null, current.path) {
-                        value = withContext(Dispatchers.IO) { ImageUtil.thumbnail(current.path, 900) }
-                    }
+                    var bmp by remember(current.path) { mutableStateOf<Bitmap?>(null) }
+                    LaunchedEffect(current.path) { bmp = withContext(Dispatchers.IO) { ImageUtil.thumbnail(current.path, 900) } }
                     bmp?.let {
                         Image(
                             it.asImageBitmap(), null,

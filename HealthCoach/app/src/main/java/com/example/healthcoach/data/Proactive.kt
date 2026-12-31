@@ -31,7 +31,7 @@ fun buildProactiveSuggestions(
     ctx: Context, daily: List<Daily>, workouts: List<Workout>, foodToday: List<Food>,
     waterToday: Int, waterGoal: Int, targets: com.example.healthcoach.Targets,
     hour: Int, today: LocalDate = LocalDate.now(), sleepGoalMin: Long = 480, autopilot: Int = 1,
-    plannedToday: List<String>? = null
+    plannedToday: List<String>? = null, setsByWorkout: Map<Long, List<WorkoutSet>> = emptyMap()
 ): List<ProactiveSuggestion> {
     if (autopilot <= 0) return emptyList()
     val out = mutableListOf<ProactiveSuggestion>()
@@ -71,7 +71,21 @@ fun buildProactiveSuggestions(
         }
     }
 
-    // 3) Midday/evening calorie & protein gap.
+    // 3) Stalled lifts: a local progression check (3 sessions without progress). Uses the structured
+    //    sets when present and the workout description otherwise, same rule as the Training tab.
+    if (hour in 8..20) {
+        val stalls = runCatching { stalledLifts(workouts, setsByWorkout, today = today) }.getOrDefault(emptyList())
+        if (stalls.isNotEmpty()) {
+            val name = stalls.first().exercise
+            out += ProactiveSuggestion(
+                id = "stall", title = ctx.getString(R.string.data_proactive_stall_title),
+                text = ctx.getString(R.string.data_proactive_stall_text, name),
+                prompt = "My lift \"$name\" has not progressed for 3 sessions. Suggest a concrete deload for the next session and a plan to progress afterwards."
+            )
+        }
+    }
+
+    // 4) Midday/evening calorie & protein gap.
     if (hour in 14..21 && targets.kcal > 0 && kcal < targets.kcal * 0.6) {
         val rem = (targets.kcal - kcal).roundToInt().coerceAtLeast(0)
         val pRem = (targets.protein - protein).roundToInt().coerceAtLeast(0)
@@ -82,7 +96,7 @@ fun buildProactiveSuggestions(
         )
     }
 
-    // 4) Sleep debt warning.
+    // 5) Sleep debt warning.
     if (hour in 9..21) {
         val debt = sleepDebtMin(daily, need = sleepGoalMin)
         if (debt >= 180) {
@@ -94,7 +108,7 @@ fun buildProactiveSuggestions(
         }
     }
 
-    // 5) Sunday evening auto-review offer.
+    // 6) Sunday evening auto-review offer.
     if (today.dayOfWeek == DayOfWeek.SUNDAY && hour >= 17) {
         out += ProactiveSuggestion(
             id = "weekly", title = ctx.getString(R.string.data_proactive_review_title),

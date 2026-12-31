@@ -196,6 +196,8 @@
     <string name="data_proactive_readiness_text">Die Bereitschaft liegt bei %1$d/100 und "%2$s" ist heute geplant. Eine leichtere Einheit oder Pause passt vielleicht besser.</string>
     <string name="data_proactive_water_title">Trink-Lücke</string>
     <string name="data_proactive_water_text">Heute fehlen noch %1$d ml. Ein schnelles +%2$d ml hilft.</string>
+    <string name="data_proactive_stall_title">Stagnations-Check</string>
+    <string name="data_proactive_stall_text">Kein Fortschritt bei „%1$s“ seit 3 Einheiten. Eine leichtere Deload-Woche kann helfen.</string>
     <string name="data_proactive_gap_title">Restliche Makros</string>
     <string name="data_proactive_gap_text">Heute sind noch %1$d kcal und %2$d g Protein offen. Frag nach schnellen Ideen.</string>
     <string name="data_proactive_sleep_title">Schlafschuld</string>

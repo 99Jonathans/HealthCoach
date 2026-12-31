@@ -131,12 +131,13 @@ class MainActivity : ComponentActivity() {
             val contrast by vm.textContrast.collectAsStateWithLifecycle()
             // "Auto" (dark 20:00-07:00) ticks only at the next switch (07:00 or 20:00) while in the foreground.
             val autoMode = mode == "auto"
-            val clock by produceState(LocalTime.now(), autoMode) {
-                value = LocalTime.now()
-                if (!autoMode) return@produceState
+            var clock by remember(autoMode) { mutableStateOf(LocalTime.now()) }
+            LaunchedEffect(autoMode) {
+                clock = LocalTime.now()
+                if (!autoMode) return@LaunchedEffect
                 while (true) {
                     delay(msUntilNextAutoThemeSwitch(LocalTime.now()) + 250L)
-                    value = LocalTime.now()
+                    clock = LocalTime.now()
                 }
             }
             val dark = themeIsDark(mode, androidx.compose.foundation.isSystemInDarkTheme(), clock.hour * 60 + clock.minute)

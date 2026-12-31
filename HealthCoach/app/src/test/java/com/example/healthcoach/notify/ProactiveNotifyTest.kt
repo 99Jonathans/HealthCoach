@@ -176,8 +176,34 @@ class ProactiveNotifyTest {
     }
 
     @Test
+    fun stalledLiftSendsPlateauSuggestionOncePerDay() = runBlocking {
+        val day = afternoon.toLocalDate()
+        tokens.put("water_goal", 3000L)
+        tokens.put("t_kcal", 0L)
+        // Water goal reached and no food target: only the stalled lift remains at 10:00.
+        runBlocking(Dispatchers.IO) { com.example.healthcoach.data.Repo.addWater(ctx, 3000, day.toString()) }
+        val dao = AppDb.get(ctx).dao()
+        dao.upsertWorkouts((1..3).map { i ->
+            com.example.healthcoach.data.Workout(
+                id = i.toLong(), date = day.minusDays((4 - i).toLong() * 3).toString(), startTs = i.toLong(),
+                name = "Push day", type = "Strength", durationMin = 45, distanceKm = 0.0, kcal = 250.0,
+                avgHr = 0.0, description = "Bench Press: 80x8, 80x8", source = "manual"
+            )
+        })
+        val morning = afternoon.withHour(10)
+        val stall = ProactiveNotify.buildSuggestions(ctx, morning).firstOrNull { it.id == "stall" }
+        assertNotNull(stall)
+        assertTrue(stall!!.text.contains("Bench Press"))
+        assertEquals("stall", ProactiveNotify.run(ctx, morning)?.id)
+        assertEquals(1, sent.size)
+        // The same plateau hint is not sent twice on one day.
+        assertNull(ProactiveNotify.run(ctx, morning.plusHours(1)))
+        assertEquals(setOf("stall"), ProactiveNotify.notifiedIds(tokens, day))
+    }
+
+    @Test
     fun notificationIdsAreStableAndDistinct() {
-        val ids = listOf("readiness", "water", "gap", "sleep", "weekly").map { ProactiveNotify.notificationId(it) }
+        val ids = listOf("readiness", "water", "gap", "sleep", "weekly", "stall").map { ProactiveNotify.notificationId(it) }
         assertEquals(ids.size, ids.distinct().size)
         assertEquals(ProactiveNotify.notificationId("water"), ProactiveNotify.notificationId("water"))
     }
