@@ -14,7 +14,7 @@
 - [x] **P4/A11y (erledigt §1ar):** `look_physique_history_count` → `<plurals>`; alle 35 `IconButton`s unter 48 dp auf 48 dp angehoben. Offen: Lint-Vollauswertung (in der VM abgebrochen), Sichtprüfung Kontrast/Dark/Light/ dynamische Schrift.
 - [x] **P3 Performance (erledigt §1ar):** Diagnose-Karte (`AutoBackup.lastMs`/Fehler/Key) und Restore-Fehlerdialog laden jetzt per `produceState` auf `Dispatchers.IO` statt in der Composition.
 - [x] **Review-Durchlauf 1 (erledigt §1as, 10 Punkte):** Locale.ROOT-Härtung in KI-Fehler-Mapping, Aktions-/Import-Parsern, Schlüsseln und englischem Datums-Prompt; einheitliche Bilderkennung über `FileUtil.isImagePath` (3 Picker, HEIC-Fix); tote `IMAGE_EXTS` entfernt; Rezept-Seitenlimit 2 MB; Tile-Fehler abgefangen; 2 neue Locale-Tests.
-- [ ] **Review-Durchlauf 2:** nach vollem Test-/Build-Lauf letzte Runde über verbleibende Bereiche (Backup-Pfade, UI-Zustände, Doku/Workflow).
+- [x] **Review-Durchlauf 2 (erledigt §1at, 12 Punkte):** letzte Locale.ROOT-Lücken (CoachImport-Wochentag, CsvImporter-Header/Minuten, CsvImport.guessMapping, HistoryImport-Normalisierungen, FoodLookup-Einheiten, Backup-MIME/Dedupe, OpenFoodFacts-Cache/Schlüssel); Look-Datenschutzhinweise in den Face-/Form-Strings und in PRIVACY.md (EN + DE) ergänzt; flaky Test in MainViewModelLookTest (Lösch-Reihenfolge Bild/Vorher-Kopie) behoben; neuer Türkisch-Test für Workout-CSV-Header; README (Finalisierungsabschnitt, Geräte-Prüfpunkt 16b), CHANGELOG und PROJECT_STATE aktualisiert. **Ergebnis:** im verbleibenden Durchgang keine weiteren sinnvollen Code-Funde; offen bleiben nur Dinge, die Gerät/Emulator oder Lint brauchen. Der Abschnitt „Review 27.12.2026“ unten ist historisch und durch die späteren Runden überholt.
 
 ---
 

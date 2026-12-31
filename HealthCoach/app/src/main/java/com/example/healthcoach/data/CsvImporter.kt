@@ -106,7 +106,7 @@ object CsvImporter {
 
     /** "45", "45 min", "1h 5m", "01:05:00", "1:05", "3600" -> minutes. [hdr] is the normalised header text. */
     private fun minutes(raw: String, hdr: String): Int {
-        val s = raw.trim().lowercase()
+        val s = raw.trim().lowercase(Locale.ROOT)
         if (s.isEmpty()) return 0
         if (':' in s) {
             val p = s.split(':').map { it.trim().toDoubleOrNull() ?: return 0 }
@@ -193,7 +193,7 @@ object CsvImporter {
         val first = rows[0]
         val hasHeader = first.any { c -> c.any(Char::isLetter) } &&
             DATE_FORMATS.none { f -> first.any { parseDt(f, it) != null } }
-        val header = if (hasHeader) first.map { it.lowercase().replace(Regex("[^a-z0-9 ]"), " ").replace(Regex("\\s+"), " ").trim() }
+        val header = if (hasHeader) first.map { it.lowercase(Locale.ROOT).replace(Regex("[^a-z0-9 ]"), " ").replace(Regex("\\s+"), " ").trim() }
         else listOf("date", "name", "duration", "description")
         val data = if (hasHeader) rows.drop(1) else rows
         if (data.isEmpty()) return CsvResult(emptyList(), ctx.getString(R.string.data_csv_no_data_rows))

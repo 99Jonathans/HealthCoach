@@ -9,6 +9,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.*
 import java.io.File
+import java.util.Locale
 
 /** One setting, target or profile value that a restore would change (shown in the restore preview). */
 data class BackupSettingChange(val key: String, val current: String, val backup: String)
@@ -117,7 +118,7 @@ object Backup {
                 if (c.moveToFirst()) c.getString(0) else null
             }
         }.getOrNull()
-        return (display ?: uri.lastPathSegment ?: uri.toString()).lowercase()
+        return (display ?: uri.lastPathSegment ?: uri.toString()).lowercase(Locale.ROOT)
     }
 
     suspend fun exportAny(ctx: Context, uri: Uri): String = withContext(Dispatchers.IO) {
@@ -835,12 +836,12 @@ object Backup {
         val root = Json.parseToJsonElement(text).jsonObject
         require(root["app"].str() == "HealthCoachRecipes" || root["app"].str() == "HealthCoach") { ctx.getString(R.string.data_not_hc_recipe_file) }
         val dao = AppDb.get(ctx).dao()
-        val existingFoods = dao.allCustom().map { it.name.lowercase() }.toMutableSet()
-        val existingTemplates = dao.allTemplates().map { it.name.lowercase() }.toMutableSet()
+        val existingFoods = dao.allCustom().map { it.name.lowercase(Locale.ROOT) }.toMutableSet()
+        val existingTemplates = dao.allTemplates().map { it.name.lowercase(Locale.ROOT) }.toMutableSet()
         var addedFoods = 0; var addedTemplates = 0; var addedRecipes = 0; var skipped = 0
         arr(root, "customFoods").forEach { o ->
             val name = o.s("name").trim()
-            if (name.isBlank() || !existingFoods.add(name.lowercase())) { skipped++; return@forEach }
+            if (name.isBlank() || !existingFoods.add(name.lowercase(Locale.ROOT))) { skipped++; return@forEach }
             dao.addCustom(CustomFood(
                 name = name, kcal = o.d("kcal"), protein = o.d("protein"), carbs = o.d("carbs"), fat = o.d("fat"),
                 fiber = o.d("fiber"), favorite = (o["favorite"] as? JsonPrimitive)?.booleanOrNull ?: true,
@@ -850,7 +851,7 @@ object Backup {
         }
         arr(root, "templates").forEach { o ->
             val name = o.s("name").trim()
-            if (name.isBlank() || o.s("items").isBlank() || !existingTemplates.add(name.lowercase())) { skipped++; return@forEach }
+            if (name.isBlank() || o.s("items").isBlank() || !existingTemplates.add(name.lowercase(Locale.ROOT))) { skipped++; return@forEach }
             dao.addTemplate(MealTemplate(name = name, meal = o.s("meal").ifBlank { "snack" }, items = o.s("items")))
             addedTemplates++
         }

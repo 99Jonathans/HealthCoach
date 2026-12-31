@@ -158,7 +158,7 @@
     <string name="look_face_remove_photo">Foto entfernen</string>
     <string name="look_photo_camera">Kamera</string>
     <string name="look_photo_gallery">Galerie</string>
-    <string name="look_face_ai_note">Nur die gewählten Fotos und dein Look-Profil werden gesendet, und nur auf Knopfdruck.</string>
+    <string name="look_face_ai_note">Nur die gewählten Fotos und dein Look-Profil werden gesendet, und nur auf Knopfdruck. In Coach-Chats, die deine Daten lesen, wird der Text des Ergebnisses (Werte, Bewertung und Beschreibung, nie das Foto) als Kontext mitgesendet.</string>
     <string name="look_face_analyze">Gesicht analysieren</string>
     <string name="look_face_analyzing">Analysiere…</string>
     <string name="look_face_clear_draft">Fotos leeren</string>
@@ -521,7 +521,7 @@
     <string name="look_physique_saved">Physique-Check gespeichert</string>
     <string name="look_physique_deleted">Physique-Check gelöscht</string>
     <string name="look_physique_empty">Noch kein Physique-Check. Das Ergebnis erscheint hier mit Werten, ehrlicher 1–10-Bewertung und konkreten Tipps.</string>
-    <string name="look_physique_ai_note">Nur auf Knopfdruck: Sendet dein neuestes Fortschrittsfoto, Profil, Gewicht, Maße und Trainingsanzahl an deinen KI-Anbieter. Das Ergebnis bleibt auf dem Handy.</string>
+    <string name="look_physique_ai_note">Nur auf Knopfdruck: Sendet dein neuestes Fortschrittsfoto, Profil, Gewicht, Maße und Trainingsanzahl an deinen KI-Anbieter. Das Ergebnis bleibt auf dem Handy. In Coach-Chats, die deine Daten lesen, wird sein Text (Werte, Bewertung und Beschreibung, nie das Foto) als Kontext mitgesendet.</string>
     <string name="look_physique_disclaimer">Ehrliche KI-Schätzung nur für dieses eine Foto — Licht, Pose, Kleidung und Winkel verändern das Ergebnis. Keine Tatsache, kein Urteil über deinen Wert und kein Gesundheitscheck.</string>
     <string name="look_physique_result_title">Letzter Physique-Check</string>
     <string name="look_physique_result_disclaimer">Werte sind Orientierung, kein Urteil. Dein Körper und dein Wert werden nicht durch ein Foto bestimmt.</string>

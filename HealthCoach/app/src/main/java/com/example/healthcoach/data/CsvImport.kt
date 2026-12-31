@@ -1,5 +1,7 @@
 package com.example.healthcoach.data
 
+import java.util.Locale
+
 import android.content.Context
 import android.net.Uri
 import com.example.healthcoach.R
@@ -117,7 +119,7 @@ object CsvImport {
 
     /** Header-name guess for the mapping dialog (still editable by the user). */
     fun guessMapping(table: Table): Map<Int, Field> = table.header.mapIndexed { i, raw ->
-        val h = raw.lowercase().replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
+        val h = raw.lowercase(Locale.ROOT).replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
         val field = when {
             h == "id" || h == "index" || h == "nr" -> Field.IGNORE
             h == "date" || h == "day" || h == "datum" || h == "tag" || h.contains("date") && !h.contains("update") -> Field.DATE

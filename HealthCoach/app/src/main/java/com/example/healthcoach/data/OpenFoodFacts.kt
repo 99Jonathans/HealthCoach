@@ -8,6 +8,7 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import okhttp3.Request
 import java.io.IOException
+import java.util.Locale
 import kotlin.math.roundToInt
 
 /** Nutrition per 100 g from Open Food Facts. */
@@ -83,7 +84,7 @@ object OpenFoodFacts {
         val kcal = n["energy-kcal_100g"].dbl() ?: n["energy_100g"].dbl()?.div(4.184) ?: return null
         val rawName = p["product_name"].str()?.takeIf { it.isNotBlank() } ?: fallbackName ?: return null
         val brand = p["brands"].str()?.substringBefore(',')?.trim()?.takeIf { it.isNotBlank() }
-        val grade = p["nutriscore_grade"].str()?.trim()?.lowercase()?.takeIf { it in setOf("a", "b", "c", "d", "e") }.orEmpty()
+        val grade = p["nutriscore_grade"].str()?.trim()?.lowercase(Locale.ROOT)?.takeIf { it in setOf("a", "b", "c", "d", "e") }.orEmpty()
         val nova = p["nova_group"].dbl()?.roundToInt()?.takeIf { it in 1..4 }
         val allergens = runCatching {
             p["allergens_tags"]?.jsonArray?.mapNotNull { e ->
@@ -140,7 +141,7 @@ object OpenFoodFacts {
     suspend fun search(query: String): List<Product> {
         val trimmed = query.trim()
         if (trimmed.isEmpty()) return emptyList()
-        val key = "s:${trimmed.lowercase()}"
+        val key = "s:${trimmed.lowercase(Locale.ROOT)}"
         (cached(key) as? List<*>)?.let { return it.filterIsInstance<Product>() }
         val q = java.net.URLEncoder.encode(trimmed, "UTF-8")
         val url = "https://world.openfoodfacts.org/cgi/search.pl?search_terms=$q&search_simple=1&action=process&json=1" +

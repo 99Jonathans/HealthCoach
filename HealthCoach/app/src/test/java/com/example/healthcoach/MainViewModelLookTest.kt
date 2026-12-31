@@ -928,7 +928,8 @@ class MainViewModelLookTest {
 
         vm.removeLookForecast(f.id)
         waitFor { vm.lookForecasts.value.isEmpty() }
-        waitFor { !File(f.path).exists() }
+        // The image and the small before-photo copy are deleted one after the other on IO; wait for both.
+        waitFor { !File(f.path).exists() && !File(f.sourcePath).exists() }
         assertFalse(File(f.sourcePath).exists())
         assertTrue(LookForecastStore.load(tokens).isEmpty())
     }

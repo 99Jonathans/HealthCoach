@@ -10,6 +10,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.util.Locale
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33], application = Application::class)
@@ -139,5 +140,23 @@ class CsvImporterTest {
         val csv = "Date,Name,Duration\n2026-12-15,Push day,45\n"
         val r = CsvImporter.parseText(csv, ctx)
         assertTrue(r.workouts.isNotEmpty())
+    }
+
+    @Test
+    fun uppercaseWorkoutHeadersParseUnderTurkishLocale() {
+        val old = Locale.getDefault()
+        try {
+            Locale.setDefault(Locale.forLanguageTag("tr-TR"))
+            val csv = "DATE,NAME,DURATION,DESCRIPTION\n" +
+                "2026-12-15,Push day,45,Bench Press: 80x8; RPE 8\n"
+            val r = CsvImporter.parseText(csv, ctx)
+            assertEquals(1, r.workouts.size)
+            val w = r.workouts[0]
+            assertEquals("Push day", w.name)
+            assertEquals(45, w.durationMin)
+            assertEquals("Bench Press: 80x8; RPE 8", w.description)
+        } finally {
+            Locale.setDefault(old)
+        }
     }
 }

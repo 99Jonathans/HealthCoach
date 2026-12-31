@@ -1,5 +1,7 @@
 package com.example.healthcoach.data
 
+import java.util.Locale
+
 import android.content.Context
 import androidx.room.withTransaction
 import com.example.healthcoach.R
@@ -122,9 +124,9 @@ object HistoryImport {
                 removedFoods.isNotEmpty() || removedWorkouts.isNotEmpty()
     }
 
-    fun normalizeName(s: String): String = s.lowercase().replace(Regex("\\s+"), " ").trim()
+    fun normalizeName(s: String): String = s.lowercase(Locale.ROOT).replace(Regex("\\s+"), " ").trim()
 
-    private fun mealKey(m: String): String = normalizeMeal(m) ?: m.lowercase().trim()
+    private fun mealKey(m: String): String = normalizeMeal(m) ?: m.lowercase(Locale.ROOT).trim()
 
     /** Same food: same row id, or same day, meal and name (case/space-insensitive). */
     fun sameFood(a: Food, b: Food): Boolean =
@@ -132,7 +134,7 @@ object HistoryImport {
             (a.date == b.date && mealKey(a.meal) == mealKey(b.meal) && normalizeName(a.text) == normalizeName(b.text))
 
     private fun tokens(s: String): List<String> =
-        s.lowercase().split(Regex("[^\\p{L}\\p{N}]+")).filter { it.length >= 3 }
+        s.lowercase(Locale.ROOT).split(Regex("[^\\p{L}\\p{N}]+")).filter { it.length >= 3 }
 
     private fun similarWorkoutName(a: String, b: String): Boolean {
         val na = normalizeName(a)
@@ -223,7 +225,7 @@ object HistoryImport {
             val date = parseDate(str(o, "date", "day", "datum")) ?: continue
             if (date.isAfter(today)) continue
             val name = str(o, "name", "title", "food", "item", "text")?.trim()?.takeIf { it.isNotBlank() } ?: continue
-            val type = str(o, "type", "kind")?.lowercase().orEmpty()
+            val type = str(o, "type", "kind")?.lowercase(Locale.ROOT).orEmpty()
             val isWorkout = type.contains("workout") || type.contains("training") || type.contains("sport") ||
                 (type.isBlank() && (o["durationMin"] != null || o["duration"] != null || o["exercises"] != null))
             if (isWorkout) {
@@ -232,7 +234,7 @@ object HistoryImport {
                     str(o, "description", "notes")?.trim()?.takeIf { it.isNotBlank() }?.let { append(it) }
                     exerciseText(o["exercises"])?.let { if (isNotEmpty()) append("; "); append(it) }
                 }.take(2000).ifBlank { n }
-                val key = "w|${fileName.lowercase()}|$date|${normalizeName(n)}"
+                val key = "w|${fileName.lowercase(Locale.ROOT)}|$date|${normalizeName(n)}"
                 val occ = occurrences.getOrPut(key) { 0 }
                 occurrences[key] = occ + 1
                 val start = date.atTime(12, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
@@ -252,7 +254,7 @@ object HistoryImport {
                 val carbs = dec(o, 0.0, 500.0, "carbs", "carbohydrates", "carbs_g", "kohlenhydrate")
                 val fat = dec(o, 0.0, 500.0, "fat", "fat_g", "fett")
                 if (kcal == 0.0 && protein == 0.0 && carbs == 0.0 && fat == 0.0) continue
-                val key = "f|${fileName.lowercase()}|$date|$meal|${normalizeName(n)}"
+                val key = "f|${fileName.lowercase(Locale.ROOT)}|$date|$meal|${normalizeName(n)}"
                 val occ = occurrences.getOrPut(key) { 0 }
                 occurrences[key] = occ + 1
                 out += Entry.FoodEntry(
@@ -465,7 +467,7 @@ object HistoryImport {
 
     private fun mealOf(raw: String?): String {
         normalizeMeal(raw)?.let { return it }
-        val t = raw?.lowercase().orEmpty()
+        val t = raw?.lowercase(Locale.ROOT).orEmpty()
         return when {
             t.contains("frühstück") || t.contains("fruehstueck") || t.contains("morgen") -> "breakfast"
             t.contains("mittag") -> "lunch"

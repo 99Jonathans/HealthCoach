@@ -466,7 +466,7 @@ object FoodLookup {
             val before = Regex("""(?i)(?<![\d.,])$number[ \t]*$anyUnit[ \t]+$label(?![\p{L}])""")
             val m = after.find(t) ?: before.find(t) ?: return null
             val v = num(m.groupValues[1]) ?: return null
-            val u = m.groupValues[2].lowercase()
+            val u = m.groupValues[2].lowercase(Locale.ROOT)
             return if (u.startsWith("mg") || u.startsWith("milligram")) v / 1000.0 else v
         }
         val fat = nutrient("Fett(?:gehalt)?|Fat|Mati[èe]res grasses|Lipides") ?: return null
@@ -479,7 +479,7 @@ object FoodLookup {
         // je/pro/per/each is a column header, not the energy of the food, so skip it.
         fun isReferenceColumn(start: Int, value: Int): Boolean {
             if (value != 100) return false
-            val before = t.substring(maxOf(0, start - 12), start).lowercase()
+            val before = t.substring(maxOf(0, start - 12), start).lowercase(Locale.ROOT)
             return Regex("""(?:^|[^\p{L}])(?:je|pro|per|each|/)\s*$""").containsMatchIn(before)
         }
         val kcalCandidates = Regex("""(?i)(\d{2,4})[ \t]*kcal\b""").findAll(t).mapNotNull { m ->

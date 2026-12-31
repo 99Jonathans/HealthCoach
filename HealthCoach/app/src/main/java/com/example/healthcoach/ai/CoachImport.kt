@@ -1,5 +1,7 @@
 package com.example.healthcoach.ai
 
+import java.util.Locale
+
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -33,7 +35,7 @@ suspend fun Coach.extractHistory(fileName: String, text: String, today: LocalDat
         add(buildJsonObject { put("role", "system"); put("content", IMPORT_SYSTEM) })
         add(buildJsonObject {
             put("role", "user")
-            put("content", "TODAY: $today (${today.dayOfWeek.name.lowercase()}). FILE: ${fileName.take(80)}\nCONTENT:\n$src")
+            put("content", "TODAY: $today (${today.dayOfWeek.name.lowercase(Locale.ROOT)}). FILE: ${fileName.take(80)}\nCONTENT:\n$src")
         })
     }
     val payload = standardPayload(messages, 4000, 0.1)

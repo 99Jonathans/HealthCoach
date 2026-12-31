@@ -158,7 +158,7 @@
     <string name="look_face_remove_photo">Remove photo</string>
     <string name="look_photo_camera">Camera</string>
     <string name="look_photo_gallery">Gallery</string>
-    <string name="look_face_ai_note">Only the selected photos and your look profile are sent, only on tap.</string>
+    <string name="look_face_ai_note">Only the selected photos and your look profile are sent, only on tap. In coach chats that read your data, the text result (scores, rating and description, never the photo) is sent as context.</string>
     <string name="look_face_analyze">Analyze face</string>
     <string name="look_face_analyzing">Analyzing…</string>
     <string name="look_face_clear_draft">Clear photos</string>
@@ -521,7 +521,7 @@
     <string name="look_physique_saved">Physique check saved</string>
     <string name="look_physique_deleted">Physique check deleted</string>
     <string name="look_physique_empty">No physique check yet. The result appears here with scores, an honest 1–10 rating and concrete tips.</string>
-    <string name="look_physique_ai_note">Only on tap: sends your newest progress photo, profile, weight, measurements and training count to your AI provider. The result stays on the phone.</string>
+    <string name="look_physique_ai_note">Only on tap: sends your newest progress photo, profile, weight, measurements and training count to your AI provider. The result stays on the phone. In coach chats that read your data, its text (scores, rating and description, never the photo) is sent as context.</string>
     <string name="look_physique_disclaimer">Honest AI estimate of this one photo — lighting, pose, clothing and angle change the result. Not a fact, not a judgment of your worth and not a health check.</string>
     <string name="look_physique_result_title">Latest physique check</string>
     <string name="look_physique_result_disclaimer">Scores are orientation, not a verdict. Your body and your worth are not defined by a photo.</string>
