@@ -8,6 +8,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -1117,5 +1118,85 @@ class LookTest {
         LookForecastStore.clear(tokens)
         LookPhotos.cleanup(ctx, tokens)
         assertFalse(forecast.exists()); assertFalse(forecastSrc.exists())
+    }
+
+    // ---- physique check & detailed visual descriptions --------------------
+
+    @Test
+    fun physiqueScoresWeightPartsAndOverall() {
+        val s = PhysiqueScores(80, 70, 60, 50, 90, 40, 80, 70)
+        assertEquals(listOf("muscle", "definition", "shoulders", "chest", "arms", "core", "legs", "posture"), s.parts().map { it.id })
+        assertEquals(listOf(80, 70, 60, 50, 90, 40, 80, 70), s.parts().map { it.value })
+        // 80*20 + 70*18 + 60*14 + 50*10 + 90*10 + 40*12 + 80*8 + 70*8 = 6780 -> 68
+        assertEquals(68, s.overall)
+        assertEquals(0, PhysiqueScores().overall)
+        assertEquals(100, PhysiqueScores(120, 100, 100, 100, 100, 100, 100, 100).overall)
+    }
+
+    @Test
+    fun physiqueStoreRoundTripsKeepsNewestEightAndRemoves() {
+        val base = PhysiqueAnalysis(
+            id = "p0", createdTs = 1, date = today.toString(), photoPath = "/tmp/p.jpg",
+            scores = PhysiqueScores(50, 40, 55, 45, 48, 42, 50, 60), rating = 4.6, ratingText = "Ehrlich.",
+            summary = "Solide.", strengths = listOf("Haltung"),
+            tips = listOf(LookTip("training", "Klimmzüge", "Zweimal pro Woche", 1)),
+            visualDescription = "Frontale Aufnahme in Jacke, runde Schultern."
+        )
+        val added = LookPhysiqueStore.add(tokens, base)
+        assertEquals(listOf(base), added.list)
+        assertTrue(added.dropped.isEmpty())
+        assertEquals(listOf(base), LookPhysiqueStore.load(tokens))
+        for (i in 1..9) LookPhysiqueStore.add(tokens, base.copy(id = "p$i", createdTs = (i + 1).toLong()))
+        val loaded = LookPhysiqueStore.load(tokens)
+        assertEquals(LookPhysiqueStore.MAX, loaded.size)
+        assertEquals("p9", loaded.first().id)
+        assertTrue(loaded.none { it.id == "p0" })
+
+        // Entries without rating, tips or description stay readable and do not invent values.
+        val plain = base.copy(
+            id = "old", createdTs = 100, rating = null, ratingText = "", tips = emptyList(),
+            strengths = emptyList(), visualDescription = "", summary = ""
+        )
+        LookPhysiqueStore.add(tokens, plain)
+        val old = LookPhysiqueStore.load(tokens).first { it.id == "old" }
+        assertNull(old.rating)
+        assertEquals("", old.ratingText)
+        assertTrue(old.tips.isEmpty())
+        assertEquals("", old.visualDescription)
+
+        val (next, removed) = LookPhysiqueStore.remove(tokens, "old")
+        assertEquals("old", removed?.id)
+        assertTrue(next.none { it.id == "old" })
+        assertNull(LookPhysiqueStore.remove(tokens, "missing").second)
+        LookPhysiqueStore.clear(tokens)
+        assertTrue(LookPhysiqueStore.load(tokens).isEmpty())
+        assertNull(tokens.str(LookPhysiqueStore.KEY))
+    }
+
+    @Test
+    fun analysisStoreKeepsDetailedVisualDescriptionAndOlderEntriesReadable() {
+        val a = analysis("desc1", 50).copy(
+            visualDescription = "Detaillierte Beschreibung: kurze Haare, leichter Bart, Rötung an den Wangen."
+        )
+        LookAnalysisStore.add(tokens, a)
+        val loaded = LookAnalysisStore.load(tokens).single()
+        assertEquals("Detaillierte Beschreibung: kurze Haare, leichter Bart, Rötung an den Wangen.", loaded.visualDescription)
+        val plain = analysis("desc_old", 10).copy(visualDescription = "")
+        LookAnalysisStore.add(tokens, plain)
+        assertEquals("", LookAnalysisStore.load(tokens).first { it.id == "desc_old" }.visualDescription)
+    }
+
+    @Test
+    fun adviceSourceKeyTracksPhysiqueForStyle() {
+        val a = analysis("a1", 10)
+        val base = lookAdviceSourceKey("style", LookProfile(undertone = "warm"), a)
+        val physique = PhysiqueAnalysis(
+            id = "p1", createdTs = 20, date = today.toString(), photoPath = "/tmp/p.jpg",
+            scores = PhysiqueScores(50, 40, 55, 45, 48, 42, 50, 60), rating = 4.6, summary = "Solide."
+        )
+        val withCheck = lookAdviceSourceKey("style", LookProfile(undertone = "warm"), a, physique)
+        assertNotEquals(base, withCheck)
+        assertEquals(withCheck, lookAdviceSourceKey("style", LookProfile(undertone = "warm"), a, physique.copy()))
+        assertNotEquals(withCheck, lookAdviceSourceKey("style", LookProfile(undertone = "warm"), a, physique.copy(id = "p2", createdTs = 21)))
     }
 }

@@ -360,6 +360,19 @@ fun lookOptionLabel(group: String, id: String): String {
             "skin" -> R.string.look_cat_skin; "hair" -> R.string.look_cat_hair; "grooming" -> R.string.look_cat_grooming
             "style" -> R.string.look_cat_style; "face" -> R.string.look_cat_face; else -> R.string.look_unknown
         }
+        "physique" -> when (id) {
+            "muscle" -> R.string.look_physique_part_muscle; "definition" -> R.string.look_physique_part_definition
+            "shoulders" -> R.string.look_physique_part_shoulders; "chest" -> R.string.look_physique_part_chest
+            "arms" -> R.string.look_physique_part_arms; "core" -> R.string.look_physique_part_core
+            "legs" -> R.string.look_physique_part_legs; "posture" -> R.string.look_physique_part_posture
+            else -> R.string.look_unknown
+        }
+        "physique_tip" -> when (id) {
+            "muscle" -> R.string.look_physique_cat_muscle; "training" -> R.string.look_physique_cat_training
+            "leaning" -> R.string.look_physique_cat_leaning; "nutrition" -> R.string.look_physique_cat_nutrition
+            "posture" -> R.string.look_physique_cat_posture; "recovery" -> R.string.look_physique_cat_recovery
+            else -> R.string.look_unknown
+        }
         "skincat" -> when (id) {
             "protect" -> R.string.look_skincat_protect; "cleanse" -> R.string.look_skincat_cleanse
             "treat" -> R.string.look_skincat_treat; "habit" -> R.string.look_skincat_habit; else -> R.string.look_unknown

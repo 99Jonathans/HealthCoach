@@ -181,7 +181,9 @@ data class LookAnalysis(
     val styleTips: List<String> = emptyList(),
     /** Honest overall "mog" rating for the photo, 1.0..10.0; null on older analyses. */
     val mogScore: Double? = null,
-    val mogText: String = ""
+    val mogText: String = "",
+    /** Detailed factual description of what is visible in the photo; lets the chat understand it without the image. */
+    val visualDescription: String = ""
 ) {
     val overall: Int get() = scores.overall
     val cleanFaceShape: String get() = faceShape.takeIf { it in LOOK_FACE_SHAPES } ?: ""
@@ -236,6 +238,7 @@ private fun LookAnalysis.toJson(): JsonObject = buildJsonObject {
     put("styleTips", buildJsonArray { styleTips.forEach { add(it) } })
     mogScore?.let { put("mogScore", it) }
     if (mogText.isNotBlank()) put("mogText", mogText)
+    if (visualDescription.isNotBlank()) put("visualDescription", visualDescription.take(1400))
 }
 
 private fun analysisFrom(o: JsonObject): LookAnalysis? {
@@ -255,7 +258,8 @@ private fun analysisFrom(o: JsonObject): LookAnalysis? {
         tips = tipsFrom(o.arr("tips")), hairRecommended = stringList(o.arr("hairRecommended")).take(6),
         hairAvoid = stringList(o.arr("hairAvoid")).take(4), barberTip = o.str("barberTip").take(400),
         skinTips = stringList(o.arr("skinTips")).take(6), styleTips = stringList(o.arr("styleTips")).take(6),
-        mogScore = mog, mogText = if (mog != null) o.str("mogText").take(500) else ""
+        mogScore = mog, mogText = if (mog != null) o.str("mogText").take(500) else "",
+        visualDescription = o.str("visualDescription").take(1400)
     )
 }
 
@@ -656,7 +660,9 @@ data class LookAiMessage(
 )
 
 /** Stable fingerprint of the inputs used for AI advice; changes when the profile or latest analysis changes. */
-fun lookAdviceSourceKey(kind: String, profile: LookProfile, analysis: LookAnalysis?): String {
+fun lookAdviceSourceKey(
+    kind: String, profile: LookProfile, analysis: LookAnalysis?, physique: PhysiqueAnalysis? = null
+): String {
     val p = cleanLookProfile(profile)
     val profilePart = listOf(
         kind, p.faceShape, p.skinType, p.concerns.sorted().joinToString(","), p.hairTexture, p.hairLength,
@@ -669,8 +675,11 @@ fun lookAdviceSourceKey(kind: String, profile: LookProfile, analysis: LookAnalys
             a.skinTips.joinToString(";"), a.styleTips.joinToString(";"), a.summary
         ).joinToString("|")
     } ?: "-"
+    val physiquePart = physique?.let { ph ->
+        listOf(ph.id, ph.date, ph.overall.toString(), ph.rating?.toString() ?: "-", ph.summary).joinToString("|")
+    } ?: "-"
     val digest = java.security.MessageDigest.getInstance("SHA-256")
-        .digest((profilePart + "||" + analysisPart).toByteArray(Charsets.UTF_8))
+        .digest((profilePart + "||" + analysisPart + "||" + physiquePart).toByteArray(Charsets.UTF_8))
     return digest.take(12).joinToString("") { "%02x".format(it.toInt() and 0xFF) }
 }
 
@@ -1211,6 +1220,157 @@ fun lookFormCheck(
         measurementsLast60 = measurements.count { it.date in today.minusDays(59).toString()..to },
         latestWeightKg = latestWeight, weightChange30d = weightChange, measurementDeltas = deltas
     )
+}
+
+// ---------------------------------------------------------------------------
+// Physique check (honest AI estimate from progress photos)
+// ---------------------------------------------------------------------------
+
+/** Tip categories the physique check may use. */
+val PHYSIQUE_TIP_CATEGORIES = listOf("muscle", "training", "leaning", "nutrition", "posture", "recovery")
+
+/** Eight physique scores, each 0..100. [overall] weights visible muscle, leanness and proportions. */
+data class PhysiqueScores(
+    val muscle: Int = 0, val definition: Int = 0, val shoulders: Int = 0, val chest: Int = 0,
+    val arms: Int = 0, val core: Int = 0, val legs: Int = 0, val posture: Int = 0
+) {
+    val overall: Int
+        get() = ((muscle.coerceIn(0, 100) * 20 + definition.coerceIn(0, 100) * 18 +
+            shoulders.coerceIn(0, 100) * 14 + chest.coerceIn(0, 100) * 10 + arms.coerceIn(0, 100) * 10 +
+            core.coerceIn(0, 100) * 12 + legs.coerceIn(0, 100) * 8 + posture.coerceIn(0, 100) * 8) / 100.0)
+            .roundToInt().coerceIn(0, 100)
+
+    /** Ordered for bars and overview cards. */
+    fun parts(): List<ScorePart> = listOf(
+        ScorePart("muscle", muscle), ScorePart("definition", definition), ScorePart("shoulders", shoulders),
+        ScorePart("chest", chest), ScorePart("arms", arms), ScorePart("core", core),
+        ScorePart("legs", legs), ScorePart("posture", posture)
+    )
+
+    internal fun toJson(): JsonObject = buildJsonObject {
+        put("muscle", muscle.coerceIn(0, 100)); put("definition", definition.coerceIn(0, 100))
+        put("shoulders", shoulders.coerceIn(0, 100)); put("chest", chest.coerceIn(0, 100))
+        put("arms", arms.coerceIn(0, 100)); put("core", core.coerceIn(0, 100))
+        put("legs", legs.coerceIn(0, 100)); put("posture", posture.coerceIn(0, 100))
+    }
+}
+
+/**
+ * Honest AI physique check of one progress photo: scores, 1..10 rating, summary, strengths,
+ * concrete tips and a detailed visual description (used by the Look AI chat).
+ */
+data class PhysiqueAnalysis(
+    val id: String, val createdTs: Long, val date: String, val photoPath: String,
+    val scores: PhysiqueScores = PhysiqueScores(),
+    /** Honest overall physique rating for the photo, 1.0..10.0; null when the model gave none. */
+    val rating: Double? = null, val ratingText: String = "",
+    val summary: String = "", val strengths: List<String> = emptyList(), val tips: List<LookTip> = emptyList(),
+    /** Detailed factual description of what is visible in the photo. */
+    val visualDescription: String = ""
+) {
+    val overall: Int get() = scores.overall
+}
+
+data class PhysiqueAnalysisUpdate(val list: List<PhysiqueAnalysis>, val dropped: List<PhysiqueAnalysis>)
+
+private fun physiqueScoresFrom(o: JsonObject?): PhysiqueScores? {
+    o ?: return null
+    val vals = linkedMapOf(
+        "muscle" to o.int("muscle"), "definition" to o.int("definition"), "shoulders" to o.int("shoulders"),
+        "chest" to o.int("chest"), "arms" to o.int("arms"), "core" to o.int("core"),
+        "legs" to o.int("legs"), "posture" to o.int("posture")
+    )
+    val present = vals.values.filterNotNull()
+    if (present.size < 4) return null
+    val avg = present.average().roundToInt()
+    fun v(k: String) = (vals[k] ?: avg).coerceIn(0, 100)
+    return PhysiqueScores(
+        muscle = v("muscle"), definition = v("definition"), shoulders = v("shoulders"), chest = v("chest"),
+        arms = v("arms"), core = v("core"), legs = v("legs"), posture = v("posture")
+    )
+}
+
+private fun physiqueTipsFrom(a: JsonArray?): List<LookTip> = a?.mapNotNull { el ->
+    val o = runCatching { el.jsonObject }.getOrNull() ?: return@mapNotNull null
+    val title = o.str("title").trim().take(120)
+    val text = o.str("text").trim().take(420)
+    if (title.isBlank() && text.isBlank()) return@mapNotNull null
+    LookTip(
+        category = o.str("category").trim().lowercase().takeIf { it in PHYSIQUE_TIP_CATEGORIES } ?: "training",
+        title = title.ifBlank { text.take(60) }, text = text, priority = (o.int("priority") ?: 2).coerceIn(1, 3)
+    )
+}?.distinctBy { it.title + "|" + it.text }?.take(10).orEmpty()
+
+private fun PhysiqueAnalysis.toJson(): JsonObject = buildJsonObject {
+    put("id", id); put("createdTs", createdTs); put("date", date); put("photoPath", photoPath)
+    put("scores", scores.toJson())
+    rating?.let { put("rating", it) }
+    if (ratingText.isNotBlank()) put("ratingText", ratingText.take(500))
+    put("summary", summary.take(600))
+    put("strengths", buildJsonArray { strengths.take(6).forEach { add(it.take(220)) } })
+    put("tips", buildJsonArray {
+        tips.take(10).forEach { t ->
+            add(buildJsonObject {
+                put("category", t.category); put("title", t.title); put("text", t.text); put("priority", t.priority)
+            })
+        }
+    })
+    if (visualDescription.isNotBlank()) put("visualDescription", visualDescription.take(1400))
+}
+
+private fun physiqueAnalysisFrom(o: JsonObject): PhysiqueAnalysis? {
+    val id = o.str("id").takeIf { it.isNotBlank() } ?: return null
+    val date = o.str("date").takeIf { d -> runCatching { LocalDate.parse(d) }.isSuccess } ?: return null
+    val scores = physiqueScoresFrom(o.obj("scores")) ?: return null
+    val rating = o.dbl("rating")?.takeIf { it in 1.0..10.0 }
+    return PhysiqueAnalysis(
+        id = id, createdTs = o.lng("createdTs"), date = date, photoPath = o.str("photoPath"), scores = scores,
+        rating = rating, ratingText = if (rating != null) o.str("ratingText").take(500) else "",
+        summary = o.str("summary").take(600),
+        strengths = stringList(o.arr("strengths")).map { it.take(220) }.take(6),
+        tips = physiqueTipsFrom(o.arr("tips")), visualDescription = o.str("visualDescription").take(1400)
+    )
+}
+
+/**
+ * Physique check history in the token `look_physique_checks` (newest first, at most [MAX]).
+ * The source photo stays a normal progress photo; deleting a check never deletes that photo.
+ */
+object LookPhysiqueStore {
+    const val KEY = "look_physique_checks"
+    const val MAX = 8
+
+    fun load(tokens: Tokens): List<PhysiqueAnalysis> {
+        val raw = tokens.str(KEY)?.takeIf { it.isNotBlank() } ?: return emptyList()
+        val arr = runCatching { Json.parseToJsonElement(raw).jsonArray }.getOrNull() ?: return emptyList()
+        return arr.mapNotNull { el -> runCatching { physiqueAnalysisFrom(el.jsonObject) }.getOrNull() }
+            .distinctBy { it.id }.sortedByDescending { it.createdTs }.take(MAX)
+    }
+
+    private fun write(tokens: Tokens, list: List<PhysiqueAnalysis>) {
+        val arr = buildJsonArray { list.forEach { add(it.toJson()) } }
+        tokens.put(KEY, arr.toString())
+    }
+
+    /** Adds [a] and returns the kept list plus entries dropped by the history limit. */
+    fun add(tokens: Tokens, a: PhysiqueAnalysis): PhysiqueAnalysisUpdate {
+        val all = (listOf(a) + load(tokens).filter { it.id != a.id }).sortedByDescending { it.createdTs }
+        val kept = all.take(MAX)
+        val dropped = all.drop(MAX)
+        write(tokens, kept)
+        return PhysiqueAnalysisUpdate(kept, dropped)
+    }
+
+    /** Removes one entry; the returned entry holds no photo to delete (the progress photo stays). */
+    fun remove(tokens: Tokens, id: String): Pair<List<PhysiqueAnalysis>, PhysiqueAnalysis?> {
+        val old = load(tokens)
+        val removed = old.firstOrNull { it.id == id }
+        val next = old.filter { it.id != id }
+        write(tokens, next)
+        return next to removed
+    }
+
+    fun clear(tokens: Tokens) { tokens.remove(KEY) }
 }
 
 // ---------------------------------------------------------------------------

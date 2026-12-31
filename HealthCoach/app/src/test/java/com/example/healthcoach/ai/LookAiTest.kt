@@ -6,6 +6,7 @@ import android.util.Base64
 import androidx.test.core.app.ApplicationProvider
 import com.example.healthcoach.data.AiSettings
 import com.example.healthcoach.data.Body
+import com.example.healthcoach.data.HttpError
 import com.example.healthcoach.data.LookAiMessage
 import com.example.healthcoach.data.LookAnalysis
 import com.example.healthcoach.data.LookCustomStep
@@ -13,7 +14,10 @@ import com.example.healthcoach.data.LookProfile
 import com.example.healthcoach.data.LookScores
 import com.example.healthcoach.data.LookTip
 import com.example.healthcoach.data.Measurement
+import com.example.healthcoach.data.PhysiqueAnalysis
+import com.example.healthcoach.data.PhysiqueScores
 import com.example.healthcoach.data.SkinDiaryEntry
+import com.example.healthcoach.data.Workout
 import com.example.healthcoach.data.hairStyleById
 import com.example.healthcoach.data.skinRoutine
 import kotlinx.coroutines.runBlocking
@@ -873,5 +877,263 @@ class LookAiTest {
         assertTrue(sent.contains("Clearer skin, less redness"))
         assertTrue(sent.contains("photorealistic preview"))
         assertTrue(sent.contains("Do not beautify"))
+    }
+
+    // ---- honest physique check & chat that sees the checks -----------------
+
+    @Test
+    fun parseAnalysisReadsDetailedVisualDescriptionAndToleratesAliases() {
+        val scores = """"scores": {"skin": 60, "symmetry": 55, "proportions": 50, "jawline": 45, "eyes": 58, "smile": 52, "grooming": 48, "hair": 50}"""
+        val a = parseLookAnalysis(
+            """{"photo_ok": true, "visual_description": "  Klares <b>Frontfoto</b> bei   Tageslicht. Kurze Haare, leichter Bart.  ", $scores}""",
+            "/tmp/f.jpg", "", 1L, "a1", today
+        )
+        assertEquals("Klares Frontfoto bei Tageslicht. Kurze Haare, leichter Bart.", a.visualDescription)
+        val b = parseLookAnalysis("""{"photo_ok": true, "details": "Beschreibung aus details", $scores}""", "/tmp/f.jpg", "", 1L, "a2", today)
+        assertEquals("Beschreibung aus details", b.visualDescription)
+        val old = parseLookAnalysis("""{"photo_ok": true, $scores}""", "/tmp/f.jpg", "", 1L, "a3", today)
+        assertEquals("", old.visualDescription)
+    }
+
+    @Test
+    fun parsePhysiqueHandlesScoresRatingTipsAliasesAndUnusablePhotos() {
+        val raw = """
+            ```json
+            {"photo_ok": true,
+             "rating": {"score": 4.6, "text": "Solide Basis, aber wenig Definition."},
+             "scores": {"muscle": 52, "leanness": 40, "upper_body": 48, "chest": 44, "arms": 46, "waist": 42, "legs": 50, "posture": 60},
+             "summary": "Guter Rahmen, wenig Definition.",
+             "strengths": ["Haltung", "Schultern", "Haltung"],
+             "tips": [{"category": "training", "title": "Klimmzüge", "text": "Zweimal pro Woche", "priority": 1},
+                      {"category": "quatsch", "title": "Spazieren", "text": "Täglich", "priority": 9},
+                      "Mehr schlafen"],
+             "visual_description": "  Frontale Aufnahme in Jacke. Sichtbar sind runde Schultern.  "}
+            ```
+        """.trimIndent()
+        val p = parseLookPhysique(raw, "/tmp/body.jpg", 1234L, "phys_1", today)
+        assertEquals("phys_1", p.id)
+        assertEquals(1234L, p.createdTs)
+        assertEquals("2026-12-30", p.date)
+        assertEquals("/tmp/body.jpg", p.photoPath)
+        assertEquals(PhysiqueScores(52, 40, 48, 44, 46, 42, 50, 60), p.scores)
+        assertEquals(47, p.overall)
+        assertEquals(4.6, p.rating!!, 0.0001)
+        assertEquals("Solide Basis, aber wenig Definition.", p.ratingText)
+        assertEquals("Guter Rahmen, wenig Definition.", p.summary)
+        assertEquals(listOf("Haltung", "Schultern"), p.strengths)
+        assertEquals(3, p.tips.size)
+        assertEquals(LookTip("training", "Klimmzüge", "Zweimal pro Woche", 1), p.tips[0])
+        assertEquals(LookTip("training", "Spazieren", "Täglich", 3), p.tips[1])
+        assertEquals(LookTip("training", "Mehr schlafen", "Mehr schlafen", 2), p.tips[2])
+        assertEquals("Frontale Aufnahme in Jacke. Sichtbar sind runde Schultern.", p.visualDescription)
+
+        // 0..10 scores are scaled and missing areas are filled with the average.
+        val q = parseLookPhysique("""{"scores":{"muscle":8,"leanness":6,"upper_body":7,"arms":9}}""", "/tmp/b.jpg", 1L, "id", today)
+        assertEquals(PhysiqueScores(80, 60, 70, 75, 90, 75, 75, 75), q.scores)
+        assertNull(q.rating)
+        assertEquals("", q.ratingText)
+        // A 0..100 rating is scaled down; values above 10 are capped.
+        val scaled = parseLookPhysique(
+            """{"rating":{"score":34},"scores":{"muscle":80,"definition":60,"shoulders":70,"chest":75,"arms":90,"core":75,"legs":75,"posture":75}}""",
+            "/tmp/b.jpg", 1L, "id", today
+        )
+        assertEquals(3.4, scaled.rating!!, 0.0001)
+        val capped = parseLookPhysique(
+            """{"physique_score":10.6,"scores":{"muscle":80,"definition":60,"shoulders":70,"chest":75,"arms":90,"core":75,"legs":75,"posture":75}}""",
+            "/tmp/b.jpg", 1L, "id", today
+        )
+        assertEquals(10.0, capped.rating!!, 0.0001)
+
+        val unusable = callFailure { parseLookPhysique("""{"photo_ok": false, "reason": "<i>Nur Gesicht</i>"}""", "/tmp/b.jpg", 1, "id", today) }
+        assertTrue(unusable is LookPhotoUnusable)
+        assertEquals("Nur Gesicht", (unusable as LookPhotoUnusable).reason)
+        val few = callFailure { parseLookPhysique("""{"scores":{"muscle":80,"arms":70}}""", "/tmp/b.jpg", 1, "id", today) }
+        assertTrue(few is IllegalArgumentException)
+        assertTrue(few.message!!.contains("no usable physique scores"))
+        val prose = callFailure { parseLookPhysique("Keine Antwort", "/tmp/b.jpg", 1, "id", today) }
+        assertTrue(prose.message!!.contains("no physique analysis"))
+    }
+
+    @Test
+    fun physiqueRequestSendsOnePhotoHonestPromptAndParses() {
+        val bytes = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 1, 2, 3)
+        val body = photo("body_check.jpg", bytes)
+        answer = """{"photo_ok": true, "rating": {"score": 4.8, "text": "Ehrlich."},
+            "scores": {"muscle": 50, "definition": 40, "shoulders": 55, "chest": 45, "arms": 48, "core": 42, "legs": 50, "posture": 58},
+            "summary": "Solide.", "strengths": [], "tips": [{"category":"training","title":"Klimmzüge","text":"2x pro Woche","priority":1}],
+            "visual_description": "Frontale Aufnahme, Jacke, runde Schultern."}"""
+        val res = runBlocking {
+            coach.analyzeLookPhysique(
+                body.absolutePath, LookProfile(faceShape = "oval"), "workouts_last_28_days: 8\n",
+                german = true, nowMs = 99, id = "phys_99", today = today
+            )
+        }
+        assertEquals(1, calls)
+        val messages = capturedBody!!["messages"]!!.jsonArray
+        val system = messages[0].jsonObject["content"]!!.jsonPrimitive.content
+        assertTrue(system.contains("written in German"))
+        assertTrue(system.contains("without flattery"))
+        assertTrue(system.contains("Never inflate scores"))
+        assertTrue(system.contains("do NOT invent compliments"))
+        assertTrue(system.contains("Do not state an exact body fat percentage"))
+        assertTrue(system.contains("never suggest extreme diets"))
+        assertTrue(system.contains("visual_description"))
+        val content = messages[1].jsonObject["content"]!!.jsonArray
+        val text = content.first { it.jsonObject["type"]!!.jsonPrimitive.content == "text" }.jsonObject["text"]!!.jsonPrimitive.content
+        assertTrue(text.contains("physique progress photo"))
+        assertTrue(text.contains("workouts_last_28_days: 8"))
+        assertTrue(text.contains("face_shape: oval"))
+        val images = content.filter { it.jsonObject["type"]!!.jsonPrimitive.content == "image_url" }
+        assertEquals(1, images.size)
+        assertEquals(
+            "data:image/jpeg;base64," + Base64.encodeToString(bytes, Base64.NO_WRAP),
+            images[0].jsonObject["image_url"]!!.jsonObject["url"]!!.jsonPrimitive.content
+        )
+        assertEquals("phys_99", res.id)
+        assertEquals(4.8, res.rating!!, 0.0001)
+        assertEquals("Frontale Aufnahme, Jacke, runde Schultern.", res.visualDescription)
+
+        answer = """{"photo_ok": false, "reason": "Nur Gesicht sichtbar"}"""
+        val unusable = callFailure { coach.analyzeLookPhysique(body.absolutePath, LookProfile(), german = true, today = today) }
+        assertTrue(unusable is LookPhotoUnusable)
+        assertEquals("Nur Gesicht sichtbar", (unusable as LookPhotoUnusable).reason)
+        val missing = callFailure {
+            coach.analyzeLookPhysique(File(ctx.cacheDir, "missing_body.jpg").absolutePath, LookProfile(), german = false, today = today)
+        }
+        assertTrue(missing.message!!.contains("Could not read the photo"))
+    }
+
+    @Test
+    fun facePromptAndParserIncludeTheDetailedVisualDescription() {
+        answer = """{"photo_ok": true, "visual_description": "Frontales Porträt bei Tageslicht. Kurze dunkle Haare, Dreitagebart, leichte Rötung an den Wangen.",
+            "scores": {"skin": 55, "symmetry": 50, "proportions": 45, "jawline": 40, "eyes": 60, "smile": 50, "grooming": 45, "hair": 48}}"""
+        val front = photo("front_desc.jpg")
+        val a = runBlocking { coach.analyzeLookFace(front.absolutePath, "", LookProfile(), german = true, nowMs = 7, id = "id", today = today) }
+        assertEquals(
+            "Frontales Porträt bei Tageslicht. Kurze dunkle Haare, Dreitagebart, leichte Rötung an den Wangen.", a.visualDescription
+        )
+        val system = capturedBody!!["messages"]!!.jsonArray[0].jsonObject["content"]!!.jsonPrimitive.content
+        assertTrue(system.contains("visual_description"))
+        assertTrue(system.contains("text-only assistant"))
+    }
+
+    @Test
+    fun assistantSeesFaceAndPhysiqueDescriptionsAndPhotosWhenGiven() {
+        val facePhoto = photo("chat_face.jpg", "FACE".toByteArray())
+        val bodyPhoto = photo("chat_body.jpg", "BODY".toByteArray())
+        val face = analysis().copy(visualDescription = "Detaillierte Gesichtsbeschreibung mit Bart und kurzen Haaren.")
+        val physique = PhysiqueAnalysis(
+            id = "p1", createdTs = 200, date = today.toString(), photoPath = bodyPhoto.absolutePath,
+            scores = PhysiqueScores(50, 40, 55, 45, 48, 42, 50, 60), rating = 4.6, ratingText = "Wenig Definition.",
+            summary = "Solider Rahmen.", strengths = listOf("Haltung"),
+            tips = listOf(LookTip("training", "Klimmzüge", "Zweimal pro Woche", 1)),
+            visualDescription = "Detaillierte Körperbeschreibung mit aufrechter Haltung."
+        )
+        answer = """{"answer":"Fokus auf Zugübungen.","actions":[]}"""
+        val res = runBlocking {
+            coach.lookAssistant(
+                "Was fällt dir auf?", emptyList(), LookProfile(), listOf(face), emptyList(), emptyMap(),
+                emptyList(), emptyList(), emptyList(), false, today,
+                physique = listOf(physique),
+                workouts = listOf(
+                    Workout(
+                        id = 1, date = today.toString(), startTs = 1, name = "Push", type = "strength",
+                        durationMin = 50, distanceKm = 0.0, kcal = 300.0, avgHr = 120.0, description = ""
+                    )
+                ),
+                photos = listOf(
+                    LookAssistantPhoto(facePhoto.absolutePath, "face check front (2026-12-30)"),
+                    LookAssistantPhoto(bodyPhoto.absolutePath, "progress photo (2026-12-30)")
+                )
+            )
+        }
+        val content = capturedBody!!["messages"]!!.jsonArray.last().jsonObject["content"]!!.jsonArray
+        val text = content.first { it.jsonObject["type"]!!.jsonPrimitive.content == "text" }.jsonObject["text"]!!.jsonPrimitive.content
+        assertTrue(text.contains("latest_physique_check"))
+        assertTrue(text.contains("physique_rating: 4.6/10 - Wenig Definition."))
+        assertTrue(text.contains("summary: Solider Rahmen."))
+        assertTrue(text.contains("visual_description (what is visible on the photo): Detaillierte Körperbeschreibung"))
+        assertTrue(text.contains("visual_description (what is visible on the photo): Detaillierte Gesichtsbeschreibung"))
+        assertTrue(text.contains("workouts_last_28_days: 1"))
+        assertTrue(text.contains("recent_workouts: 2026-12-30 Push"))
+        assertTrue(text.contains("face check front (2026-12-30)"))
+        assertTrue(text.contains("progress photo (2026-12-30)"))
+        val images = content.filter { it.jsonObject["type"]!!.jsonPrimitive.content == "image_url" }
+        assertEquals(2, images.size)
+        assertEquals(
+            "data:image/jpeg;base64," + Base64.encodeToString("FACE".toByteArray(), Base64.NO_WRAP),
+            images[0].jsonObject["image_url"]!!.jsonObject["url"]!!.jsonPrimitive.content
+        )
+        assertEquals(
+            "data:image/jpeg;base64," + Base64.encodeToString("BODY".toByteArray(), Base64.NO_WRAP),
+            images[1].jsonObject["image_url"]!!.jsonObject["url"]!!.jsonPrimitive.content
+        )
+        assertFalse(res.imagesUnsupported)
+
+        // Without photos the user message is plain text: descriptions still reach the model.
+        runBlocking {
+            coach.lookAssistant(
+                "Nur Text", emptyList(), LookProfile(), listOf(face), emptyList(), emptyMap(), emptyList(),
+                emptyList(), emptyList(), false, today, physique = listOf(physique)
+            )
+        }
+        val plainContent = capturedBody!!["messages"]!!.jsonArray.last().jsonObject["content"]!!
+        assertTrue(plainContent !is kotlinx.serialization.json.JsonArray)
+        assertTrue(plainContent.jsonPrimitive.content.contains("Detaillierte Körperbeschreibung"))
+    }
+
+    @Test
+    fun assistantFallsBackToTextOnlyWhenImagesAreRejected() {
+        val facePhoto = photo("fallback_face.jpg", "FACE".toByteArray())
+        var attempts = 0
+        var lastWasArray = false
+        Coach.httpCall = { req ->
+            calls++
+            attempts++
+            capturedBody = requestJson(req)
+            val content = capturedBody!!["messages"]!!.jsonArray.last().jsonObject["content"]!!
+            lastWasArray = content is kotlinx.serialization.json.JsonArray
+            if (attempts == 1) throw HttpError(400, "image input not supported")
+            reply("""{"answer":"Textantwort ohne Bild.","actions":[]}""")
+        }
+        val res = runBlocking {
+            coach.lookAssistant(
+                "Schau dir mein Foto an", emptyList(), LookProfile(), emptyList(), emptyList(), emptyMap(),
+                emptyList(), emptyList(), emptyList(), false, today,
+                photos = listOf(LookAssistantPhoto(facePhoto.absolutePath, "face check front"))
+            )
+        }
+        assertEquals(2, calls)
+        assertFalse(lastWasArray)
+        assertEquals("Textantwort ohne Bild.", res.answer)
+        assertTrue(res.imagesUnsupported)
+    }
+
+    @Test
+    fun forecastPlanAndStyleAdviceIncludePhysiqueCheckForBodyAndStyle() {
+        val physique = PhysiqueAnalysis(
+            id = "p1", createdTs = 200, date = today.toString(), photoPath = "/tmp/b.jpg",
+            scores = PhysiqueScores(50, 40, 55, 45, 48, 42, 50, 60), rating = 4.6, ratingText = "Wenig Definition.",
+            summary = "Solider Rahmen.", strengths = listOf("Haltung"),
+            visualDescription = "Körperbeschreibung mit runden Schultern."
+        )
+        answer = """{"summary":"Realistisch.","visual_brief":"Leicht mehr Schultern."}"""
+        runBlocking { coach.planLookForecast("body", 3, "muscle", "", LookProfile(), null, emptyList(), "", false, physique = physique) }
+        val planUser = capturedBody!!["messages"]!!.jsonArray[1].jsonObject["content"]!!.jsonPrimitive.content
+        assertTrue(planUser.contains("Latest physique check"))
+        assertTrue(planUser.contains("Solider Rahmen."))
+        assertTrue(planUser.contains("physique_rating: 4.6/10"))
+        assertTrue(planUser.contains("Körperbeschreibung mit runden Schultern."))
+
+        answer = """{"headline":"Stil","points":["Slim fit"],"avoid":[]}"""
+        runBlocking { coach.lookAdvice("style", LookProfile(), analysis(), false, 1L, physique = physique) }
+        val adviceUser = capturedBody!!["messages"]!!.jsonArray[1].jsonObject["content"]!!.jsonPrimitive.content
+        assertTrue(adviceUser.contains("Latest physique check"))
+        assertTrue(adviceUser.contains("Solider Rahmen."))
+        assertTrue(adviceUser.contains("physique_rating: 4.6/10"))
+        // Hair advice stays face-focused when no physique check is passed.
+        runBlocking { coach.lookAdvice("hair", LookProfile(), analysis(), false, 1L, physique = null) }
+        val hairUser = capturedBody!!["messages"]!!.jsonArray[1].jsonObject["content"]!!.jsonPrimitive.content
+        assertFalse(hairUser.contains("Latest physique check"))
     }
 }

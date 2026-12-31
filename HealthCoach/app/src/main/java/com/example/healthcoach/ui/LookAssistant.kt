@@ -30,6 +30,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -60,6 +61,13 @@ import com.example.healthcoach.sendLookAiMessage
 fun LookAssistantSheet(vm: MainViewModel, onDismiss: () -> Unit) {
     val messages by vm.lookAiChat.collectAsStateWithLifecycle()
     val busy by vm.lookBusy.collectAsStateWithLifecycle()
+    val sendPhotos by vm.lookAiSendPhotos.collectAsStateWithLifecycle()
+    val analyses by vm.lookAnalyses.collectAsStateWithLifecycle()
+    val progressPhotos by vm.progressPhotos.collectAsStateWithLifecycle()
+    val hasChatPhotos = remember(analyses, progressPhotos) {
+        analyses.any { it.frontPath.isNotBlank() && java.io.File(it.frontPath).isFile } ||
+            progressPhotos.any { java.io.File(it.path).isFile }
+    }
     var input by rememberSaveable { mutableStateOf("") }
     var confirmClear by remember { mutableStateOf(false) }
     val working = busy == "assistant"
@@ -102,6 +110,27 @@ fun LookAssistantSheet(vm: MainViewModel, onDismiss: () -> Unit) {
                 IconButton(onClick = onDismiss) { Icon(Icons.Filled.Close, stringResource(R.string.look_dismiss)) }
             }
             Text(stringResource(R.string.look_assistant_hint), color = Muted, fontSize = 12.sp, lineHeight = 17.sp)
+            Surface(shape = RoundedCornerShape(12.dp), color = Surf2.copy(alpha = 0.6f)) {
+                Row(
+                    Modifier.fillMaxWidth().padding(start = 12.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(stringResource(R.string.look_assistant_send_photos), fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            stringResource(
+                                if (hasChatPhotos) R.string.look_assistant_send_photos_note
+                                else R.string.look_assistant_send_photos_none
+                            ),
+                            color = Muted, fontSize = 11.sp, lineHeight = 15.sp
+                        )
+                    }
+                    Switch(
+                        checked = sendPhotos, onCheckedChange = { vm.lookAiSendPhotos.value = it },
+                        enabled = busy == null, modifier = Modifier.testTag("look_ai_send_photos")
+                    )
+                }
+            }
             if (messages.isEmpty()) {
                 Surface(shape = RoundedCornerShape(12.dp), color = Surf2.copy(alpha = 0.6f)) {
                     Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -139,7 +168,12 @@ fun LookAssistantSheet(vm: MainViewModel, onDismiss: () -> Unit) {
                     Icon(Icons.AutoMirrored.Filled.Send, stringResource(R.string.look_assistant_send))
                 }
             }
-            Text(stringResource(R.string.look_assistant_privacy), color = Muted, fontSize = 10.5.sp, lineHeight = 15.sp)
+            Text(
+                stringResource(
+                    if (sendPhotos) R.string.look_assistant_privacy_photos else R.string.look_assistant_privacy
+                ),
+                color = Muted, fontSize = 10.5.sp, lineHeight = 15.sp
+            )
         }
     }
     if (confirmClear) {

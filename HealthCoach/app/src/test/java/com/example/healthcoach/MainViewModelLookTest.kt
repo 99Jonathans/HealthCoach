@@ -23,6 +23,9 @@ import com.example.healthcoach.data.ProgressPhoto
 import com.example.healthcoach.data.SkinDiaryDraft
 import com.example.healthcoach.data.LookHabitStore
 import com.example.healthcoach.data.LookPhotos
+import com.example.healthcoach.data.LookPhysiqueStore
+import com.example.healthcoach.data.PhysiqueAnalysis
+import com.example.healthcoach.data.PhysiqueScores
 import com.example.healthcoach.data.LookProfile
 import com.example.healthcoach.data.LookProfileStore
 import com.example.healthcoach.data.LookScores
@@ -950,6 +953,14 @@ class MainViewModelLookTest {
         runBlocking(Dispatchers.IO) {
             AppDb.get(ctx).dao().addProgressPhoto(ProgressPhoto(date = todayKey, ts = 1, path = bodyImg.absolutePath))
         }
+        vm.lookPhysique.value = LookPhysiqueStore.add(
+            tokens,
+            PhysiqueAnalysis(
+                id = "p_forecast", createdTs = 50, date = todayKey, photoPath = bodyImg.absolutePath,
+                scores = PhysiqueScores(50, 40, 55, 45, 48, 42, 50, 60), rating = 4.6, ratingText = "Wenig Definition.",
+                summary = "Solider Rahmen.", visualDescription = "Körperbeschreibung mit runden Schultern."
+            )
+        ).list
         val imgB64 = java.util.Base64.getEncoder().encodeToString(pngBytes())
         var planRequest = ""
         var imageRequest = ""
@@ -974,6 +985,10 @@ class MainViewModelLookTest {
         assertTrue(planRequest.contains("lose fat"))
         assertTrue(planRequest.contains("3x Krafttraining, 300 kcal Defizit"))
         assertTrue(planRequest.contains("latest_weight_kg") || planRequest.contains("workouts_last_28_days"))
+        // The honest physique check (incl. its detailed description) is part of the body forecast plan.
+        assertTrue(planRequest.contains("Latest physique check"))
+        assertTrue(planRequest.contains("Solider Rahmen."))
+        assertTrue(planRequest.contains("Körperbeschreibung mit runden Schultern."))
         assertTrue(imageRequest.contains("data:image/jpeg;base64,Qk9EWQ=="))
         assertTrue(imageRequest.contains("Slightly broader shoulders and arms, a little less waist fat."))
 
@@ -1110,6 +1125,215 @@ class MainViewModelLookTest {
         waitFor { !file2.exists() && runBlocking(Dispatchers.IO) { AppDb.get(ctx).dao().allProgressPhotos().isEmpty() } }
     }
 
+    // ---- honest physique check & chat photos ------------------------------
+
+    @Test
+    fun analyzeLookPhysiqueStoresHonestResultAndKeepsProgressPhoto() {
+        val vm = newVm()
+        vm.saveLookProfile(LookProfile(faceShape = "round", skinType = "dry"))
+        // No progress photo yet: asks for one without an AI call.
+        vm.analyzeLookPhysique()
+        waitFor { vm.lookError.value != null && vm.lookBusy.value == null }
+        assertEquals(ctx.getString(R.string.look_physique_need_photo), vm.lookError.value)
+        assertEquals(0, aiCalls)
+        vm.clearLookError()
+
+        val ppDir = File(ctx.filesDir, ProgressPhotos.DIR).apply { mkdirs() }
+        val file = File(ppDir, "pp_physique.jpg").apply { writeBytes("BODYIMG".toByteArray()) }
+        runBlocking(Dispatchers.IO) {
+            AppDb.get(ctx).dao().upsertBody(
+                listOf(com.example.healthcoach.data.Body(ts = System.currentTimeMillis(), weightKg = 78.5, fatPct = null, muscleKg = null))
+            )
+            AppDb.get(ctx).dao().addMeasurement(
+                com.example.healthcoach.data.Measurement(date = todayKey, ts = System.currentTimeMillis(), waistCm = 84.0)
+            )
+            AppDb.get(ctx).dao().addProgressPhoto(ProgressPhoto(date = todayKey, ts = 1, path = file.absolutePath))
+        }
+        responder = { _, _ -> PHYSIQUE_OK }
+        val (msgs, job) = collectMessages(vm)
+
+        vm.analyzeLookPhysique()
+        waitFor { vm.lookPhysique.value.isNotEmpty() && vm.lookBusy.value == null }
+
+        assertEquals(1, aiCalls)
+        assertTrue(lastBody.contains("image_url"))
+        assertTrue(lastBody.contains("data:image/jpeg;base64," + java.util.Base64.getEncoder().encodeToString("BODYIMG".toByteArray())))
+        assertTrue(lastBody.contains("face_shape: round"))
+        assertTrue(lastBody.contains("latest_weight_kg: 78.5"))
+        assertTrue(lastBody.contains("latest_measurements_cm: waist=84.0"))
+        val p = vm.lookPhysique.value.single()
+        assertTrue(p.id.startsWith("phys_"))
+        assertEquals(todayKey, p.date)
+        assertEquals(file.absolutePath, p.photoPath)
+        assertEquals(PhysiqueScores(52, 40, 48, 44, 46, 42, 50, 60), p.scores)
+        assertEquals(4.6, p.rating!!, 0.0001)
+        assertEquals("Solide Basis, aber wenig Definition.", p.ratingText)
+        assertEquals("Guter Rahmen, wenig Definition.", p.summary)
+        assertEquals(listOf("Haltung"), p.strengths)
+        assertEquals(LookTip("training", "Klimmzüge", "Zweimal pro Woche", 1), p.tips.single())
+        assertEquals("Frontale Aufnahme in Jacke, runde Schultern.", p.visualDescription)
+        assertEquals(listOf(p), LookPhysiqueStore.load(tokens))
+        assertEquals(listOf(p), newVm().lookPhysique.value)
+        assertNull(vm.lookError.value)
+        assertTrue(file.exists())
+        assertTrue(runBlocking(Dispatchers.IO) {
+            AppDb.get(ctx).dao().allProgressPhotos().any { it.path == file.absolutePath && it.id > 0 }
+        })
+        waitFor { msgs.any { it == ctx.getString(R.string.look_physique_saved) } }
+
+        // Unusable photo and unusable answer map to clear errors without saving a check.
+        responder = { _, _ -> """{"photo_ok": false, "reason": "Nur Gesicht"}""" }
+        vm.analyzeLookPhysique()
+        waitFor { vm.lookBusy.value == null && vm.lookError.value != null }
+        assertEquals(ctx.getString(R.string.look_photo_unusable, "Nur Gesicht"), vm.lookError.value)
+        vm.clearLookError()
+        responder = { _, _ -> "Keine Werte." }
+        vm.analyzeLookPhysique()
+        waitFor { vm.lookBusy.value == null && vm.lookError.value != null }
+        assertEquals(ctx.getString(R.string.look_physique_error_no_analysis), vm.lookError.value)
+        assertEquals(1, vm.lookPhysique.value.size)
+
+        // Deleting a check removes only the entry; the progress photo stays.
+        vm.removeLookPhysique(p.id)
+        waitFor { vm.lookPhysique.value.isEmpty() }
+        assertTrue(LookPhysiqueStore.load(tokens).isEmpty())
+        assertTrue(file.exists())
+        waitFor { msgs.any { it == ctx.getString(R.string.look_physique_deleted) } }
+        job.cancel()
+    }
+
+    @Test
+    fun lookAssistantSeesChecksInTextAndAttachesPhotosOnlyWhenEnabled() {
+        val vm = newVm()
+        val face = lookFile("chat_face.jpg", "FACEIMG")
+        val side = lookFile("chat_side.jpg", "SIDEIMG")
+        vm.lookAnalyses.value = LookAnalysisStore.add(
+            tokens,
+            analysis("a_chat", 100, face.absolutePath, side.absolutePath).copy(visualDescription = "Gesichtsbeschreibung mit Bart.")
+        ).list
+        val ppDir = File(ctx.filesDir, ProgressPhotos.DIR).apply { mkdirs() }
+        val bodyFile = File(ppDir, "chat_body.jpg").apply { writeBytes("BODYIMG".toByteArray()) }
+        runBlocking(Dispatchers.IO) {
+            AppDb.get(ctx).dao().addProgressPhoto(ProgressPhoto(date = todayKey, ts = 5, path = bodyFile.absolutePath))
+        }
+        val physique = PhysiqueAnalysis(
+            id = "p_chat", createdTs = 200, date = todayKey, photoPath = bodyFile.absolutePath,
+            scores = PhysiqueScores(50, 40, 55, 45, 48, 42, 50, 60), rating = 4.6, ratingText = "Wenig Definition.",
+            summary = "Solider Rahmen.", strengths = listOf("Haltung"),
+            tips = listOf(LookTip("training", "Klimmzüge", "Zweimal pro Woche", 1)),
+            visualDescription = "Körperbeschreibung mit aufrechter Haltung."
+        )
+        vm.lookPhysique.value = LookPhysiqueStore.add(tokens, physique).list
+        responder = { _, _ -> """{"answer":"Fokus auf Zugübungen.","actions":[]}""" }
+
+        // Photos off (default): checks and detailed descriptions reach the model, no image is sent.
+        vm.sendLookAiMessage("Was fällt dir auf?")
+        waitFor { vm.lookAiChat.value.size == 2 && vm.lookBusy.value == null }
+        assertTrue(lastBody.contains("latest_physique_check"))
+        assertTrue(lastBody.contains("Gesichtsbeschreibung mit Bart."))
+        assertTrue(lastBody.contains("Körperbeschreibung mit aufrechter Haltung."))
+        assertTrue(lastBody.contains("physique_rating: 4.6/10"))
+        assertFalse(lastBody.contains("image_url"))
+        assertFalse(lastBody.contains("data:image/jpeg;base64,"))
+        assertEquals("Fokus auf Zugübungen.", vm.lookAiChat.value.last().text)
+
+        // Photos on: face front + side and the newest progress photo are attached.
+        vm.clearLookAiChat()
+        vm.lookAiSendPhotos.value = true
+        vm.sendLookAiMessage("Schau dir die Fotos an")
+        waitFor { vm.lookAiChat.value.size == 2 && vm.lookBusy.value == null }
+        assertEquals(3, Regex("\"type\"\\s*:\\s*\"image_url\"").findAll(lastBody).count())
+        assertTrue(lastBody.contains(java.util.Base64.getEncoder().encodeToString("FACEIMG".toByteArray())))
+        assertTrue(lastBody.contains(java.util.Base64.getEncoder().encodeToString("SIDEIMG".toByteArray())))
+        assertTrue(lastBody.contains(java.util.Base64.getEncoder().encodeToString("BODYIMG".toByteArray())))
+        assertTrue(lastBody.contains("face check front ($todayKey)"))
+        assertTrue(lastBody.contains("face check side ($todayKey)"))
+        assertTrue(lastBody.contains("progress photo ($todayKey)"))
+        assertEquals(2, aiCalls)
+
+        // A missing side photo is skipped, the remaining photos are still attached.
+        assertTrue(side.delete())
+        vm.clearLookAiChat()
+        vm.sendLookAiMessage("Nochmal")
+        waitFor { vm.lookAiChat.value.size == 2 && vm.lookBusy.value == null }
+        assertEquals(2, Regex("\"type\"\\s*:\\s*\"image_url\"").findAll(lastBody).count())
+        assertFalse(lastBody.contains(java.util.Base64.getEncoder().encodeToString("SIDEIMG".toByteArray())))
+        assertEquals(3, aiCalls)
+
+        // The photo toggle is in-memory only; reload resets it to off.
+        vm.reloadFromTokens()
+        assertFalse(vm.lookAiSendPhotos.value)
+    }
+
+    @Test
+    fun lookAssistantFallsBackWhenModelRejectsPhotos() {
+        val vm = newVm()
+        val face = lookFile("fallback_chat_face.jpg", "FACEIMG")
+        vm.lookAnalyses.value = LookAnalysisStore.add(
+            tokens, analysis("a_fb", 100, face.absolutePath).copy(visualDescription = "Gesichtsbeschreibung.")
+        ).list
+        vm.lookAiSendPhotos.value = true
+        val bodies = ArrayList<String>()
+        var attempt = 0
+        Coach.httpCall = { req ->
+            aiCalls++
+            val buffer = Buffer()
+            req.body!!.writeTo(buffer)
+            bodies += buffer.readUtf8()
+            attempt++
+            // First call with images: the "model" rejects image input; the retry without images succeeds.
+            if (attempt == 1) throw com.example.healthcoach.data.HttpError(400, "image input not supported")
+            reply("""{"answer":"Textantwort ohne Bilder.","actions":[]}""")
+        }
+        vm.sendLookAiMessage("Schau dir mein Foto an")
+        waitFor { vm.lookAiChat.value.size == 2 && vm.lookBusy.value == null }
+        assertEquals(2, aiCalls)
+        assertEquals(2, bodies.size)
+        assertTrue(bodies[0].contains("\"image_url\""))
+        assertFalse(bodies[1].contains("\"image_url\""))
+        assertTrue(bodies[1].contains("Gesichtsbeschreibung."))
+        val answer = vm.lookAiChat.value.last()
+        assertFalse(answer.error)
+        assertTrue(answer.text.contains("Textantwort ohne Bilder."))
+        assertTrue(answer.text.contains(ctx.getString(R.string.look_assistant_images_unsupported)))
+    }
+
+    @Test
+    fun styleAdviceUsesPhysiqueCheckAndKeepsHairFaceOnly() {
+        val vm = newVm()
+        vm.saveLookProfile(LookProfile(faceShape = "round", undertone = "warm"))
+        vm.lookAnalyses.value = LookAnalysisStore.add(tokens, analysis("a_style", 100, "/tmp/f.jpg")).list
+        val physique = PhysiqueAnalysis(
+            id = "p_style", createdTs = 200, date = todayKey, photoPath = "/tmp/b.jpg",
+            scores = PhysiqueScores(50, 40, 55, 45, 48, 42, 50, 60), rating = 4.6, ratingText = "Wenig Definition.",
+            summary = "Solider Rahmen.", strengths = listOf("Haltung"),
+            visualDescription = "Körperbeschreibung mit runden Schultern."
+        )
+        vm.lookPhysique.value = LookPhysiqueStore.add(tokens, physique).list
+        responder = { _, body ->
+            if (body.contains("Create my style advice.")) adviceJson("Stilplan", listOf("Slim fit"))
+            else adviceJson("Frisurplan", listOf("Crop"))
+        }
+        vm.requestLookAdvice("style")
+        waitFor { vm.lookAdvice.value.containsKey("style") && vm.lookBusy.value == null }
+        assertTrue(lastBody.contains("Latest physique check"))
+        assertTrue(lastBody.contains("Solider Rahmen."))
+        assertTrue(lastBody.contains("Körperbeschreibung mit runden Schultern."))
+        assertEquals(
+            lookAdviceSourceKey("style", vm.lookProfile.value, vm.lookAnalyses.value.first(), physique),
+            vm.lookAdvice.value.getValue("style").sourceKey
+        )
+
+        // Hair advice stays face-only even with a physique check present.
+        vm.requestLookAdvice("hair")
+        waitFor { vm.lookAdvice.value.containsKey("hair") && vm.lookBusy.value == null }
+        assertFalse(lastBody.contains("Latest physique check"))
+        assertEquals(
+            lookAdviceSourceKey("hair", vm.lookProfile.value, vm.lookAnalyses.value.first()),
+            vm.lookAdvice.value.getValue("hair").sourceKey
+        )
+    }
+
     @Test
     fun clearLookAiChatEmptiesTheConversation() {
         val vm = newVm()
@@ -1122,6 +1346,14 @@ class MainViewModelLookTest {
     }
 
     companion object {
+        private val PHYSIQUE_OK = """
+            {"photo_ok": true, "rating": {"score": 4.6, "text": "Solide Basis, aber wenig Definition."},
+             "scores": {"muscle": 52, "definition": 40, "shoulders": 48, "chest": 44, "arms": 46, "core": 42, "legs": 50, "posture": 60},
+             "summary": "Guter Rahmen, wenig Definition.", "strengths": ["Haltung"],
+             "tips": [{"category":"training","title":"Klimmzüge","text":"Zweimal pro Woche","priority":1}],
+             "visual_description": "Frontale Aufnahme in Jacke, runde Schultern."}
+        """.trimIndent()
+
         private val ANALYSIS_OK = """
             {"photo_ok": true, "face_shape": "round", "skin_type": "sensitive", "undertone": "warm",
              "scores": {"skin": 80, "symmetry": 78, "proportions": 74, "jawline": 70, "eyes": 82, "smile": 76, "grooming": 72, "hair": 68},

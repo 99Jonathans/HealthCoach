@@ -342,6 +342,13 @@ fun LookFormSection(vm: MainViewModel) {
             }
         }
 
+        item("physique") {
+            LookPhysiqueSection(
+                vm, hasPhoto = newestAvailable != null,
+                sourceLabel = newestAvailable?.let { stringResource(R.string.look_forecast_source_progress, formatIsoDate(it.date, "MMMd")) }
+            )
+        }
+
         item("forecast") {
             LookForecastCard(
                 vm, "body", hasPhoto = newestAvailable != null,

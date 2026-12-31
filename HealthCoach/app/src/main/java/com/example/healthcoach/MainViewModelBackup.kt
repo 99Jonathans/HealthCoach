@@ -308,6 +308,7 @@ internal fun MainViewModel.reloadFromTokens() {
     dietProfile.value = DietProfileStore.load(tokens)
     lookProfile.value = LookProfileStore.load(tokens)
     lookAnalyses.value = LookAnalysisStore.load(tokens)
+    lookPhysique.value = LookPhysiqueStore.load(tokens)
     lookHabits.value = LookHabitStore.load(tokens)
     lookDiary.value = SkinDiaryStore.load(tokens)
     lookFavorites.value = LookFavoriteStore.load(tokens)
@@ -319,6 +320,7 @@ internal fun MainViewModel.reloadFromTokens() {
     lookForecasts.value = LookForecastStore.load(tokens)
     lookIntroDone.value = tokens.long("look_intro_done") == 1L
     lookAiChat.value = emptyList()
+    lookAiSendPhotos.value = false
     lookDiaryDraft = null
     lookError.value = null
     lookBusy.value = null

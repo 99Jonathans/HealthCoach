@@ -308,6 +308,14 @@ fun LookFaceSection(vm: MainViewModel, onEditProfile: () -> Unit, onOpenSection:
                     }
                 }
             }
+            if (selected.visualDescription.isNotBlank()) {
+                item("visual") {
+                    AppCard(stringResource(R.string.look_visual_desc_title), Purple) {
+                        Text(selected.visualDescription, fontSize = 13.sp, lineHeight = 19.sp)
+                        Text(stringResource(R.string.look_visual_desc_note), color = Muted, fontSize = 10.5.sp, lineHeight = 15.sp)
+                    }
+                }
+            }
             if (selected.tips.isNotEmpty()) {
                 item("tips") {
                     AppCard(stringResource(R.string.look_face_tips_title), Orange) {

@@ -3,8 +3,10 @@ package com.example.healthcoach
 import android.net.Uri
 import androidx.lifecycle.viewModelScope
 import com.example.healthcoach.ai.LookAssistantAction
+import com.example.healthcoach.ai.LookAssistantPhoto
 import com.example.healthcoach.ai.LookPhotoUnusable
 import com.example.healthcoach.ai.analyzeLookFace
+import com.example.healthcoach.ai.analyzeLookPhysique
 import com.example.healthcoach.ai.lookAdvice
 import com.example.healthcoach.ai.lookAssistant
 import com.example.healthcoach.ai.planLookForecast
@@ -28,6 +30,7 @@ import com.example.healthcoach.data.lookAdviceSourceKey
 import com.example.healthcoach.data.LookHabitStore
 import com.example.healthcoach.data.LookPhotos
 import com.example.healthcoach.data.LookProfile
+import com.example.healthcoach.data.LookPhysiqueStore
 import com.example.healthcoach.data.LookProfileStore
 import com.example.healthcoach.data.LookTryOn
 import com.example.healthcoach.data.LookTryOnStore
@@ -115,6 +118,9 @@ private fun MainViewModel.lookErrorMessage(e: Exception): String {
     }
     val m = e.message.orEmpty().lowercase()
     if (m.contains("no look answer")) return ctx.getString(R.string.look_error_no_answer)
+    if (m.contains("no physique analysis") || m.contains("no usable physique scores")) {
+        return ctx.getString(R.string.look_physique_error_no_analysis)
+    }
     if (m.contains("no face analysis") || m.contains("no usable face scores") || m.contains("no advice")) {
         return ctx.getString(if (m.contains("advice")) R.string.look_error_no_advice else R.string.look_error_no_analysis)
     }
@@ -240,10 +246,11 @@ fun MainViewModel.requestLookAdvice(kind: String) = viewModelScope.launch {
     try {
         val profile = lookProfile.value
         val analysis = lookAnalyses.value.firstOrNull()
+        val physique = if (k == "style") lookPhysique.value.maxByOrNull { it.createdTs } else null
         val result = coach.lookAdvice(
             kind = k, profile = profile, analysis = analysis,
-            german = isGermanLanguage(ctx), nowMs = System.currentTimeMillis()
-        ).copy(sourceKey = lookAdviceSourceKey(k, profile, analysis))
+            german = isGermanLanguage(ctx), nowMs = System.currentTimeMillis(), physique = physique
+        ).copy(sourceKey = lookAdviceSourceKey(k, profile, analysis, physique))
         lookAdvice.value = LookAdviceStore.save(tokens, result)
         messages.tryEmit(ctx.getString(R.string.look_advice_saved))
     } catch (e: CancellationException) {
@@ -421,7 +428,8 @@ fun MainViewModel.startLookForecast(kind: String, months: Int, goal: String, not
         val plan = coach.planLookForecast(
             kind = k, months = months, goal = g, note = cleanNote, profile = profile,
             analysis = lookAnalyses.value.firstOrNull(), routine = skinRoutine(profile, lookCustomSteps.value),
-            extraContext = forecastExtraContext(k), german = german
+            extraContext = forecastExtraContext(k), german = german,
+            physique = lookPhysique.value.maxByOrNull { it.createdTs }
         )
         val image = coach.renderLookForecast(source, k, months, g, plan)
         val ext = when {
@@ -479,6 +487,69 @@ fun MainViewModel.removeLookForecast(id: String) = viewModelScope.launch {
         }
         messages.tryEmit(ctx.getString(R.string.look_forecast_deleted))
     }
+}
+
+/**
+ * Honest AI physique check of the newest available progress photo, ONLY on this tap. Sends the
+ * photo, profile and body/training summary to the configured AI provider; the result stays local.
+ * The progress photo itself is never copied or deleted here.
+ */
+fun MainViewModel.analyzeLookPhysique() = viewModelScope.launch {
+    if (lookBusy.value != null) return@launch
+    lookError.value = null
+    lookBusy.value = "physique"
+    try {
+        val source = forecastSource("body")
+        if (source == null) {
+            val msg = ctx.getString(R.string.look_physique_need_photo)
+            lookError.value = msg
+            messages.tryEmit(msg)
+            return@launch
+        }
+        val now = System.currentTimeMillis()
+        val result = coach.analyzeLookPhysique(
+            photoPath = source, profile = lookProfile.value, extraContext = forecastExtraContext("body"),
+            german = isGermanLanguage(ctx), nowMs = now, id = "phys_$now"
+        )
+        val update = LookPhysiqueStore.add(tokens, result)
+        lookPhysique.value = update.list
+        messages.tryEmit(ctx.getString(R.string.look_physique_saved))
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        val msg = lookErrorMessage(e)
+        lookError.value = msg
+        messages.tryEmit(msg)
+    } finally {
+        if (lookBusy.value == "physique") lookBusy.value = null
+        finishLookCleanup()
+    }
+}
+
+/** Deletes one saved physique check. The source progress photo stays untouched. */
+fun MainViewModel.removeLookPhysique(id: String) = viewModelScope.launch {
+    val (next, removed) = LookPhysiqueStore.remove(tokens, id)
+    lookPhysique.value = next
+    if (removed != null) messages.tryEmit(ctx.getString(R.string.look_physique_deleted))
+}
+
+/**
+ * Photos attached to a Look AI message when the user turned on "Send photos": the newest face
+ * check front + optional side photo and the newest available progress photo. Only existing files.
+ */
+private suspend fun MainViewModel.lookChatPhotos(): List<LookAssistantPhoto> = withContext(Dispatchers.IO) {
+    val out = ArrayList<LookAssistantPhoto>()
+    val a = lookAnalyses.value.sortedByDescending { it.createdTs }
+        .firstOrNull { it.frontPath.isNotBlank() && java.io.File(it.frontPath).isFile }
+    if (a != null) {
+        out += LookAssistantPhoto(a.frontPath, "face check front (${a.date})")
+        if (a.sidePath.isNotBlank() && java.io.File(a.sidePath).isFile) {
+            out += LookAssistantPhoto(a.sidePath, "face check side (${a.date})")
+        }
+    }
+    val p = runCatching { progressPhotoNewestAvailable(dao.allProgressPhotos()) }.getOrNull()
+    if (p != null) out += LookAssistantPhoto(p.path, "progress photo (${p.date})")
+    out.distinctBy { it.path }.take(3)
 }
 
 /** Clears the in-memory Look assistant chat. */
@@ -616,14 +687,17 @@ fun MainViewModel.sendLookAiMessage(raw: String) = viewModelScope.launch {
     lookAiChat.value = (history + LookAiMessage("user", text)).takeLast(24)
     try {
         val today = LocalDate.now()
+        val photos = if (lookAiSendPhotos.value) lookChatPhotos() else emptyList()
         val reply = coach.lookAssistant(
             message = text, history = history, profile = lookProfile.value, analyses = lookAnalyses.value,
             diary = lookDiary.value, habits = lookHabits.value, measurements = measurements.value,
-            body = body.value, customSteps = lookCustomSteps.value, german = isGermanLanguage(ctx), today = today
+            body = body.value, customSteps = lookCustomSteps.value, german = isGermanLanguage(ctx), today = today,
+            physique = lookPhysique.value, workouts = allWorkouts.value, photos = photos
         )
         val (changes, skipped) = applyLookActions(reply.actions, today)
         var answer = listOf(
             reply.answer.trim(),
+            if (reply.imagesUnsupported) ctx.getString(R.string.look_assistant_images_unsupported) else "",
             if (skipped > 0) ctx.getString(R.string.look_ai_skipped, skipped) else ""
         ).filter { it.isNotBlank() }.joinToString("\n\n")
         if (answer.isBlank()) answer = ctx.getString(R.string.look_ai_action_done)

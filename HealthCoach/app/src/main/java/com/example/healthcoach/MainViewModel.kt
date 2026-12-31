@@ -181,6 +181,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Look tab (appearance): profile, face analyses, skin routine habits/diary, hair favorites and AI advice. */
     val lookProfile = MutableStateFlow(LookProfileStore.load(tokens))
     val lookAnalyses = MutableStateFlow(LookAnalysisStore.load(tokens))
+    /** Honest AI physique checks from progress photos (newest first, max 8; source photos stay progress photos). */
+    val lookPhysique = MutableStateFlow(LookPhysiqueStore.load(tokens))
     val lookHabits = MutableStateFlow(LookHabitStore.load(tokens))
     val lookDiary = MutableStateFlow(SkinDiaryStore.load(tokens))
     val lookFavorites = MutableStateFlow(LookFavoriteStore.load(tokens))
@@ -195,6 +197,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val lookIntroDone = MutableStateFlow(tokens.long("look_intro_done") == 1L)
     /** In-memory Look assistant chat; older messages are dropped, reload/wipe clears it. */
     val lookAiChat = MutableStateFlow<List<LookAiMessage>>(emptyList())
+    /** When on, Look AI messages attach the latest face-check and progress photos (in-memory, off by default). */
+    val lookAiSendPhotos = MutableStateFlow(false)
     /** Unsaved skin diary editor text; lives in memory only so leaving the tab does not lose it (cleared on data reload). */
     var lookDiaryDraft: SkinDiaryDraft? = null
     /** "photo" while a draft is saved, "analyze" during face analysis, the advice kind ("hair"/"skin"/"style"), "tryon" or "forecast". */
