@@ -103,7 +103,7 @@ object AppUpdate {
                 md.update(buf, 0, n)
             }
         }
-        return md.digest().joinToString("") { "%02x".format(it) }
+        return md.digest().joinToString("") { String.format(Locale.ROOT, "%02x", it) }
     }
 
     private fun versionMarker(file: File): File = File(file.parentFile, file.name + VERSION_MARKER_SUFFIX)

@@ -10,6 +10,7 @@ import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -123,6 +124,15 @@ class AutoBackupTest {
         val plain = BackupCrypto.decrypt(text, AutoBackup.localKey(ctx))
         assertTrue(plain.contains("Banana") && !plain.contains("Oats"))
         assertTrue(dir.listFiles().orEmpty().none { it.name.endsWith(".tmp") || it.name.endsWith(".mig") })
+    }
+
+    @Test
+    fun successfulRunClearsLastBackupError() = runBlocking {
+        Tokens(ctx).put(AutoBackup.KEY_ERROR, "disk full")
+        assertEquals("disk full", AutoBackup.lastError(ctx))
+        AutoBackup.run(ctx)
+        assertNull(AutoBackup.lastError(ctx))
+        assertNull(Tokens(ctx).str(AutoBackup.KEY_ERROR))
     }
 
     @Test

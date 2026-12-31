@@ -40,6 +40,8 @@ object AutoBackup {
     const val TREE_KEY = "backup_tree"
     /** Device-bound key for local automatic backups when no user password is set (never exported). */
     const val LOCAL_KEY = "auto_backup_key"
+    /** Token that stores the last failed automatic/manual backup message for Diagnostics. */
+    const val KEY_ERROR = "auto_backup_error"
     /** Prefix of the encrypted safety archives written before a restore; separate from automatic backups. */
     const val SAFETY_PREFIX = "healthcoach-safety-"
     /** How many pre-restore safety archives are kept (newest first). */
@@ -138,7 +140,7 @@ object AutoBackup {
     fun storedLocalKey(ctx: Context): String? = Tokens(ctx).str(LOCAL_KEY)?.takeIf { it.length >= 32 }
 
     /** Message of the last failed automatic backup, if any (for diagnostics). */
-    fun lastError(ctx: Context): String? = Tokens(ctx).str("auto_backup_error")?.takeIf { it.isNotBlank() }
+    fun lastError(ctx: Context): String? = Tokens(ctx).str(KEY_ERROR)?.takeIf { it.isNotBlank() }
 
     /** Random key for local automatic backups when no backup password is set; created on first use. */
     fun localKey(ctx: Context): String {
@@ -199,7 +201,10 @@ object AutoBackup {
     /** Writes today's backup (to the chosen folder when set) and removes old files above [KEEP]. */
     suspend fun run(ctx: Context): String {
         val tree = folderUri(ctx)
-        return if (tree != null) runToTree(ctx, tree) else runLocal(ctx)
+        val message = if (tree != null) runToTree(ctx, tree) else runLocal(ctx)
+        // A successful manual or scheduled run clears the error of an earlier failed attempt (Diagnostics).
+        runCatching { Tokens(ctx).remove(KEY_ERROR) }
+        return message
     }
 
     private suspend fun runLocal(ctx: Context): String = withContext(Dispatchers.IO) {
@@ -298,11 +303,11 @@ class AutoBackupWorker(ctx: Context, p: WorkerParameters) : CoroutineWorker(ctx,
     override suspend fun doWork(): Result = try {
         if (AutoBackup.enabled(applicationContext)) {
             AutoBackup.run(applicationContext)
-            Tokens(applicationContext).remove("auto_backup_error")
+            Tokens(applicationContext).remove(AutoBackup.KEY_ERROR)
         }
         Result.success()
     } catch (e: Exception) {
-        Tokens(applicationContext).put("auto_backup_error", e.message?.take(160) ?: "Backup failed")
+        Tokens(applicationContext).put(AutoBackup.KEY_ERROR, e.message?.take(160) ?: "Backup failed")
         // A removed cloud folder / revoked permission would otherwise retry forever.
         if (runAttemptCount < 3) Result.retry() else Result.failure()
     }

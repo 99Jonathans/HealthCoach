@@ -1,5 +1,22 @@
 # Review 27.12.2026 — Bestandsaufnahme (nur Analyse, kein App-Code geändert)
 
+## Finalisierungsrunde 31.12.2026 — neue Befunde (P0–P4)
+
+> Arbeitsliste der laufenden Mehrphasen-Runde (Details/Commits in `CHANGELOG.md`, `PROJECT_STATE.md` §1ao ff.).
+
+- [x] **P1 Backup (erledigt §1ao):** `ai_image_model` und `hc_sync_enabled` fehlten in den Device-Keep-Listen → Replace-Restore verlor die Geräteeinstellungen.
+- [x] **P2 Backup/Diagnose (erledigt §1ao):** `AutoBackup.run` (manuelles Backup) löschte `auto_backup_error` nach Erfolg nicht.
+- [x] **P4 Update (erledigt §1ao):** `AppUpdate.sha256` formatierte Hex ohne `Locale.ROOT`.
+- [ ] **P2 Feature:** Haupt-Coach-Chat (alle Personas) sah Gesichts-/Physique-Checks nicht.
+- [ ] **P4 L10n:** `ui/LookForm.kt` formatierte Dezimalzahlen mit eigenem `BigDecimal.toPlainString()` (immer Punkt statt Dezimalkomma).
+- [ ] **P4 Fehlermeldung:** „Could not save the photo“ fiel auf den englischen Rohtext in `data_ai_generic`.
+- [ ] **P2 Feature:** Fortschrittsfoto-Datum/Notiz nicht nachträglich änderbar (nur neu aufnehmen oder löschen).
+- [ ] **P4/A11y:** `look_physique_history_count` ist ein String statt Plural; Lint-/A11y-Prüfung (u. a. 30-dp-IconButtons) noch offen.
+- [ ] **P3 Performance:** Diagnose-Karte liest SAF-/Backup-Infos in der Composition (mögliche Main-Thread-IO).
+
+---
+
+
 > **Status 27.12.2026: umgesetzt.** Alle drei Pakete und die aufgeführten Ideen sind im Code umgesetzt und getestet (Details in `CHANGELOG.md` und `README.md`, Abschnitt „Review pass 27.12.2026“). Offen bleiben nur Dinge, die eine neue DB-Spalte/AppCompat oder ein echtes Gerät brauchen; siehe Risiken in `PROJECT_STATE.md`.
 
 Stand des Codes: `51e931a` (Branch `feature/daily-companion-v2`). Pfade unten sind relativ zu

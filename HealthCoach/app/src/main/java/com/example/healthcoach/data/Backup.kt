@@ -524,7 +524,7 @@ object Backup {
 
     /** Keys that belong to the phone, never to the backup file (kept on a replace-restore). */
     private val DEVICE_STRING_KEYS = listOf(
-        "ai_key", "ai_base", "ai_model", "backup_tree", "backup_pw", "auto_backup_key", "watch_folder", "theme_mode", "theme_color", "theme_design", "text_scale", "text_contrast", "last_meal",
+        "ai_key", "ai_base", "ai_model", "ai_image_model", "backup_tree", "backup_pw", "auto_backup_key", "watch_folder", "theme_mode", "theme_color", "theme_design", "text_scale", "text_contrast", "last_meal",
         "wf_seen", "wf_last", "last_sync", "err_hc", "last_grams", "hc_exported_workouts", "briefing_date", "briefing_text",
         "rem_sent_date", "auto_backup_error", "import_history",
         "hc_source", "hc_origins", "hc_sync_detail", "hc_sync_state", "hc_backfill_types", "hc_body_types",
@@ -533,7 +533,7 @@ object Backup {
     private val DEVICE_LONG_KEYS = listOf(
         "onboarded", "hc_export", "hc_backfill", "hc_body_backfill", "last_sync_ms", "auto_backup_last",
         "rem_pause_until", "rem_sent_count", "app_lock", "app_lock_delay",
-        "hc_auto_export_workouts", "hc_export_body",
+        "hc_auto_export_workouts", "hc_export_body", "hc_sync_enabled",
         "update_last_check", "update_skip_code", "update_banner_hidden_code", "update_wifi_only"
     )
 

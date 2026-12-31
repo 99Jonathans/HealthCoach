@@ -8,6 +8,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -349,8 +350,13 @@ class BackupTest {
         t.put("last_meal", "dinner"); t.put("energy_goal", 1L)
         t.put("wf_last", "Imported 1"); t.put("last_grams", "oats=60")
         t.put("energy_goal", 1L); t.put("hc_body_backfill", 1L)
+        t.put("ai_image_model", "custom-image-model"); t.put("hc_sync_enabled", 1L)
         val file = File(ctx.cacheDir, "keep-local.json").apply { delete() }
         Backup.exportJson(ctx, Uri.fromFile(file))
+        // The image model and sync toggle are device-local: never in the backup file.
+        assertFalse(file.readText().contains("custom-image-model"))
+        assertFalse(file.readText().contains("hc_sync_enabled"))
+        t.put("ai_image_model", "other-image-model"); t.put("hc_sync_enabled", 0L)
         t.put("theme_mode", "light"); t.put("theme_color", "ocean"); t.put("theme_design", "modern")
         t.put("text_scale", "normal"); t.put("text_contrast", "normal")
         t.put("rem_sleep", 0L); t.put("rem_st", 1400L); t.put(WellbeingStore.KEY, "[]")
@@ -361,6 +367,8 @@ class BackupTest {
         assertEquals("https://ai.example.com", after.str("ai_base"))
         assertEquals("custom-model", after.str("ai_model"))
         assertEquals("sk-must-not-leave", after.str("ai_key"))
+        assertEquals("other-image-model", after.str("ai_image_model"))
+        assertEquals(0L, after.long("hc_sync_enabled"))
         assertEquals("content://watch/new", after.str("watch_folder"))
         assertEquals(1L, after.long("hc_export")); assertEquals(1L, after.long("onboarded"))
         assertEquals("light", after.str("theme_mode"))

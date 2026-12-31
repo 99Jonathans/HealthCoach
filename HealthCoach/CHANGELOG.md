@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased — Runde 1ao: Finalisierung Phase 1 (Backup-/Update-Härtung) (31.12.2026)
+
+- **Gerätelokale Einstellungen überleben Replace-Restore:** `data/Backup.kt`: `ai_image_model` (eigenes Bildmodell aus `AiConfig`) steht jetzt in `DEVICE_STRING_KEYS`, `hc_sync_enabled` (Cloud-Sync-Schalter) in `DEVICE_LONG_KEYS`. Beide bleiben weiterhin aus jedem Backup/Export heraus (weder JSON noch `.hcb`); vorher gingen sie bei „Ersetzen“-Restore verloren, weil `clear()` sie löschte und die Keep-Liste sie nicht kannte.
+- **Diagnose zeigt keinen alten Backup-Fehler mehr:** `data/AutoBackup.kt`: `KEY_ERROR` zentralisiert; `AutoBackup.run` löscht `auto_backup_error` nach jedem erfolgreichen Lauf (auch manuelles „Backup jetzt“), nicht mehr nur der Worker. Der Worker nutzt dieselbe Konstante.
+- **Stabiler Update-Hash:** `data/AppUpdate.kt`: `sha256` formatiert Hex-Bytes mit `Locale.ROOT` (keine lokalen Ziffernvarianten in der `version.json`-Prüfung).
+- **Tests:** `BackupTest.replaceRestoreKeepsAllDeviceLocalSettings` prüft `ai_image_model`/`hc_sync_enabled` (nicht im Export, nach Replace-Restore erhalten); `AutoBackupTest.successfulRunClearsLastBackupError` prüft das Löschen des Fehlers. Fokussierter Lauf: `BackupTest` + `AutoBackupTest` grün (42 s).
+- **Grenzen:** Kein Emulator/Gerät in der VM; Restore weiterhin nur per Robolectric/Unit-Test geprüft.
+
 ## Unreleased — Runde 1an: Ehrlicher Physique-Check & KI-Chats mit Checks, Beschreibungen und Fotos (31.12.2026)
 
 - **Ehrlicher Physique-Check (Daten):** `data/Look.kt`: neues `PhysiqueScores` (acht Werte 0–100, gewichtet: Muskelmasse 20, Definition 18, Schultern/Rahmen 14, Brust 10, Arme 10, Rumpf/Taille 12, Beine 8, Haltung 8), `PhysiqueAnalysis` (ehrliche 1–10-Bewertung, Begründung, Zusammenfassung, Stärken, priorisierte Tipps mit eigenen Kategorien, detaillierte Bildbeschreibung), `PHYSIQUE_TIP_CATEGORIES` und `LookPhysiqueStore` (Token `look_physique_checks`, neueste zuerst, max. 8, Löschen/Leeren; alte/fehlende optionale Felder bleiben lesbar). Kein Room-Schema-Wechsel (v19).
