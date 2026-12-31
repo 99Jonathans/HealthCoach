@@ -95,10 +95,10 @@ fun FastingCard(
                             stringResource(R.string.nut_fast_history_item, durText(mins), dateLabel(f.startTs)),
                             Modifier.weight(1f), fontSize = 13.sp
                         )
-                        if (onEdit != null) IconButton(onClick = { editFor = f }, modifier = Modifier.size(36.dp)) {
+                        if (onEdit != null) IconButton(onClick = { editFor = f }, modifier = Modifier.size(48.dp)) {
                             Icon(Icons.Filled.Edit, stringResource(R.string.n2_fast_edit), tint = Muted, modifier = Modifier.size(15.dp))
                         }
-                        IconButton(onClick = { deleteFor = f }, modifier = Modifier.size(36.dp)) {
+                        IconButton(onClick = { deleteFor = f }, modifier = Modifier.size(48.dp)) {
                             Icon(Icons.Filled.Close, stringResource(R.string.nut_fast_delete), tint = Muted, modifier = Modifier.size(16.dp))
                         }
                     }

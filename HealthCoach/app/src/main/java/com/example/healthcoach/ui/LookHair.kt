@@ -355,7 +355,7 @@ private fun LookHairCard(
                     m.reasons.take(2).forEach { LookTag(hairReasonLabel(it), accent) }
                 }
             }
-            IconButton(onClick = onToggleFav, modifier = Modifier.size(34.dp)) {
+            IconButton(onClick = onToggleFav, modifier = Modifier.size(48.dp)) {
                 Icon(
                     if (fav) Icons.Filled.Star else Icons.Filled.StarBorder,
                     stringResource(if (fav) R.string.look_hair_fav_remove else R.string.look_hair_fav_add),

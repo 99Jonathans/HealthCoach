@@ -303,7 +303,7 @@ fun RoutineCard(
                     )
                 }
                 Box {
-                    IconButton(onClick = { menu = true }, modifier = Modifier.size(38.dp)) {
+                    IconButton(onClick = { menu = true }, modifier = Modifier.size(48.dp)) {
                         Icon(Icons.Filled.MoreVert, stringResource(R.string.t5_routine_more), tint = Muted)
                     }
                     DropdownMenu(menu, { menu = false }) {

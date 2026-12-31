@@ -30,6 +30,8 @@ import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -683,9 +685,19 @@ private fun DiagnosticsCard(vm: MainViewModel) {
     val folder = remember(refresh) { tokens.str("watch_folder")?.takeIf { it.isNotBlank() } }
     val folderLast = remember(refresh) { tokens.str("wf_last")?.takeIf { it.isNotBlank() } }
     val syncError = remember(refresh) { tokens.str("err_hc")?.takeIf { it.isNotBlank() } }
-    val backupLast = remember(refresh) { runCatching { AutoBackup.lastMs(ctx) }.getOrDefault(0L) }
-    val backupError = remember(refresh) { runCatching { AutoBackup.lastError(ctx) }.getOrNull() }
-    val backupKeyReady = remember(refresh) { runCatching { AutoBackup.storedLocalKey(ctx) != null }.getOrDefault(false) }
+    // Listing a SAF backup folder can touch the network/disk provider: never on the main thread.
+    val backupInfo by produceState(Triple<Long, String?, Boolean>(0L, null, false), refresh) {
+        value = withContext(Dispatchers.IO) {
+            Triple(
+                runCatching { AutoBackup.lastMs(ctx) }.getOrDefault(0L),
+                runCatching { AutoBackup.lastError(ctx) }.getOrNull(),
+                runCatching { AutoBackup.storedLocalKey(ctx) != null }.getOrDefault(false)
+            )
+        }
+    }
+    val backupLast = backupInfo.first
+    val backupError = backupInfo.second
+    val backupKeyReady = backupInfo.third
     val backupLastText = remember(backupLast) {
         if (backupLast > 0L) runCatching {
             java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT)

@@ -1256,11 +1256,11 @@ private fun RoutineDialog(
                     }
                     IconButton(
                         onClick = { moveExercise(i, i - 1) },
-                        enabled = i > 0, modifier = Modifier.size(34.dp)
+                        enabled = i > 0, modifier = Modifier.size(48.dp)
                     ) { Icon(Icons.Filled.KeyboardArrowUp, stringResource(R.string.t3_move_up), modifier = Modifier.size(18.dp)) }
                     IconButton(
                         onClick = { moveExercise(i, i + 1) },
-                        enabled = i < exercises.lastIndex, modifier = Modifier.size(34.dp)
+                        enabled = i < exercises.lastIndex, modifier = Modifier.size(48.dp)
                     ) { Icon(Icons.Filled.KeyboardArrowDown, stringResource(R.string.t3_move_down), modifier = Modifier.size(18.dp)) }
                 }
             }

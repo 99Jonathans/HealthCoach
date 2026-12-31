@@ -60,7 +60,7 @@ fun SuggestionList(suggestions: List<Suggestion>, accent: Color, onLog: (Suggest
                     }
                     IconButton(
                         onClick = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); onLog(s) },
-                        modifier = Modifier.size(38.dp)
+                        modifier = Modifier.size(48.dp)
                     ) {
                         Box(
                             Modifier.size(30.dp).background(accent.copy(alpha = 0.16f), CircleShape),

@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased — Runde 1ar: Finalisierung Phase 4 (Barrierefreiheit, Plurale, Diagnose ohne Main-Thread-IO) (31.12.2026)
+
+- **Touch-Targets ≥ 48 dp:** Alle `IconButton`s mit expliziter Größe unter 48 dp (30–42 dp, 19 Dateien: Look, Nutrition, Training, Live-Workout, Meal-Plan, Einkauf, Fasten, Chat, Coach-Karten, Dashboard, Diagnose-relevante Listen) nutzen jetzt `Modifier.size(48.dp)`; die Icon-Größen bleiben unverändert. Icons mit Text-Label behalten ihr Label, Icon-only-Buttons haben Content-Descriptions (im Look-Bereich geprüft).
+- **Diagnose ohne Main-Thread-IO:** `ui/SettingsScreen.kt`: `AutoBackup.lastMs` (listet ggf. einen SAF-/Cloud-Ordner), `lastError` und `storedLocalKey` werden per `produceState` + `Dispatchers.IO` geladen (Refresh weiterhin bei ON_RESUME). `ui/SettingsBackup.kt`: Name des Sicherungsarchivs im Restore-Fehlerdialog ebenfalls per `produceState`/IO statt `remember` in der Composition.
+- **Plural statt String:** `look_physique_history_count` ist jetzt `<plurals>` (EN: 1 check / checks, DE: 1 Prüfung / Prüfungen) und wird mit `pluralStringResource` verwendet (nur bei ≥2 Checks sichtbar).
+- **Tests:** `StringParityTest` (inkl. neuer Plurals), `LookTest`, `AppUpdateTest`; fokussiert EXIT=0 (48 s).
+- **Grenzen:** 48-dp-Änderungen sind nur kompiliert/Unit-getestet, nicht visuell auf Gerät geprüft (Zeilen können etwas höher sein). Ein voller Lint-Lauf wurde angestoßen, lief in der VM aber sehr lange und wurde abgebrochen; kein Lint-Ergebnis als Nachweis. Dark/Light-Kontrast und dynamische Schrift nicht visuell geprüft.
+
 ## Unreleased — Runde 1aq: Finalisierung Phase 3 (Fortschrittsfotos bearbeiten) (31.12.2026)
 
 - **Fortschrittsfoto nachträglich bearbeiten (Feature):** `data/HealthDao.kt`: `updateProgressPhoto(id, date, note)` (nur UPDATE auf vorhandenen Spalten, kein Schema-Wechsel, `ts`/`path` bleiben unverändert). `data/ProgressPhotos.kt`: `update(ctx, photo, date, note, today)` validiert die ISO-Datumseingabe (keine Zukunft, normalisiert), trimmt/begrenzt die Notiz auf `MAX_NOTE` und liefert `null` bei ungültigem Datum oder unbekannter ID. `MainViewModelPhotos.kt`: `updateProgressPhoto` mit Snackbar `look_form_photo_updated` bzw. `look_form_photo_update_failed`.

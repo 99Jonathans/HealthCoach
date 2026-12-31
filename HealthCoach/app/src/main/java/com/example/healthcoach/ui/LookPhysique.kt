@@ -46,6 +46,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -148,7 +149,7 @@ fun LookPhysiqueSection(vm: MainViewModel, hasPhoto: Boolean, sourceLabel: Strin
                             LookTag(stringResource(R.string.look_face_older), Muted)
                             Spacer(Modifier.width(4.dp))
                         }
-                        IconButton(onClick = { askDelete = selected }, modifier = Modifier.size(30.dp)) {
+                        IconButton(onClick = { askDelete = selected }, modifier = Modifier.size(48.dp)) {
                             Icon(
                                 Icons.Filled.Delete, stringResource(R.string.look_physique_delete_title),
                                 tint = Muted, modifier = Modifier.size(17.dp)
@@ -267,7 +268,7 @@ fun LookPhysiqueSection(vm: MainViewModel, hasPhoto: Boolean, sourceLabel: Strin
             if (checks.size >= 2) {
                 AppCard(
                     stringResource(R.string.look_face_history_title), Blue,
-                    trailing = { Text(stringResource(R.string.look_physique_history_count, checks.size), color = Muted, fontSize = 11.sp) }
+                    trailing = { Text(pluralStringResource(R.plurals.look_physique_history_count, checks.size, checks.size), color = Muted, fontSize = 11.sp) }
                 ) {
                     val chrono = checks.sortedBy { it.createdTs }
                     Sparkline(chrono.map { it.overall.toFloat() }, Blue, height = 42.dp)

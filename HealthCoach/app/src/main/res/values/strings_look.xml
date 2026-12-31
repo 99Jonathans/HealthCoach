@@ -527,7 +527,10 @@
     <string name="look_physique_result_disclaimer">Scores are orientation, not a verdict. Your body and your worth are not defined by a photo.</string>
     <string name="look_physique_rating_title">Physique rating</string>
     <string name="look_physique_rating_note">Honest AI estimate for this photo only — no pity points and no rounding up. Bodies are subjective; your worth does not depend on this number.</string>
-    <string name="look_physique_history_count">%1$d checks</string>
+    <plurals name="look_physique_history_count">
+        <item quantity="one">%1$d check</item>
+        <item quantity="other">%1$d checks</item>
+    </plurals>
     <string name="look_physique_delete_title">Delete physique check?</string>
     <string name="look_physique_delete_text">The physique check from %1$s will be removed. Your progress photo stays saved.</string>
     <string name="look_physique_error_no_analysis">The AI reply did not contain usable physique scores. Please try again with another photo.</string>

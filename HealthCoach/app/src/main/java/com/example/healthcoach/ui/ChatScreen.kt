@@ -632,7 +632,7 @@ fun ChatScreen(vm: MainViewModel, fixedContext: String? = null, onClose: (() -> 
                             UriThumb(a.uri)
                             IconButton(
                                 onClick = { attachments = attachments.filterIndexed { i, _ -> i != idx } },
-                                modifier = Modifier.size(30.dp)
+                                modifier = Modifier.size(48.dp)
                             ) { Icon(Icons.Filled.Close, stringResource(R.string.chat_remove_attachment), Modifier.size(15.dp)) }
                         }
                     } else {
@@ -645,7 +645,7 @@ fun ChatScreen(vm: MainViewModel, fixedContext: String? = null, onClose: (() -> 
                                 Text(a.name, fontSize = 12.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 130.dp))
                                 IconButton(
                                     onClick = { attachments = attachments.filterIndexed { i, _ -> i != idx } },
-                                    modifier = Modifier.size(30.dp)
+                                    modifier = Modifier.size(48.dp)
                                 ) { Icon(Icons.Filled.Close, stringResource(R.string.chat_remove_attachment), Modifier.size(15.dp)) }
                             }
                         }

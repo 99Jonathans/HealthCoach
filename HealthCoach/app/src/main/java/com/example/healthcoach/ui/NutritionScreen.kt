@@ -365,7 +365,7 @@ fun NutritionScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: 
                         Icon(Icons.Filled.Search, null, tint = Muted, modifier = Modifier.size(20.dp))
                         Spacer(Modifier.width(10.dp))
                         Text(stringResource(R.string.nut_search_food), color = Muted, fontSize = 14.sp, modifier = Modifier.weight(1f))
-                        IconButton(onClick = { scanning = true }, modifier = Modifier.size(38.dp)) {
+                        IconButton(onClick = { scanning = true }, modifier = Modifier.size(48.dp)) {
                             Icon(Icons.Filled.QrCodeScanner, stringResource(R.string.nut_action_scan), tint = Muted, modifier = Modifier.size(19.dp))
                         }
                     }
@@ -1183,7 +1183,7 @@ private fun MealCard(
                 )
             }
             Box {
-                IconButton(onClick = { menu = true }, modifier = Modifier.size(34.dp)) {
+                IconButton(onClick = { menu = true }, modifier = Modifier.size(48.dp)) {
                     Icon(Icons.Filled.MoreVert, stringResource(R.string.chat_options), tint = Muted, modifier = Modifier.size(18.dp))
                 }
                 DropdownMenu(menu, { menu = false }) {
@@ -1200,7 +1200,7 @@ private fun MealCard(
                     }
                 }
             }
-            IconButton(onClick = onAdd, modifier = Modifier.size(36.dp)) {
+            IconButton(onClick = onAdd, modifier = Modifier.size(48.dp)) {
                 Box(
                     Modifier.size(30.dp).background(accent.copy(alpha = 0.16f), CircleShape),
                     contentAlignment = Alignment.Center
@@ -1281,7 +1281,7 @@ private fun DishEntryRow(g: MealGroup.DishGroup, onOpen: () -> Unit, onIngredien
                     fontWeight = FontWeight.SemiBold, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
                 )
             }
-            IconButton(onClick = { open = !open }, modifier = Modifier.size(32.dp)) {
+            IconButton(onClick = { open = !open }, modifier = Modifier.size(48.dp)) {
                 Icon(
                     if (open) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
                     stringResource(if (open) R.string.dish_hide_ingredients else R.string.dish_show_ingredients),

@@ -337,7 +337,7 @@ fun DishBuilderDialog(
                     }
                     IconButton(
                         onClick = { rows = rows.filterIndexed { idx, _ -> idx != i }; if (expandedKey == r.key) expandedKey = null },
-                        modifier = Modifier.size(30.dp)
+                        modifier = Modifier.size(48.dp)
                     ) { Icon(Icons.Filled.Close, stringResource(R.string.pending_remove_item), tint = Muted, modifier = Modifier.size(17.dp)) }
                 }
                 if (expanded) {

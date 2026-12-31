@@ -213,7 +213,7 @@ fun LookFormSection(vm: MainViewModel) {
                                 }.joinToString(" · ")
                                 Text(text, fontSize = 12.5.sp)
                             }
-                            IconButton(onClick = { deleteMeasure = m }, modifier = Modifier.size(30.dp)) {
+                            IconButton(onClick = { deleteMeasure = m }, modifier = Modifier.size(48.dp)) {
                                 Icon(Icons.Filled.Delete, stringResource(R.string.common_delete), tint = Muted, modifier = Modifier.size(16.dp))
                             }
                         }

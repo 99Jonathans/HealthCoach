@@ -233,7 +233,7 @@ fun LookErrorBanner(error: String, onDismiss: () -> Unit) {
             Icon(Icons.Filled.Warning, null, tint = Warn, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
             Text(error, Modifier.weight(1f), fontSize = 12.sp, color = TextPrimary)
-            IconButton(onClick = onDismiss, modifier = Modifier.size(30.dp)) {
+            IconButton(onClick = onDismiss, modifier = Modifier.size(48.dp)) {
                 Icon(Icons.Filled.Close, stringResource(R.string.look_dismiss), tint = Muted, modifier = Modifier.size(16.dp))
             }
         }
@@ -708,7 +708,7 @@ fun LookPhotoSlot(
             if (path.isNotBlank()) {
                 IconButton(
                     onClick = onRemove, enabled = !busy,
-                    modifier = Modifier.align(Alignment.TopEnd).padding(3.dp).size(27.dp)
+                    modifier = Modifier.align(Alignment.TopEnd).padding(3.dp).size(48.dp)
                         .background(Color.Black.copy(alpha = 0.48f), CircleShape)
                 ) {
                     Icon(Icons.Filled.Close, stringResource(R.string.look_face_remove_photo), tint = Color.White, modifier = Modifier.size(15.dp))

@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -318,15 +320,20 @@ fun BackupCard(vm: MainViewModel) {
         )
         is RestorePreviewState.Error -> {
             // A failed restore leaves the data untouched and the pre-restore safety copy on the phone.
-            val snapName = remember(p.message, p.uri) { runCatching { vm.safetySnapshots().firstOrNull()?.name }.getOrNull() }
+            val snapName by produceState<String?>(null, p.message, p.uri) {
+                value = withContext(Dispatchers.IO) {
+                    runCatching { vm.safetySnapshots().firstOrNull()?.name }.getOrNull()
+                }
+            }
             AlertDialog(
                 onDismissRequest = { vm.clearRestorePreview() },
                 title = { Text(stringResource(R.string.x_restore_preview_title)) },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(stringResource(R.string.x_restore_failed, p.message))
-                        if (snapName != null) {
-                            Text(stringResource(R.string.backup2_restore_error_snapshot, snapName), color = Muted, fontSize = 12.sp)
+                        val snap = snapName
+                        if (snap != null) {
+                            Text(stringResource(R.string.backup2_restore_error_snapshot, snap), color = Muted, fontSize = 12.sp)
                         }
                     }
                 },

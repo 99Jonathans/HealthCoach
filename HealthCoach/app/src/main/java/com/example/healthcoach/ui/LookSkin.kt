@@ -217,7 +217,7 @@ fun LookSkinSection(vm: MainViewModel, onEditProfile: () -> Unit, onOpenSection:
                                 {
                                     IconButton(onClick = {
                                         removeCustom = customSteps.firstOrNull { it.id == step.id }
-                                    }, modifier = Modifier.size(32.dp)) {
+                                    }, modifier = Modifier.size(48.dp)) {
                                         Icon(
                                             Icons.Filled.Delete, stringResource(R.string.common_delete),
                                             tint = Muted, modifier = Modifier.size(16.dp)
@@ -362,7 +362,7 @@ fun LookSkinSection(vm: MainViewModel, onEditProfile: () -> Unit, onOpenSection:
                             }
                             IconButton(
                                 onClick = { deleteDiaryDate = e.date },
-                                modifier = Modifier.size(30.dp)
+                                modifier = Modifier.size(48.dp)
                             ) {
                                 Icon(
                                     Icons.Filled.Delete, stringResource(R.string.look_skin_diary_delete_entry),

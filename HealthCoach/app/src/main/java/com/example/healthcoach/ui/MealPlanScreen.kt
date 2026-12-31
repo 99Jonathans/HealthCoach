@@ -433,10 +433,10 @@ private fun MealSection(
                         }
                     }
                 }
-                IconButton(onClick = { vm.planEntryEaten(p) }, modifier = Modifier.size(36.dp)) {
+                IconButton(onClick = { vm.planEntryEaten(p) }, modifier = Modifier.size(48.dp)) {
                     Icon(Icons.Filled.Check, stringResource(R.string.plan_eaten_action), tint = Green)
                 }
-                IconButton(onClick = { vm.deletePlanEntry(p) }, modifier = Modifier.size(36.dp)) {
+                IconButton(onClick = { vm.deletePlanEntry(p) }, modifier = Modifier.size(48.dp)) {
                     Icon(Icons.Filled.DeleteOutline, stringResource(R.string.plan_delete), tint = Muted)
                 }
             }
@@ -589,10 +589,10 @@ private fun ShoppingTab(vm: MainViewModel, shopping: List<ShoppingItem>, onShare
                         )
                         if (s.amount.isNotBlank()) Text(s.amount, color = Muted, fontSize = 11.sp)
                     }
-                    IconButton(onClick = { editItem = s }, modifier = Modifier.size(34.dp)) {
+                    IconButton(onClick = { editItem = s }, modifier = Modifier.size(48.dp)) {
                         Icon(Icons.Filled.Edit, stringResource(R.string.common_edit), tint = Muted, modifier = Modifier.size(16.dp))
                     }
-                    IconButton(onClick = { vm.deleteShoppingItem(s) }, modifier = Modifier.size(34.dp)) {
+                    IconButton(onClick = { vm.deleteShoppingItem(s) }, modifier = Modifier.size(48.dp)) {
                         Icon(Icons.Filled.DeleteOutline, stringResource(R.string.plan_delete), tint = Muted, modifier = Modifier.size(18.dp))
                     }
                 }

@@ -654,7 +654,7 @@ fun LiveWorkoutDialog(
                                         }
                                     }
                                     Box {
-                                        IconButton(onClick = { exMenu = true }, modifier = Modifier.size(34.dp)) {
+                                        IconButton(onClick = { exMenu = true }, modifier = Modifier.size(48.dp)) {
                                             Icon(
                                                 Icons.Filled.MoreVert,
                                                 stringResource(R.string.t5_live_exercise_options),
@@ -880,7 +880,7 @@ fun LiveWorkoutDialog(
                                             Box {
                                                 IconButton(
                                                     onClick = { setMenu = Pair(ei, si) },
-                                                    modifier = Modifier.size(30.dp)
+                                                    modifier = Modifier.size(48.dp)
                                                 ) {
                                                     Icon(
                                                         Icons.Filled.MoreVert,

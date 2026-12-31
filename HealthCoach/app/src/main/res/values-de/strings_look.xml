@@ -527,7 +527,10 @@
     <string name="look_physique_result_disclaimer">Werte sind Orientierung, kein Urteil. Dein Körper und dein Wert werden nicht durch ein Foto bestimmt.</string>
     <string name="look_physique_rating_title">Physique-Bewertung</string>
     <string name="look_physique_rating_note">Ehrliche KI-Einschätzung nur für dieses Foto — keine Trostpunkte, kein Aufrunden. Körper sind Geschmackssache; dein Wert hängt nicht von dieser Zahl ab.</string>
-    <string name="look_physique_history_count">%1$d Checks</string>
+    <plurals name="look_physique_history_count">
+        <item quantity="one">%1$d Prüfung</item>
+        <item quantity="other">%1$d Prüfungen</item>
+    </plurals>
     <string name="look_physique_delete_title">Physique-Check löschen?</string>
     <string name="look_physique_delete_text">Der Physique-Check vom %1$s wird entfernt. Dein Fortschrittsfoto bleibt gespeichert.</string>
     <string name="look_physique_error_no_analysis">Die KI-Antwort enthielt keine nutzbaren Physique-Werte. Bitte versuche es mit einem anderen Foto erneut.</string>

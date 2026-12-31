@@ -656,7 +656,7 @@ fun DashboardScreen(vm: MainViewModel, onNavigate: (Int) -> Unit, onOpenSettings
                     stringResource(R.string.dash_briefing_title), Green, enterIndex = 0,
                     trailing = {
                         if (briefing != null && !briefingLoading)
-                            IconButton(onClick = { vm.loadBriefing() }, modifier = Modifier.size(28.dp)) {
+                            IconButton(onClick = { vm.loadBriefing() }, modifier = Modifier.size(48.dp)) {
                                 Icon(Icons.Filled.Refresh, stringResource(R.string.dash_refresh_briefing), tint = Muted, modifier = Modifier.size(18.dp))
                             }
                     }

@@ -165,7 +165,7 @@ fun FoodDetailDialog(
                     Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(stringResource(R.string.fn_food_move_title), fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            IconButton(onClick = { moveDate = moveDate.minusDays(1) }, modifier = Modifier.size(34.dp)) {
+                            IconButton(onClick = { moveDate = moveDate.minusDays(1) }, modifier = Modifier.size(48.dp)) {
                                 Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, stringResource(R.string.nut_prev_day))
                             }
                             Text(
@@ -174,7 +174,7 @@ fun FoodDetailDialog(
                             )
                             IconButton(
                                 onClick = { if (moveDate.isBefore(today)) moveDate = moveDate.plusDays(1) },
-                                enabled = moveDate.isBefore(today), modifier = Modifier.size(34.dp)
+                                enabled = moveDate.isBefore(today), modifier = Modifier.size(48.dp)
                             ) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, stringResource(R.string.nut_next_day)) }
                         }
                         Text(stringResource(R.string.fn_food_move_hint), color = Muted, fontSize = 11.sp)

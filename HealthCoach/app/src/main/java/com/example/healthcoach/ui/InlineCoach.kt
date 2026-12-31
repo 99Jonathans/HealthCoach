@@ -212,7 +212,7 @@ fun InlineCoach(
                         Text(stringResource(if (expanded) R.string.inline_hide_chat else R.string.inline_show_chat, msgs.size), fontSize = 11.sp)
                     }
                 }
-                IconButton(onClick = { activate(); onOpenFull() }, modifier = Modifier.size(32.dp)) {
+                IconButton(onClick = { activate(); onOpenFull() }, modifier = Modifier.size(48.dp)) {
                     Icon(Icons.AutoMirrored.Filled.ArrowForward, stringResource(R.string.inline_open_full), tint = accent, modifier = Modifier.size(18.dp))
                 }
             }
@@ -345,7 +345,7 @@ fun InlineCoach(
 
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
             Box {
-                IconButton(onClick = { attachMenu = true }, enabled = !busy, modifier = Modifier.size(40.dp)) {
+                IconButton(onClick = { attachMenu = true }, enabled = !busy, modifier = Modifier.size(48.dp)) {
                     Icon(Icons.Filled.AttachFile, stringResource(R.string.chat_attach), tint = Muted, modifier = Modifier.size(20.dp))
                 }
                 DropdownMenu(attachMenu, { attachMenu = false }) {
@@ -380,13 +380,13 @@ fun InlineCoach(
             if (busy) {
                 IconButton(
                     onClick = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); vm.stopReply() },
-                    modifier = Modifier.size(40.dp)
+                    modifier = Modifier.size(48.dp)
                 ) { Icon(Icons.Filled.Stop, stringResource(R.string.chat_stop), tint = Warn, modifier = Modifier.size(20.dp)) }
             } else {
                 IconButton(
                     onClick = { send(input) },
                     enabled = input.isNotBlank() || image != null || file != null,
-                    modifier = Modifier.size(42.dp)
+                    modifier = Modifier.size(48.dp)
                 ) { Icon(Icons.AutoMirrored.Filled.Send, stringResource(R.string.chat_send), tint = if (input.isNotBlank() || image != null || file != null) accent else Muted, modifier = Modifier.size(21.dp)) }
             }
         }

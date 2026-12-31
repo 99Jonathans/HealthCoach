@@ -212,7 +212,7 @@ fun LookFaceSection(vm: MainViewModel, onEditProfile: () -> Unit, onOpenSection:
                                 LookTag(stringResource(R.string.look_face_older), Muted)
                                 Spacer(Modifier.width(4.dp))
                             }
-                            IconButton(onClick = { askDelete = selected }, modifier = Modifier.size(30.dp)) {
+                            IconButton(onClick = { askDelete = selected }, modifier = Modifier.size(48.dp)) {
                                 Icon(Icons.Filled.Delete, stringResource(R.string.look_face_delete_title), tint = Muted, modifier = Modifier.size(17.dp))
                             }
                         }
