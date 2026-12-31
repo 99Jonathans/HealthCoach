@@ -183,6 +183,7 @@ interface HealthDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun restoreProgressPhotos(l: List<ProgressPhoto>)
     @Query("SELECT * FROM progress_photo ORDER BY date DESC, ts DESC, id DESC") fun progressPhotos(): Flow<List<ProgressPhoto>>
     @Query("SELECT * FROM progress_photo ORDER BY date DESC, ts DESC, id DESC") suspend fun allProgressPhotos(): List<ProgressPhoto>
+    @Query("UPDATE progress_photo SET date = :date, note = :note WHERE id = :id") suspend fun updateProgressPhoto(id: Long, date: String, note: String): Int
     @Query("DELETE FROM progress_photo WHERE id = :id") suspend fun deleteProgressPhoto(id: Long)
     @Query("DELETE FROM progress_photo") suspend fun clearProgressPhotos()
 

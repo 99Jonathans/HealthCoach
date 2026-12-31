@@ -47,6 +47,7 @@ import com.example.healthcoach.MainViewModel
 import com.example.healthcoach.R
 import com.example.healthcoach.addProgressPhoto
 import com.example.healthcoach.deleteProgressPhoto
+import com.example.healthcoach.updateProgressPhoto
 import com.example.healthcoach.saveWeightGoal
 import com.example.healthcoach.data.BmiCategory
 import com.example.healthcoach.data.Daily
@@ -510,6 +511,7 @@ private fun ProgressPhotosCard(vm: MainViewModel) {
     val loc = Locale.getDefault()
     var picked by remember { mutableStateOf<Uri?>(null) }
     var open by remember { mutableStateOf<ProgressPhoto?>(null) }
+    var editPhoto by remember { mutableStateOf<ProgressPhoto?>(null) }
     var askDelete by remember { mutableStateOf<ProgressPhoto?>(null) }
     var compare by rememberSaveable { mutableStateOf(false) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
@@ -541,8 +543,8 @@ private fun ProgressPhotosCard(vm: MainViewModel) {
             Text(stringResource(R.string.health_progress_empty), color = Muted, fontSize = 13.sp)
         } else {
             if (compare && photos.size >= 2) {
-                val oldest = photos.minByOrNull { it.ts } ?: photos.last()
-                val newest = photos.maxByOrNull { it.ts } ?: photos.first()
+                val oldest = photos.minWithOrNull(compareBy<ProgressPhoto> { it.date }.thenBy { it.ts }) ?: photos.last()
+                val newest = photos.maxWithOrNull(compareBy<ProgressPhoto> { it.date }.thenBy { it.ts }) ?: photos.first()
                 Text(stringResource(R.string.h2_photos_compare_hint), color = Muted, fontSize = 10.5.sp)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf(oldest to stringResource(R.string.h2_photos_before), newest to stringResource(R.string.h2_photos_after)).forEach { (p, label) ->
@@ -639,11 +641,48 @@ private fun ProgressPhotosCard(vm: MainViewModel) {
                 }
             },
             confirmButton = {
-                TextButton(onClick = { askDelete = current; open = null }) {
-                    Text(stringResource(R.string.health_progress_delete), color = Warn)
+                TextButton(onClick = { editPhoto = current; open = null }) {
+                    Text(stringResource(R.string.common_edit))
                 }
             },
-            dismissButton = { TextButton(onClick = { open = null }) { Text(stringResource(R.string.common_close)) } }
+            dismissButton = {
+                Row {
+                    TextButton(onClick = { askDelete = current; open = null }) {
+                        Text(stringResource(R.string.health_progress_delete), color = Warn)
+                    }
+                    TextButton(onClick = { open = null }) { Text(stringResource(R.string.common_close)) }
+                }
+            }
+        )
+    }
+    editPhoto?.let { p ->
+        val current = photos.firstOrNull { it.id == p.id } ?: p
+        var date by remember(current.id) { mutableStateOf(current.date) }
+        var note by remember(current.id) { mutableStateOf(current.note) }
+        val dateIso = parsePhotoDate(date)
+        AlertDialog(
+            onDismissRequest = { editPhoto = null },
+            title = { Text(stringResource(R.string.look_form_photo_edit_title)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        date, { date = it.take(10) }, Modifier.fillMaxWidth(), singleLine = true,
+                        label = { Text(stringResource(R.string.health_progress_date)) }, isError = dateIso == null,
+                        supportingText = { Text(stringResource(R.string.r2h_photo_date_hint), fontSize = 11.sp) }
+                    )
+                    OutlinedTextField(
+                        note, { note = it.take(ProgressPhotos.MAX_NOTE) }, Modifier.fillMaxWidth(),
+                        label = { Text(stringResource(R.string.health_progress_caption)) }
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = dateIso != null, onClick = {
+                    vm.updateProgressPhoto(current, dateIso!!, note)
+                    editPhoto = null
+                }) { Text(stringResource(R.string.common_save)) }
+            },
+            dismissButton = { TextButton(onClick = { editPhoto = null }) { Text(stringResource(R.string.common_cancel)) } }
         )
     }
     askDelete?.let { p ->

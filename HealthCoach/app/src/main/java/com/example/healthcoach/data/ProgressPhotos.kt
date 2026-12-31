@@ -41,6 +41,19 @@ object ProgressPhotos {
     }
 
     /**
+     * Changes the date and note of an existing photo without touching its file or creation timestamp.
+     * Returns the updated row, or null for an invalid/future date or an unknown row.
+     */
+    suspend fun update(
+        ctx: Context, photo: ProgressPhoto, date: String, note: String, today: LocalDate = LocalDate.now()
+    ): ProgressPhoto? {
+        val day = validDate(date, today) ?: return null
+        val clean = note.trim().take(MAX_NOTE)
+        val changed = runCatching { AppDb.get(ctx).dao().updateProgressPhoto(photo.id, day, clean) }.getOrNull() ?: return null
+        return if (changed > 0) photo.copy(date = day, note = clean) else null
+    }
+
+    /**
      * Deletes the database row first, then the local file unless another row still uses it.
      * With [keepFile] = true (e.g. a running AI preview may still read the photo) only the row is removed;
      * [cleanupOrphans] deletes the file later.

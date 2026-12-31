@@ -69,6 +69,7 @@ import com.example.healthcoach.data.progressPhotoNewestAvailable
 import com.example.healthcoach.data.progressPhotoOldest
 import com.example.healthcoach.data.signedFmt1
 import com.example.healthcoach.deleteProgressPhoto
+import com.example.healthcoach.updateProgressPhoto
 import java.time.LocalDate
 
 private val METRIC_KEYS = listOf("waist", "hip", "chest", "neck", "arm")
@@ -100,6 +101,7 @@ fun LookFormSection(vm: MainViewModel) {
     // Saved across rotation (Uri is Parcelable) so the date/note dialog and the picked photo survive a turn.
     var pickedPhoto by rememberSaveable { mutableStateOf<Uri?>(null) }
     var openPhoto by remember { mutableStateOf<ProgressPhoto?>(null) }
+    var editPhoto by remember { mutableStateOf<ProgressPhoto?>(null) }
     var deletePhoto by remember { mutableStateOf<ProgressPhoto?>(null) }
 
     val denied = { vm.say(ctx.getString(R.string.look_camera_permission)) }
@@ -399,11 +401,49 @@ fun LookFormSection(vm: MainViewModel) {
                 }
             },
             confirmButton = {
-                TextButton(onClick = { deletePhoto = current; openPhoto = null }) {
-                    Text(stringResource(R.string.common_delete), color = Warn)
+                TextButton(onClick = { editPhoto = current; openPhoto = null }) {
+                    Text(stringResource(R.string.common_edit))
                 }
             },
-            dismissButton = { TextButton(onClick = { openPhoto = null }) { Text(stringResource(R.string.common_close)) } }
+            dismissButton = {
+                Row {
+                    TextButton(onClick = { deletePhoto = current; openPhoto = null }) {
+                        Text(stringResource(R.string.common_delete), color = Warn)
+                    }
+                    TextButton(onClick = { openPhoto = null }) { Text(stringResource(R.string.common_close)) }
+                }
+            }
+        )
+    }
+
+    editPhoto?.let { p ->
+        val current = photos.firstOrNull { it.id == p.id } ?: p
+        var date by rememberSaveable(current.id) { mutableStateOf(current.date) }
+        var note by rememberSaveable(current.id) { mutableStateOf(current.note) }
+        val dateIso = ProgressPhotos.validDate(date, today)
+        AlertDialog(
+            onDismissRequest = { editPhoto = null },
+            title = { Text(stringResource(R.string.look_form_photo_edit_title)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        date, { date = it.take(10) }, Modifier.fillMaxWidth(), singleLine = true,
+                        label = { Text(stringResource(R.string.look_form_photo_date)) }, isError = dateIso == null,
+                        supportingText = { Text(stringResource(R.string.look_form_photo_date_hint), fontSize = 11.sp) }
+                    )
+                    OutlinedTextField(
+                        note, { note = it.take(ProgressPhotos.MAX_NOTE) }, Modifier.fillMaxWidth(),
+                        label = { Text(stringResource(R.string.look_form_photo_caption)) }
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = dateIso != null, onClick = {
+                    vm.updateProgressPhoto(current, dateIso!!, note)
+                    editPhoto = null
+                }) { Text(stringResource(R.string.common_save)) }
+            },
+            dismissButton = { TextButton(onClick = { editPhoto = null }) { Text(stringResource(R.string.common_cancel)) } }
         )
     }
 

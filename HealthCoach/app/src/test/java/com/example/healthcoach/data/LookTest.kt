@@ -1225,6 +1225,33 @@ class LookTest {
     }
 
     @Test
+    fun progressPhotoUpdateChangesDateAndNoteAndValidates() = runBlocking {
+        val dao = AppDb.get(ctx).dao()
+        dao.clearProgressPhotos()
+        dao.addProgressPhoto(ProgressPhoto(date = "2026-12-20", ts = 1234L, path = "/tmp/pp-update.jpg", note = "alt"))
+        val photo = dao.allProgressPhotos().single()
+        val updated = ProgressPhotos.update(ctx, photo, "2026-12-15", "  Neues Licht  ", today)
+        assertNotNull(updated)
+        assertEquals("2026-12-15", updated!!.date)
+        assertEquals("Neues Licht", updated.note)
+        assertEquals(1234L, updated.ts)
+        assertEquals(photo.path, updated.path)
+        val stored = dao.allProgressPhotos().single()
+        assertEquals("2026-12-15", stored.date)
+        assertEquals("Neues Licht", stored.note)
+        // Future dates, garbage and unknown ids leave the row untouched.
+        assertNull(ProgressPhotos.update(ctx, stored, "2026-12-31", "x", today))
+        assertNull(ProgressPhotos.update(ctx, stored, "morgen", "x", today))
+        assertNull(ProgressPhotos.update(ctx, stored.copy(id = 999), "2026-12-14", "x", today))
+        assertEquals("Neues Licht", dao.allProgressPhotos().single().note)
+        // Notes are trimmed and bounded.
+        val long = ProgressPhotos.update(ctx, stored, "2026-12-14", "  " + "n".repeat(500), today)
+        assertEquals("2026-12-14", long!!.date)
+        assertEquals(ProgressPhotos.MAX_NOTE, long.note.length)
+        dao.clearProgressPhotos()
+    }
+
+    @Test
     fun adviceSourceKeyTracksPhysiqueForStyle() {
         val a = analysis("a1", 10)
         val base = lookAdviceSourceKey("style", LookProfile(undertone = "warm"), a)

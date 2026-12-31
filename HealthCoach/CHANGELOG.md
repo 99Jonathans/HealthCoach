@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased — Runde 1aq: Finalisierung Phase 3 (Fortschrittsfotos bearbeiten) (31.12.2026)
+
+- **Fortschrittsfoto nachträglich bearbeiten (Feature):** `data/HealthDao.kt`: `updateProgressPhoto(id, date, note)` (nur UPDATE auf vorhandenen Spalten, kein Schema-Wechsel, `ts`/`path` bleiben unverändert). `data/ProgressPhotos.kt`: `update(ctx, photo, date, note, today)` validiert die ISO-Datumseingabe (keine Zukunft, normalisiert), trimmt/begrenzt die Notiz auf `MAX_NOTE` und liefert `null` bei ungültigem Datum oder unbekannter ID. `MainViewModelPhotos.kt`: `updateProgressPhoto` mit Snackbar `look_form_photo_updated` bzw. `look_form_photo_update_failed`.
+- **UI:** `ui/LookForm.kt` und `ui/HealthScreen.kt`: im Foto-Detaildialog gibt es „Bearbeiten“ (neben Löschen/Schließen) mit Dialog für Datum + Notiz (gleiche Validierung wie beim Hinzufügen); der Löschdialog bleibt unverändert. `HealthScreen`: Vorher/Nachher-Vergleich sortiert jetzt nach Datum (statt Upload-Zeit), damit korrigierte Datumsangaben den Vergleich stimmen.
+- **Strings:** `look_form_photo_edit_title`, `look_form_photo_updated`, `look_form_photo_update_failed` (EN/DE, `StringParityTest` grün).
+- **Tests:** `LookTest.progressPhotoUpdateChangesDateAndNoteAndValidates` (Änderung, `ts`/`path` erhalten, Zukunft/Unsinn/unbekannte ID abgelehnt, Notiz gekürzt). Fokussiert: `LookTest` + `StringParityTest` EXIT=0 (66 s).
+- **Grenzen:** Dialoge nur kompiliert/Unit-getestet, nicht auf Gerät/Screenshot geprüft; kein Backup-Format-Wechsel (Fortschrittsfotos bleiben wie bisher nur in `.hcb`-Archiven).
+
 ## Unreleased — Runde 1ap: Finalisierung Phase 2 (Coach sieht Look-Checks, Dezimalkomma, Fehlermeldung) (31.12.2026)
 
 - **Haupt-Coach-Chat sieht Look-Daten:** `data/Look.kt`: neues `lookCheckContextLines(profile, analysis, physique, maxText)` (kompakte Prompt-Zeilen: Profilfelder, letzter Gesichts-Check mit Werten/Mog-Rating/Zusammenfassung/Stärken/Detailbeschreibung, letzter Physique-Check mit Werten/Rating/Zusammenfassung/Stärken/Tipps/Detailbeschreibung; Freitext auf 800 Zeichen begrenzt, Hinweis „KI-Foto-Schätzung, keine Tatsache/Diagnose“). `ai/CoachData.kt`: `completeChatContext` nimmt die Sektion „LOOK PROFILE & AI PHOTO CHECKS“ nach dem Minimum-Day-Plan auf — nur wenn Profil oder Checks vorhanden sind (kein Budget-Verbrauch ohne Look-Daten); damit sehen alle Personas (Coach/Nutrition/Training/Health) die Checks im Vollkontext.

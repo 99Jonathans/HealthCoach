@@ -22,6 +22,18 @@ fun MainViewModel.addProgressPhoto(uri: Uri, date: String, note: String = "") = 
     }
 }
 
+/** Changes date and note of a saved progress photo; the photo file stays untouched. */
+fun MainViewModel.updateProgressPhoto(photo: ProgressPhoto, date: String, note: String) = viewModelScope.launch {
+    val updated = try {
+        withContext(Dispatchers.IO) { ProgressPhotos.update(ctx, photo, date, note) }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        null
+    }
+    messages.tryEmit(ctx.getString(if (updated != null) R.string.look_form_photo_updated else R.string.look_form_photo_update_failed))
+}
+
 /** Removes a progress photo (database row and local file). */
 fun MainViewModel.deleteProgressPhoto(photo: ProgressPhoto) = viewModelScope.launch {
     // A running AI preview/try-on may still read this file; the cleanup after that job removes it then.

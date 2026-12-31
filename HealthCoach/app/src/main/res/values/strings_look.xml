@@ -288,6 +288,9 @@
     <string name="look_form_photo_date">Date (yyyy-MM-dd)</string>
     <string name="look_form_photo_date_hint">Valid date, not in the future.</string>
     <string name="look_form_photo_caption">Note (optional)</string>
+    <string name="look_form_photo_edit_title">Edit progress photo</string>
+    <string name="look_form_photo_updated">Photo updated</string>
+    <string name="look_form_photo_update_failed">The photo could not be updated.</string>
     <string name="look_form_photo_delete_title">Delete photo?</string>
     <string name="look_form_photo_delete_text">The photo from %1$s will be removed.</string>
 
