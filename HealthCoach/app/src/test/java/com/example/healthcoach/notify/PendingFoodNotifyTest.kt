@@ -44,6 +44,7 @@ class PendingFoodNotifyTest {
         PendingFoodNotify.deliver = { _, n -> delivered += n }
         PendingFoodNotify.permissionCheck = { true }
         Coach.resetHooks()
+        Coach.reviewCall = { _, items, _, _ -> items }
     }
 
     @After

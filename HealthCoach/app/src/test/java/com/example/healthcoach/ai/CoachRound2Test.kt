@@ -48,6 +48,7 @@ class CoachRound2Test {
         coach = Coach(ctx, AiSettings("test-key", "https://ai.test/v1", "test-model"))
         Coach.onlineCheck = { true }
         Coach.retrySleeper = { }
+        Coach.reviewCall = { _, items, _, _ -> items }
     }
 
     @After

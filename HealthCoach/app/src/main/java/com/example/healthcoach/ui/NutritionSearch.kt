@@ -22,6 +22,7 @@ import com.example.healthcoach.data.Food
 import com.example.healthcoach.data.Product
 import com.example.healthcoach.data.fmt1
 import com.example.healthcoach.data.foodSearchKey
+import com.example.healthcoach.data.foodSearchRank
 import com.example.healthcoach.data.historyFoodMatches
 import com.example.healthcoach.data.per100
 import kotlinx.coroutines.CancellationException
@@ -72,8 +73,10 @@ fun FoodSearchDialog(
         loading = false
     }
     val ql = searchKey(q)
-    val rec = (if (ql.isEmpty()) recent else recent.filter { searchKey(it.text).contains(ql) }).distinctBy { it.text }.take(5)
-    val own = (if (ql.isEmpty()) custom else custom.filter { searchKey(it.name).contains(ql) }).take(5)
+    val rec = (if (ql.isEmpty()) recent else recent.filter { searchKey(it.text).contains(ql) }
+        .sortedBy { foodSearchRank(it.text, ql) }).distinctBy { it.text }.take(5)
+    val own = (if (ql.isEmpty()) custom else custom.filter { searchKey(it.name).contains(ql) }
+        .sortedBy { foodSearchRank(it.name, ql) }).take(5)
     val hist = remember(history, q) { historyFoodMatches(history, q, 8) }
         .filter { h -> rec.none { it.text.equals(h.text, ignoreCase = true) } && own.none { it.name.equals(h.text, ignoreCase = true) } }
         .take(5)

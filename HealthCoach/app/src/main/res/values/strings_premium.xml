@@ -53,7 +53,7 @@
         <item quantity="other">%1$d products looked up – confirm them in the card.</item>
     </plurals>
     <string name="items_dialog_title">Confirm products</string>
-    <string name="items_dialog_note">Looked up from your history, stores and the web. Check the portion and add.</string>
+    <string name="items_dialog_note">Looked up from your history, stores and the web, then checked by the AI. Check the portion and add.</string>
     <string name="items_confirm">Log %1$d</string>
     <string name="items_grams">Portion (g)</string>
     <string name="items_other">Other product</string>
@@ -64,6 +64,9 @@
     <string name="items_source_web">Web page</string>
     <string name="items_source_estimate">AI estimate</string>
     <string name="items_estimate_hint">No well-matching product found – this is an AI estimate based on standard food values. Check the packaging if possible.</string>
+    <string name="items_ai_check_note">AI check: %1$s</string>
+    <string name="items_ai_check_corrected">AI check: %1$s. Corrected with an AI estimate – the original product is still available as Other product.</string>
+    <string name="items_ai_check_generic">values did not fit the food</string>
 
     <!-- Dashboard cards -->
     <string name="dash_plan_title">Weekly plan</string>

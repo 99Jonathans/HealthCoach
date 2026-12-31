@@ -13,6 +13,8 @@ import com.example.healthcoach.data.HealthDao
 import com.example.healthcoach.data.HttpError
 import com.example.healthcoach.data.LOOKUP_SOURCE_ESTIMATE
 import com.example.healthcoach.data.LookupCandidate
+import com.example.healthcoach.data.NutritionReview
+import com.example.healthcoach.data.Per100Estimate
 import com.example.healthcoach.data.Tokens
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -82,6 +84,8 @@ class CoachRetryTest {
                 alternatives = emptyList(), grams = q.grams.coerceAtLeast(1), kcal = 0.0, protein = 0.0, carbs = 0.0, fat = 0.0
             ).let { FoodLookup.recalc(it, it.grams, it.chosen) }
         }
+        // The fast nutrition review is a separate call; these tests count only reply HTTP calls.
+        Coach.reviewCall = { _, items, _, _ -> items }
     }
 
     @After
@@ -292,13 +296,14 @@ class CoachRetryTest {
     }
 
     @Test
-    fun unreadableFoodTagAfterRetryShowsWarningInsteadOfSilence() = runBlocking {
+    fun unreadableFoodTagAfterRetriesShowsWarningInsteadOfSilence() = runBlocking {
+        responses += ok("Ich trage es ein.\n<item>{kaputt}</item>")
         responses += ok("Ich trage es ein.\n<item>{kaputt}</item>")
         responses += ok("Ich trage es ein.\n<item>{kaputt}</item>")
         var got: List<FoodMatch>? = null
         val out = coach.reply(threadId, "nutrition", null, "normal", onItems = { got = it })
         assertNull(got)
-        assertEquals(2, httpCalls.get())
+        assertEquals(3, httpCalls.get())
         assertTrue(out!!.contains(ctx.getString(R.string.data_coach_food_tag_unreadable)))
         assertFalse(out.contains("<item>"))
     }
@@ -390,6 +395,106 @@ class CoachRetryTest {
         responses += ok("Ein ganzer Satz.")
         assertEquals("Ein ganzer Satz.", reply())
         assertEquals(2, httpCalls.get())
+    }
+
+    @Test
+    fun tolerantFoodTagCaseAttributesAndMissingCloseShowCardWithoutRetry() = runBlocking {
+        Coach.lookupCall = webSourceLookup()
+        val raw = "Notiert.\n<DISH meal=\"lunch\">{\"name\":\"Bowl\",\"ingredients\":[{\"desc\":\"Reis\",\"grams\":150}]}</DISH>\n<item grams=\"120\">{\"desc\":\"Apfel\"}"
+        responses += ok(raw)
+        var got: List<FoodMatch>? = null
+        val out = coach.reply(threadId, "nutrition", null, "normal", onItems = { got = it })
+        assertEquals(1, httpCalls.get())
+        val items = got!!
+        assertEquals(listOf("Reis", "Apfel"), items.map { it.displayName })
+        assertEquals("Bowl", items.first().dishName)
+        assertTrue(out!!.contains("ready for confirmation"))
+        assertFalse(out.contains("<DISH>") || out.contains("<item"))
+    }
+
+    @Test
+    fun claimedFoodLogWithoutTagIsRetriedWithMissingTagInstruction() = runBlocking {
+        Coach.lookupCall = webSourceLookup()
+        val bodies = mutableListOf<String>()
+        Coach.httpCall = { req ->
+            httpCalls.incrementAndGet()
+            val b = okio.Buffer()
+            req.body?.writeTo(b)
+            bodies += b.readUtf8()
+            (responses.removeFirstOrNull() ?: error("unexpected HTTP call")).invoke()
+        }
+        responses += ok("Ich habe deinen Apfel mit 150 g eingetragen.")
+        responses += ok("Erledigt.\n<item>{\"desc\":\"Apfel\",\"grams\":150,\"kcal100\":52,\"protein100\":0.3,\"carbs100\":14,\"fat100\":0.2}</item>")
+        var got: List<FoodMatch>? = null
+        val out = coach.ask("Ich hatte einen Apfel", "nutrition", threadId, onItems = { got = it })
+        assertEquals(2, httpCalls.get())
+        assertEquals("Apfel", got!!.single().displayName)
+        assertTrue(bodies[1].contains("contained no food tag"))
+        assertFalse(out!!.contains("eingetragen"))
+    }
+
+    @Test
+    fun missingFoodTagAfterRetriesShowsWarningInsteadOfSilence() = runBlocking {
+        responses += ok("Ich habe deinen Apfel mit 150 g eingetragen.")
+        responses += ok("Ich habe deinen Apfel mit 150 g eingetragen.")
+        responses += ok("Ich habe deinen Apfel mit 150 g eingetragen.")
+        var got: List<FoodMatch>? = null
+        val out = coach.ask("Ich hatte einen Apfel", "nutrition", threadId, onItems = { got = it })
+        assertNull(got)
+        assertEquals(3, httpCalls.get())
+        assertTrue(out!!.contains(ctx.getString(R.string.data_coach_food_tag_unreadable)))
+        assertFalse(out.contains("<item>"))
+    }
+
+    @Test
+    fun brokenFoodTagGetsSecondRetryWithEvenMoreTokens() = runBlocking {
+        val bodies = mutableListOf<String>()
+        Coach.httpCall = { req ->
+            httpCalls.incrementAndGet()
+            val b = okio.Buffer()
+            req.body?.writeTo(b)
+            bodies += b.readUtf8()
+            (responses.removeFirstOrNull() ?: error("unexpected HTTP call")).invoke()
+        }
+        Coach.lookupCall = webSourceLookup()
+        responses += ok("Klar.\n<item>{\"desc\":\"Apfel\"")
+        responses += ok("Klar.\n<item>{\"desc\":\"Apfel\"")
+        responses += ok("Klar.\n<item>{\"desc\":\"Apfel\",\"grams\":150,\"kcal100\":52,\"protein100\":0.3,\"carbs100\":14,\"fat100\":0.2}</item>")
+        var got: List<FoodMatch>? = null
+        coach.ask("Ich hatte einen Apfel", "nutrition", threadId, onItems = { got = it })
+        assertEquals(3, httpCalls.get())
+        assertEquals("Apfel", got!!.single().displayName)
+        assertTrue(bodies[1].contains("\"max_tokens\":3200"))
+        assertTrue(bodies[2].contains("\"max_tokens\":4000"))
+        assertTrue(bodies[2].contains("incomplete or invalid food tag"))
+    }
+
+    @Test
+    fun applyActionsReviewsAllItemsBeforeShowingTheCard() = runBlocking {
+        var reviewedDesc: List<String> = emptyList()
+        Coach.lookupCall = webSourceLookup()
+        Coach.reviewCall = { _, items, _, _ ->
+            reviewedDesc = items.map { it.query.desc }
+            items.mapIndexed { i, m ->
+                if (i == 0) FoodLookup.applyReviews(
+                    listOf(m), listOf(NutritionReview(ok = false, issue = "Falsches Produkt", fix = Per100Estimate(52.0, 0.3, 14.0, 0.2))),
+                    "AI", "generic"
+                ).single() else m
+            }
+        }
+        val raw = "<item>{\"desc\":\"Apfel\",\"grams\":150}</item>\n" +
+            "<log_dish>{\"name\":\"Bowl\",\"grams\":200,\"ingredients\":[{\"desc\":\"Reis\",\"grams\":200,\"kcal100\":130,\"protein100\":3,\"carbs100\":28,\"fat100\":0.3}]}</log_dish>"
+        var got: List<FoodMatch>? = null
+        coach.applyActions(raw, "Apfel und Bowl", null, onItems = { got = it })
+        // One review call covers every hit of the reply, including <log_dish> ingredients.
+        assertEquals(listOf("Apfel", "Reis"), reviewedDesc)
+        val items = got!!
+        assertTrue(items[0].aiCorrected)
+        assertEquals("Falsches Produkt", items[0].aiNote)
+        assertEquals(52.0, items[0].chosen.kcal100, 0.01)
+        // <log_dish> ingredients are estimate items from their own values; they go through the review too.
+        assertEquals(LOOKUP_SOURCE_ESTIMATE, items[1].chosen.source)
+        assertEquals("Bowl", items[1].dishName)
     }
 
     /** Minimal estimate match for fake lookups (same math as FoodLookup.recalc). */

@@ -148,9 +148,15 @@ object OpenFoodFacts {
             "&page_size=15&fields=$FIELDS"
         val req = Request.Builder().url(url).header("User-Agent", UA).build()
         val j = requestJson(req, attempts = 3)
-        val products = j["products"]?.jsonArray?.mapNotNull { e ->
+        val parsed = j["products"]?.jsonArray?.mapNotNull { e ->
             runCatching { parseProduct(e.jsonObject) }.getOrNull()
         } ?: emptyList()
+        // Best name match first and no duplicates: "Apfel Chips" or "Apfelmus" must not rank above the
+        // plain apple just because Open Food Facts returned them first.
+        val seen = HashSet<String>()
+        val products = parsed
+            .sortedByDescending { FoodLookup.nameScore(trimmed, it.name) }
+            .filter { seen.add(FoodLookup.normalize(it.name) + "|" + FoodLookup.normalize(it.brand)) }
         put(key, products)
         return products
     }

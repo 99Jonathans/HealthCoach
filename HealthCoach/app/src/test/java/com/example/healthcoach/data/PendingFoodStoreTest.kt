@@ -43,7 +43,7 @@ class PendingFoodStoreTest {
             LookupCandidate(name = "Other", source = LOOKUP_SOURCE_OFF, sourceLabel = "Open Food Facts", kcal100 = 350.0, protein100 = 10.0, carbs100 = 60.0, fat100 = 5.0)
         ),
         grams = 80, kcal = 300.0, protein = 10.0, carbs = 54.0, fat = 6.0, fiber = 6.0, sugar = 1.0, sodium = 4.0,
-        dishName = dishName, dishKey = dishKey
+        dishName = dishName, dishKey = dishKey, aiNote = "checked", aiCorrected = true
     )
 
     @Test
@@ -71,6 +71,8 @@ class PendingFoodStoreTest {
         assertEquals(6.0, first.fiber, 0.001)
         assertEquals(1.0, first.sugar, 0.001)
         assertEquals(4.0, first.sodium, 0.001)
+        assertEquals("checked", first.aiNote)
+        assertTrue(first.aiCorrected)
         val second = loaded[1]
         assertEquals("Bowl", second.dishName)
         assertEquals("dish_0_2026-12-23_breakfast", second.dishKey)
@@ -104,5 +106,18 @@ class PendingFoodStoreTest {
         assertTrue(PendingFoodStore.load(tokens).isEmpty())
         PendingFoodStore.save(tokens, emptyList())
         assertTrue(PendingFoodStore.load(tokens).isEmpty())
+    }
+
+    @Test
+    fun loadKeepsLegacyItemsWithoutAiCheckFields() {
+        val legacy = """[{"query":{"desc":"Oats","grams":80},"date":"2026-12-23","meal":"breakfast","planned":false,
+            "chosen":{"name":"Oats","source":"off","sourceLabel":"Open Food Facts","kcal100":375,"protein100":12.5,"carbs100":67.5,"fat100":7.5},
+            "alternatives":[],"grams":80,"kcal":300,"protein":10,"carbs":54,"fat":6}]"""
+        tokens.put(PendingFoodStore.KEY, legacy)
+        val item = PendingFoodStore.load(tokens).single()
+        assertEquals("Oats", item.query.desc)
+        assertEquals(300.0, item.kcal, 0.001)
+        assertEquals("", item.aiNote)
+        assertTrue(!item.aiCorrected)
     }
 }

@@ -146,15 +146,32 @@ fun foodSearchKey(s: String): String {
 }
 
 /**
- * Eaten foods from the history whose name contains [query] (accent/umlaut-insensitive), newest first,
- * one row per food name. Used by the food search to make the full local history searchable.
+ * Relevance of a food name for an already normalized search key [queryKey]: 0 exact name, 1 name starts
+ * with the query, 2 a word starts with it, 3 contains it elsewhere. Smaller is better.
+ */
+fun foodSearchRank(name: String, queryKey: String): Int {
+    if (queryKey.isBlank()) return 0
+    val k = foodSearchKey(name)
+    return when {
+        k == queryKey -> 0
+        k.startsWith(queryKey) -> 1
+        k.split(Regex("\\s+")).any { it.startsWith(queryKey) } -> 2
+        k.contains(queryKey) -> 3
+        else -> 4
+    }
+}
+
+/**
+ * Eaten foods from the history whose name contains [query] (accent/umlaut-insensitive), best name match
+ * first (exact before prefix, word start and substring), then newest first; one row per food name.
+ * Used by the food search to make the full local history searchable.
  */
 fun historyFoodMatches(history: List<Food>, query: String, limit: Int = 8): List<Food> {
     val q = foodSearchKey(query)
     if (q.isBlank()) return emptyList()
     return history.asSequence()
         .filter { !it.planned && it.kcal > 0.0 && foodSearchKey(it.text).contains(q) }
-        .sortedWith(compareByDescending<Food> { it.date }.thenByDescending { it.id })
+        .sortedWith(compareBy<Food> { foodSearchRank(it.text, q) }.thenByDescending { it.date }.thenByDescending { it.id })
         .distinctBy { foodKey(it.text) }
         .take(limit)
         .toList()

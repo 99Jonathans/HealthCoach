@@ -75,6 +75,7 @@ class MainViewModelQuickCommandTest {
         Tokens(ctx).put("ai_model", "test-model")
         Coach.onlineCheck = { true }
         Coach.httpCall = { req -> aiReply(req) }
+        Coach.reviewCall = { _, items, _, _ -> items }
     }
 
     @After
@@ -230,7 +231,7 @@ class MainViewModelQuickCommandTest {
         scope.launch { vm.messages.collect { msgs += it } }
         Thread.sleep(150)
         vm.aiLogText("Apfel", null, today)
-        waitFor { calls == 2 && msgs.isNotEmpty() }
+        waitFor { calls == 3 && msgs.isNotEmpty() }
         assertTrue(vm.pendingItems.value.isNullOrEmpty())
         assertEquals(ctx.getString(R.string.data_coach_food_tag_unreadable), msgs.last())
         scope.cancel()

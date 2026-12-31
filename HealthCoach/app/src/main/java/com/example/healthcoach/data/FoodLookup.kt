@@ -65,7 +65,11 @@ data class FoodMatch(
     /** name of the dish this ingredient belongs to ("" for a standalone product) */
     val dishName: String = "",
     /** shared key of all ingredients of the same dish inside one AI reply ("" for standalone products) */
-    val dishKey: String = ""
+    val dishKey: String = "",
+    /** short note of the AI nutrition review shown in the confirmation card ("" when everything is fine) */
+    val aiNote: String = "",
+    /** true when the AI review replaced the looked-up product values with a corrected estimate */
+    val aiCorrected: Boolean = false
 ) {
     /** Chosen candidate first, then the alternatives (for "other product" cycling). */
     val all: List<LookupCandidate> get() = (listOf(chosen) + alternatives).distinct()
@@ -267,12 +271,16 @@ object FoodLookup {
         val allTokens = tokens(listOf(c.name, c.brand, c.store).joinToString(" "))
         if (qt.isEmpty() || nameTokens.isEmpty() || allTokens.isEmpty()) return false
         if (!coversQuery(qt, allTokens, nameTokens)) return false
-        if (c.source == LOOKUP_SOURCE_OFF) {
+        val isWeb = c.source == LOOKUP_SOURCE_WEB || (c.source == LOOKUP_SOURCE_CACHE && c.sourceLabel.equals(LOOKUP_SOURCE_WEB, ignoreCase = true))
+        // Packaged products, confirmed products and history entries must not add unrelated words that name
+        // another product ("Apfel Chips", "Himbeere Apfel", "Apfelmus" are not a plain apple).
+        if (!isWeb && (c.source == LOOKUP_SOURCE_OFF || c.source == LOOKUP_SOURCE_CACHE || c.source == LOOKUP_SOURCE_HISTORY)) {
             val joined = joinedQueryWords(qt)
-            val brandWords = tokens(listOf(q.brand, q.store, c.brand, c.store).joinToString(" ")).toSet()
+            val brandWords = tokens(
+                listOf(q.brand, q.store, c.brand, c.store, canonicalStore(q.desc), canonicalStore(c.name)).joinToString(" ")
+            ).toSet()
             if (nameTokens.any { !explainsNameToken(it, qt, joined, brandWords) }) return false
         }
-        val isWeb = c.source == LOOKUP_SOURCE_WEB
         val brandQ = queryKey(q.brand)
         val storeQ = queryKey(q.store)
         val brandHit = mentions(c, brandQ, useBrand = !isWeb)
@@ -365,6 +373,45 @@ object FoodLookup {
             kcal100 = per.kcal, protein100 = per.protein, carbs100 = per.carbs, fat100 = per.fat,
             fiber100 = per.fiber, sugar100 = per.sugar, sodium100 = per.sodium
         )
+    }
+
+    /**
+     * Applies the fast AI nutrition review to the confirmation items. Estimate items take the reviewed
+     * per-100 g values (also when ok); real products are changed only when the review found a clear
+     * problem and supplied corrected values: those become a corrected AI estimate (chosen) while the
+     * looked-up product stays selectable under "Other product". A problem without values only adds a note.
+     */
+    fun applyReviews(
+        items: List<FoodMatch>, reviews: List<NutritionReview?>, estimateLabel: String, genericIssue: String
+    ): List<FoodMatch> {
+        if (items.isEmpty() || reviews.isEmpty()) return items
+        val out = items.toMutableList()
+        for (i in out.indices) {
+            val r = reviews.getOrNull(i) ?: continue
+            val m = out[i]
+            val isEstimate = m.chosen.source == LOOKUP_SOURCE_ESTIMATE
+            if (isEstimate) {
+                val note = if (!r.ok) r.issue.ifBlank { genericIssue }.take(120) else ""
+                val next = r.fix?.let { withEstimate(m, it) } ?: m
+                out[i] = next.copy(aiNote = note)
+            } else if (!r.ok) {
+                val note = r.issue.ifBlank { genericIssue }.take(120)
+                val fix = r.fix
+                if (fix != null) {
+                    val corrected = LookupCandidate(
+                        name = m.query.desc.ifBlank { m.chosen.name }, brand = m.query.brand, store = m.query.store,
+                        source = LOOKUP_SOURCE_ESTIMATE, sourceLabel = estimateLabel,
+                        kcal100 = fix.kcal, protein100 = fix.protein, carbs100 = fix.carbs, fat100 = fix.fat,
+                        fiber100 = fix.fiber, sugar100 = fix.sugar, sodium100 = fix.sodium
+                    )
+                    val base = m.copy(alternatives = (m.alternatives + m.chosen).distinct())
+                    out[i] = recalc(base, m.grams, corrected).copy(aiNote = note, aiCorrected = true)
+                } else {
+                    out[i] = m.copy(aiNote = note)
+                }
+            }
+        }
+        return out
     }
 
     /** Replaces an estimate with refined per-100 g values (from the dedicated estimator pass) and rescales it. */

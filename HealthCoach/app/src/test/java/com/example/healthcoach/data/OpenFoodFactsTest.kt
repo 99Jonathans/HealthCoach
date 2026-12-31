@@ -148,4 +148,25 @@ class OpenFoodFactsTest {
         OpenFoodFacts.search("milk")
         assertEquals(2, calls)
     }
+
+    @Test
+    fun searchRanksBestNameMatchFirstAndDropsDuplicates() = runBlocking {
+        OpenFoodFacts.clearCache()
+        OpenFoodFacts.sleeper = { }
+        OpenFoodFacts.fetcher = {
+            Json.parseToJsonElement(
+                """{"products":[
+                {"product_name":"Apfel Chips","nutriments":{"energy-kcal_100g":356,"proteins_100g":2.4}},
+                {"product_name":"Apfelmus","nutriments":{"energy-kcal_100g":250,"proteins_100g":0.2}},
+                {"product_name":"Apfel","nutriments":{"energy-kcal_100g":52,"proteins_100g":0.3}},
+                {"product_name":"Apfel","nutriments":{"energy-kcal_100g":52,"proteins_100g":0.3}}
+                ]}"""
+            ).jsonObject
+        }
+        val res = OpenFoodFacts.search("Apfel")
+        assertEquals("Apfel", res.first().name)
+        assertEquals(3, res.size)
+        assertEquals("Apfel Chips", res[1].name)
+        assertEquals("Apfelmus", res[2].name)
+    }
 }

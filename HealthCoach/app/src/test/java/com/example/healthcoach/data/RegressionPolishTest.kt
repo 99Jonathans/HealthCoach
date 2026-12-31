@@ -49,6 +49,7 @@ class RegressionPolishTest {
         dao = AppDb.get(ctx).dao()
         tokens = Tokens(ctx)
         coach = Coach(ctx, AiSettings("test-key", "https://ai.test/v1", "test-model"))
+        Coach.reviewCall = { _, items, _, _ -> items }
     }
 
     @After

@@ -84,6 +84,7 @@ object PendingFoodStore {
         put("grams", m.grams); put("kcal", m.kcal); put("protein", m.protein); put("carbs", m.carbs); put("fat", m.fat)
         put("fiber", m.fiber); put("sugar", m.sugar); put("sodium", m.sodium)
         put("dishName", m.dishName); put("dishKey", m.dishKey)
+        put("aiNote", m.aiNote); put("aiCorrected", m.aiCorrected)
     }
 
     private fun matchFrom(o: JsonObject): FoodMatch {
@@ -97,7 +98,8 @@ object PendingFoodStore {
             chosen = candidateFrom(chosenObj), alternatives = alternatives,
             grams = o.i("grams"), kcal = o.d("kcal"), protein = o.d("protein"), carbs = o.d("carbs"), fat = o.d("fat"),
             fiber = o.d("fiber"), sugar = o.d("sugar"), sodium = o.d("sodium"),
-            dishName = o.s("dishName"), dishKey = o.s("dishKey")
+            dishName = o.s("dishName"), dishKey = o.s("dishKey"),
+            aiNote = o.s("aiNote"), aiCorrected = o.b("aiCorrected")
         )
     }
 }

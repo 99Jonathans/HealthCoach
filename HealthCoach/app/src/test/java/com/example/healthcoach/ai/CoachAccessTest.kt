@@ -58,6 +58,8 @@ class CoachAccessTest {
         dao = AppDb.get(ctx).dao()
         tokens = Tokens(ctx)
         coach = Coach(ctx, AiSettings("test-key", "https://ai.test/v1", "test-model"))
+        // Cards in these tests must not trigger an extra review HTTP call.
+        Coach.reviewCall = { _, items, _, _ -> items }
     }
 
     private fun requestJson(req: Request): JsonObject {
@@ -499,9 +501,9 @@ class CoachAccessTest {
         val zero = FoodMatch(query = q, date = today.toString(), meal = "breakfast", planned = false, chosen = chosen, alternatives = emptyList(), grams = 250, kcal = 0.0, protein = 0.0, carbs = 0.0, fat = 0.0)
         val match = FoodLookup.recalc(zero, 250, chosen)
         var userPrompt = ""
-        val out = coach.refineEstimates(listOf(match), "Porridge mit Haferdrink") { payload ->
+        val out = coach.reviewNutrition(listOf(match), "Porridge mit Haferdrink") { payload ->
             userPrompt = payload["messages"]!!.jsonArray[1].jsonObject["content"]!!.jsonPrimitive.content
-            """{"items":[{"id":0,"food":"Porridge","kcal100":98,"protein100":4.2,"carbs100":15.5,"fat100":2.8,"fiber100":1.8,"sugar100":4.2,"sodium100":45}]}"""
+            """{"items":[{"id":0,"ok":true,"issue":"","fix":{"kcal100":98,"protein100":4.2,"carbs100":15.5,"fat100":2.8,"fiber100":1.8,"sugar100":4.2,"sodium100":45}}]}"""
         }
         assertTrue(userPrompt.contains("USER CONTEXT"))
         assertTrue(userPrompt.contains("Vegetarisch, laktosefrei"))

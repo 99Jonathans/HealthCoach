@@ -100,6 +100,22 @@ class NutritionFinalTest {
     }
 
     @Test
+    fun historyFoodMatchesRanksExactNameBeforeLongerSimilarNames() {
+        val history = listOf(
+            Food(id = 10, date = "2026-12-27", text = "Apfelkuchen", kcal = 250.0, protein = 3.0, carbs = 35.0, fat = 10.0),
+            Food(id = 11, date = "2026-12-20", text = "Apfel", kcal = 80.0, protein = 0.4, carbs = 20.0, fat = 0.3),
+            Food(id = 12, date = "2026-12-26", text = "Bioapfelkuchen", kcal = 260.0, protein = 3.0, carbs = 36.0, fat = 10.0),
+            Food(id = 13, date = "2026-12-25", text = "Bio Apfel", kcal = 82.0, protein = 0.4, carbs = 20.0, fat = 0.3)
+        )
+        // Exact name first, then names starting with the query, then a word start, then other substrings.
+        assertEquals(listOf(11L, 10L, 13L, 12L), historyFoodMatches(history, "Apfel").map { it.id })
+        assertEquals(0, foodSearchRank("Apfel", "apfel"))
+        assertEquals(1, foodSearchRank("Apfelkuchen", "apfel"))
+        assertEquals(2, foodSearchRank("Bio Apfel", "apfel"))
+        assertEquals(3, foodSearchRank("Bioapfelkuchen", "apfel"))
+    }
+
+    @Test
     fun shopCategoryUnderstandsEnglishAndGermanNamesInAnyLocale() {
         Locale.setDefault(Locale("tr"))
         assertEquals(0, shopCategory("Fresh Spinach"))

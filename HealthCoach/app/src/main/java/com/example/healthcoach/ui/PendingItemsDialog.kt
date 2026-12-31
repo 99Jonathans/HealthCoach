@@ -65,11 +65,20 @@ fun PendingItemsDialog(vm: MainViewModel) {
     // Keep the displayed grams and date text in the dialog so invalid/blank input cannot silently save an old value.
     var texts by remember { mutableStateOf(list.map { it.grams.toString() }) }
     var dateTexts by remember { mutableStateOf(list.map { it.date }) }
+    var lastIds by remember { mutableStateOf(emptyList<String>()) }
     var excluded by remember { mutableStateOf(setOf<Int>()) }
     var conflictAck by remember { mutableStateOf(false) }
-    LaunchedEffect(list.size) {
-        if (texts.size != list.size) texts = list.map { it.grams.toString() }
-        if (dateTexts.size != list.size) dateTexts = list.map { it.date }
+    // Item identity: a new card with the same number of rows must not keep the old grams/date texts.
+    val ids = list.map { "${it.query.desc}|${it.dishKey}|${it.dishName}|${it.chosen.name}|${it.chosen.kcal100}|${it.grams}|${it.date}" }
+    LaunchedEffect(ids) {
+        if (texts.size != list.size || dateTexts.size != list.size || lastIds.size != list.size) {
+            texts = list.map { it.grams.toString() }
+            dateTexts = list.map { it.date }
+        } else if (lastIds != ids) {
+            texts = texts.mapIndexed { i, t -> if (lastIds[i] != ids[i]) list[i].grams.toString() else t }
+            dateTexts = dateTexts.mapIndexed { i, d -> if (lastIds[i] != ids[i]) list[i].date else d }
+        }
+        lastIds = ids
         if (excluded.any { it >= list.size }) excluded = excluded.filter { it < list.size }.toSet()
         if (list.isEmpty()) conflictAck = false
     }
@@ -265,6 +274,13 @@ private fun PendingItemRow(
         }
         if (conflict != null) {
             Text(stringResource(R.string.coach2_allergy_conflict, conflict), color = Warn, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+        }
+        if (m.aiNote.isNotBlank() || m.aiCorrected) {
+            val note = m.aiNote.ifBlank { stringResource(R.string.items_ai_check_generic) }
+            Text(
+                stringResource(if (m.aiCorrected) R.string.items_ai_check_corrected else R.string.items_ai_check_note, note),
+                color = Warn, fontSize = 11.sp, fontWeight = FontWeight.SemiBold
+            )
         }
         Text(
             stringResource(R.string.coach2_items_macros, m.kcal.fmt1(), m.protein.fmt1(), m.carbs.fmt1(), m.fat.fmt1()),

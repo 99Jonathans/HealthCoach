@@ -9,6 +9,15 @@ data class Per100Estimate(
     val fiber: Double = 0.0, val sugar: Double = 0.0, val sodium: Double = 0.0
 )
 
+/** Result of the fast AI nutrition review for one confirmation item. */
+data class NutritionReview(
+    val ok: Boolean,
+    /** Short issue note in the user's language (empty when ok). */
+    val issue: String = "",
+    /** Corrected per-100 g values; null when the review has no usable values. */
+    val fix: Per100Estimate? = null
+)
+
 /**
  * Deterministic checks and repairs for nutrition estimates from the AI.
  * Models often return calories that do not match their own macros, or macros that add up to more than

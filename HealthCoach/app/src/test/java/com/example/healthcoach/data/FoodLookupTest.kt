@@ -10,9 +10,10 @@ import org.junit.Test
 class FoodLookupTest {
     private fun candidate(
         name: String, brand: String = "", store: String = "", source: String = LOOKUP_SOURCE_OFF,
-        kcal: Double = 100.0, protein: Double = 10.0, carbs: Double = 10.0, fat: Double = 3.0
+        kcal: Double = 100.0, protein: Double = 10.0, carbs: Double = 10.0, fat: Double = 3.0,
+        sourceLabel: String = ""
     ) = LookupCandidate(
-        name = name, brand = brand, store = store, source = source, kcal100 = kcal,
+        name = name, brand = brand, store = store, source = source, sourceLabel = sourceLabel, kcal100 = kcal,
         protein100 = protein, carbs100 = carbs, fat100 = fat
     )
 
@@ -422,5 +423,79 @@ class FoodLookupTest {
         assertTrue(FoodLookup.wantsWebLookup(LookupQuery("Bio Joghurt Natur", brand = "Migros", grams = 150)))
         assertTrue(FoodLookup.wantsWebLookup(LookupQuery("Magerquark", store = "Coop", grams = 150)))
         assertTrue(FoodLookup.wantsWebLookup(LookupQuery("Coop Magerquark", grams = 150)))
+    }
+
+    @Test
+    fun cachedAndHistoryProductsWithOtherProductWordsStayWeak() {
+        val q = LookupQuery("Apfel", grams = 150)
+        assertFalse(FoodLookup.isStrongMatch(q, candidate("Apfel Chips", source = LOOKUP_SOURCE_CACHE, kcal = 356.0)))
+        assertFalse(FoodLookup.isStrongMatch(q, candidate("Himbeere Apfel", source = LOOKUP_SOURCE_CACHE, kcal = 58.0)))
+        assertFalse(FoodLookup.isStrongMatch(q, candidate("Apfel Chips", source = LOOKUP_SOURCE_HISTORY, kcal = 356.0)))
+        assertFalse(FoodLookup.isStrongMatch(q, candidate("Apfelmus", source = LOOKUP_SOURCE_HISTORY, kcal = 250.0)))
+        assertTrue(FoodLookup.isStrongMatch(q, candidate("Bio Apfel", source = LOOKUP_SOURCE_CACHE, kcal = 52.0)))
+        assertTrue(FoodLookup.isStrongMatch(q, candidate("Apfel 150 g", source = LOOKUP_SOURCE_HISTORY, kcal = 52.0)))
+        assertTrue(FoodLookup.isStrongMatch(LookupQuery("Magerquark", grams = 150), candidate("Magerquark (Coop)", source = LOOKUP_SOURCE_HISTORY, kcal = 62.0)))
+        // A remembered web page still behaves like a web hit (its long title does not make it another food).
+        val web = candidate("Magerquark Nährwerte – Migros Online Shop", source = LOOKUP_SOURCE_CACHE, sourceLabel = "web", kcal = 62.0)
+        assertTrue(FoodLookup.isStrongMatch(LookupQuery("Magerquark", grams = 150), web))
+    }
+
+    @Test
+    fun cachedSimilarProductStaysBehindTheEstimate() {
+        val q = LookupQuery("Apfel", grams = 150, estPer100 = Per100Estimate(52.0, 0.3, 14.0, 0.2))
+        val est = FoodLookup.estimateCandidate(q, "Estimate")!!
+        val chips = candidate("Apfel Chips", source = LOOKUP_SOURCE_CACHE, kcal = 356.0)
+        val ranked = FoodLookup.rankCandidates(q, listOf(chips, est))
+        assertEquals(LOOKUP_SOURCE_ESTIMATE, ranked.first().source)
+        assertEquals(52.0, ranked.first().kcal100, 0.01)
+        assertTrue(ranked.drop(1).any { it.name == "Apfel Chips" })
+        // A plain confirmed apple still wins and hides the estimate.
+        val plain = candidate("Apfel", source = LOOKUP_SOURCE_CACHE, kcal = 52.0)
+        val strong = FoodLookup.rankCandidates(q, listOf(chips, plain, est))
+        assertEquals(LOOKUP_SOURCE_CACHE, strong.first().source)
+        assertEquals("Apfel", strong.first().name)
+    }
+
+    @Test
+    fun applyReviewsCorrectsProblemsWithFixAndKeepsOriginalAsAlternative() {
+        val off = LookupCandidate(
+            name = "Apfel Chips", source = LOOKUP_SOURCE_OFF, sourceLabel = "Open Food Facts",
+            kcal100 = 356.0, protein100 = 2.4, carbs100 = 80.0, fat100 = 3.3
+        )
+        fun matchOf(chosen: LookupCandidate, desc: String, grams: Int = 150): FoodMatch {
+            val base = FoodMatch(
+                query = LookupQuery(desc, grams = grams), date = "2026-12-31", meal = "snack", planned = false,
+                chosen = chosen, alternatives = emptyList(), grams = grams, kcal = 0.0, protein = 0.0, carbs = 0.0, fat = 0.0
+            )
+            return FoodLookup.recalc(base, grams, chosen)
+        }
+        val m = matchOf(off, "Apfel")
+        val review = NutritionReview(ok = false, issue = "Chips statt Apfel", fix = Per100Estimate(52.0, 0.3, 14.0, 0.2))
+        val out = FoodLookup.applyReviews(listOf(m), listOf(review), "AI", "generic").single()
+        assertTrue(out.aiCorrected)
+        assertEquals("Chips statt Apfel", out.aiNote)
+        assertEquals(LOOKUP_SOURCE_ESTIMATE, out.chosen.source)
+        assertEquals("Apfel", out.chosen.name)
+        assertEquals(78.0, out.kcal, 0.001)
+        assertTrue(out.alternatives.any { it.source == LOOKUP_SOURCE_OFF && it.name == "Apfel Chips" })
+        // ok=true leaves a real product untouched, also when a fix is present.
+        val okOut = FoodLookup.applyReviews(listOf(m), listOf(NutritionReview(ok = true, fix = Per100Estimate(52.0, 0.3, 14.0, 0.2))), "AI", "generic").single()
+        assertEquals(m, okOut)
+        // ok=false without fix only adds a note.
+        val noteOut = FoodLookup.applyReviews(listOf(m), listOf(NutritionReview(ok = false, issue = "passt nicht")), "AI", "generic").single()
+        assertEquals(LOOKUP_SOURCE_OFF, noteOut.chosen.source)
+        assertEquals("passt nicht", noteOut.aiNote)
+        assertFalse(noteOut.aiCorrected)
+        // Missing issue falls back to the generic text; a missing review keeps the item.
+        val generic = FoodLookup.applyReviews(listOf(m, m), listOf(NutritionReview(ok = false), null), "AI", "generic")
+        assertEquals("generic", generic[0].aiNote)
+        assertEquals(m, generic[1])
+        // Estimate without fix keeps its values and shows the note.
+        val est = LookupCandidate(name = "Apfel", source = LOOKUP_SOURCE_ESTIMATE, sourceLabel = "AI", kcal100 = 100.0, protein100 = 1.0, carbs100 = 20.0, fat100 = 0.5)
+        val em = matchOf(est, "Apfel")
+        val eOut = FoodLookup.applyReviews(listOf(em), listOf(NutritionReview(ok = false, issue = "zu viel")), "AI", "generic").single()
+        assertEquals(150.0, eOut.kcal, 0.001)
+        assertEquals("zu viel", eOut.aiNote)
+        assertFalse(eOut.aiCorrected)
     }
 }

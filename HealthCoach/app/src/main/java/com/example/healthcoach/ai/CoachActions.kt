@@ -40,25 +40,43 @@ suspend fun Coach.estimatePortion(name: String, grams: Int): FoodEstimate {
 }
 
 /**
- * Second, focused estimate pass for items without a real product match: one batched low-temperature
- * request with strict estimation rules and the reference table. Any error keeps the tag estimate.
+ * Fast AI review of every food item before the confirmation card is shown: one batched low-temperature
+ * request checks whether the nutrition values make sense for the logged food. Estimates are refined with
+ * the reviewed per-100 g values; real products are corrected only on a clear problem with corrected
+ * values (see [FoodLookup.applyReviews]). Any error keeps the items unchanged.
  */
-internal suspend fun Coach.refineEstimates(
+internal suspend fun Coach.reviewNutrition(
     items: List<FoodMatch>, userText: String, date: LocalDate = LocalDate.now(),
     complete: suspend (JsonObject) -> String = { completion(it, Coach.TIMEOUT_QUICK_MS) }
 ): List<FoodMatch> {
-    val idx = items.indices.filter { items[it].chosen.source == LOOKUP_SOURCE_ESTIMATE }
-    if (idx.isEmpty() || cfg().apiKey.isBlank()) return items
+    if (items.isEmpty() || cfg().apiKey.isBlank()) return items
     val inputs = buildJsonArray {
-        idx.forEachIndexed { n, i ->
-            val m = items[i]
+        items.forEachIndexed { i, m ->
+            val c = m.chosen
             add(buildJsonObject {
-                put("id", n)
-                put("food", m.chosen.name.ifBlank { m.query.desc })
-                if (m.query.brand.isNotBlank()) put("brand", m.query.brand)
+                put("id", i)
+                put("food", m.query.desc.ifBlank { c.name })
+                if (c.name.isNotBlank() && c.name != m.query.desc) put("matched", c.name)
+                if (c.brand.isNotBlank()) put("brand", c.brand)
+                if (m.query.brand.isNotBlank()) put("queryBrand", m.query.brand)
                 if (m.query.store.isNotBlank()) put("store", m.query.store)
                 if (m.dishName.isNotBlank()) put("dish", m.dishName)
                 put("grams", m.grams)
+                put(
+                    "source",
+                    when {
+                        c.source == LOOKUP_SOURCE_ESTIMATE -> "estimate"
+                        c.source == LOOKUP_SOURCE_OFF -> "off"
+                        c.source == LOOKUP_SOURCE_CACHE -> if (c.sourceLabel.equals("web", ignoreCase = true)) "web" else "remembered"
+                        c.source == LOOKUP_SOURCE_WEB -> "web"
+                        else -> c.source
+                    }
+                )
+                put("kcal100", c.kcal100.round1()); put("protein100", c.protein100.round1())
+                put("carbs100", c.carbs100.round1()); put("fat100", c.fat100.round1())
+                if (c.fiber100 > 0.0) put("fiber100", c.fiber100.round1())
+                if (c.sugar100 > 0.0) put("sugar100", c.sugar100.round1())
+                if (c.sodium100 > 0.0) put("sodium100", c.sodium100.round1())
             })
         }
     }
@@ -66,23 +84,23 @@ internal suspend fun Coach.refineEstimates(
     val reasoning = isReasoningModel(cfg().model)
     val payload = buildJsonObject {
         put("model", cfg().model)
-        if (!reasoning) put("temperature", 0.1)
-        if (reasoning) put("max_completion_tokens", (idx.size * 240 + 200).coerceIn(600, 4000))
-        else put("max_tokens", (idx.size * 240 + 200).coerceIn(600, 4000))
+        if (!reasoning) put("temperature", 0.0)
+        if (reasoning) put("max_completion_tokens", (items.size * 140 + 200).coerceIn(500, 3000))
+        else put("max_tokens", (items.size * 140 + 200).coerceIn(500, 3000))
         put("messages", buildJsonArray {
-            add(buildJsonObject { put("role", "system"); put("content", NutritionPrompts.ESTIMATOR_SYSTEM) })
+            add(buildJsonObject { put("role", "system"); put("content", NutritionPrompts.REVIEWER_SYSTEM) })
             add(buildJsonObject {
                 put("role", "user")
-                put("content", NutritionPrompts.estimatorUser(userText.trim().take(600), inputs.toString(), context))
+                put("content", NutritionPrompts.reviewerUser(userText.trim().take(600), inputs.toString(), context))
             })
         })
     }
     val raw = try { complete(payload) } catch (e: CancellationException) { throw e } catch (e: Exception) { return items }
-    val estimates = AiActions.parseEstimateResponse(raw, idx.size)
-    if (estimates.all { it == null }) return items
-    val out = items.toMutableList()
-    idx.forEachIndexed { n, i -> estimates[n]?.let { per -> out[i] = FoodLookup.withEstimate(out[i], per) } }
-    return out
+    val reviews = AiActions.parseReviewResponse(raw, items.size)
+    if (reviews.all { it == null }) return items
+    return FoodLookup.applyReviews(
+        items, reviews, ctx.getString(R.string.lookup_source_estimate), ctx.getString(R.string.items_ai_check_generic)
+    )
 }
 
 /**
@@ -97,8 +115,12 @@ internal suspend fun Coach.applyActions(
 ): String {
     // Chat mode ("answers only"): never mutate data, just remove any tag syntax the model sent.
     if (!allowActions) return stripTags(raw)
+    // Raw facts for the visible warning when a broken food tag or a claimed food log without any tag is lost.
+    val rawUnreadableFoodTag = AiActions.hasUnreadableFoodTag(raw)
+    val rawClaimedFoodWithoutTag = AiActions.missingFoodTagNeedsRetry(raw, userText)
+    // Tolerant food tags (case, attributes, missing closing tag with complete JSON) become canonical first.
     // The model sometimes repeats an identical tag in one reply: execute each identical tag once.
-    var cleanedRaw = dedupeActionTags(raw)
+    var cleanedRaw = dedupeActionTags(AiActions.normalizeFoodTags(raw))
     var reply = cleanedRaw
     val notes = mutableListOf<String>()
     // Hard cap: one answer may not execute an unbounded number of actions.
@@ -192,6 +214,8 @@ internal suspend fun Coach.applyActions(
             pendingSensitive += action
             actionRaw = actionRaw.replace(tagText, "")
         }
+        // Kept in its own local function so applyActions stays under the JVM method size limit.
+        suspend fun holdSensitiveTags() {
         // Sensitive settings and profile changes need an explicit confirmation whenever a confirmation UI is attached.
         if (onSensitive != null) {
             fun brief(j: JsonObject, keys: List<String>): String =
@@ -376,6 +400,8 @@ internal suspend fun Coach.applyActions(
             } ?: continue
             holdTag(m.value, PendingAiAction(m.value, ctx.getString(R.string.data_coach_shortcut_deleted, old.name)))
         }
+        }
+        holdSensitiveTags()
     }
     // New-style food logging: the AI names dishes (<dish> with ingredients) or single products (<item>);
     // the app looks every product up in parallel (max 4 at once) and the user confirms before anything is saved.
@@ -493,15 +519,8 @@ internal suspend fun Coach.applyActions(
             resolvedItems += list
         }
         if (resolvedItems.isNotEmpty()) {
-            // Items without a real product match get a second, focused estimate pass before the user sees them.
-            val finalItems = refineEstimates(resolvedItems, userText, date = defaultDate)
-            confirmFood += finalItems
-            if (onItems != null) {
-                val dishes = finalItems.map { it.dishKey }.filter { it.isNotBlank() }.distinct().size
-                val ingredients = ctx.resources.getQuantityString(R.plurals.dish_ingredients_count, finalItems.size, finalItems.size)
-                notes += if (dishes > 0) ctx.resources.getQuantityString(R.plurals.data_coach_dishes_ready, dishes, dishes, ingredients)
-                else ctx.resources.getQuantityString(R.plurals.data_coach_items_ready, finalItems.size, finalItems.size)
-            }
+            // Collected with the other food tags; the fast AI review runs once for all items before the card.
+            confirmFood += resolvedItems
         } else if (badFoodTags == 0 && skippedFoodTags == 0) {
             // Usable JSON but no resolvable food (e.g. empty objects): tell the user instead of staying silent.
             notes += ctx.getString(R.string.data_coach_food_tag_unreadable)
@@ -1520,15 +1539,8 @@ internal suspend fun Coach.applyActions(
                             matchFrom(ing, desc, grams, inDish = true)?.let { items += it }
                         }
                     }
-                    if (items.isNotEmpty()) {
-                        confirmFood += items
-                        if (onItems != null) {
-                            val dishes = items.map { it.dishKey }.filter { it.isNotBlank() }.distinct().size
-                            val ingredientText = ctx.resources.getQuantityString(R.plurals.dish_ingredients_count, items.size, items.size)
-                            notes += if (dishes > 0) ctx.resources.getQuantityString(R.plurals.data_coach_dishes_ready, dishes, dishes, ingredientText)
-                            else ctx.resources.getQuantityString(R.plurals.data_coach_items_ready, items.size, items.size)
-                        }
-                    } else notes += ctx.getString(R.string.data_coach_item_not_found)
+                    if (items.isNotEmpty()) confirmFood += items
+                    else notes += ctx.getString(R.string.data_coach_item_not_found)
                 }
             }
         }
@@ -1869,18 +1881,28 @@ internal suspend fun Coach.applyActions(
     }
     applyFullAccess()
     if (confirmFood.isNotEmpty()) {
+        // Fast AI review of every item (estimates and real products) before the user confirms the card.
+        val reviewed = try {
+            Coach.reviewCall?.invoke(this, confirmFood, userText, defaultDate)
+                ?: reviewNutrition(confirmFood, userText, date = defaultDate)
+        } catch (e: CancellationException) { throw e } catch (e: Exception) { confirmFood }
         if (onItems != null) {
             // One card for every food tag of this reply (dish, items and <log_dish> together).
-            onItems(confirmFood)
+            val dishes = reviewed.map { it.dishKey }.filter { it.isNotBlank() }.distinct().size
+            val ingredientText = ctx.resources.getQuantityString(R.plurals.dish_ingredients_count, reviewed.size, reviewed.size)
+            notes += if (dishes > 0) ctx.resources.getQuantityString(R.plurals.data_coach_dishes_ready, dishes, dishes, ingredientText)
+            else ctx.resources.getQuantityString(R.plurals.data_coach_items_ready, reviewed.size, reviewed.size)
+            onItems(reviewed)
         } else {
             // No confirmation UI attached (e.g. a background job): queue the items durably. Nothing is
             // written to the diary until the user confirms them in the card on the next app open.
-            PendingFoodStore.append(tokens, confirmFood)
+            PendingFoodStore.append(tokens, reviewed)
             runCatching { PendingFoodNotify.notify(ctx, PendingFoodStore.load(tokens).size) }
             notes += ctx.getString(R.string.data_coach_items_waiting)
         }
     }
-    if (badFoodTags > 0) notes += ctx.getString(R.string.data_coach_food_tag_unreadable)
+    val foodLost = badFoodTags > 0 || (confirmFood.isEmpty() && (rawUnreadableFoodTag || rawClaimedFoodWithoutTag))
+    if (foodLost) notes += ctx.getString(R.string.data_coach_food_tag_unreadable)
     if (pendingSensitive.isNotEmpty()) {
         if (onSensitive != null) onSensitive(pendingSensitive)
         else PendingAiActionStore.append(tokens, pendingSensitive)
@@ -2030,4 +2052,7 @@ internal fun dedupeActionTags(raw: String): String {
 
 /** Removes action tags (also an unfinished one at the end) so they never show up while streaming. */
 fun Coach.stripTags(s: String): String =
-    s.replace(Regex("<($ALL_TAGS|read)>.*?(</\\1>|$)", RegexOption.DOT_MATCHES_ALL), "").trimEnd()
+    s.replace(
+        Regex("<($ALL_TAGS|read)(\\s[^>]*)?>.*?(</\\1\\s*>|$)", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE)),
+        ""
+    ).trimEnd()

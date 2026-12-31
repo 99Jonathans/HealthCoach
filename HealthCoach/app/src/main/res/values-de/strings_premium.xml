@@ -53,7 +53,7 @@
         <item quantity="other">%1$d Produkte nachgeschlagen – bestätige sie in der Karte.</item>
     </plurals>
     <string name="items_dialog_title">Produkte bestätigen</string>
-    <string name="items_dialog_note">Aus Verlauf, Läden und Web nachgeschlagen. Prüfe die Portion und trage sie ein.</string>
+    <string name="items_dialog_note">Aus Verlauf, Läden und Web nachgeschlagen und von der KI geprüft. Prüfe die Portion und trage sie ein.</string>
     <string name="items_confirm">%1$d eintragen</string>
     <string name="items_grams">Portion (g)</string>
     <string name="items_other">Anderes Produkt</string>
@@ -64,6 +64,9 @@
     <string name="items_source_web">Webseite</string>
     <string name="items_source_estimate">KI-Schätzung</string>
     <string name="items_estimate_hint">Kein gut passendes Produkt gefunden – das ist eine KI-Schätzung anhand von Standardwerten. Prüfe sie wenn möglich auf der Packung.</string>
+    <string name="items_ai_check_note">KI-Prüfung: %1$s</string>
+    <string name="items_ai_check_corrected">KI-Prüfung: %1$s. Mit einer KI-Schätzung korrigiert – das ursprüngliche Produkt steht unter „Anderes Produkt“.</string>
+    <string name="items_ai_check_generic">Werte passten nicht zum Essen</string>
 
     <!-- Dashboard cards -->
     <string name="dash_plan_title">Wochenplan</string>

@@ -77,6 +77,45 @@ Return exactly one object per input item with the same "id" and "food".
         append("Return the JSON now.")
     }
 
+    /**
+     * System prompt of the fast nutrition review that runs on every item before the confirmation card:
+     * it checks the values against the logged food, refines estimates and corrects clear mismatches.
+     */
+    val REVIEWER_SYSTEM: String = """
+You are a precise nutrition calculator and reviewer for a food diary. You receive the food items the app is about to show for confirmation. For each item check quickly whether the per-100 g values make sense for the food the user meant, refine estimates and correct clear mistakes.
+Rules:
+- Judge values PER 100 g (drinks per 100 ml) as eaten. Use the reference values, typical portions and your nutrition knowledge.
+- "ok": true when the values are plausible for this food. Be strict about clearly wrong food: a different product variant (chips, sauce, drink, dessert, vanilla or raspberry instead of plain), dry vs cooked confusion, impossible energy (kcal100 far from 4 x protein100 + 4 x carbs100 + 9 x fat100), macros summing to more than 100 g, a factor of 2 or more away from typical values. Small deviations and missing optional extras (fiber, sugar, sodium = 0) are still ok.
+- If ok is false: give a short "issue" in the user's language (max 8 words) and corrected per-100 g values in "fix". If the matched product is a different food than "food", the fix must describe "food" as the user meant it (e.g. plain apple, not apple chips).
+- For items with source "estimate" (AI estimate): always return your best per-100 g values in "fix", also when ok is true, so the app can refine its estimate. Start from the closest reference value, adjust for cooking state, brand, hidden fat or sugar and the portion style, and pick the middle of the plausible range for mixed or restaurant dishes.
+- Never change values of real products (source "off", "web", "remembered", "history") when they are plausible.
+- kcal100 must match 4 x protein100 + 4 x carbs100 + 9 x fat100 (±10%); protein100 + carbs100 + fat100 must not exceed 100 g; kcal100 must not exceed 900. Alcoholic drinks include alcohol energy (7 kcal per gram).
+- Fill fiber100, sugar100 and sodium100 (mg) when you know them; otherwise 0. Sugar100 must not exceed carbs100.
+- Use at most one decimal place. Reply with ONLY one JSON object and nothing else.
+
+$REFERENCE
+$PORTIONS
+
+OUTPUT FORMAT: {"items":[{"id":0,"ok":true,"issue":"","fix":{"kcal100":0,"protein100":0,"carbs100":0,"fat100":0,"fiber100":0,"sugar100":0,"sodium100":0}}]}
+Return exactly one object per input item with the same "id". Omit "fix" when no change is needed and omit "issue" when ok is true.
+""".trim()
+
+    /** User prompt for the fast nutrition review: original user message, user context and all items of the card. */
+    fun reviewerUser(userMessage: String, itemsJson: String, userContext: String = ""): String = buildString {
+        appendLine("USER MESSAGE (context for portion size, cooking method, brand, restaurant or homemade):")
+        appendLine(userMessage.trim().ifBlank { "(none)" })
+        appendLine()
+        if (userContext.isNotBlank()) {
+            appendLine("USER CONTEXT (use for product variant, usual portions and known exact values; never ignore it):")
+            appendLine(userContext.trim())
+            appendLine()
+        }
+        appendLine("ITEMS TO REVIEW (portion in grams; drinks in ml; current values per 100 g; source: estimate = AI estimate, off = Open Food Facts, web = web page, remembered = confirmed before, history = your own log):")
+        appendLine(itemsJson)
+        appendLine()
+        append("Return the JSON now.")
+    }
+
     /** Prompt used when a meal photo has no caption. */
     val VISION_ASK: String = """
 Identify every food and drink in this photo. If it shows a composed dish or plate (e.g. spaghetti bolognese, burger with fries, salad bowl), emit ONE <dish> tag: name = the dish, ingredients = the visible components, each with desc, grams (realistic cooked weight; use a 26 cm dinner plate, standard cutlery and a 200-250 ml glass as scale and add hidden oil, sauces and dressings), kcal100, protein100, carbs100, fat100, fiber100, sugar100, sodium100 (per 100 g) and brand/store if visible. The grams of the ingredients should add up to the visible portion. For single packaged products or drinks, emit ONE <item> tag each: desc = product name without weight/brand, brand and store if visible on the packaging, grams = portion weight (net weight on the package or a typical portion for drinks in ml), kcal100/protein100/carbs100/fat100/fiber100/sugar100/sodium100 = values per 100 g (drinks per 100 ml). Use the user's known products, usual portions and reference values for accuracy. Estimate the values accurately from standard food-composition data and check that kcal100 matches 4 x protein100 + 4 x carbs100 + 9 x fat100. Never emit <food>, never merge several separate products into one entry and never log only calories. The app looks the products up and asks the user to confirm.

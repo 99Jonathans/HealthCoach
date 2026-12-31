@@ -84,12 +84,15 @@ class Coach(internal val ctx: Context, private val settingsOverride: AiSettings?
             { c, d, q, date, meal, planned -> FoodLookup.resolve(c, d, q, date, meal, planned) }
         /** Replaces the SSE request in tests; null uses the real streaming call. */
         internal var streamOverride: (suspend (Request, (String) -> Unit) -> String)? = null
+        /** Test seam: fast AI nutrition review before the confirmation card; null uses the real review call. */
+        internal var reviewCall: (suspend (Coach, List<FoodMatch>, String, LocalDate) -> List<FoodMatch>)? = null
         internal fun resetHooks() {
             httpCall = { Http.json(it) }
             retrySleeper = { delay(it) }
             onlineCheck = { Net.isOnline(it) }
             lookupCall = { c, d, q, date, meal, planned -> FoodLookup.resolve(c, d, q, date, meal, planned) }
             streamOverride = null
+            reviewCall = null
         }
     }
 
@@ -665,24 +668,39 @@ class Coach(internal val ctx: Context, private val settingsOverride: AiSettings?
                 return current
             }
             raw = readRounds(raw)
-            // A reply cut off by the output limit or with an unreadable food tag would silently lose the
-            // confirmation card. Retry once with a larger budget before any action runs; nothing was saved yet.
-            val foodRetry = actionsAllowed && AiActions.foodTagNeedsRetry(raw)
-            if (lastFinish == "length" || foodRetry) {
-                val retryTokens = when (style) { "short" -> 1600; "detailed" -> 4000; else -> 3200 }
-                val instruction = if (foodRetry) AiActions.FOOD_TAG_RETRY_PROMPT else AiActions.TRUNCATED_RETRY_PROMPT
-                // Keep the read results in the retry messages; the retry may read again.
-                val retryPrefix = buildJsonArray {
-                    baseMessages.forEach { add(it) }
-                    toolMessages.forEach { add(it) }
-                    add(buildJsonObject { put("role", "assistant"); put("content", raw.take(6000)) })
-                    add(buildJsonObject { put("role", "user"); put("content", instruction) })
+            // A reply cut off by the output limit, a broken food tag or a claimed food log without any tag
+            // would silently lose the confirmation card. Retry up to twice with a larger budget before any
+            // action runs; nothing was saved yet. The second try only happens when the first retry is still
+            // cut off or still lacks a usable food tag.
+            if (lastFinish == "length" || actionsAllowed) {
+                var tries = 0
+                val userText = last?.content.orEmpty()
+                while (tries < 2) {
+                    val truncated = lastFinish == "length"
+                    val brokenTag = actionsAllowed && AiActions.foodTagNeedsRetry(raw)
+                    val missingTag = actionsAllowed && !brokenTag && AiActions.missingFoodTagNeedsRetry(raw, userText)
+                    if (!truncated && !brokenTag && !missingTag) break
+                    tries++
+                    val baseTokens = when (style) { "short" -> 1600; "detailed" -> 4000; else -> 3200 }
+                    val retryTokens = baseTokens + if (tries > 1) 800 else 0
+                    val instruction = when {
+                        missingTag -> AiActions.MISSING_FOOD_TAG_RETRY_PROMPT
+                        truncated && !brokenTag -> AiActions.TRUNCATED_RETRY_PROMPT
+                        else -> AiActions.FOOD_TAG_RETRY_PROMPT
+                    }
+                    // Keep the read results in the retry messages; the retry may read again.
+                    val retryPrefix = buildJsonArray {
+                        baseMessages.forEach { add(it) }
+                        toolMessages.forEach { add(it) }
+                        add(buildJsonObject { put("role", "assistant"); put("content", raw.take(6000)) })
+                        add(buildJsonObject { put("role", "user"); put("content", instruction) })
+                    }
+                    prefix = retryPrefix
+                    toolMessages.clear()
+                    lastFinish = null
+                    raw = callModel(retryPrefix, stream = onDelta != null, maxTokens = retryTokens)
+                    raw = readRounds(raw)
                 }
-                prefix = retryPrefix
-                toolMessages.clear()
-                lastFinish = null
-                raw = callModel(retryPrefix, stream = onDelta != null, maxTokens = retryTokens)
-                raw = readRounds(raw)
             }
             // Read results and attachments are untrusted DATA: profile/memory/settings tags are always stripped.
             val hasAttachments = images.isNotEmpty() || docs.isNotEmpty() || docPaths.isNotEmpty()

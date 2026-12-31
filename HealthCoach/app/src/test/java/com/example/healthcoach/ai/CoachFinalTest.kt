@@ -56,6 +56,7 @@ class CoachFinalTest {
         tokens = Tokens(ctx)
         Coach.onlineCheck = { true }
         Coach.retrySleeper = { }
+        Coach.reviewCall = { _, items, _, _ -> items }
     }
 
     @After
