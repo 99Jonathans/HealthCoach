@@ -16,7 +16,7 @@ data class DataIssue(
 )
 
 private fun normalizedIssueName(name: String): String =
-    name.trim().lowercase().replace(Regex("\\s+"), " ")
+    name.trim().lowercase(java.util.Locale.ROOT).replace(Regex("\\s+"), " ")
 
 private fun similarIssueName(a: String, b: String): Boolean {
     val na = normalizedIssueName(a)

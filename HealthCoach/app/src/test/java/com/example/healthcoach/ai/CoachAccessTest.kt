@@ -578,6 +578,23 @@ class CoachAccessTest {
     }
 
     @Test
+    fun friendlyErrorsAndEnglishDateContextUseRootLocale() {
+        val old = java.util.Locale.getDefault()
+        try {
+            java.util.Locale.setDefault(java.util.Locale.forLanguageTag("tr-TR"))
+            assertEquals(ctx.getString(R.string.data_ai_timeout), coach.friendly(IllegalStateException("Request TIMEOUT")))
+            assertEquals(ctx.getString(R.string.data_could_not_read_photo), coach.friendly(IllegalStateException("Could not read the photo")))
+            // English weekday names in the prompt stay ASCII even on a Turkish phone (Friday, not Frıday).
+            val date = LocalDate.of(2026, 12, 31)
+            val promptDates = coach.dateContext(date)
+            assertTrue(promptDates.contains("Friday"))
+            assertFalse(promptDates.contains("Frıday"))
+        } finally {
+            java.util.Locale.setDefault(old)
+        }
+    }
+
+    @Test
     fun appSettingsAreEditableAndUndoable() = runBlocking {
         tokens.put("theme_mode", "system")
         tokens.put("coach_mode", "copilot")

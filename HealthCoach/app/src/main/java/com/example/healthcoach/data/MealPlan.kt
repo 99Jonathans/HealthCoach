@@ -1,5 +1,7 @@
 package com.example.healthcoach.data
 
+import java.util.Locale
+
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.temporal.TemporalAdjusters
@@ -36,12 +38,12 @@ fun parseRecipeIngredients(text: String, max: Int = 24): List<Ingredient> {
         if (trimmed.isEmpty()) continue
         val line = trimmed.replace(bulletRegex, "").trim()
         if (line.isEmpty() || line.none { it.isLetter() }) continue
-        val plain = line.trimEnd(':', '.').lowercase()
+        val plain = line.trimEnd(':', '.').lowercase(Locale.ROOT)
         if (prepHeadings.any { plain == it || plain.startsWith("$it ") || plain.startsWith("$it:") }) break
         if (ingredientHeadings.any { plain == it || plain.startsWith("$it:") }) continue
         if (line.length > 90) continue
         if (line.contains(':') && line.substringBefore(':').length < 24) continue // sub-heading like "Für die Sauce:"
-        val lower = line.lowercase()
+        val lower = line.lowercase(Locale.ROOT)
         val startsWithQty = quantityRegex.matches(line)
         // Old saved dishes read "Name (150 g) – 250 kcal": the amount after the name is accepted too.
         val trailing = Regex("""^(.+?)\s*\((\d+(?:[.,]\d+)?\s*(?:g|gr|gramm|ml|kg|l|stk|st|stück|stueck)?)\)\s*(?:[–-].*)?$""", RegexOption.IGNORE_CASE)
@@ -54,19 +56,19 @@ fun parseRecipeIngredients(text: String, max: Int = 24): List<Ingredient> {
                 // Trailing calorie notes ("– 250 kcal") are not part of the ingredient name.
                 val name = m.groupValues[2].trim().trimStart('-', '–').trim()
                     .replace(Regex("""\s*[–-]\s*\d+(?:[.,]\d+)?\s*kcal.*$""", RegexOption.IGNORE_CASE), "").trim()
-                if (name.length in 2..60 && name.any { it.isLetter() }) Ingredient(name = name.replaceFirstChar { it.uppercase() }, amount = amount) else null
+                if (name.length in 2..60 && name.any { it.isLetter() }) Ingredient(name = name.replaceFirstChar { it.uppercase(Locale.ROOT) }, amount = amount) else null
             }
             trailing != null -> {
                 val rawName = trailing.groupValues[1].trim().trimEnd('–', '-', ',').trim()
                 val amount = trailing.groupValues[2].trim()
                 if (rawName.length in 2..60 && rawName.any { it.isLetter() })
-                    Ingredient(name = rawName.replaceFirstChar { it.uppercase() }, amount = amount) else null
+                    Ingredient(name = rawName.replaceFirstChar { it.uppercase(Locale.ROOT) }, amount = amount) else null
             }
             else -> {
-                if (line.length in 2..40 && line.split(' ').size <= 6) Ingredient(name = line.replaceFirstChar { it.uppercase() }) else null
+                if (line.length in 2..40 && line.split(' ').size <= 6) Ingredient(name = line.replaceFirstChar { it.uppercase(Locale.ROOT) }) else null
             }
         } ?: continue
-        val key = ing.name.lowercase()
+        val key = ing.name.lowercase(Locale.ROOT)
         if (key !in out) out[key] = ing
         if (out.size >= max) break
     }
@@ -78,7 +80,7 @@ fun recipeStepsText(text: String): String {
     if (text.isBlank()) return ""
     val lines = text.lines()
     for ((idx, raw) in lines.withIndex()) {
-        val plain = raw.trim().trimEnd(':', '.').lowercase()
+        val plain = raw.trim().trimEnd(':', '.').lowercase(Locale.ROOT)
         if (prepHeadings.any { plain == it || plain.startsWith("$it ") || plain.startsWith("$it:") }) {
             return lines.drop(idx).joinToString("\n").trim()
         }
@@ -88,7 +90,7 @@ fun recipeStepsText(text: String): String {
 
 /** True when [text] already starts with a preparation heading ("Zubereitung", "Instructions", ...). */
 fun hasStepHeading(text: String): Boolean {
-    val first = text.trim().lineSequence().firstOrNull()?.trim()?.trimEnd(':', '.').orEmpty().lowercase()
+    val first = text.trim().lineSequence().firstOrNull()?.trim()?.trimEnd(':', '.').orEmpty().lowercase(Locale.ROOT)
     return prepHeadings.any { first == it || first.startsWith("$it ") || first.startsWith("$it:") }
 }
 
@@ -109,7 +111,7 @@ fun planShoppingNeeds(plan: List<PlanEntry>, maxIngredients: Int = 24): List<Sho
             val name = ing.name.trim()
             if (name.isBlank()) continue
             val amount = scaleIngredientAmount(ing.amount.trim(), factor)
-            val key = name.lowercase()
+            val key = name.lowercase(Locale.ROOT)
             val cur = needs[key]
             if (cur == null) needs[key] = ShoppingNeed(name, amount)
             else if (amount.isNotBlank()) {

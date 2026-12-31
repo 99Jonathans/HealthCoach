@@ -273,8 +273,7 @@ fun MainViewModel.sendAttachments(
             if (photoPaths.size + docPaths.size >= MAX_CHAT_ATTACHMENTS) break
             val name = withContext(Dispatchers.IO) { FileUtil.displayName(ctx, uri) }
             val mime = ctx.contentResolver.getType(uri)
-            val ext = name.substringAfterLast('.', "").lowercase()
-            val isImage = FileUtil.isImageMime(mime) || ext in setOf("jpg", "jpeg", "png", "webp", "gif", "bmp", "heic")
+            val isImage = FileUtil.isImageMime(mime) || FileUtil.isImagePath(name)
             if (isImage) {
                 val saved = withContext(Dispatchers.IO) { ImageUtil.saveJpeg(ctx, uri) }
                 if (saved == null) {

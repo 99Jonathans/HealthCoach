@@ -4,6 +4,7 @@ import android.content.ContentResolver
 import android.content.Context
 import android.net.Uri
 import com.example.healthcoach.R
+import java.util.Locale
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -53,7 +54,7 @@ object FoodCsvImporter {
         val nutritionCount: Int
     )
 
-    private fun norm(s: String): String = s.lowercase().replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
+    private fun norm(s: String): String = s.lowercase(Locale.ROOT).replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
 
     private fun score(c: Columns): Int =
         c.nutritionCount * 10 + (if (c.date >= 0) 20 else 0) + (if (c.name != null) 5 else 0) +
@@ -137,7 +138,7 @@ object FoodCsvImporter {
     }
 
     private fun mealFor(raw: String): String {
-        val t = raw.trim().lowercase()
+        val t = raw.trim().lowercase(Locale.ROOT)
         return normalizeMeal(t) ?: when {
             t.contains("frühstück") || t.contains("fruehstueck") -> "breakfast"
             t.contains("mittag") -> "lunch"
@@ -180,7 +181,7 @@ object FoodCsvImporter {
 
         fun cell(r: List<String>, c: Int?): String = c?.let { r.getOrNull(it) }?.trim().orEmpty()
         fun isTotal(r: List<String>): Boolean {
-            val g = cell(r, cols.meal).lowercase()
+            val g = cell(r, cols.meal).lowercase(Locale.ROOT)
             return g == "total" || g == "totals" || g.endsWith(" total") || g.endsWith(" totals")
         }
         val dataRows = data.filterNot { isTotal(it) }
@@ -215,7 +216,7 @@ object FoodCsvImporter {
             fun dec(c: Int?, scale: Double = 1.0): Double =
                 (CsvImporter.num(cell(r, c)) * scale).coerceAtLeast(0.0).round1()
             fun int(c: Int?, scale: Double = 1.0): Int = dec(c, scale).roundToInt()
-            val plannedRaw = cell(r, cols.planned).lowercase()
+            val plannedRaw = cell(r, cols.planned).lowercase(Locale.ROOT)
             val planned = plannedRaw == "true" || plannedRaw == "1" || plannedRaw == "yes" || plannedRaw == "ja"
             val key = "$date|$meal|$name"
             val occ = occurrences.getOrPut(key) { 0 }

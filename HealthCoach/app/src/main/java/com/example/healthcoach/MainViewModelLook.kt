@@ -1,6 +1,7 @@
 package com.example.healthcoach
 
 import android.net.Uri
+import java.util.Locale
 import androidx.lifecycle.viewModelScope
 import com.example.healthcoach.ai.LookAssistantAction
 import com.example.healthcoach.ai.LookAssistantPhoto
@@ -116,7 +117,7 @@ private fun MainViewModel.lookErrorMessage(e: Exception): String {
         val reason = e.reason.takeIf { it.isNotBlank() } ?: ctx.getString(R.string.look_photo_unusable_hint)
         return ctx.getString(R.string.look_photo_unusable, reason)
     }
-    val m = e.message.orEmpty().lowercase()
+    val m = e.message.orEmpty().lowercase(Locale.ROOT)
     if (m.contains("no look answer")) return ctx.getString(R.string.look_error_no_answer)
     if (m.contains("no physique analysis") || m.contains("no usable physique scores")) {
         return ctx.getString(R.string.look_physique_error_no_analysis)

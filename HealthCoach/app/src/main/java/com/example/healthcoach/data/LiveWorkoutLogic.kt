@@ -54,7 +54,7 @@ fun formatLiveSet(s: LiveSet): String {
  * Returns null for blank or invalid input.
  */
 fun parseLiveSet(text: String): LiveSet? {
-    val t = text.trim().lowercase().replace(',', '.')
+    val t = text.trim().lowercase(Locale.ROOT).replace(',', '.')
     if (t.isEmpty()) return null
     val m = Regex("""^(\d+(?:\.\d+)?)?\s*x\s*(\d{1,4})$""").matchEntire(t)
     if (m != null) {
@@ -334,9 +334,9 @@ fun applySupersets(exercises: List<LiveExercise>, nameGroups: List<List<String>>
     val g = MutableList(exercises.size) { 0 }
     var next = 1
     for (names in nameGroups) {
-        val wanted = names.map { it.trim().lowercase() }.filter { it.isNotEmpty() }.toSet()
+        val wanted = names.map { it.trim().lowercase(Locale.ROOT) }.filter { it.isNotEmpty() }.toSet()
         if (wanted.size < 2) continue
-        val members = exercises.indices.filter { i -> g[i] == 0 && exercises[i].name.trim().lowercase() in wanted }
+        val members = exercises.indices.filter { i -> g[i] == 0 && exercises[i].name.trim().lowercase(Locale.ROOT) in wanted }
         if (members.size >= 2) {
             members.forEach { g[it] = next }
             next++
@@ -511,12 +511,12 @@ fun exerciseNamesFromHistory(workouts: List<Workout>, setsByWorkout: Map<Long, L
     workouts.forEach { w ->
         exercisesFor(w, setsByWorkout[w.id].orEmpty()).forEach { ex ->
             val n = ex.name.trim().takeIf { it.isNotEmpty() } ?: return@forEach
-            val k = n.lowercase()
+            val k = n.lowercase(Locale.ROOT)
             val prev = counts[k]
             counts[k] = (prev?.first ?: n) to ((prev?.second ?: 0) + 1)
         }
     }
     return counts.values
-        .sortedWith(compareByDescending<Pair<String, Int>> { it.second }.thenBy { it.first.lowercase() })
+        .sortedWith(compareByDescending<Pair<String, Int>> { it.second }.thenBy { it.first.lowercase(Locale.ROOT) })
         .map { it.first }
 }

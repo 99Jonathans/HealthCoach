@@ -2,6 +2,7 @@ package com.example.healthcoach.ai
 
 import com.example.healthcoach.R
 import com.example.healthcoach.data.*
+import java.util.Locale
 import com.example.healthcoach.notify.PendingFoodNotify
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
@@ -306,7 +307,7 @@ internal suspend fun Coach.applyActions(
         }
         for (m in fastTag.findAll(cleanedRaw)) {
             val j = obj(m.groupValues[1]) ?: continue
-            when (j["action"].str()?.lowercase()) {
+            when (j["action"].str()?.lowercase(Locale.ROOT)) {
                 "end" -> {
                     val active = runCatching { dao.activeFastNow() }.getOrNull() ?: continue
                     holdTag(m.value, PendingAiAction(m.value, ctx.getString(R.string.ai_action_end_fast, active.goalMin)))
@@ -1111,7 +1112,7 @@ internal suspend fun Coach.applyActions(
     }
     for (m in fastTag.findAll(actionRaw)) {
         obj(m.groupValues[1])?.let { j ->
-            when (j["action"].str()?.lowercase()) {
+            when (j["action"].str()?.lowercase(Locale.ROOT)) {
                 "start" -> {
                     val active = runCatching { dao.activeFastNow() }.getOrNull()
                     if (active != null) {
@@ -1631,7 +1632,7 @@ internal suspend fun Coach.applyActions(
                     notes += ctx.getString(R.string.data_coach_flag_deleted, old.exercise)
                 } else notes += ctx.getString(R.string.data_coach_item_not_found)
             } else {
-                val kind = j["kind"].str()?.trim()?.lowercase()?.takeIf { it == "pain" || it == "stall" } ?: "pain"
+                val kind = j["kind"].str()?.trim()?.lowercase(Locale.ROOT)?.takeIf { it == "pain" || it == "stall" } ?: "pain"
                 val exercise = (j["exercise"].str() ?: j["name"].str() ?: "").trim().take(60)
                 val rawDate = j["date"].str()
                 val parsed = rawDate?.let { AiActions.parseDate(it, today) }
@@ -1640,7 +1641,7 @@ internal suspend fun Coach.applyActions(
                 } else if (exercise.isNotBlank()) {
                     val undo = tokenUndo(TrainingFlags.KEY)
                     val date = (parsed ?: today).toString()
-                    val cleanId = id.ifBlank { "$kind-${exercise.lowercase().replace(Regex("[^\\p{L}\\p{N}]+"), "-").trim('-')}-${System.currentTimeMillis()}" }
+                    val cleanId = id.ifBlank { "$kind-${exercise.lowercase(Locale.ROOT).replace(Regex("[^\\p{L}\\p{N}]+"), "-").trim('-')}-${System.currentTimeMillis()}" }
                     TrainingFlags.add(tokens, TrainingFlag(
                         id = cleanId, date = date, exercise = exercise, kind = kind,
                         note = (j["note"].str() ?: j["text"].str() ?: "").trim().take(300), createdTs = System.currentTimeMillis()
@@ -1735,7 +1736,7 @@ internal suspend fun Coach.applyActions(
             val curDiet = DietProfileStore.load(tokens)
             var diet = curDiet
             j["diet"]?.let { el ->
-                val raw = (el as? JsonPrimitive)?.contentOrNull?.trim()?.lowercase().orEmpty()
+                val raw = (el as? JsonPrimitive)?.contentOrNull?.trim()?.lowercase(Locale.ROOT).orEmpty()
                 if (raw.isBlank()) diet = diet.copy(dietType = "")
                 else if (raw in DIET_TYPES) diet = diet.copy(dietType = raw)
             }
@@ -1755,7 +1756,7 @@ internal suspend fun Coach.applyActions(
                 return null
             }
             j["sex"]?.let { el ->
-                val raw = (el as? JsonPrimitive)?.contentOrNull?.trim()?.lowercase().orEmpty()
+                val raw = (el as? JsonPrimitive)?.contentOrNull?.trim()?.lowercase(Locale.ROOT).orEmpty()
                 when (raw) {
                     "m", "male", "mann", "man" -> { tokens.put("sex", "m"); changed = true }
                     "f", "female", "frau", "woman" -> { tokens.put("sex", "f"); changed = true }
@@ -1789,10 +1790,10 @@ internal suspend fun Coach.applyActions(
             val undo = ActionUndo.tokensJson(tokens, keys)
             var changed = false
             var scheduleProactive = false
-            j["theme"]?.str()?.trim()?.lowercase()?.let { v ->
+            j["theme"]?.str()?.trim()?.lowercase(Locale.ROOT)?.let { v ->
                 if (v in setOf("system", "light", "dark", "auto", "black")) { tokens.put("theme_mode", v); changed = true }
             }
-            j["coach_mode"]?.str()?.trim()?.lowercase()?.let { v ->
+            j["coach_mode"]?.str()?.trim()?.lowercase(Locale.ROOT)?.let { v ->
                 if (v in setOf("copilot", "chat")) { tokens.put("coach_mode", v); changed = true }
             }
             j["autopilot"]?.let { el ->
@@ -1802,14 +1803,14 @@ internal suspend fun Coach.applyActions(
             }
             j["web_lookup"]?.let { el ->
                 val p = el as? JsonPrimitive
-                val b = p?.booleanOrNull ?: p?.contentOrNull?.trim()?.lowercase()?.let {
+                val b = p?.booleanOrNull ?: p?.contentOrNull?.trim()?.lowercase(Locale.ROOT)?.let {
                     when (it) { "1", "true", "on", "yes" -> true; "0", "false", "off", "no" -> false; else -> null }
                 }
                 if (b != null) { tokens.put("web_lookup", if (b) 1L else 0L); changed = true }
             }
-            j["style"]?.str()?.trim()?.lowercase()?.let { v ->
+            j["style"]?.str()?.trim()?.lowercase(Locale.ROOT)?.let { v ->
                 if (v in setOf("short", "normal", "detailed")) {
-                    val target = j["context"].str()?.trim()?.lowercase()
+                    val target = j["context"].str()?.trim()?.lowercase(Locale.ROOT)
                         ?.takeIf { it in setOf("general", "nutrition", "training", "health") } ?: "general"
                     tokens.put("style_$target", v)
                     changed = true
@@ -1848,7 +1849,7 @@ internal suspend fun Coach.applyActions(
         obj(m.groupValues[1])?.let { j ->
             val all = runCatching { findDataIssues(dao.allBody(), dao.allWorkoutsList(), dao.allFood()) }.getOrDefault(emptyList())
             val hidden = tokens.str("data_check_hidden").orEmpty().split(',').map { it.trim() }.filter { it.isNotEmpty() }.toMutableSet()
-            val action = j["action"].str()?.trim()?.lowercase() ?: "hide"
+            val action = j["action"].str()?.trim()?.lowercase(Locale.ROOT) ?: "hide"
             val id = j["id"].str()?.trim().orEmpty()
             val before = hidden.toSet()
             when (action) {

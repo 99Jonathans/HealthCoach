@@ -6,6 +6,7 @@ import android.graphics.BitmapFactory
 import android.graphics.Matrix
 import android.media.ExifInterface
 import android.net.Uri
+import java.util.Locale
 import android.util.Base64
 import java.io.ByteArrayOutputStream
 import kotlin.math.max
@@ -64,7 +65,7 @@ object ImageUtil {
         runCatching {
             if (bytes.isEmpty()) return@runCatching null
             val dir = java.io.File(ctx.filesDir, dirName).apply { mkdirs() }
-            val safeExt = ext.lowercase().filter { it.isLetterOrDigit() }.ifBlank { "jpg" }
+            val safeExt = ext.lowercase(Locale.ROOT).filter { it.isLetterOrDigit() }.ifBlank { "jpg" }
             val f = java.io.File(
                 dir, "${prefix}_${System.currentTimeMillis()}_${java.util.UUID.randomUUID().toString().take(8)}.$safeExt"
             )

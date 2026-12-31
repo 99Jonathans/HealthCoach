@@ -6,6 +6,7 @@ import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
+import java.util.Locale
 
 // ---- training ----
 fun MainViewModel.logWorkout(
@@ -87,11 +88,11 @@ fun MainViewModel.updateRoutine(
 }
 /** Adds a copy of a routine under the next free name ("Name 2", "Name 3", ...), including its supersets. */
 fun MainViewModel.duplicateRoutine(r: Routine) = viewModelScope.launch {
-    val existing = runCatching { dao.allRoutines().map { it.name.trim().lowercase() }.toSet() }.getOrDefault(emptySet())
+    val existing = runCatching { dao.allRoutines().map { it.name.trim().lowercase(Locale.ROOT) }.toSet() }.getOrDefault(emptySet())
     val base = r.name.trim().replace(Regex("""\s+\d+$"""), "").ifBlank { r.name.trim() }
     var n = 2
     var candidate = "$base $n".take(60)
-    while (candidate.lowercase() in existing && n < 1000) {
+    while (candidate.lowercase(Locale.ROOT) in existing && n < 1000) {
         n++
         candidate = "$base $n".take(60)
     }
@@ -113,16 +114,16 @@ fun MainViewModel.saveStarterPlan(planId: String, names: List<String>) = viewMod
     val t = Tokens(ctx)
     val order = RoutinePlanner.ordered(existing, RoutinePlanner.order(t)).map { it.id }.toMutableList()
     val schedule = RoutinePlanner.schedule(t).toMutableMap()
-    val usedNames = existing.map { it.name.trim().lowercase() }.toMutableSet()
+    val usedNames = existing.map { it.name.trim().lowercase(Locale.ROOT) }.toMutableSet()
     var added = 0
     templates.forEachIndexed { i, raw ->
         var name = raw.name
         var n = 2
-        while (name.lowercase() in usedNames && n < 1000) {
+        while (name.lowercase(Locale.ROOT) in usedNames && n < 1000) {
             name = "${raw.name} $n".take(60)
             n++
         }
-        usedNames += name.lowercase()
+        usedNames += name.lowercase(Locale.ROOT)
         val id = dao.addRoutine(raw.copy(name = name))
         order += id
         val days = plan.routines.getOrNull(i)?.days.orEmpty().filter { it in 1..7 }.toSet()

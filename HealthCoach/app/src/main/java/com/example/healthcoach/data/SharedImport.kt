@@ -4,6 +4,7 @@ import android.content.ContentResolver
 import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
+import java.util.Locale
 import com.example.healthcoach.R
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -60,7 +61,7 @@ object SharedImport {
         objNum(o, "durationMin", "durationMinutes", "minutes")?.let { return it.roundToInt().coerceIn(0, 1440) }
         objNum(o, "durationSeconds", "duration_seconds")?.let { return (it / 60.0).roundToInt().coerceIn(0, 1440) }
         val d = objNum(o, "duration") ?: return 0
-        val unit = objStr(o, "durationUnit", "duration_unit")?.lowercase().orEmpty()
+        val unit = objStr(o, "durationUnit", "duration_unit")?.lowercase(Locale.ROOT).orEmpty()
         val seconds = d > 600 || unit.startsWith("sec") || unit.startsWith("s")
         return (if (seconds) d / 60.0 else d).roundToInt().coerceIn(0, 1440)
     }
@@ -143,7 +144,7 @@ object SharedImport {
                                 val so = s as? JsonObject ?: return@mapNotNull null
                                 val w = objNum(so, "weight", "kg", "load")
                                 val r = objNum(so, "reps", "repetitions")?.toInt()
-                                val setType = objStr(so, "set_type", "setType", "type")?.lowercase().orEmpty()
+                                val setType = objStr(so, "set_type", "setType", "type")?.lowercase(Locale.ROOT).orEmpty()
                                 val warmup = setType.contains("warm")
                                 val rpe = objNum(so, "rpe")?.takeIf { isValidRpe(it) }
                                 val base = if (w != null && r != null) "${fmtW(w)}x$r" else r?.let { "$it reps" }
@@ -215,7 +216,7 @@ object SharedImport {
             val line = lines[i]
             val delim = listOf(',', ';', '\t').maxByOrNull { d -> line.count { it == d } } ?: continue
             if (line.count { it == delim } < 2) continue
-            val lower = line.lowercase()
+            val lower = line.lowercase(Locale.ROOT)
             if (headerWords.any { lower.contains(it) } || dateRx.containsMatchIn(lines[i + 1])) return true
         }
         return false
@@ -325,7 +326,7 @@ object WatchFolder {
         var imported = 0
         for ((docUri, meta) in listFiles(cr, tree)) {
             val (name, modified) = meta
-            val lower = name.lowercase()
+            val lower = name.lowercase(Locale.ROOT)
             if (!(lower.endsWith(".csv") || lower.endsWith(".json") || lower.endsWith(".txt"))) continue
             val key = "${docUri}:$modified"
             if (key in seen) continue

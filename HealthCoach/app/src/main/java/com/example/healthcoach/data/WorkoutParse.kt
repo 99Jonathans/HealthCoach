@@ -1,5 +1,6 @@
 package com.example.healthcoach.data
 
+import java.util.Locale
 import kotlin.math.roundToInt
 
 data class ParsedWorkout(
@@ -33,7 +34,7 @@ fun parseWorkout(desc: String): ParsedWorkout {
         val v = VOLUME.find(p)
         if (v != null) {
             explicitVolume = v.groupValues[1].replace(',', '.').toDoubleOrNull()?.roundToInt() ?: 0
-            explicitUnit = v.groupValues[2].lowercase()
+            explicitUnit = v.groupValues[2].lowercase(Locale.ROOT)
             continue
         }
         val colon = p.indexOf(':')

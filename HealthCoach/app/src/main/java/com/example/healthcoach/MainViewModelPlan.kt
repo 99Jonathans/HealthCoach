@@ -8,6 +8,7 @@ import com.example.healthcoach.data.*
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.time.LocalDate
+import java.util.Locale
 import kotlin.math.roundToInt
 
 /** Last undone-able plan/shopping action, observed by the plan screen for its inline Undo buttons. */
@@ -48,13 +49,13 @@ suspend fun MainViewModel.rebuildPlanShopping() {
     val needs = planShoppingNeeds(plan)
     val current = runCatching { dao.allShopping() }.getOrDefault(emptyList())
     // Remember which plan lines were already checked off (only while the required amount stays the same).
-    val checkedAmounts = current.filter { it.fromPlan && it.done }.associate { it.name.lowercase() to it.amount }
-    val manualOpenNames = current.filter { !it.fromPlan && !it.done }.map { it.name.lowercase() }.toSet()
+    val checkedAmounts = current.filter { it.fromPlan && it.done }.associate { it.name.lowercase(Locale.ROOT) to it.amount }
+    val manualOpenNames = current.filter { !it.fromPlan && !it.done }.map { it.name.lowercase(Locale.ROOT) }.toSet()
     current.filter { it.fromPlan }.forEach { dao.deleteShopping(it.id) }
     val now = System.currentTimeMillis()
     for (n in needs) {
-        if (n.name.lowercase() in manualOpenNames) continue
-        val checked = checkedAmounts[n.name.lowercase()]
+        if (n.name.lowercase(Locale.ROOT) in manualOpenNames) continue
+        val checked = checkedAmounts[n.name.lowercase(Locale.ROOT)]
         dao.addShopping(
             ShoppingItem(
                 name = n.name, amount = n.amount, done = checked != null && checked == n.amount,

@@ -4,6 +4,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.healthcoach.data.*
 import kotlinx.coroutines.launch
 import java.time.LocalDate
+import java.util.Locale
 
 /**
  * AI training plan: builds the prompt, calls the model once (no chat message) and parses the routines.
@@ -26,14 +27,14 @@ fun MainViewModel.saveAiPlan(routines: List<AiPlanRoutine>) = viewModelScope.lau
     val existing = runCatching { dao.allRoutines() }.getOrDefault(emptyList())
     val currentOrder = RoutinePlanner.order(t)
     val order = RoutinePlanner.ordered(existing, currentOrder).map { it.id }.toMutableList()
-    val byName = existing.associateBy { it.name.trim().lowercase() }.toMutableMap()
+    val byName = existing.associateBy { it.name.trim().lowercase(Locale.ROOT) }.toMutableMap()
     var schedule = RoutinePlanner.schedule(t).toMutableMap()
     var saved = 0
     for (r in routines) {
         val name = r.name.trim().take(60)
         val items = r.items.lines().map { it.trim() }.filter { it.isNotEmpty() }.joinToString("\n")
         if (name.isEmpty() || items.isEmpty()) continue
-        val key = name.lowercase()
+        val key = name.lowercase(Locale.ROOT)
         val same = byName[key]
         val id = if (same != null) {
             dao.updateRoutine(same.id, name, items)

@@ -105,6 +105,9 @@ fun recipeJsonLdText(html: String): String? {
 
 /** Loads a recipe web page (link) and returns its readable text. */
 object RecipeWeb {
+    /** Upper bound for a fetched recipe page; larger responses are rejected instead of loaded into memory. */
+    const val MAX_PAGE_BYTES = 2 * 1024 * 1024
+
     fun isUrl(s: String): Boolean = s.trim().startsWith("http://") || s.trim().startsWith("https://")
 
     suspend fun fetchText(url: String): String {
@@ -115,7 +118,12 @@ object RecipeWeb {
                 Request.Builder().url(u).header("User-Agent", "Mozilla/5.0 (Android) HealthCoach/1.0").build()
             ).execute().use { r ->
                 if (!r.isSuccessful) error("HTTP ${r.code}")
-                r.body?.string().orEmpty()
+                val body = r.body ?: return@use ""
+                if (body.contentLength() > MAX_PAGE_BYTES) error("The page is too large")
+                val src = body.source()
+                // request() buffers at most the limit + 1 byte, so a huge chunked page cannot blow up memory.
+                if (src.request(MAX_PAGE_BYTES + 1L)) error("The page is too large")
+                src.readUtf8()
             }
         }
         // Prefer structured schema.org Recipe data (JSON-LD); fall back to readable page text.

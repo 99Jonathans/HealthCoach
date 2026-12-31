@@ -4,6 +4,7 @@ import android.content.Context
 import com.example.healthcoach.R
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
+import java.util.Locale
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -85,7 +86,7 @@ object ExerciseStats {
         val r = m.groupValues[3].toIntOrNull() ?: return@flatMap emptyList()
         if (r !in 1..1000) return@flatMap emptyList()
         val rawW = m.groupValues[1]
-        val unit = m.groupValues[2].lowercase()
+        val unit = m.groupValues[2].lowercase(Locale.ROOT)
         val raw = rawW.replace(',', '.').toDoubleOrNull() ?: 0.0
         if (raw < 0.0 || raw > 1000.0) return@flatMap emptyList()
         // "3x10" / "4x12" without a preceding weight name sets x reps, not 3 kg x 10.

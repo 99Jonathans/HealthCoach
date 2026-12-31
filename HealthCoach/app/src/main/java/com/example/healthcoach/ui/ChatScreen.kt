@@ -174,7 +174,6 @@ private fun personas(): List<Persona> = listOf(
 
 private const val WARN_PREFIX = "\u26A0\uFE0F"
 private const val NEW_CHAT_SENTINEL = "New chat"
-private val IMAGE_EXTS = setOf("jpg", "jpeg", "png", "webp", "gif", "bmp", "heic")
 
 private fun chatDay(ts: Long): String =
     java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM, java.util.Locale.getDefault()).format(java.util.Date(ts))
@@ -338,7 +337,7 @@ fun ChatScreen(vm: MainViewModel, fixedContext: String? = null, onClose: (() -> 
             val picked = uris.map { uri ->
                 val name = FileUtil.displayName(ctx, uri)
                 val mime = ctx.contentResolver.getType(uri)
-                val isImage = FileUtil.isImageMime(mime) || name.substringAfterLast('.', "").lowercase() in IMAGE_EXTS
+                val isImage = FileUtil.isImageMime(mime) || FileUtil.isImagePath(name)
                 PickedFile(uri, name, isImage)
             }
             addPicked(picked)

@@ -3,6 +3,7 @@ package com.example.healthcoach.ai
 import com.example.healthcoach.data.NutritionEstimate
 import com.example.healthcoach.data.Per100Estimate
 import com.example.healthcoach.data.Workout
+import java.util.Locale
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -24,7 +25,7 @@ object AiActions {
 
     /** Parses the "date" field without clamping. Returns null when it is blank or unreadable. */
     fun parseDate(raw: String?, today: LocalDate): LocalDate? {
-        val s = raw?.trim()?.lowercase().orEmpty()
+        val s = raw?.trim()?.lowercase(Locale.ROOT).orEmpty()
         if (s.isEmpty()) return null
         return when (s) {
             "today", "heute" -> today
@@ -56,13 +57,13 @@ object AiActions {
 
     /** Lower-case word tokens of a workout name for fuzzy duplicate checks. */
     fun workoutTokens(name: String): Set<String> =
-        name.lowercase().replace(Regex("[^a-z0-9\u00e4\u00f6\u00fc\u00df]+"), " ").trim()
+        name.lowercase(Locale.ROOT).replace(Regex("[^a-z0-9\u00e4\u00f6\u00fc\u00df]+"), " ").trim()
             .split(' ').filter { it.length >= 3 }.toSet()
 
     /** True when two workout names look like the same session (equal, containment or a shared word). */
     fun similarWorkoutName(a: String, b: String): Boolean {
-        val na = a.lowercase().trim().replace(Regex("\\s+"), " ")
-        val nb = b.lowercase().trim().replace(Regex("\\s+"), " ")
+        val na = a.lowercase(Locale.ROOT).trim().replace(Regex("\\s+"), " ")
+        val nb = b.lowercase(Locale.ROOT).trim().replace(Regex("\\s+"), " ")
         if (na.isBlank() || nb.isBlank()) return false
         if (na == nb || na.contains(nb) || nb.contains(na)) return true
         val ta = workoutTokens(a)
@@ -82,7 +83,7 @@ object AiActions {
         .minByOrNull { kotlin.math.abs(it.startTs - startTs) }
 
     private fun normalizeText(s: String): String =
-        s.trim().lowercase().replace(Regex("\\s+"), " ")
+        s.trim().lowercase(Locale.ROOT).replace(Regex("\\s+"), " ")
 
     /**
      * Finds an existing workout that a new AI workout log would duplicate: same day, similar name and

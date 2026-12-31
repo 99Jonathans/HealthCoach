@@ -13,7 +13,8 @@
 - [x] **P2 Feature (erledigt §1aq):** Fortschrittsfoto-Datum/Notiz nicht nachträglich änderbar → Bearbeiten-Dialog in Look-Form und Health, `ProgressPhotos.update` (validiert, ohne Datei-/Timestamp-Änderung); Vergleich sortiert nach Datum.
 - [x] **P4/A11y (erledigt §1ar):** `look_physique_history_count` → `<plurals>`; alle 35 `IconButton`s unter 48 dp auf 48 dp angehoben. Offen: Lint-Vollauswertung (in der VM abgebrochen), Sichtprüfung Kontrast/Dark/Light/ dynamische Schrift.
 - [x] **P3 Performance (erledigt §1ar):** Diagnose-Karte (`AutoBackup.lastMs`/Fehler/Key) und Restore-Fehlerdialog laden jetzt per `produceState` auf `Dispatchers.IO` statt in der Composition.
-- [ ] **Review-Pass 1:** weitere Punkte aus Code-Suche (u. a. Backup-/Look-Pfade) prüfen und dokumentieren.
+- [x] **Review-Durchlauf 1 (erledigt §1as, 10 Punkte):** Locale.ROOT-Härtung in KI-Fehler-Mapping, Aktions-/Import-Parsern, Schlüsseln und englischem Datums-Prompt; einheitliche Bilderkennung über `FileUtil.isImagePath` (3 Picker, HEIC-Fix); tote `IMAGE_EXTS` entfernt; Rezept-Seitenlimit 2 MB; Tile-Fehler abgefangen; 2 neue Locale-Tests.
+- [ ] **Review-Durchlauf 2:** nach vollem Test-/Build-Lauf letzte Runde über verbleibende Bereiche (Backup-Pfade, UI-Zustände, Doku/Workflow).
 
 ---
 

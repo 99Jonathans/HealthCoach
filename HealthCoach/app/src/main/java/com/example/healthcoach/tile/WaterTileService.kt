@@ -24,15 +24,18 @@ class WaterTileService : TileService() {
 
     override fun onStartListening() {
         super.onStartListening()
-        scope.launch { refresh() }
+        scope.launch { runCatching { refresh() } }
     }
 
     override fun onClick() {
         super.onClick()
         scope.launch {
-            Repo.addWater(applicationContext, 250)
-            val ml = todayMl()
-            refresh()
+            // A failed tile action (e.g. locked storage) must never crash the app from the Quick Settings shade.
+            val ml = runCatching {
+                Repo.addWater(applicationContext, 250)
+                todayMl()
+            }.getOrNull() ?: return@launch
+            runCatching { refresh() }
             Handler(Looper.getMainLooper()).post {
                 Toast.makeText(
                     applicationContext,

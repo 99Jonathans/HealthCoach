@@ -1,5 +1,6 @@
 package com.example.healthcoach.data
 
+import java.util.Locale
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -8,7 +9,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
 /** Case-insensitive key for matching a food or product name across entries, portions and memories. */
-fun foodKey(name: String): String = name.trim().lowercase()
+fun foodKey(name: String): String = name.trim().lowercase(Locale.ROOT)
 
 /** Reads the last used grams for [key] from the small JSON map stored in Tokens ("last_grams"). */
 fun lastGramsGet(json: String?, key: String): Int? =

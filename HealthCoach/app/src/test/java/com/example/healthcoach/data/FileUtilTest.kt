@@ -19,6 +19,23 @@ import java.util.zip.ZipOutputStream
 @Config(sdk = [33], application = Application::class)
 class FileUtilTest {
     @Test
+    fun uppercaseImageExtensionAndMealParsingSurviveTurkishLocale() {
+        val old = java.util.Locale.getDefault()
+        try {
+            java.util.Locale.setDefault(java.util.Locale.forLanguageTag("tr-TR"))
+            assertTrue(FileUtil.isImagePath("PHOTO.HEIC"))
+            assertTrue(FileUtil.isImagePath("scan.JPG"))
+            assertEquals("dinner", normalizeMeal("DINNER"))
+            assertEquals("lunch", normalizeMeal("LUNCH"))
+            assertEquals("whey isolate", foodKey("Whey ISOLATE"))
+            assertEquals(listOf(SetEntry(80.0, 8)), ExerciseStats.parseSets("80 KG x 8"))
+            assertEquals(listOf(SetEntry(0.0, 10)), ExerciseStats.parseSets("10 REPS"))
+        } finally {
+            java.util.Locale.setDefault(old)
+        }
+    }
+
+    @Test
     fun docxXmlBecomesPlainText() {
         val xml = "<w:document><w:body>" +
             "<w:p><w:r><w:t>Hallo</w:t></w:r><w:r><w:t xml:space=\"preserve\"> Welt &amp; mehr</w:t></w:r></w:p>" +

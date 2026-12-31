@@ -1,5 +1,6 @@
 package com.example.healthcoach.data
 
+import java.util.Locale
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.JsonArray
@@ -213,7 +214,7 @@ private fun tipsFrom(a: JsonArray?): List<LookTip> = a?.mapNotNull { el ->
     val text = o.str("text").trim().take(420)
     if (title.isBlank() && text.isBlank()) return@mapNotNull null
     LookTip(
-        category = o.str("category").trim().lowercase().takeIf { it in setOf("skin", "hair", "grooming", "style", "face") } ?: "style",
+        category = o.str("category").trim().lowercase(Locale.ROOT).takeIf { it in setOf("skin", "hair", "grooming", "style", "face") } ?: "style",
         title = title.ifBlank { text.take(60) }, text = text, priority = (o.int("priority") ?: 2).coerceIn(1, 3)
     )
 }?.distinctBy { it.title + "|" + it.text }?.take(10).orEmpty()
@@ -1296,7 +1297,7 @@ private fun physiqueTipsFrom(a: JsonArray?): List<LookTip> = a?.mapNotNull { el 
     val text = o.str("text").trim().take(420)
     if (title.isBlank() && text.isBlank()) return@mapNotNull null
     LookTip(
-        category = o.str("category").trim().lowercase().takeIf { it in PHYSIQUE_TIP_CATEGORIES } ?: "training",
+        category = o.str("category").trim().lowercase(Locale.ROOT).takeIf { it in PHYSIQUE_TIP_CATEGORIES } ?: "training",
         title = title.ifBlank { text.take(60) }, text = text, priority = (o.int("priority") ?: 2).coerceIn(1, 3)
     )
 }?.distinctBy { it.title + "|" + it.text }?.take(10).orEmpty()
@@ -1743,13 +1744,13 @@ fun hairStyleById(id: String): HairStyle? = LOOK_HAIR_STYLES.firstOrNull { it.id
 fun matchHairNames(names: List<String>): List<HairStyle> {
     val out = LinkedHashSet<String>()
     for (raw in names) {
-        val n = raw.lowercase()
+        val n = raw.lowercase(Locale.ROOT)
             .replace("ä", "ae").replace("ö", "oe").replace("ü", "ue").replace("ß", "ss")
             .replace(Regex("[^a-z0-9 ]"), " ").replace(Regex("\\s+"), " ").trim()
         if (n.isEmpty()) continue
         val direct = LOOK_HAIR_STYLES.firstOrNull { s ->
-            val en = s.nameEn.lowercase().replace(Regex("[^a-z0-9 ]"), " ").replace(Regex("\\s+"), " ").trim()
-            val de = s.nameDe.lowercase()
+            val en = s.nameEn.lowercase(Locale.ROOT).replace(Regex("[^a-z0-9 ]"), " ").replace(Regex("\\s+"), " ").trim()
+            val de = s.nameDe.lowercase(Locale.ROOT)
                 .replace("ä", "ae").replace("ö", "oe").replace("ü", "ue").replace("ß", "ss")
                 .replace(Regex("[^a-z0-9 ]"), " ").replace(Regex("\\s+"), " ").trim()
             en.isNotEmpty() && (n == en || n.contains(en) || en.contains(n)) ||

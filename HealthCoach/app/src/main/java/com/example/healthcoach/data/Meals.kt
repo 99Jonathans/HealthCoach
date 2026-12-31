@@ -1,5 +1,7 @@
 package com.example.healthcoach.data
 
+import java.util.Locale
+
 import android.content.Context
 import com.example.healthcoach.R
 import java.time.LocalTime
@@ -24,7 +26,7 @@ fun mealEmoji(m: String) = when (m) {
 
 /** Maps free text ("Breakfast", "lunch", "supper", ...) to one of [MEALS], or null. */
 fun normalizeMeal(s: String?): String? {
-    val t = s?.trim()?.lowercase() ?: return null
+    val t = s?.trim()?.lowercase(Locale.ROOT) ?: return null
     return when {
         t.startsWith("break") || t.startsWith("früh") || t.startsWith("frueh") ||
             t.startsWith("morgenessen") || t.startsWith("morgenmahl") -> "breakfast"

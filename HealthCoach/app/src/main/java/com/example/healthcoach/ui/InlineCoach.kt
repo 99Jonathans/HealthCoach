@@ -173,7 +173,7 @@ fun InlineCoach(
         if (uri != null) {
             val name = FileUtil.displayName(ctx, uri)
             val mime = ctx.contentResolver.getType(uri)
-            val isImage = FileUtil.isImageMime(mime) || name.substringAfterLast('.', "").lowercase() in setOf("jpg", "jpeg", "png", "webp", "gif", "bmp", "heic")
+            val isImage = FileUtil.isImageMime(mime) || FileUtil.isImagePath(name)
             if (isImage) { image = uri; file = null } else { file = PickedFile(uri, name); image = null }
         }
     }

@@ -9,6 +9,7 @@ import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.text.PDFTextStripper
 import java.io.File
 import java.io.InputStream
+import java.util.Locale
 import java.util.zip.ZipInputStream
 
 /**
@@ -20,7 +21,7 @@ object FileUtil {
     const val MAX_TEXT_CHARS = 12_000
     private val IMAGE_EXT = setOf("jpg", "jpeg", "png", "webp", "gif", "bmp", "heic")
 
-    fun isImagePath(path: String): Boolean = path.substringAfterLast('.', "").lowercase() in IMAGE_EXT
+    fun isImagePath(path: String): Boolean = path.substringAfterLast('.', "").lowercase(Locale.ROOT) in IMAGE_EXT
 
     /** Display name of a content URI ("file.pdf"), or "file" when the provider gives none. */
     fun displayName(ctx: Context, uri: Uri): String {
@@ -42,7 +43,7 @@ object FileUtil {
      * PDF and DOCX extraction happens on a best-effort basis; text files are read as UTF-8.
      */
     fun extractText(ctx: Context, uri: Uri, name: String, mime: String? = ctx.contentResolver.getType(uri)): String? {
-        val lower = name.lowercase()
+        val lower = name.lowercase(Locale.ROOT)
         val size = runCatching {
             ctx.contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { c ->
                 if (c.moveToFirst()) c.getLong(0) else -1L

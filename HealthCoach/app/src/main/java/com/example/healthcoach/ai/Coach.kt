@@ -3,6 +3,7 @@ package com.example.healthcoach.ai
 import android.content.Context
 import com.example.healthcoach.R
 import com.example.healthcoach.data.*
+import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
@@ -52,7 +53,7 @@ internal fun isSmallTalk(text: String): Boolean {
 
 /** Models that reject "temperature" and use max_completion_tokens instead of max_tokens. */
 internal fun isReasoningModel(model: String): Boolean {
-    val m = model.trim().lowercase().substringAfterLast('/')
+    val m = model.trim().lowercase(Locale.ROOT).substringAfterLast('/')
     return m.startsWith("o1") || m.startsWith("o3") || m.startsWith("o4") || m.startsWith("gpt-5")
 }
 
@@ -168,7 +169,7 @@ class Coach(internal val ctx: Context, private val settingsOverride: AiSettings?
         val days = listOf("Today", "Yesterday", "2 days ago", "3 days ago", "4 days ago", "5 days ago", "6 days ago")
         val past = (0..6).joinToString("\n") { i ->
             val d = today.minusDays(i.toLong())
-            "${days[i]}: ${d.format(DateTimeFormatter.ISO_LOCAL_DATE)} (${d.dayOfWeek.name.lowercase().replaceFirstChar { it.uppercase() }})"
+            "${days[i]}: ${d.format(DateTimeFormatter.ISO_LOCAL_DATE)} (${d.dayOfWeek.name.lowercase(Locale.ROOT).replaceFirstChar { it.uppercase(Locale.ROOT) }})"
         }
         val upcoming = (1..7).joinToString("\n") { i ->
             val d = today.plusDays(i.toLong())
@@ -177,7 +178,7 @@ class Coach(internal val ctx: Context, private val settingsOverride: AiSettings?
                 2 -> "Day after tomorrow"
                 else -> "+$i days"
             }
-            "$name: ${d.format(DateTimeFormatter.ISO_LOCAL_DATE)} (${d.dayOfWeek.name.lowercase().replaceFirstChar { it.uppercase() }})"
+            "$name: ${d.format(DateTimeFormatter.ISO_LOCAL_DATE)} (${d.dayOfWeek.name.lowercase(Locale.ROOT).replaceFirstChar { it.uppercase(Locale.ROOT) }})"
         }
         return past + "\nUPCOMING (ONLY for planned food with \"planned\":true; explicit ISO dates up to 30 days ahead are allowed):\n" + upcoming
     }
@@ -197,10 +198,10 @@ class Coach(internal val ctx: Context, private val settingsOverride: AiSettings?
      */
     internal fun tunedPayload(payload: JsonObject): JsonObject {
         val s = cfg()
-        val host = s.baseUrl.lowercase()
+        val host = s.baseUrl.lowercase(Locale.ROOT)
         val google = host.contains("generativelanguage.googleapis.com")
         val openRouter = host.contains("openrouter.ai")
-        val model = s.model.trim().lowercase().substringAfterLast('/')
+        val model = s.model.trim().lowercase(Locale.ROOT).substringAfterLast('/')
         if ((!google && !openRouter) || !model.startsWith("gemini-2.5-flash") || payload.containsKey("reasoning_effort")) return payload
         return JsonObject(payload + ("reasoning_effort" to JsonPrimitive("none")))
     }
@@ -281,7 +282,7 @@ class Coach(internal val ctx: Context, private val settingsOverride: AiSettings?
     /** Friendly, actionable text for a failed AI call (HTTP 429, bad key, offline, ...). */
     fun friendly(e: Exception): String {
         val m = e.message.orEmpty()
-        val low = m.lowercase()
+        val low = m.lowercase(Locale.ROOT)
         return when {
             m.contains("AI_API_KEY") -> ctx.getString(R.string.data_ai_no_key)
             m.startsWith("HTTP 429") || low.contains("rate limit") || low.contains("too many requests") ->
@@ -346,7 +347,7 @@ class Coach(internal val ctx: Context, private val settingsOverride: AiSettings?
         val tuned = tunedPayload(payload)
         // OpenAI-compatible endpoints send the token usage in a final chunk when asked; Google's endpoint
         // is left unchanged (it may reject the extra field). Usage that arrives anyway is always counted.
-        val googleHost = cfg().baseUrl.lowercase().contains("generativelanguage.googleapis.com")
+        val googleHost = cfg().baseUrl.lowercase(Locale.ROOT).contains("generativelanguage.googleapis.com")
         val body = buildJsonObject {
             tuned.forEach { (k, v) -> put(k, v) }
             put("stream", true)
