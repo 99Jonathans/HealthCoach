@@ -49,4 +49,25 @@
     <string name="dash_usual_title">USUAL MEAL</string>
     <string name="dash_usual_note">%1$s · %2$s kcal</string>
     <string name="dash_usual_log">Log now</string>
+    <!-- Reworked Today flow (round 1aw) -->
+    <string name="today_next_title">NEXT STEP</string>
+    <string name="today_next_set_targets_title">Set your daily targets</string>
+    <string name="today_next_set_targets_body">Without targets the app cannot show what is still open today.</string>
+    <string name="today_next_log_food_title">Log your first meal</string>
+    <string name="today_next_log_food_body">A quick entry makes your day complete.</string>
+    <string name="today_next_open_nutrition">Open nutrition</string>
+    <string name="today_next_water_title">Drink a glass of water</string>
+    <string name="today_next_water_body">%1$d ml still open until your water goal.</string>
+    <string name="today_next_add_water">+250 ml</string>
+    <string name="today_next_train_title">Workout planned for today</string>
+    <string name="today_next_train_body">%1$s is waiting. Even a short session counts.</string>
+    <string name="today_next_train_body_plain">A session is waiting. Even a short workout counts.</string>
+    <string name="today_next_open_training">Open training</string>
+    <string name="today_next_protein_title">Close your protein gap</string>
+    <string name="today_next_protein_body">%1$d g protein still open today.</string>
+    <string name="today_next_ok_title">Today is on track</string>
+    <string name="today_next_ok_body">Food and water look good. Keep going at your pace.</string>
+    <string name="today_more_progress">PROGRESS</string>
+    <string name="today_more_week">WEEK &amp; GOALS</string>
+    <string name="today_more_ai">AI &amp; REPORTS</string>
 </resources>

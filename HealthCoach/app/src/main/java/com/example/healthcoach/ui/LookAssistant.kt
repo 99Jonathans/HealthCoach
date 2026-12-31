@@ -3,9 +3,13 @@ package com.example.healthcoach.ui
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -14,6 +18,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
@@ -22,6 +28,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -46,6 +53,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -53,12 +61,38 @@ import com.example.healthcoach.MainViewModel
 import com.example.healthcoach.R
 import com.example.healthcoach.clearLookAiChat
 import com.example.healthcoach.data.LookAiMessage
+import com.example.healthcoach.retryLookAiMessage
 import com.example.healthcoach.sendLookAiMessage
 
-/** In-tab Look assistant: answers questions and applies explicit profile/data changes. */
+/** Full-height Look AI chat section: answers everything about the Look tab and applies explicit changes. */
+@Composable
+fun LookChatSection(vm: MainViewModel, seed: String = "", onSeedConsumed: () -> Unit = {}) {
+    LookChatPanel(
+        vm, seed = seed, onSeedConsumed = onSeedConsumed, modifier = Modifier.fillMaxSize(), onClose = null, inSheet = false
+    )
+}
+
+/** Optional bottom-sheet host with the same chat panel (kept for shortcuts and older entry points). */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LookAssistantSheet(vm: MainViewModel, onDismiss: () -> Unit) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss, containerColor = Surf,
+        shape = RoundedCornerShape(topStart = Radius.xl, topEnd = Radius.xl)
+    ) {
+        LookChatPanel(
+            vm, seed = "", onSeedConsumed = {},
+            modifier = Modifier.fillMaxWidth().heightIn(min = 360.dp, max = 640.dp),
+            onClose = onDismiss, inSheet = true
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun LookChatPanel(
+    vm: MainViewModel, seed: String, onSeedConsumed: () -> Unit, modifier: Modifier, onClose: (() -> Unit)?, inSheet: Boolean
+) {
     val messages by vm.lookAiChat.collectAsStateWithLifecycle()
     val busy by vm.lookBusy.collectAsStateWithLifecycle()
     val sendPhotos by vm.lookAiSendPhotos.collectAsStateWithLifecycle()
@@ -72,78 +106,112 @@ fun LookAssistantSheet(vm: MainViewModel, onDismiss: () -> Unit) {
     var confirmClear by remember { mutableStateOf(false) }
     val working = busy == "assistant"
     val scroll = rememberScrollState()
+    val starters = listOf(
+        stringResource(R.string.look_chat_starter_next),
+        stringResource(R.string.look_chat_starter_hair),
+        stringResource(R.string.look_chat_starter_skin),
+        stringResource(R.string.look_chat_starter_form),
+        stringResource(R.string.look_chat_starter_style)
+    )
 
-    fun sendInput() {
-        val text = input.trim()
-        if (text.isEmpty() || busy != null) return
-        vm.sendLookAiMessage(text)
-        input = ""
+    fun send(text: String) {
+        val clean = text.trim()
+        if (clean.isEmpty() || busy != null) return
+        vm.sendLookAiMessage(clean)
+        if (input.trim() == clean) input = ""
     }
+    fun sendInput() = send(input)
 
+    // A question from an area page (or quick chip on the overview) is prefilled so the user can edit it first.
+    LaunchedEffect(seed) {
+        if (seed.isNotBlank()) {
+            input = seed.take(600)
+            onSeedConsumed()
+        }
+    }
     LaunchedEffect(messages.size, working) {
         if (messages.isNotEmpty()) {
             withFrameNanos { }
-            runCatching { scroll.animateScrollTo(Int.MAX_VALUE) }
+            runCatching { scroll.animateScrollTo(scroll.maxValue) }
         }
     }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss, containerColor = Surf,
-        shape = RoundedCornerShape(topStart = Radius.xl, topEnd = Radius.xl)
+    Column(
+        modifier
+            .then(if (inSheet) Modifier.navigationBarsPadding() else Modifier)
+            .imePadding()
+            .padding(horizontal = 16.dp)
+            .padding(bottom = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Column(
-            Modifier.fillMaxWidth().verticalScroll(scroll).padding(horizontal = 16.dp).padding(bottom = 16.dp)
-                .navigationBarsPadding().imePadding(),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Filled.AutoAwesome, null, tint = Purple, modifier = Modifier.size(20.dp))
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    stringResource(R.string.look_assistant_title), style = MaterialTheme.typography.titleLarge,
-                    modifier = Modifier.weight(1f)
-                )
-                IconButton(
-                    onClick = { confirmClear = true }, enabled = messages.isNotEmpty() && busy == null,
-                    modifier = Modifier.testTag("look_ai_clear")
-                ) { Icon(Icons.Filled.Delete, stringResource(R.string.look_assistant_clear)) }
-                IconButton(onClick = onDismiss) { Icon(Icons.Filled.Close, stringResource(R.string.look_dismiss)) }
-            }
-            Text(stringResource(R.string.look_assistant_hint), color = Muted, fontSize = 12.sp, lineHeight = 17.sp)
-            Surface(shape = RoundedCornerShape(12.dp), color = Surf2.copy(alpha = 0.6f)) {
-                Row(
-                    Modifier.fillMaxWidth().padding(start = 12.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(stringResource(R.string.look_assistant_send_photos), fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
-                        Text(
-                            stringResource(
-                                if (hasChatPhotos) R.string.look_assistant_send_photos_note
-                                else R.string.look_assistant_send_photos_none
-                            ),
-                            color = Muted, fontSize = 11.sp, lineHeight = 15.sp
-                        )
-                    }
-                    Switch(
-                        checked = sendPhotos, onCheckedChange = { vm.lookAiSendPhotos.value = it },
-                        enabled = busy == null, modifier = Modifier.testTag("look_ai_send_photos")
-                    )
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Surface(shape = RoundedCornerShape(10.dp), color = Purple.copy(alpha = 0.16f), modifier = Modifier.size(30.dp)) {
+                Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(Icons.Filled.AutoAwesome, null, tint = Purple, modifier = Modifier.size(17.dp))
                 }
             }
+            Spacer(Modifier.width(8.dp))
+            Column(Modifier.weight(1f)) {
+                Text(stringResource(R.string.look_assistant_title), style = MaterialTheme.typography.titleLarge)
+                Text(stringResource(R.string.look_chat_context), color = Muted, fontSize = 11.sp, lineHeight = 15.sp)
+            }
+            IconButton(
+                onClick = { confirmClear = true }, enabled = messages.isNotEmpty() && busy == null,
+                modifier = Modifier.testTag("look_ai_clear")
+            ) { Icon(Icons.Filled.Delete, stringResource(R.string.look_assistant_clear)) }
+            if (onClose != null) {
+                IconButton(onClick = onClose) { Icon(Icons.Filled.Close, stringResource(R.string.look_dismiss)) }
+            }
+        }
+        Text(stringResource(R.string.look_assistant_hint), color = Muted, fontSize = 12.sp, lineHeight = 17.sp)
+        Surface(shape = RoundedCornerShape(12.dp), color = Surf2.copy(alpha = 0.6f)) {
+            Row(
+                Modifier.fillMaxWidth().padding(start = 12.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(stringResource(R.string.look_assistant_send_photos), fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        stringResource(
+                            if (hasChatPhotos) R.string.look_assistant_send_photos_note
+                            else R.string.look_assistant_send_photos_none
+                        ),
+                        color = Muted, fontSize = 11.sp, lineHeight = 15.sp
+                    )
+                }
+                Switch(
+                    checked = sendPhotos, onCheckedChange = { vm.lookAiSendPhotos.value = it },
+                    enabled = busy == null, modifier = Modifier.testTag("look_ai_send_photos")
+                )
+            }
+        }
+        Column(
+            Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
             if (messages.isEmpty()) {
                 Surface(shape = RoundedCornerShape(12.dp), color = Surf2.copy(alpha = 0.6f)) {
-                    Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(stringResource(R.string.look_assistant_empty_title), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                         Text(
                             stringResource(R.string.look_assistant_examples), color = Muted, fontSize = 12.sp, lineHeight = 17.sp
                         )
                     }
                 }
-            } else {
-                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    messages.forEach { msg -> AssistantBubble(msg) }
+                Text(
+                    stringResource(R.string.look_chat_prompts_title), color = Muted, fontSize = 10.5.sp,
+                    fontWeight = FontWeight.SemiBold, letterSpacing = 0.6.sp
+                )
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(0.dp)) {
+                    starters.forEach { starter ->
+                        AssistChip(
+                            onClick = { send(starter) }, enabled = busy == null,
+                            label = { Text(starter, fontSize = 11.5.sp, maxLines = 1) }
+                        )
+                    }
                 }
+            } else {
+                messages.forEach { msg -> AssistantBubble(msg) }
             }
             if (working) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -151,30 +219,52 @@ fun LookAssistantSheet(vm: MainViewModel, onDismiss: () -> Unit) {
                     Text(stringResource(R.string.look_assistant_thinking), color = Muted, fontSize = 12.sp)
                 }
             }
-            Row(
-                Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                OutlinedTextField(
-                    value = input, onValueChange = { input = it.take(600) },
-                    modifier = Modifier.weight(1f).testTag("look_ai_input"),
-                    placeholder = { Text(stringResource(R.string.look_assistant_placeholder), fontSize = 12.5.sp) },
-                    maxLines = 4
+            val last = messages.lastOrNull()
+            if (last != null && last.role == "assistant" && !last.error && last.followups.isNotEmpty()) {
+                Text(
+                    stringResource(R.string.look_chat_prompts_title), color = Muted, fontSize = 10.5.sp,
+                    fontWeight = FontWeight.SemiBold, letterSpacing = 0.6.sp
                 )
-                IconButton(
-                    onClick = { sendInput() }, enabled = input.isNotBlank() && busy == null,
-                    modifier = Modifier.testTag("look_ai_send")
-                ) {
-                    Icon(Icons.AutoMirrored.Filled.Send, stringResource(R.string.look_assistant_send))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(0.dp)) {
+                    last.followups.forEach { f ->
+                        AssistChip(
+                            onClick = { send(f) }, enabled = busy == null,
+                            label = { Text(f, fontSize = 11.5.sp, maxLines = 1) }
+                        )
+                    }
                 }
             }
-            Text(
-                stringResource(
-                    if (sendPhotos) R.string.look_assistant_privacy_photos else R.string.look_assistant_privacy
-                ),
-                color = Muted, fontSize = 10.5.sp, lineHeight = 15.sp
-            )
+            if (last != null && last.role == "assistant" && last.error && busy == null) {
+                TextButton(onClick = { vm.retryLookAiMessage() }, modifier = Modifier.testTag("look_ai_retry")) {
+                    Text(stringResource(R.string.look_chat_retry), fontSize = 12.5.sp)
+                }
+            }
         }
+        Row(
+            Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            OutlinedTextField(
+                value = input, onValueChange = { input = it.take(600) },
+                modifier = Modifier.weight(1f).testTag("look_ai_input"),
+                placeholder = { Text(stringResource(R.string.look_assistant_placeholder), fontSize = 12.5.sp) },
+                maxLines = 4,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                keyboardActions = KeyboardActions(onSend = { sendInput() })
+            )
+            IconButton(
+                onClick = { sendInput() }, enabled = input.isNotBlank() && busy == null,
+                modifier = Modifier.testTag("look_ai_send")
+            ) {
+                Icon(Icons.AutoMirrored.Filled.Send, stringResource(R.string.look_assistant_send))
+            }
+        }
+        Text(
+            stringResource(
+                if (sendPhotos) R.string.look_assistant_privacy_photos else R.string.look_assistant_privacy
+            ),
+            color = Muted, fontSize = 10.5.sp, lineHeight = 15.sp
+        )
     }
     if (confirmClear) {
         AlertDialog(

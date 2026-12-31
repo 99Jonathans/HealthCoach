@@ -436,9 +436,9 @@
     <string name="look_intro_finish">Profil speichern &amp; fertig</string>
     <string name="look_error_no_answer">Die KI hat keine Antwort geliefert. Bitte erneut versuchen.</string>
     <string name="look_assistant_title">Look-KI</string>
-    <string name="look_assistant_card_note">Unsicher bei Frisur, Outfit-Farbe, Trainingsfokus oder Hautroutine? Frag die Look-KI. Sie sieht deine Gesichts- und Physique-Checks (Detailbeschreibungen, optional die Fotos) und kann auch dein Profil ändern oder Tagebuch, Maße, Gewicht und Routine-Schritte eintragen.</string>
+    <string name="look_assistant_card_note">Frag zu Gesicht, Form, Frisur, Haut oder Stil — und ändere Profil, Hauttagebuch, Maße, Gewicht, Routine, Habits oder Frisur-Favoriten direkt im Chat. Er sieht Gesichts- und Physique-Check (Detailbeschreibungen, optional die Fotos).</string>
     <string name="look_assistant_open">Look-KI öffnen</string>
-    <string name="look_assistant_hint">Frag zu Gesichtscheck, Physique-Check, Training, Frisur, Haut oder Stil — oder sag, was sich geändert hat, z. B. ein Tagebucheintrag, Maße oder ein neues Profil-Detail.</string>
+    <string name="look_assistant_hint">Frag alles zu deinem Aussehen oder sag, was sich geändert hat — z. B. Hauttagebuch, Maße, Profildetail, neuer Routine-Schritt oder Lieblingsfrisur.</string>
     <string name="look_assistant_empty_title">Was kann ich für dich tun?</string>
     <string name="look_assistant_examples">„Worauf sollte ich nach meinem Physique-Check achten?“ · „Welche Frisur passt zu mir?“ · „Haut heute: 4, wenig Rötung“ · „Taille 84 cm heute“</string>
     <string name="look_assistant_thinking">Antwort läuft…</string>
@@ -555,4 +555,31 @@
     <string name="look_assistant_send_photos_none">Noch keine Check-Fotos gespeichert. Der Chat nutzt die detaillierten Bildbeschreibungen.</string>
     <string name="look_assistant_privacy_photos">Deine Nachricht, der letzte Chattext, die aktuellen Look-Daten und die angehängten Check-Fotos (letzter Gesichtscheck, neuestes Fortschrittsfoto) gehen an deinen KI-Anbieter. Keine medizinische Beratung.</string>
     <string name="look_assistant_images_unsupported">Das KI-Modell konnte die Fotos nicht lesen. Diese Antwort nutzt deine gespeicherten Detailbeschreibungen.</string>
+
+    <!-- Umbau Übersicht und voller KI-Chat (Runde 1aw) -->
+    <string name="look_tab_chat">KI-Chat</string>
+    <string name="look_section_back">Übersicht</string>
+    <string name="look_section_ask">KI fragen</string>
+    <string name="look_overview_areas">DEINE BEREICHE</string>
+    <string name="look_metric_hair">Frisur</string>
+    <string name="look_metric_style">Stil</string>
+    <string name="look_metric_profile">Profil</string>
+    <string name="look_metric_profile_sub">%1$d %% ausgefüllt</string>
+    <string name="look_metric_hair_none">Profil ausfüllen</string>
+    <string name="look_metric_hair_best">Top: %1$s</string>
+    <string name="look_metric_style_none">Noch kein Stilziel</string>
+    <string name="look_today_streak">Serie: %1$d Tage</string>
+    <string name="look_chat_prompts_title">SCHNELLE FRAGEN</string>
+    <string name="look_chat_context">Sieht Profil, Checks, Routine, Form, Frisur und Stil</string>
+    <string name="look_chat_starter_next">Was soll ich bei meinem Aussehen als Nächstes angehen?</string>
+    <string name="look_chat_starter_hair">Welche Frisur passt am besten zu mir?</string>
+    <string name="look_chat_starter_skin">Prüfe meine Hautroutine und mein Hauttagebuch.</string>
+    <string name="look_chat_starter_form">Wie verbessere ich meine Form am effektivsten?</string>
+    <string name="look_chat_starter_style">Welche Farben und Outfits passen zu mir?</string>
+    <string name="look_chat_retry">Erneut versuchen</string>
+    <string name="look_ai_change_diary_deleted">Hauttagebuch-Eintrag für %1$s gelöscht</string>
+    <string name="look_ai_change_custom_deleted">Routine-Schritt „%1$s“ entfernt</string>
+    <string name="look_ai_change_hair_fav_on">%1$s zu Favoriten hinzugefügt</string>
+    <string name="look_ai_change_hair_fav_off">%1$s aus Favoriten entfernt</string>
+    <string name="look_ai_change_habits">Habits für %1$s aktualisiert (%2$d)</string>
 </resources>

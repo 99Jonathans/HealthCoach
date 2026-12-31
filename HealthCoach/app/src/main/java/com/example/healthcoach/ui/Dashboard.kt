@@ -15,6 +15,7 @@ import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.DirectionsWalk
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FitnessCenter
 import androidx.compose.material.icons.filled.MonitorWeight
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.Refresh
@@ -35,6 +36,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -67,6 +69,9 @@ import com.example.healthcoach.send
 import com.example.healthcoach.data.Food
 import com.example.healthcoach.data.TargetAdjustment
 import com.example.healthcoach.data.TargetAdjustmentReason
+import com.example.healthcoach.data.TodayNextAction
+import com.example.healthcoach.data.TodayNextKind
+import com.example.healthcoach.data.todayNextAction
 import com.example.healthcoach.data.averageIntakeCompletedDays
 import com.example.healthcoach.data.consistencyDays
 import com.example.healthcoach.data.evaluateMinimumDay
@@ -258,6 +263,19 @@ fun DashboardScreen(vm: MainViewModel, onNavigate: (Int) -> Unit, onOpenSettings
     val plannedProt = plannedFood.sumOf { it.protein }
     val plannedFiber = plannedFood.sumOf { it.fiber }
     val trainingBonus = targetsToday.protein - targets.protein
+    // One clear next step for today from local state (no API call, works offline).
+    val nextStep = remember(
+        hour, targetsToday.kcal, targetsToday.protein, eaten, prot, eatenFood.size, todayWater, waterGoal,
+        plannedRoutines, todays.size
+    ) {
+        todayNextAction(
+            hour = hour, hasTargets = targetsToday.kcal > 0, eatenKcal = eaten, kcalTarget = targetsToday.kcal,
+            protein = prot, proteinTarget = targetsToday.protein, foodEntries = eatenFood.size,
+            waterMl = todayWater, waterGoalMl = waterGoal,
+            plannedRoutine = plannedRoutines.isNotEmpty() && todays.isEmpty(), workoutsToday = todays.size,
+            routineName = plannedRoutines.firstOrNull()?.name.orEmpty()
+        )
+    }
     var adaptHidden by rememberSaveable { mutableStateOf(false) }
     // Keyed on todayStr so the snooze/apply state is re-read when the day rolls over while the app stays open.
     var adaptDismissed by rememberSaveable(todayStr) { mutableStateOf(tokens.long("adapt_until") > System.currentTimeMillis()) }
@@ -428,6 +446,16 @@ fun DashboardScreen(vm: MainViewModel, onNavigate: (Int) -> Unit, onOpenSettings
                 )
             }
 
+            // One clear next step for today (log food, water, planned workout, protein or on track).
+            item {
+                TodayNextStepCard(
+                    nextStep,
+                    onOpenNutrition = { onNavigate(1) },
+                    onOpenTraining = { onNavigate(2) },
+                    onWater = { vm.addWaterUndoable(nextStep.waterMl.coerceAtLeast(250), todayStr) }
+                )
+            }
+
             // One-tap repeat of the usual meal for this time of day (immediate Undo in the snackbar).
             if (usualFood != null && "usual" !in hiddenCards) item {
                 AppCard(stringResource(R.string.dash_usual_title), Gold) {
@@ -536,246 +564,6 @@ fun DashboardScreen(vm: MainViewModel, onNavigate: (Int) -> Unit, onOpenSettings
                 }
             }
 
-            // Declutter: focus, minimum day, briefing, reports, plan, review and recap stay one tap away.
-            item {
-                SectionToggle(
-                    title = stringResource(R.string.dash_more_show),
-                    subtitle = stringResource(R.string.dash_more_note) +
-                        if (hiddenCards.isNotEmpty()) " \u00B7 " + stringResource(R.string.r2ui_hidden_count, hiddenCards.size) else "",
-                    expanded = showMore, accent = Green
-                ) { showMore = !showMore }
-            }
-
-            // Choose which optional cards appear on Today (kept across restarts).
-            if (showMore) item {
-                AppCard(stringResource(R.string.r2ui_today_customize), Muted, enterIndex = 1) {
-                    Text(stringResource(R.string.r2ui_today_customize_note), color = Muted, fontSize = 11.sp)
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        hideableCards.forEach { (id, label) ->
-                            FilterChip(
-                                selected = id !in hiddenCards,
-                                onClick = { toggleCard(id) },
-                                label = { Text(stringResource(label), fontSize = 11.sp, maxLines = 1) }
-                            )
-                        }
-                    }
-                }
-            }
-
-            // Weight trend from the last 30 days with an estimated time to the weight goal.
-            if (showMore && weightTrendData != null) item { WeightTrendCard(weight, weightTrendData, weightGoal) }
-
-            // Four-week consistency grid: minimum day met or food logged.
-            if (showMore) item { ConsistencyCard(heatDays) }
-
-            // Weekly focus: measurable commitments for this week with progress and last week's review.
-            if (showMore) item {
-                AppCard(stringResource(R.string.x_focus_title), Purple, enterIndex = 1) {
-                    if (focus != null && focusResults.isNotEmpty()) {
-                        focusResults.forEach { r ->
-                            val target = r.item.target.coerceAtLeast(1)
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(vm.focusLabel(r.item), Modifier.weight(1f), fontSize = 13.sp)
-                                Text(
-                                    stringResource(R.string.x_focus_progress, r.current, target),
-                                    fontWeight = FontWeight.SemiBold, fontSize = 13.sp,
-                                    color = if (r.done) Green else Muted
-                                )
-                            }
-                            LinearProgressIndicator(
-                                progress = { (r.current.toFloat() / target).coerceIn(0f, 1f) },
-                                modifier = Modifier.fillMaxWidth().height(6.dp),
-                                color = if (r.done) Green else Purple
-                            )
-                            Spacer(Modifier.height(2.dp))
-                        }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            if (prevFocusResults.isNotEmpty()) {
-                                Text(
-                                    stringResource(
-                                        R.string.r2ui_focus_prev_done,
-                                        prevFocusResults.count { it.done }, prevFocusResults.size
-                                    ),
-                                    color = Muted, fontSize = 11.sp, modifier = Modifier.weight(1f)
-                                )
-                            } else Spacer(Modifier.weight(1f))
-                            TextButton(onClick = { vm.createWeeklyFocus(today) }) {
-                                Text(stringResource(R.string.x_focus_new), fontSize = 12.sp)
-                            }
-                        }
-                    } else {
-                        if (focusSuggestion.isNotEmpty()) {
-                            Text(stringResource(R.string.t2_focus_suggested), color = Muted, fontSize = 12.sp)
-                            focusSuggestion.forEach { item ->
-                                Text("\u2022 " + vm.focusLabel(item), fontSize = 13.sp)
-                            }
-                        } else {
-                            Text(stringResource(R.string.x_focus_empty), color = Muted, fontSize = 13.sp)
-                        }
-                        if (prevFocusResults.isNotEmpty()) {
-                            Text(
-                                stringResource(
-                                    R.string.r2ui_focus_prev_done,
-                                    prevFocusResults.count { it.done }, prevFocusResults.size
-                                ),
-                                color = Muted, fontSize = 11.sp
-                            )
-                        }
-                        FilledTonalButton(onClick = { vm.createWeeklyFocus(today) }) {
-                            Text(stringResource(if (focusSuggestion.isNotEmpty()) R.string.t2_focus_adopt else R.string.x_focus_create))
-                        }
-                    }
-                }
-            }
-
-            // Minimum day: small actions that make a day good enough.
-            if (showMore && minimumDay.isNotEmpty()) item {
-                AppCard(stringResource(R.string.x_min_title), Green, enterIndex = 1) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            stringResource(if (minKept) R.string.x_min_kept else R.string.x_min_open),
-                            Modifier.weight(1f), fontWeight = FontWeight.SemiBold, fontSize = 14.sp,
-                            color = if (minKept) Green else Orange
-                        )
-                        Text(stringResource(R.string.x_min_week, minWeek), color = Muted, fontSize = 11.sp)
-                    }
-                    minResults.forEach { r ->
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(if (r.done) "\u2713" else "\u25CB", color = if (r.done) Green else Muted, fontSize = 14.sp)
-                            Text(stringResource(minActionLabel(r.action)), color = if (r.done) Green else Muted, fontSize = 13.sp)
-                        }
-                    }
-                }
-            }
-
-            // AI briefing
-            if (showMore) item {
-                AppCard(
-                    stringResource(R.string.dash_briefing_title), Green, enterIndex = 0,
-                    trailing = {
-                        if (briefing != null && !briefingLoading)
-                            IconButton(onClick = { vm.loadBriefing() }, modifier = Modifier.size(48.dp)) {
-                                Icon(Icons.Filled.Refresh, stringResource(R.string.dash_refresh_briefing), tint = Muted, modifier = Modifier.size(18.dp))
-                            }
-                    }
-                ) {
-                    when {
-                        briefingLoading -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                            Text(stringResource(R.string.dash_briefing_loading), color = Muted, fontSize = 13.sp)
-                        }
-                        briefingError != null -> {
-                            Text(stringResource(R.string.dash_briefing_error, briefingError.orEmpty()), color = Warn, fontSize = 13.sp)
-                            FilledTonalButton(onClick = { vm.loadBriefing() }) { Text(stringResource(R.string.common_retry)) }
-                        }
-                        briefing != null -> Text(formatMarkdown(briefing.orEmpty()), style = MaterialTheme.typography.bodyMedium)
-                        else -> {
-                            Text(stringResource(R.string.dash_briefing_empty), color = Muted, fontSize = 13.sp)
-                            FilledTonalButton(onClick = { vm.loadBriefing() }) { Text(stringResource(R.string.dash_get_briefing)) }
-                        }
-                    }
-                }
-            }
-
-            // Weekly AI report
-            if (showMore) item {
-                AppCard(stringResource(R.string.dash_reports_title), Purple, enterIndex = 1) {
-                    val latest = reports.firstOrNull { it.kind != "daily" }
-                    if (latest != null) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Surface(shape = RoundedCornerShape(8.dp), color = Purple.copy(alpha = 0.14f)) {
-                                Text(
-                                    stringResource(
-                                        when (latest.kind) {
-                                            "monthly" -> R.string.dash_report_monthly
-                                            "clinician" -> R.string.t2_report_doctor_title
-                                            else -> R.string.dash_report_weekly
-                                        }
-                                    ),
-                                    color = Purple, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                )
-                            }
-                            Text(
-                                formatLocalDateMillis(latest.createdTs),
-                                color = Muted, fontSize = 11.sp
-                            )
-                        }
-                        Text(formatMarkdown(latest.text), maxLines = 6, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
-                    } else {
-                        Text(stringResource(R.string.dash_reports_empty), color = Muted, fontSize = 13.sp)
-                    }
-                    if (reportLoading) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-                        Text(stringResource(R.string.dash_analysing), color = Muted, fontSize = 13.sp)
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        FilledTonalButton(onClick = { vm.generateReport() }, enabled = !reportLoading) { Text(stringResource(R.string.dash_weekly)) }
-                        FilledTonalButton(onClick = { vm.generateReport(monthly = true) }, enabled = !reportLoading) { Text(stringResource(R.string.dash_monthly)) }
-                        if (reports.isNotEmpty()) TextButton(onClick = { showReports = true }) { Text(stringResource(R.string.dash_all_reports, reports.size)) }
-                    }
-                }
-            }
-
-            // Weekly plan & shopping list entry
-            if (showMore) item {
-                AppCard(stringResource(R.string.dash_plan_title), Gold, onClick = { vm.openPlan() }, enterIndex = 2) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Icon(Icons.Filled.CalendarMonth, null, tint = Gold, modifier = Modifier.size(22.dp))
-                        Text(stringResource(R.string.dash_plan_text), fontSize = 13.sp, modifier = Modifier.weight(1f))
-                        Icon(Icons.Filled.ChevronRight, null, tint = Muted, modifier = Modifier.size(18.dp))
-                    }
-                }
-            }
-
-            // Offline weekly review with concrete one-tap actions
-            if (showMore) item {
-                WeeklyReviewCard(
-                    review,
-                    onAction = { type ->
-                        when (type) {
-                            ReviewActionType.ADJUST_TARGETS -> onNavigate(1)
-                            ReviewActionType.PLAN_MEALS, ReviewActionType.PROTEIN -> vm.openPlan()
-                            ReviewActionType.TRAIN -> onNavigate(2)
-                            ReviewActionType.SLEEP, ReviewActionType.HYDRATE -> onNavigate(3)
-                        }
-                    },
-                    suggestedFocus = if (focus == null) focusSuggestion.map { vm.focusLabel(it) } else emptyList(),
-                    onAdoptFocus = { vm.createWeeklyFocus(today) }
-                )
-            }
-
-            // Week at a glance (offline, no AI)
-            if (showMore) item {
-                AppCard(stringResource(R.string.dash_recap_title), Blue, enterIndex = 2) {
-                    if (!recap.hasAnyData) {
-                        Text(stringResource(R.string.dash_recap_empty), color = Muted, fontSize = 13.sp)
-                    } else {
-                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            RecapCell(stringResource(R.string.dash_recap_logged), "${recap.loggedDays} / ${recap.days}", Green, Modifier.weight(1f))
-                            RecapCell(stringResource(R.string.dash_recap_kcal), recap.avgKcal?.let { "%,d".format(it) } ?: "\u2014", Pink, Modifier.weight(1f))
-                            RecapCell(stringResource(R.string.dash_recap_sleep), recap.avgSleepMin?.let { hm(it) } ?: "\u2014", Purple, Modifier.weight(1f))
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            RecapCell(
-                                stringResource(R.string.dash_recap_training),
-                                if (recap.workoutCount == 0) "\u2014" else "${recap.workoutCount} \u00B7 ${recap.workoutMinutes} min",
-                                Orange, Modifier.weight(1f)
-                            )
-                            RecapCell(
-                                stringResource(R.string.dash_recap_protein),
-                                if (recap.proteinTargetSet) "${recap.proteinHitDays} / ${recap.days}" else "\u2014",
-                                Blue, Modifier.weight(1f)
-                            )
-                            RecapCell(stringResource(R.string.dash_recap_water), "${recap.waterGoalDays} / ${recap.days}", Green, Modifier.weight(1f))
-                        }
-                    }
-                }
-            }
-
             // Target adjustment from weight trend + intake
             val adj = adapt
             if (adj != null && !adaptDismissed && !adaptHidden) item {
@@ -864,6 +652,255 @@ fun DashboardScreen(vm: MainViewModel, onNavigate: (Int) -> Unit, onOpenSettings
                     ) { onNavigate(3) }
                 }
             }
+            // Declutter: focus, minimum day, briefing, reports, plan, review and recap stay one tap away.
+            item {
+                SectionToggle(
+                    title = stringResource(R.string.dash_more_show),
+                    subtitle = stringResource(R.string.dash_more_note) +
+                        if (hiddenCards.isNotEmpty()) " \u00B7 " + stringResource(R.string.r2ui_hidden_count, hiddenCards.size) else "",
+                    expanded = showMore, accent = Green
+                ) { showMore = !showMore }
+            }
+
+            // Grouped "more" area (round 1aw): progress, week and goals, AI and reports.
+            if (showMore) item { SectionTitle(stringResource(R.string.today_more_progress), Modifier.padding(horizontal = 4.dp)) }
+
+            // Weight trend from the last 30 days with an estimated time to the weight goal.
+            if (showMore && weightTrendData != null) item { WeightTrendCard(weight, weightTrendData, weightGoal) }
+
+            // Four-week consistency grid: minimum day met or food logged.
+            if (showMore) item { ConsistencyCard(heatDays) }
+
+            // Grouped "more" area (round 1aw): progress, week and goals, AI and reports.
+            if (showMore) item { SectionTitle(stringResource(R.string.today_more_week), Modifier.padding(horizontal = 4.dp)) }
+
+            // Weekly focus: measurable commitments for this week with progress and last week's review.
+            if (showMore) item {
+                AppCard(stringResource(R.string.x_focus_title), Purple, enterIndex = 1) {
+                    if (focus != null && focusResults.isNotEmpty()) {
+                        focusResults.forEach { r ->
+                            val target = r.item.target.coerceAtLeast(1)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(vm.focusLabel(r.item), Modifier.weight(1f), fontSize = 13.sp)
+                                Text(
+                                    stringResource(R.string.x_focus_progress, r.current, target),
+                                    fontWeight = FontWeight.SemiBold, fontSize = 13.sp,
+                                    color = if (r.done) Green else Muted
+                                )
+                            }
+                            LinearProgressIndicator(
+                                progress = { (r.current.toFloat() / target).coerceIn(0f, 1f) },
+                                modifier = Modifier.fillMaxWidth().height(6.dp),
+                                color = if (r.done) Green else Purple
+                            )
+                            Spacer(Modifier.height(2.dp))
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (prevFocusResults.isNotEmpty()) {
+                                Text(
+                                    stringResource(
+                                        R.string.r2ui_focus_prev_done,
+                                        prevFocusResults.count { it.done }, prevFocusResults.size
+                                    ),
+                                    color = Muted, fontSize = 11.sp, modifier = Modifier.weight(1f)
+                                )
+                            } else Spacer(Modifier.weight(1f))
+                            TextButton(onClick = { vm.createWeeklyFocus(today) }) {
+                                Text(stringResource(R.string.x_focus_new), fontSize = 12.sp)
+                            }
+                        }
+                    } else {
+                        if (focusSuggestion.isNotEmpty()) {
+                            Text(stringResource(R.string.t2_focus_suggested), color = Muted, fontSize = 12.sp)
+                            focusSuggestion.forEach { item ->
+                                Text("\u2022 " + vm.focusLabel(item), fontSize = 13.sp)
+                            }
+                        } else {
+                            Text(stringResource(R.string.x_focus_empty), color = Muted, fontSize = 13.sp)
+                        }
+                        if (prevFocusResults.isNotEmpty()) {
+                            Text(
+                                stringResource(
+                                    R.string.r2ui_focus_prev_done,
+                                    prevFocusResults.count { it.done }, prevFocusResults.size
+                                ),
+                                color = Muted, fontSize = 11.sp
+                            )
+                        }
+                        FilledTonalButton(onClick = { vm.createWeeklyFocus(today) }) {
+                            Text(stringResource(if (focusSuggestion.isNotEmpty()) R.string.t2_focus_adopt else R.string.x_focus_create))
+                        }
+                    }
+                }
+            }
+
+            // Minimum day: small actions that make a day good enough.
+            if (showMore && minimumDay.isNotEmpty()) item {
+                AppCard(stringResource(R.string.x_min_title), Green, enterIndex = 1) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            stringResource(if (minKept) R.string.x_min_kept else R.string.x_min_open),
+                            Modifier.weight(1f), fontWeight = FontWeight.SemiBold, fontSize = 14.sp,
+                            color = if (minKept) Green else Orange
+                        )
+                        Text(stringResource(R.string.x_min_week, minWeek), color = Muted, fontSize = 11.sp)
+                    }
+                    minResults.forEach { r ->
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(if (r.done) "\u2713" else "\u25CB", color = if (r.done) Green else Muted, fontSize = 14.sp)
+                            Text(stringResource(minActionLabel(r.action)), color = if (r.done) Green else Muted, fontSize = 13.sp)
+                        }
+                    }
+                }
+            }
+
+            // Offline weekly review with concrete one-tap actions
+            if (showMore) item {
+                WeeklyReviewCard(
+                    review,
+                    onAction = { type ->
+                        when (type) {
+                            ReviewActionType.ADJUST_TARGETS -> onNavigate(1)
+                            ReviewActionType.PLAN_MEALS, ReviewActionType.PROTEIN -> vm.openPlan()
+                            ReviewActionType.TRAIN -> onNavigate(2)
+                            ReviewActionType.SLEEP, ReviewActionType.HYDRATE -> onNavigate(3)
+                        }
+                    },
+                    suggestedFocus = if (focus == null) focusSuggestion.map { vm.focusLabel(it) } else emptyList(),
+                    onAdoptFocus = { vm.createWeeklyFocus(today) }
+                )
+            }
+
+            // Week at a glance (offline, no AI)
+            if (showMore) item {
+                AppCard(stringResource(R.string.dash_recap_title), Blue, enterIndex = 2) {
+                    if (!recap.hasAnyData) {
+                        Text(stringResource(R.string.dash_recap_empty), color = Muted, fontSize = 13.sp)
+                    } else {
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            RecapCell(stringResource(R.string.dash_recap_logged), "${recap.loggedDays} / ${recap.days}", Green, Modifier.weight(1f))
+                            RecapCell(stringResource(R.string.dash_recap_kcal), recap.avgKcal?.let { "%,d".format(it) } ?: "\u2014", Pink, Modifier.weight(1f))
+                            RecapCell(stringResource(R.string.dash_recap_sleep), recap.avgSleepMin?.let { hm(it) } ?: "\u2014", Purple, Modifier.weight(1f))
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            RecapCell(
+                                stringResource(R.string.dash_recap_training),
+                                if (recap.workoutCount == 0) "\u2014" else "${recap.workoutCount} \u00B7 ${recap.workoutMinutes} min",
+                                Orange, Modifier.weight(1f)
+                            )
+                            RecapCell(
+                                stringResource(R.string.dash_recap_protein),
+                                if (recap.proteinTargetSet) "${recap.proteinHitDays} / ${recap.days}" else "\u2014",
+                                Blue, Modifier.weight(1f)
+                            )
+                            RecapCell(stringResource(R.string.dash_recap_water), "${recap.waterGoalDays} / ${recap.days}", Green, Modifier.weight(1f))
+                        }
+                    }
+                }
+            }
+
+            // Grouped "more" area (round 1aw): progress, week and goals, AI and reports.
+            if (showMore) item { SectionTitle(stringResource(R.string.today_more_ai), Modifier.padding(horizontal = 4.dp)) }
+
+            // AI briefing
+            if (showMore) item {
+                AppCard(
+                    stringResource(R.string.dash_briefing_title), Green, enterIndex = 0,
+                    trailing = {
+                        if (briefing != null && !briefingLoading)
+                            IconButton(onClick = { vm.loadBriefing() }, modifier = Modifier.size(48.dp)) {
+                                Icon(Icons.Filled.Refresh, stringResource(R.string.dash_refresh_briefing), tint = Muted, modifier = Modifier.size(18.dp))
+                            }
+                    }
+                ) {
+                    when {
+                        briefingLoading -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                            Text(stringResource(R.string.dash_briefing_loading), color = Muted, fontSize = 13.sp)
+                        }
+                        briefingError != null -> {
+                            Text(stringResource(R.string.dash_briefing_error, briefingError.orEmpty()), color = Warn, fontSize = 13.sp)
+                            FilledTonalButton(onClick = { vm.loadBriefing() }) { Text(stringResource(R.string.common_retry)) }
+                        }
+                        briefing != null -> Text(formatMarkdown(briefing.orEmpty()), style = MaterialTheme.typography.bodyMedium)
+                        else -> {
+                            Text(stringResource(R.string.dash_briefing_empty), color = Muted, fontSize = 13.sp)
+                            FilledTonalButton(onClick = { vm.loadBriefing() }) { Text(stringResource(R.string.dash_get_briefing)) }
+                        }
+                    }
+                }
+            }
+
+            // Weekly AI report
+            if (showMore) item {
+                AppCard(stringResource(R.string.dash_reports_title), Purple, enterIndex = 1) {
+                    val latest = reports.firstOrNull { it.kind != "daily" }
+                    if (latest != null) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Surface(shape = RoundedCornerShape(8.dp), color = Purple.copy(alpha = 0.14f)) {
+                                Text(
+                                    stringResource(
+                                        when (latest.kind) {
+                                            "monthly" -> R.string.dash_report_monthly
+                                            "clinician" -> R.string.t2_report_doctor_title
+                                            else -> R.string.dash_report_weekly
+                                        }
+                                    ),
+                                    color = Purple, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                )
+                            }
+                            Text(
+                                formatLocalDateMillis(latest.createdTs),
+                                color = Muted, fontSize = 11.sp
+                            )
+                        }
+                        Text(formatMarkdown(latest.text), maxLines = 6, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+                    } else {
+                        Text(stringResource(R.string.dash_reports_empty), color = Muted, fontSize = 13.sp)
+                    }
+                    if (reportLoading) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                        Text(stringResource(R.string.dash_analysing), color = Muted, fontSize = 13.sp)
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        FilledTonalButton(onClick = { vm.generateReport() }, enabled = !reportLoading) { Text(stringResource(R.string.dash_weekly)) }
+                        FilledTonalButton(onClick = { vm.generateReport(monthly = true) }, enabled = !reportLoading) { Text(stringResource(R.string.dash_monthly)) }
+                        if (reports.isNotEmpty()) TextButton(onClick = { showReports = true }) { Text(stringResource(R.string.dash_all_reports, reports.size)) }
+                    }
+                }
+            }
+
+            // Weekly plan & shopping list entry
+            if (showMore) item {
+                AppCard(stringResource(R.string.dash_plan_title), Gold, onClick = { vm.openPlan() }, enterIndex = 2) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Icon(Icons.Filled.CalendarMonth, null, tint = Gold, modifier = Modifier.size(22.dp))
+                        Text(stringResource(R.string.dash_plan_text), fontSize = 13.sp, modifier = Modifier.weight(1f))
+                        Icon(Icons.Filled.ChevronRight, null, tint = Muted, modifier = Modifier.size(18.dp))
+                    }
+                }
+            }
+
+            // Choose which optional cards appear on Today (kept across restarts).
+            if (showMore) item {
+                AppCard(stringResource(R.string.r2ui_today_customize), Muted, enterIndex = 1) {
+                    Text(stringResource(R.string.r2ui_today_customize_note), color = Muted, fontSize = 11.sp)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        hideableCards.forEach { (id, label) ->
+                            FilterChip(
+                                selected = id !in hiddenCards,
+                                onClick = { toggleCard(id) },
+                                label = { Text(stringResource(label), fontSize = 11.sp, maxLines = 1) }
+                            )
+                        }
+                    }
+                }
+            }
+
         }
     }
 
@@ -899,6 +936,73 @@ private fun WeightTrendCard(weightKg: Double?, trend: WeightTrend, goalKg: Doubl
                 else stringResource(R.string.ft_weight_goal, goalKg.fmt1()),
                 fontSize = 12.sp, color = Muted
             )
+        }
+    }
+}
+
+/** Compact next-step card: one recommended action with one tap, or a calm on-track message. */
+@Composable
+private fun TodayNextStepCard(
+    action: TodayNextAction, onOpenNutrition: () -> Unit, onOpenTraining: () -> Unit, onWater: () -> Unit
+) {
+    val title = stringResource(
+        when (action.kind) {
+            TodayNextKind.SET_TARGETS -> R.string.today_next_set_targets_title
+            TodayNextKind.LOG_FOOD -> R.string.today_next_log_food_title
+            TodayNextKind.DRINK_WATER -> R.string.today_next_water_title
+            TodayNextKind.TRAIN -> R.string.today_next_train_title
+            TodayNextKind.PROTEIN -> R.string.today_next_protein_title
+            TodayNextKind.ON_TRACK -> R.string.today_next_ok_title
+        }
+    )
+    val body = when (action.kind) {
+        TodayNextKind.SET_TARGETS -> stringResource(R.string.today_next_set_targets_body)
+        TodayNextKind.LOG_FOOD -> stringResource(R.string.today_next_log_food_body)
+        TodayNextKind.DRINK_WATER -> stringResource(R.string.today_next_water_body, action.waterMl.coerceAtLeast(250))
+        TodayNextKind.TRAIN -> if (action.routineName.isNotBlank()) {
+            stringResource(R.string.today_next_train_body, action.routineName)
+        } else stringResource(R.string.today_next_train_body_plain)
+        TodayNextKind.PROTEIN -> stringResource(R.string.today_next_protein_body, action.proteinGap)
+        TodayNextKind.ON_TRACK -> stringResource(R.string.today_next_ok_body)
+    }
+    val accent = when (action.kind) {
+        TodayNextKind.SET_TARGETS -> Purple
+        TodayNextKind.LOG_FOOD -> Green
+        TodayNextKind.DRINK_WATER -> Blue
+        TodayNextKind.TRAIN -> Orange
+        TodayNextKind.PROTEIN -> Blue
+        TodayNextKind.ON_TRACK -> Green
+    }
+    val icon = when (action.kind) {
+        TodayNextKind.SET_TARGETS -> Icons.Filled.Settings
+        TodayNextKind.LOG_FOOD, TodayNextKind.PROTEIN -> Icons.Filled.Restaurant
+        TodayNextKind.DRINK_WATER -> Icons.Filled.WaterDrop
+        TodayNextKind.TRAIN -> Icons.Filled.FitnessCenter
+        TodayNextKind.ON_TRACK -> Icons.Filled.Favorite
+    }
+    AppCard(stringResource(R.string.today_next_title), accent, modifier = Modifier.testTag("today_next")) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Surface(shape = RoundedCornerShape(10.dp), color = accent.copy(alpha = 0.14f), modifier = Modifier.size(34.dp)) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(icon, null, tint = accent, modifier = Modifier.size(18.dp))
+                }
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(title, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                Text(body, color = Muted, fontSize = 12.5.sp, lineHeight = 17.sp)
+            }
+        }
+        when (action.kind) {
+            TodayNextKind.DRINK_WATER -> FilledTonalButton(onClick = onWater) {
+                Text(stringResource(R.string.today_next_add_water))
+            }
+            TodayNextKind.SET_TARGETS, TodayNextKind.LOG_FOOD, TodayNextKind.PROTEIN -> FilledTonalButton(onClick = onOpenNutrition) {
+                Text(stringResource(R.string.today_next_open_nutrition))
+            }
+            TodayNextKind.TRAIN -> FilledTonalButton(onClick = onOpenTraining) {
+                Text(stringResource(R.string.today_next_open_training))
+            }
+            TodayNextKind.ON_TRACK -> {}
         }
     }
 }

@@ -1264,4 +1264,59 @@ class LookTest {
         assertEquals(withCheck, lookAdviceSourceKey("style", LookProfile(undertone = "warm"), a, physique.copy()))
         assertNotEquals(withCheck, lookAdviceSourceKey("style", LookProfile(undertone = "warm"), a, physique.copy(id = "p2", createdTs = 21)))
     }
+
+    @Test
+    fun lookChatStoreRoundTripsFiltersErrorsAndLimits() {
+        val saved = LookAiChatStore.save(
+            tokens, listOf(
+                LookAiMessage("user", "Hallo"),
+                LookAiMessage("assistant", "Fehler", error = true),
+                LookAiMessage(
+                    "assistant", "Antwort", changes = listOf("Profil aktualisiert"),
+                    followups = listOf("Und jetzt?", "Noch was?")
+                )
+            )
+        )
+        assertEquals(2, saved.size)
+        val loaded = LookAiChatStore.load(tokens)
+        assertEquals(2, loaded.size)
+        assertEquals("Hallo", loaded[0].text)
+        assertEquals(listOf("Profil aktualisiert"), loaded[1].changes)
+        assertEquals(listOf("Und jetzt?", "Noch was?"), loaded[1].followups)
+        assertFalse(loaded.any { it.error })
+        val many = (1..40).map { LookAiMessage("user", "m$it") }
+        assertEquals(LookAiChatStore.MAX, LookAiChatStore.save(tokens, many).size)
+        assertEquals("m40", LookAiChatStore.load(tokens).last().text)
+        tokens.put(LookAiChatStore.KEY, "{kaputt")
+        assertTrue(LookAiChatStore.load(tokens).isEmpty())
+        LookAiChatStore.clear(tokens)
+        assertTrue(LookAiChatStore.load(tokens).isEmpty())
+    }
+
+    @Test
+    fun profileCompletenessCountsNineFields() {
+        assertEquals(0, lookProfileCompleteness(LookProfile()))
+        assertEquals(33, lookProfileCompleteness(LookProfile(faceShape = "oval", hairLength = "short", beard = "none")))
+        val full = LookProfile(
+            faceShape = "oval", skinType = "dry", concerns = listOf("redness"), hairTexture = "wavy",
+            hairLength = "short", hairEffort = "low", styleGoal = "clean", undertone = "warm", beard = "none"
+        )
+        assertEquals(100, lookProfileCompleteness(full))
+    }
+
+    @Test
+    fun routineStreakCountsCompleteDaysAndSurvivesOpenToday() {
+        val profile = LookProfile()
+        val ids = skinRoutine(profile).map { it.id }.toSet()
+        val openToday = mapOf(
+            today.toString() to (ids - "pm_moist"),
+            today.minusDays(1).toString() to ids,
+            today.minusDays(2).toString() to ids,
+            today.minusDays(3).toString() to (ids - "am_spf")
+        )
+        assertEquals(2, lookRoutineStreak(openToday, profile, today))
+        val completeToday = openToday + (today.toString() to ids)
+        assertEquals(3, lookRoutineStreak(completeToday, profile, today))
+        assertEquals(0, lookRoutineStreak(emptyMap(), profile, today))
+    }
 }

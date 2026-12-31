@@ -14,7 +14,16 @@ import com.example.healthcoach.data.LOOK_SKIN_TYPES
 import com.example.healthcoach.data.LOOK_STYLE_GOALS
 import com.example.healthcoach.data.LOOK_UNDERTONES
 import com.example.healthcoach.data.Body
+import com.example.healthcoach.data.FormCheck
+import com.example.healthcoach.data.LOOK_HAIR_STYLES
 import com.example.healthcoach.data.LookAdvice
+import com.example.healthcoach.data.LookForecast
+import com.example.healthcoach.data.LookTryOn
+import com.example.healthcoach.data.lookNextStepIds
+import com.example.healthcoach.data.lookProfileCompleteness
+import com.example.healthcoach.data.lookRoutineStreak
+import com.example.healthcoach.data.matchHairStyles
+import com.example.healthcoach.data.skinAdherence
 import com.example.healthcoach.data.LookAiMessage
 import com.example.healthcoach.data.LookAnalysis
 import com.example.healthcoach.data.LookCustomStep
@@ -347,12 +356,18 @@ sealed interface LookAssistantAction {
     data class Weight(val kg: Double, val fatPct: Double? = null) : LookAssistantAction
     data class CustomStep(val period: String, val title: String, val note: String = "") : LookAssistantAction
     data class Habit(val id: String, val date: String = "", val done: Boolean = true) : LookAssistantAction
+    data class Habits(val ids: List<String>, val date: String = "", val done: Boolean = true) : LookAssistantAction
+    data class DeleteDiary(val date: String = "") : LookAssistantAction
+    data class DeleteCustomStep(val id: String = "", val title: String = "") : LookAssistantAction
+    data class FavoriteHair(val styleId: String, val favorite: Boolean = true) : LookAssistantAction
 }
 
 data class LookAssistantReply(
     val answer: String, val actions: List<LookAssistantAction>,
     /** True when the model rejected the attached photos and the answer was made from text only. */
-    val imagesUnsupported: Boolean = false
+    val imagesUnsupported: Boolean = false,
+    /** Up to three short follow-up questions suggested by the model. */
+    val followups: List<String> = emptyList()
 )
 
 /** A check photo attached to a Look assistant message; [label] tells the model what it shows. */
@@ -456,12 +471,31 @@ internal fun parseLookAssistant(raw: String, maxActions: Int = 8): LookAssistant
                     LookAssistantAction.Habit(id, o.text("date").trim(), o.bool("done") ?: true)
                 } else null
             }
+            "habits" -> {
+                val ids = (o.arrOrNull("ids")?.strings().orEmpty() + listOfNotNull(o.text("id").takeIf { it.isNotBlank() }))
+                    .map { it.trim().lowercase().take(32) }.filter { it.isNotEmpty() }.distinct().take(12)
+                if (ids.isNotEmpty()) LookAssistantAction.Habits(ids, o.text("date").trim(), o.bool("done") ?: true) else null
+            }
+            "delete_skin_diary", "delete_diary" -> LookAssistantAction.DeleteDiary(o.text("date").trim())
+            "delete_custom_step", "remove_custom_step" -> {
+                val id = o.text("id").trim().lowercase().take(40)
+                val title = cleanText(o.text("title").ifBlank { o.text("name") }, 60)
+                if (id.isNotEmpty() || title.isNotBlank()) LookAssistantAction.DeleteCustomStep(id, title) else null
+            }
+            "favorite_hair", "hair_favorite" -> {
+                val styleId = o.text("styleId").ifBlank { o.text("id") }.trim().lowercase()
+                if (LOOK_HAIR_STYLES.any { it.id == styleId }) {
+                    LookAssistantAction.FavoriteHair(styleId, o.bool("favorite") ?: true)
+                } else null
+            }
             else -> null
         }
         if (action != null) actions += action
     }
     if (answer.isBlank() && actions.isEmpty()) throw IllegalArgumentException("The AI returned no look answer")
-    return LookAssistantReply(answer, actions)
+    val followups = j.arrOrNull("followups")?.strings()?.map { cleanText(it, 100) }
+        ?.filter { it.isNotEmpty() }?.distinct()?.take(3).orEmpty()
+    return LookAssistantReply(answer, actions, followups = followups)
 }
 
 private fun profileLines(p: LookProfile, german: Boolean): String {
@@ -520,7 +554,9 @@ suspend fun Coach.lookAssistant(
     diary: List<SkinDiaryEntry>, habits: Map<String, Set<String>>, measurements: List<Measurement>,
     body: List<Body>, customSteps: List<LookCustomStep>, german: Boolean, today: LocalDate = LocalDate.now(),
     physique: List<PhysiqueAnalysis> = emptyList(), workouts: List<Workout> = emptyList(),
-    photos: List<LookAssistantPhoto> = emptyList()
+    photos: List<LookAssistantPhoto> = emptyList(), favorites: Set<String> = emptySet(),
+    tryOns: List<LookTryOn> = emptyList(), forecasts: List<LookForecast> = emptyList(),
+    advice: Map<String, LookAdvice> = emptyMap(), form: FormCheck? = null
 ): LookAssistantReply {
     check(cfg().apiKey.isNotBlank()) { "No AI_API_KEY set in local.properties" }
     val lang = if (german) "German" else "English"
@@ -536,10 +572,19 @@ suspend fun Coach.lookAssistant(
     val snapshot = buildString {
         append("today: $today (${today.dayOfWeek.name.lowercase()})\n")
         append("profile:\n").append(profileLines(profile, german)).append("\n")
+        append("profile_completeness_percent: ${lookProfileCompleteness(profile)}\n")
         append("latest_face_analysis (AI estimate, data only):\n")
         if (latest != null) append(analysisLines(latest)) else append("- none\n")
+        val faceHistory = analyses.sortedByDescending { it.createdTs }.take(5)
+        append("face_history (newest first): " + if (faceHistory.isEmpty()) "none" else faceHistory.joinToString("; ") { "${it.date}=${it.overall}" } + "\n")
         append("latest_physique_check (AI estimate, data only):\n")
         if (latestPhysique != null) append(physiqueLines(latestPhysique)) else append("- none\n")
+        val physiqueHistory = physique.sortedByDescending { it.createdTs }.take(5)
+        append("physique_history (newest first): " + if (physiqueHistory.isEmpty()) "none" else physiqueHistory.joinToString("; ") { "${it.date}=${it.overall}" } + "\n")
+        append("form_check: " + if (form == null) "none" else "score=${form.score ?: "-"}, training=${form.trainingScore ?: "-"}, measurement=${form.measurementScore ?: "-"}, checkin=${form.checkinScore ?: "-"}, sessions_28d=${form.sessionsLast28}/${form.weeklyGoal * 4}, photos_30d=${form.photosLast30}, measurements_60d=${form.measurementsLast60}, latest_weight_kg=${form.latestWeightKg ?: "-"}, weight_change_30d=${form.weightChange30d ?: "-"}" + "\n")
+        if (form != null && form.measurementDeltas.isNotEmpty()) {
+            append("measurement_changes: " + form.measurementDeltas.entries.joinToString("; ") { e -> "${e.key} ${e.value.first}->${e.value.latest}cm (${e.value.delta})" } + "\n")
+        }
         append("workouts_last_28_days: ${recentWorkouts.size}\n")
         if (recentWorkouts.isNotEmpty()) {
             append("recent_workouts: " + recentWorkouts.sortedByDescending { it.date }.take(6)
@@ -553,6 +598,7 @@ suspend fun Coach.lookAssistant(
         }
         append("routine_today: ${routine.count { it.id in doneToday }}/${routine.size} done; ")
         append("grooming_today: ${grooming.count { it.id in doneToday }}/${grooming.size} done\n")
+        append("routine_adherence_7d_percent: ${skinAdherence(habits, profile, today, customSteps = customSteps)}; routine_streak_days: ${lookRoutineStreak(habits, profile, today, customSteps)}\n")
         append("routine_ids: " + routine.joinToString("; ") { "${it.id}=${if (german) it.titleDe else it.titleEn}" } + "\n")
         append("grooming_ids: " + grooming.joinToString("; ") { "${it.id}=${if (german) it.titleDe else it.titleEn}" } + "\n")
         append("habit_ticks_last_7_days:\n")
@@ -578,9 +624,16 @@ suspend fun Coach.lookAssistant(
         } else append("none\n")
         append("custom_steps: " + if (customSteps.isEmpty()) "none" else customSteps.joinToString("; ") { "${it.id}=${it.title} (${it.period})" } + "\n")
         append("palette_rule: ${lookPalette(profile.undertone).rule(german)}\n")
+        append("favorite_hairstyles: " + if (favorites.isEmpty()) "none" else LOOK_HAIR_STYLES.filter { it.id in favorites }.joinToString("; ") { "${it.id}=${it.nameEn}" } + "\n")
+        append("hairstyle_catalog_ids: " + LOOK_HAIR_STYLES.joinToString(", ") { "${it.id}=${it.nameEn}" } + "\n")
+        append("matched_hairstyles_top3: " + matchHairStyles(profile, 3).joinToString("; ") { "${it.style.id}=${it.score}" } + "\n")
+        append("try_ons: " + if (tryOns.isEmpty()) "none" else tryOns.sortedByDescending { it.createdTs }.take(4).joinToString("; ") { it.styleId } + "\n")
+        append("progress_previews: " + if (forecasts.isEmpty()) "none" else forecasts.sortedByDescending { it.createdTs }.take(4).joinToString("; ") { "${it.kind}/${it.goal}/${it.months}m" } + "\n")
+        append("saved_advice: " + if (advice.isEmpty()) "none" else advice.keys.sorted().joinToString(", ") + "\n")
+        append("next_steps_open: " + lookNextStepIds(profile, analyses, habits, today, form?.photosLast30 ?: 0, measurements.size, customSteps).joinToString(", ").ifBlank { "none" } + "\n")
     }
     val system = """
-        You are the practical, honest Look assistant inside a private health app. You answer questions about the user's appearance profile, face check, physique check, skin routine and diary, measurements, weight, training, hair and style, and you make changes when the user explicitly asks for them.
+        You are the practical, honest Look assistant inside a private health app. You answer questions about the user's appearance profile, face check, physique check, form progress, skin routine and diary, measurements, weight, training, hair and style, progress previews and the daily overview, and you make changes when the user explicitly asks for them.
         You can see the face check and physique check in two ways: the data contains detailed photo descriptions ("visual_description") from the analyses, and when photos are attached you can look at the actual photos. Use both.
         Strict rules:
         - Be honest and direct. Do not flatter and do not soften real weaknesses, bad fits or unflattering options. If a haircut, style, training focus or plan is a bad fit, or the data or photo shows a problem, say it plainly and explain why. No empty praise and no cheerleading. No insults, shaming or degrading words either.
@@ -592,7 +645,7 @@ suspend fun Coach.lookAssistant(
         - Return ONLY one JSON object, no markdown, no code fences, no extra text.
         - All text fields MUST be written in $lang. Enum values stay lowercase English as listed.
         JSON schema:
-        {"answer": "helpful, honest, concrete answer in $lang, max 120 words", "actions": []}
+        {"answer": "helpful, honest, concrete answer in $lang, max 130 words", "actions": [], "followups": ["short follow-up question in $lang", "..."]}
         Allowed action objects (only when the user asked for a change; [] when nothing changes):
         {"type":"profile","set":{"faceShape":"oval|round|square|heart|oblong|diamond","skinType":"normal|dry|oily|combination|sensitive","hairTexture":"straight|wavy|curly|coily","hairLength":"short|medium|long","hairEffort":"low|medium|high","styleGoal":"clean|classic|modern|soft|edgy","undertone":"warm|cool|neutral|olive","beard":"none|stubble|short|full|unsure","notes":"..."},"addConcerns":["blemishes|redness|pores|dryness|pigmentation|under_eyes|fine_lines|dullness"],"removeConcerns":["..."],"glasses":true}
         For profile, include ONLY the fields the user wants to change. Use an empty string to clear a field. Omit glasses/addConcerns/removeConcerns when not relevant.
@@ -601,7 +654,12 @@ suspend fun Coach.lookAssistant(
         {"type":"weight","kg":78.5,"fatPct":20}
         {"type":"custom_step","period":"am|pm","title":"...","note":"..."}
         {"type":"habit","id":"id from routine_ids or grooming_ids","date":"YYYY-MM-DD","done":true}
+        {"type":"habits","ids":["id from routine_ids or grooming_ids","..."],"date":"YYYY-MM-DD","done":true} (ticks several routine or grooming habits at once)
+        {"type":"delete_skin_diary","date":"YYYY-MM-DD"} (only when the user explicitly asks to delete that diary entry)
+        {"type":"delete_custom_step","id":"id from custom_steps","title":"..."} (only when the user explicitly asks to remove their own routine step; analyses, photos, measurements and weight entries can never be deleted)
+        {"type":"favorite_hair","styleId":"id from hairstyle_catalog_ids","favorite":true} (add or remove a hairstyle favorite when the user asks for it)
         Give at most 6 actions. When the user only asks a question, return an empty actions list.
+        "followups": 0 to 3 short questions the user could ask next, in $lang; use [] when nothing fits. Only suggest questions, no actions.
     """.trimIndent()
     val attached = photos.mapNotNull { p -> ImageUtil.fileBase64(p.path)?.let { p to it } }
     val historyJson = history.filter { !it.error }.takeLast(8)

@@ -7,8 +7,11 @@ import androidx.test.core.app.ApplicationProvider
 import com.example.healthcoach.data.AiSettings
 import com.example.healthcoach.data.Body
 import com.example.healthcoach.data.HttpError
+import com.example.healthcoach.data.LookAdvice
 import com.example.healthcoach.data.LookAiMessage
 import com.example.healthcoach.data.LookAnalysis
+import com.example.healthcoach.data.LookForecast
+import com.example.healthcoach.data.LookTryOn
 import com.example.healthcoach.data.LookCustomStep
 import com.example.healthcoach.data.LookProfile
 import com.example.healthcoach.data.LookScores
@@ -19,6 +22,7 @@ import com.example.healthcoach.data.PhysiqueScores
 import com.example.healthcoach.data.SkinDiaryEntry
 import com.example.healthcoach.data.Workout
 import com.example.healthcoach.data.hairStyleById
+import com.example.healthcoach.data.lookFormCheck
 import com.example.healthcoach.data.skinRoutine
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
@@ -1135,5 +1139,74 @@ class LookAiTest {
         runBlocking { coach.lookAdvice("hair", LookProfile(), analysis(), false, 1L, physique = null) }
         val hairUser = capturedBody!!["messages"]!!.jsonArray[1].jsonObject["content"]!!.jsonPrimitive.content
         assertFalse(hairUser.contains("Latest physique check"))
+    }
+
+    @Test
+    fun parseAssistantReadsFollowupsAndNewActions() {
+        val reply = parseLookAssistant(
+            """
+            {"answer":"Alles klar.","followups":["Frage 1","Frage 2","Frage 3","Frage 4"],"actions":[
+              {"type":"habits","ids":["am_spf","pm_cleanse","AM_SPF"," "],"date":"2026-12-30","done":true},
+              {"type":"delete_skin_diary","date":"2026-12-29"},
+              {"type":"delete_custom_step","title":"Retinol"},
+              {"type":"favorite_hair","styleId":"textured_crop","favorite":true},
+              {"type":"favorite_hair","styleId":"not_a_style"},
+              {"type":"delete_custom_step"},
+              {"type":"habits","ids":[]}
+            ]}
+            """.trimIndent()
+        )
+        assertEquals("Alles klar.", reply.answer)
+        assertEquals(listOf("Frage 1", "Frage 2", "Frage 3"), reply.followups)
+        assertEquals(4, reply.actions.size)
+        val habits = reply.actions.filterIsInstance<LookAssistantAction.Habits>().single()
+        assertEquals(listOf("am_spf", "pm_cleanse"), habits.ids)
+        assertEquals("2026-12-30", habits.date)
+        assertEquals("2026-12-29", reply.actions.filterIsInstance<LookAssistantAction.DeleteDiary>().single().date)
+        assertEquals("Retinol", reply.actions.filterIsInstance<LookAssistantAction.DeleteCustomStep>().single().title)
+        val fav = reply.actions.filterIsInstance<LookAssistantAction.FavoriteHair>().single()
+        assertEquals("textured_crop", fav.styleId)
+        assertTrue(fav.favorite)
+        // Without followups the list stays empty instead of null.
+        assertEquals(emptyList<String>(), parseLookAssistant("""{"answer":"Ok","actions":[]}""").followups)
+    }
+
+    @Test
+    fun assistantSnapshotIncludesAllLookAreas() {
+        val profile = LookProfile(
+            faceShape = "oval", hairTexture = "straight", hairLength = "short", hairEffort = "low", styleGoal = "clean"
+        )
+        val form = lookFormCheck(emptyList(), emptyList(), emptyList(), emptyList(), today, 3)
+        answer = """{"answer":"Ok","actions":[],"followups":["Mehr?"]}"""
+        val res = runBlocking {
+            coach.lookAssistant(
+                "Was steht an?", emptyList(), profile, emptyList(), emptyList(), emptyMap(), emptyList(),
+                emptyList(), emptyList(), false, today,
+                favorites = setOf("textured_crop"),
+                tryOns = listOf(LookTryOn("t1", "textured_crop", 10L, "/tmp/t.jpg")),
+                forecasts = listOf(LookForecast("f1", "face", 3, "routine", 20L, "/tmp/f.jpg")),
+                advice = mapOf("skin" to LookAdvice("skin", "H", listOf("P"), emptyList())),
+                form = form
+            )
+        }
+        assertEquals(listOf("Mehr?"), res.followups)
+        val system = capturedBody!!["messages"]!!.jsonArray[0].jsonObject["content"]!!.jsonPrimitive.content
+        assertTrue(system.contains("favorite_hair"))
+        assertTrue(system.contains("delete_custom_step"))
+        assertTrue(system.contains("delete_skin_diary"))
+        assertTrue(system.contains("followups"))
+        val user = capturedBody!!["messages"]!!.jsonArray.last().jsonObject["content"]!!.jsonPrimitive.content
+        assertTrue(user.contains("profile_completeness_percent:"))
+        assertTrue(user.contains("face_history"))
+        assertTrue(user.contains("form_check: score=-"))
+        assertTrue(user.contains("routine_adherence_7d_percent:"))
+        assertTrue(user.contains("routine_streak_days:"))
+        assertTrue(user.contains("favorite_hairstyles: textured_crop"))
+        assertTrue(user.contains("hairstyle_catalog_ids:"))
+        assertTrue(user.contains("matched_hairstyles_top3:"))
+        assertTrue(user.contains("try_ons: textured_crop"))
+        assertTrue(user.contains("progress_previews: face/routine/3m"))
+        assertTrue(user.contains("saved_advice: skin"))
+        assertTrue(user.contains("next_steps_open:"))
     }
 }

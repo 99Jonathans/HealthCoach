@@ -652,13 +652,63 @@ data class LookAdvice(
     val sourceKey: String = ""
 )
 
-/** One message of the in-memory Look assistant chat. */
+/** One message of the Look assistant chat. */
 data class LookAiMessage(
     val role: String, // user | assistant
     val text: String,
     val changes: List<String> = emptyList(),
-    val error: Boolean = false
+    val error: Boolean = false,
+    /** Up to three short follow-up questions suggested by the AI. */
+    val followups: List<String> = emptyList()
 )
+
+/**
+ * Persists the Look assistant chat (newest last, at most [MAX] messages) in the encrypted token store.
+ * Error bubbles are never stored, so a failed answer never reappears after a restart.
+ */
+object LookAiChatStore {
+    const val KEY = "look_ai_chat"
+    const val MAX = 24
+
+    fun load(tokens: Tokens): List<LookAiMessage> {
+        val raw = tokens.str(KEY)?.takeIf { it.isNotBlank() } ?: return emptyList()
+        val arr = runCatching { Json.parseToJsonElement(raw).jsonArray }.getOrNull() ?: return emptyList()
+        return arr.mapNotNull { el ->
+            val o = runCatching { el.jsonObject }.getOrNull() ?: return@mapNotNull null
+            val role = o.str("role").takeIf { it == "user" || it == "assistant" } ?: return@mapNotNull null
+            val text = o.str("text").trim().take(1200)
+            if (text.isEmpty()) return@mapNotNull null
+            LookAiMessage(
+                role = role, text = text,
+                changes = stringList(o.arr("changes")).map { it.take(160) }.take(12),
+                followups = stringList(o.arr("followups")).map { it.take(100) }.distinct().take(3)
+            )
+        }.takeLast(MAX)
+    }
+
+    fun save(tokens: Tokens, messages: List<LookAiMessage>): List<LookAiMessage> {
+        val clean = messages.filter { !it.error && it.text.isNotBlank() && (it.role == "user" || it.role == "assistant") }
+            .map { it.copy(text = it.text.trim().take(1200), followups = it.followups.map { f -> f.trim().take(100) }.filter { f -> f.isNotEmpty() }.distinct().take(3)) }
+            .takeLast(MAX)
+        if (clean.isEmpty()) {
+            tokens.remove(KEY)
+        } else {
+            val arr = buildJsonArray {
+                clean.forEach { m ->
+                    add(buildJsonObject {
+                        put("role", m.role); put("text", m.text)
+                        put("changes", buildJsonArray { m.changes.forEach { add(it) } })
+                        put("followups", buildJsonArray { m.followups.forEach { add(it) } })
+                    })
+                }
+            }
+            tokens.put(KEY, arr.toString())
+        }
+        return clean
+    }
+
+    fun clear(tokens: Tokens) { tokens.remove(KEY) }
+}
 
 /** Stable fingerprint of the inputs used for AI advice; changes when the profile or latest analysis changes. */
 fun lookAdviceSourceKey(
@@ -1061,6 +1111,35 @@ fun dailyLookTip(today: LocalDate): DailyLookTip {
 }
 
 fun lookHabitsDoneOn(habits: Map<String, Set<String>>, date: LocalDate): Set<String> = habits[date.toString()].orEmpty()
+
+/** Share of the 9 important profile answers that are filled, 0..100. Notes and glasses do not count. */
+fun lookProfileCompleteness(p: LookProfile): Int {
+    val filled = listOf(
+        p.faceShape.isNotBlank(), p.skinType.isNotBlank(), p.concerns.isNotEmpty(), p.hairTexture.isNotBlank(),
+        p.hairLength.isNotBlank(), p.hairEffort.isNotBlank(), p.styleGoal.isNotBlank(), p.undertone.isNotBlank(),
+        p.beard.isNotBlank()
+    ).count { it }
+    return filled * 100 / 9
+}
+
+/**
+ * Consecutive days with the full skin routine done, ending today (or yesterday while today is still open).
+ * The streak does not drop to zero in the morning before the evening steps are ticked.
+ */
+fun lookRoutineStreak(
+    habits: Map<String, Set<String>>, p: LookProfile, today: LocalDate, customSteps: List<LookCustomStep> = emptyList()
+): Int {
+    val ids = skinRoutine(p, customSteps).map { it.id }.toSet()
+    if (ids.isEmpty()) return 0
+    fun complete(d: LocalDate) = ids.all { it in lookHabitsDoneOn(habits, d) }
+    var day = if (complete(today)) today else today.minusDays(1)
+    var streak = 0
+    while (streak < 366 && complete(day)) {
+        streak++
+        day = day.minusDays(1)
+    }
+    return streak
+}
 
 /** Adherence of the inclusive last [days] days (from the first recorded day at most) in percent, 0..100. */
 fun skinAdherence(

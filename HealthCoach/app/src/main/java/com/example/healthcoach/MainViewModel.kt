@@ -196,7 +196,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** One-time Look intro shown on first open (persisted locally, not in backups). */
     val lookIntroDone = MutableStateFlow(tokens.long("look_intro_done") == 1L)
     /** In-memory Look assistant chat; older messages are dropped, reload/wipe clears it. */
-    val lookAiChat = MutableStateFlow<List<LookAiMessage>>(emptyList())
+    val lookAiChat = MutableStateFlow<List<LookAiMessage>>(LookAiChatStore.load(tokens))
     /** When on, Look AI messages attach the latest face-check and progress photos (in-memory, off by default). */
     val lookAiSendPhotos = MutableStateFlow(false)
     /** Unsaved skin diary editor text; lives in memory only so leaving the tab does not lose it (cleared on data reload). */

@@ -14,7 +14,9 @@ import com.example.healthcoach.ai.planLookForecast
 import com.example.healthcoach.ai.renderLookForecast
 import com.example.healthcoach.ai.tryOnHairstyle
 import com.example.healthcoach.data.ImageUtil
+import com.example.healthcoach.data.LOOK_HAIR_STYLES
 import com.example.healthcoach.data.LookAdviceStore
+import com.example.healthcoach.data.LookAiChatStore
 import com.example.healthcoach.data.LookAiMessage
 import com.example.healthcoach.data.LookCustomStepStore
 import com.example.healthcoach.data.LookDraftStore
@@ -39,7 +41,9 @@ import com.example.healthcoach.data.LookFavoriteStore
 import com.example.healthcoach.data.SkinDiaryEntry
 import com.example.healthcoach.data.SkinDiaryStore
 import com.example.healthcoach.data.cleanLookProfile
+import com.example.healthcoach.data.displayName
 import com.example.healthcoach.data.groomingChecks
+import com.example.healthcoach.data.lookFormCheck
 import com.example.healthcoach.data.hairStyleById
 import com.example.healthcoach.data.isGermanLanguage
 import com.example.healthcoach.data.ProgressPhotos
@@ -554,8 +558,11 @@ private suspend fun MainViewModel.lookChatPhotos(): List<LookAssistantPhoto> = w
     out.distinctBy { it.path }.take(3)
 }
 
-/** Clears the in-memory Look assistant chat. */
-fun MainViewModel.clearLookAiChat() { lookAiChat.value = emptyList() }
+/** Clears the persisted Look assistant chat. */
+fun MainViewModel.clearLookAiChat() {
+    lookAiChat.value = emptyList()
+    LookAiChatStore.clear(tokens)
+}
 
 /** Marks the one-time Look intro as seen (stored locally in the encrypted token store). */
 fun MainViewModel.completeLookIntro() {
@@ -670,6 +677,68 @@ private fun MainViewModel.applyLookActions(
                     }
                 }
             }
+            is LookAssistantAction.Habits -> {
+                val date = resolveLookAssistantDate(a.date, today)
+                if (date == null) false
+                else {
+                    val p = lookProfile.value
+                    val validIds = (skinRoutine(p, lookCustomSteps.value).map { it.id } + groomingChecks(p).map { it.id }).toSet()
+                    val ids = a.ids.filter { it in validIds }
+                    if (ids.isEmpty()) false
+                    else {
+                        var next = lookHabits.value
+                        var changed = 0
+                        ids.forEach { id ->
+                            val before = next
+                            next = LookHabitStore.setDone(tokens, date, id, a.done)
+                            if (next != before) changed++
+                        }
+                        lookHabits.value = next
+                        if (changed > 0) changes += ctx.getString(R.string.look_ai_change_habits, date.toString(), changed)
+                        true
+                    }
+                }
+            }
+            is LookAssistantAction.DeleteDiary -> {
+                val date = resolveLookAssistantDate(a.date, today)
+                if (date == null || lookDiary.value.none { it.date == date.toString() }) false
+                else {
+                    lookDiary.value = SkinDiaryStore.remove(tokens, date.toString())
+                    changes += ctx.getString(R.string.look_ai_change_diary_deleted, date.toString())
+                    true
+                }
+            }
+            is LookAssistantAction.DeleteCustomStep -> {
+                val steps = lookCustomSteps.value
+                val byId = if (a.id.isNotBlank()) steps.firstOrNull { it.id == a.id } else null
+                val match = byId ?: a.title.takeIf { it.isNotBlank() }?.let { t ->
+                    steps.firstOrNull { it.title.equals(t, ignoreCase = true) }
+                        ?: steps.firstOrNull { it.title.contains(t, ignoreCase = true) }
+                }
+                if (match == null) false
+                else {
+                    lookCustomSteps.value = LookCustomStepStore.remove(tokens, match.id)
+                    changes += ctx.getString(R.string.look_ai_change_custom_deleted, match.title)
+                    true
+                }
+            }
+            is LookAssistantAction.FavoriteHair -> {
+                val style = LOOK_HAIR_STYLES.firstOrNull { it.id == a.styleId }
+                if (style == null) false
+                else {
+                    val cur = lookFavorites.value
+                    val next = LookFavoriteStore.save(tokens, if (a.favorite) cur + style.id else cur - style.id)
+                    if (next == cur) true
+                    else {
+                        lookFavorites.value = next
+                        changes += ctx.getString(
+                            if (a.favorite) R.string.look_ai_change_hair_fav_on else R.string.look_ai_change_hair_fav_off,
+                            style.displayName(isGermanLanguage(ctx))
+                        )
+                        true
+                    }
+                }
+            }
         }
         if (!applied) skipped++
     }
@@ -678,23 +747,54 @@ private fun MainViewModel.applyLookActions(
 
 /**
  * Sends one message to the Look assistant (answers questions, makes explicit changes to profile,
- * skin diary, measurements, weight, custom routine steps and habit ticks). Result stays in memory.
+ * skin diary, measurements, weight, custom routine steps, habit ticks and hair favorites).
+ * The chat is persisted locally; the photo switch stays off by default and in memory.
  */
 fun MainViewModel.sendLookAiMessage(raw: String) = viewModelScope.launch {
     val text = raw.trim().take(600)
     if (text.isEmpty() || lookBusy.value != null) return@launch
     lookError.value = null
-    lookBusy.value = "assistant"
     val history = lookAiChat.value
-    lookAiChat.value = (history + LookAiMessage("user", text)).takeLast(24)
+    val withUser = (history + LookAiMessage("user", text)).takeLast(24)
+    lookAiChat.value = withUser
+    LookAiChatStore.save(tokens, withUser)
+    runLookAssistant(text, history, LocalDate.now())
+}
+
+/** Removes the last error bubble and repeats the last unanswered user message. */
+fun MainViewModel.retryLookAiMessage() = viewModelScope.launch {
+    if (lookBusy.value != null) return@launch
+    val chat = lookAiChat.value
+    val errIdx = chat.indexOfLast { it.role == "assistant" && it.error }
+    if (errIdx < 0) return@launch
+    val userIdx = chat.take(errIdx).indexOfLast { it.role == "user" }
+    if (userIdx < 0) return@launch
+    val text = chat[userIdx].text
+    val history = chat.take(userIdx).filter { !it.error }
+    lookError.value = null
+    lookAiChat.value = chat.take(errIdx)
+    runLookAssistant(text, history, LocalDate.now())
+}
+
+private suspend fun MainViewModel.runLookAssistant(text: String, history: List<LookAiMessage>, today: LocalDate) {
+    lookBusy.value = "assistant"
     try {
-        val today = LocalDate.now()
         val photos = if (lookAiSendPhotos.value) lookChatPhotos() else emptyList()
+        val profile = lookProfile.value
+        val analyses = lookAnalyses.value
+        val measureList = measurements.value
+        val bodyList = body.value
+        val workoutList = allWorkouts.value
+        val customSteps = lookCustomSteps.value
+        val physique = lookPhysique.value
+        val form = lookFormCheck(measureList, bodyList, workoutList, progressPhotos.value, today, workoutGoal.value)
         val reply = coach.lookAssistant(
-            message = text, history = history, profile = lookProfile.value, analyses = lookAnalyses.value,
-            diary = lookDiary.value, habits = lookHabits.value, measurements = measurements.value,
-            body = body.value, customSteps = lookCustomSteps.value, german = isGermanLanguage(ctx), today = today,
-            physique = lookPhysique.value, workouts = allWorkouts.value, photos = photos
+            message = text, history = history, profile = profile, analyses = analyses,
+            diary = lookDiary.value, habits = lookHabits.value, measurements = measureList,
+            body = bodyList, customSteps = customSteps, german = isGermanLanguage(ctx), today = today,
+            physique = physique, workouts = workoutList, photos = photos,
+            favorites = lookFavorites.value, tryOns = lookTryOns.value, forecasts = lookForecasts.value,
+            advice = lookAdvice.value, form = form
         )
         val (changes, skipped) = applyLookActions(reply.actions, today)
         var answer = listOf(
@@ -703,10 +803,13 @@ fun MainViewModel.sendLookAiMessage(raw: String) = viewModelScope.launch {
             if (skipped > 0) ctx.getString(R.string.look_ai_skipped, skipped) else ""
         ).filter { it.isNotBlank() }.joinToString("\n\n")
         if (answer.isBlank()) answer = ctx.getString(R.string.look_ai_action_done)
-        lookAiChat.value = (lookAiChat.value + LookAiMessage("assistant", answer, changes)).takeLast(24)
+        val withAnswer = (lookAiChat.value + LookAiMessage("assistant", answer, changes, followups = reply.followups)).takeLast(24)
+        lookAiChat.value = withAnswer
+        LookAiChatStore.save(tokens, withAnswer)
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
+        // Error bubbles stay in memory for the retry button and are not persisted.
         lookAiChat.value = (lookAiChat.value + LookAiMessage("assistant", lookErrorMessage(e), error = true)).takeLast(24)
     } finally {
         if (lookBusy.value == "assistant") lookBusy.value = null

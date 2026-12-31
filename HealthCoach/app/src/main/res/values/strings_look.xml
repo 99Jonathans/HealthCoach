@@ -436,9 +436,9 @@
     <string name="look_intro_finish">Save profile &amp; finish</string>
     <string name="look_error_no_answer">The AI returned no answer. Please try again.</string>
     <string name="look_assistant_title">Look AI</string>
-    <string name="look_assistant_card_note">Not sure about a haircut, outfit colour, training focus or skin routine? Ask the Look AI. It sees your face and physique checks (detailed descriptions, optionally the photos) and can also change your profile or enter diary, measurements, weight and routine steps.</string>
+    <string name="look_assistant_card_note">Ask about face, form, hair, skin or style — and change your profile, skin diary, measurements, weight, routine, habits or hair favorites right in the chat. It sees the face and physique checks (detailed descriptions, optionally the photos).</string>
     <string name="look_assistant_open">Open Look AI</string>
-    <string name="look_assistant_hint">Ask about your face check, physique check, training, hair, skin or style — or say what changed, e.g. a diary entry, measurements or a new profile detail.</string>
+    <string name="look_assistant_hint">Ask anything about your look or say what changed — e.g. a diary entry, measurements, a profile detail, a new routine step or a favorite hairstyle.</string>
     <string name="look_assistant_empty_title">What can I do for you?</string>
     <string name="look_assistant_examples">“What should I focus on after my physique check?” · “Which haircut suits me?” · “Skin today: 4, little redness” · “Waist 84 cm today”</string>
     <string name="look_assistant_thinking">Writing answer…</string>
@@ -555,4 +555,31 @@
     <string name="look_assistant_send_photos_none">No check photos saved yet. The chat uses the detailed photo descriptions.</string>
     <string name="look_assistant_privacy_photos">Your message, recent chat text, the current Look data and the attached check photos (latest face check, newest progress photo) go to your AI provider. Not medical advice.</string>
     <string name="look_assistant_images_unsupported">The AI model could not read the photos. This answer uses your saved detailed descriptions.</string>
+
+    <!-- Restructured overview and full AI chat (round 1aw) -->
+    <string name="look_tab_chat">AI chat</string>
+    <string name="look_section_back">Overview</string>
+    <string name="look_section_ask">Ask AI</string>
+    <string name="look_overview_areas">YOUR AREAS</string>
+    <string name="look_metric_hair">Hair</string>
+    <string name="look_metric_style">Style</string>
+    <string name="look_metric_profile">Profile</string>
+    <string name="look_metric_profile_sub">%1$d %% filled in</string>
+    <string name="look_metric_hair_none">Fill in profile</string>
+    <string name="look_metric_hair_best">Top: %1$s</string>
+    <string name="look_metric_style_none">No style goal yet</string>
+    <string name="look_today_streak">Streak: %1$d days</string>
+    <string name="look_chat_prompts_title">QUICK QUESTIONS</string>
+    <string name="look_chat_context">Sees profile, checks, routine, form, hair and style</string>
+    <string name="look_chat_starter_next">What should I tackle next for my look?</string>
+    <string name="look_chat_starter_hair">Which haircut suits me best?</string>
+    <string name="look_chat_starter_skin">Review my skin routine and skin diary.</string>
+    <string name="look_chat_starter_form">How do I improve my form most effectively?</string>
+    <string name="look_chat_starter_style">Which colors and outfits fit me?</string>
+    <string name="look_chat_retry">Try again</string>
+    <string name="look_ai_change_diary_deleted">Skin diary entry for %1$s deleted</string>
+    <string name="look_ai_change_custom_deleted">Routine step “%1$s” removed</string>
+    <string name="look_ai_change_hair_fav_on">%1$s added to favorites</string>
+    <string name="look_ai_change_hair_fav_off">%1$s removed from favorites</string>
+    <string name="look_ai_change_habits">Habits updated for %1$s (%2$d)</string>
 </resources>

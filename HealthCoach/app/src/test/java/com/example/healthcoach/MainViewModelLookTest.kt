@@ -11,6 +11,7 @@ import com.example.healthcoach.data.AppDb
 import com.example.healthcoach.data.Backup
 import com.example.healthcoach.data.LookAdvice
 import com.example.healthcoach.data.LookAdviceStore
+import com.example.healthcoach.data.LookAiChatStore
 import com.example.healthcoach.data.LookAnalysis
 import com.example.healthcoach.data.LookAnalysisStore
 import com.example.healthcoach.data.LookCustomStepStore
@@ -734,6 +735,67 @@ class MainViewModelLookTest {
         vm.lookBusy.value = null
         measureJob.cancel()
         bodyJob.cancel()
+    }
+
+    @Test
+    fun lookAssistantNewActionsPersistChatAndRestartLoadsIt() {
+        val vm = newVm()
+        vm.addLookCustomStep("pm", "Retinol", "2x pro Woche")
+        vm.saveSkinDiary(4, "wenig Rötung", today)
+        assertTrue(vm.lookDiary.value.isNotEmpty())
+        val assistantJson = """
+            {"answer":"Erledigt.","followups":["Und morgen?"],"actions":[
+              {"type":"habits","ids":["am_spf","pm_cleanse","not_real"],"date":"$todayKey","done":true},
+              {"type":"favorite_hair","styleId":"textured_crop","favorite":true},
+              {"type":"delete_skin_diary","date":"$todayKey"},
+              {"type":"delete_custom_step","title":"Retinol"}
+            ]}
+        """.trimIndent()
+        responder = { _, body -> if (body.contains("User request:")) assistantJson else ANALYSIS_OK }
+        vm.sendLookAiMessage("Habits ticken, Favorit setzen, Eintrag und Routine löschen")
+        waitFor { vm.lookAiChat.value.size == 2 && vm.lookBusy.value == null }
+
+        val assistant = vm.lookAiChat.value.last()
+        assertFalse(assistant.error)
+        assertEquals(listOf("Und morgen?"), assistant.followups)
+        assertEquals(4, assistant.changes.size)
+        assertTrue(assistant.text.startsWith("Erledigt."))
+        assertEquals(setOf("am_spf", "pm_cleanse"), lookHabitsDoneOn(vm.lookHabits.value, today))
+        assertTrue("textured_crop" in vm.lookFavorites.value)
+        assertTrue(vm.lookDiary.value.isEmpty())
+        assertTrue(vm.lookCustomSteps.value.isEmpty())
+        assertTrue(vm.lookCustomSteps.value.isEmpty())
+
+        // The chat is stored locally and survives a restart; clearing removes the stored copy too.
+        val stored = LookAiChatStore.load(tokens)
+        assertEquals(2, stored.size)
+        assertEquals(listOf("Und morgen?"), stored.last().followups)
+        val vm2 = newVm()
+        assertEquals(2, vm2.lookAiChat.value.size)
+        assertEquals("Erledigt.", vm2.lookAiChat.value.last().text)
+        vm2.clearLookAiChat()
+        assertTrue(vm2.lookAiChat.value.isEmpty())
+        assertTrue(LookAiChatStore.load(tokens).isEmpty())
+    }
+
+    @Test
+    fun lookAssistantErrorCanBeRetriedWithoutDuplicateUserMessage() {
+        val vm = newVm()
+        responder = { _, _ -> "kein json" }
+        vm.sendLookAiMessage("Hallo")
+        waitFor { vm.lookAiChat.value.size == 2 && vm.lookBusy.value == null }
+        assertTrue(vm.lookAiChat.value.last().error)
+        assertEquals(1, aiCalls)
+        responder = { _, _ -> """{"answer":"Hallo! Wie kann ich helfen?","actions":[]}""" }
+        vm.retryLookAiMessage()
+        waitFor {
+            vm.lookBusy.value == null && vm.lookAiChat.value.size == 2 && !vm.lookAiChat.value.last().error
+        }
+        assertEquals(2, aiCalls)
+        assertEquals("user", vm.lookAiChat.value.first().role)
+        assertEquals("Hallo", vm.lookAiChat.value.first().text)
+        assertEquals("Hallo! Wie kann ich helfen?", vm.lookAiChat.value.last().text)
+        assertEquals(2, LookAiChatStore.load(tokens).size)
     }
 
     @Test

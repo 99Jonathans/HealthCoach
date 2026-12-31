@@ -49,4 +49,25 @@
     <string name="dash_usual_title">ÜBLICHE MAHLZEIT</string>
     <string name="dash_usual_note">%1$s · %2$s kcal</string>
     <string name="dash_usual_log">Jetzt eintragen</string>
+    <!-- Heute-Ablauf neu (Runde 1aw) -->
+    <string name="today_next_title">NÄCHSTER SCHRITT</string>
+    <string name="today_next_set_targets_title">Tagesziele festlegen</string>
+    <string name="today_next_set_targets_body">Ohne Ziele kann die App nicht zeigen, was heute noch offen ist.</string>
+    <string name="today_next_log_food_title">Erste Mahlzeit eintragen</string>
+    <string name="today_next_log_food_body">Ein schneller Eintrag macht deinen Tag komplett.</string>
+    <string name="today_next_open_nutrition">Ernährung öffnen</string>
+    <string name="today_next_water_title">Ein Glas Wasser trinken</string>
+    <string name="today_next_water_body">%1$d ml bis zu deinem Wasserziel offen.</string>
+    <string name="today_next_add_water">+250 ml</string>
+    <string name="today_next_train_title">Training für heute geplant</string>
+    <string name="today_next_train_body">%1$s wartet. Auch eine kurze Einheit zählt.</string>
+    <string name="today_next_train_body_plain">Eine Einheit wartet. Auch ein kurzes Training zählt.</string>
+    <string name="today_next_open_training">Training öffnen</string>
+    <string name="today_next_protein_title">Proteinlücke schließen</string>
+    <string name="today_next_protein_body">Heute noch %1$d g Protein offen.</string>
+    <string name="today_next_ok_title">Heute läuft gut</string>
+    <string name="today_next_ok_body">Essen und Wasser passen. Bleib in deinem Tempo dran.</string>
+    <string name="today_more_progress">FORTSCHRITT</string>
+    <string name="today_more_week">WOCHE &amp; ZIELE</string>
+    <string name="today_more_ai">KI &amp; BERICHTE</string>
 </resources>

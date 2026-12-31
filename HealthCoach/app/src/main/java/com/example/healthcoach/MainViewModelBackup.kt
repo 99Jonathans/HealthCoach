@@ -319,7 +319,7 @@ internal fun MainViewModel.reloadFromTokens() {
     lookTryOns.value = LookTryOnStore.load(tokens)
     lookForecasts.value = LookForecastStore.load(tokens)
     lookIntroDone.value = tokens.long("look_intro_done") == 1L
-    lookAiChat.value = emptyList()
+    lookAiChat.value = LookAiChatStore.load(tokens)
     lookAiSendPhotos.value = false
     lookDiaryDraft = null
     lookError.value = null

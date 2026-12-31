@@ -43,6 +43,7 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.Face
 import androidx.compose.material.icons.filled.FitnessCenter
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.PhotoLibrary
@@ -115,55 +116,15 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 
-/** Sub-tabs of the Look tab. */
+/** Sections of the Look tab: the overview hub, five area pages and the full AI chat. */
 enum class LookSection(@StringRes val labelRes: Int, val icon: ImageVector) {
-    OVERVIEW(R.string.look_tab_overview, Icons.Filled.AutoAwesome),
+    OVERVIEW(R.string.look_tab_overview, Icons.Filled.Home),
     FACE(R.string.look_tab_face, Icons.Filled.Face),
     FORM(R.string.look_tab_form, Icons.Filled.FitnessCenter),
     HAIR(R.string.look_tab_hair, Icons.Filled.ContentCut),
     SKIN(R.string.look_tab_skin, Icons.Filled.WaterDrop),
-    STYLE(R.string.look_tab_style, Icons.Filled.Palette)
-}
-
-@Composable
-fun LookTabBar(selected: LookSection, onSelect: (LookSection) -> Unit) {
-    val haptic = LocalHapticFeedback.current
-    val state = rememberLazyListState()
-    // Keep the active sub-tab visible when the section is opened from a tile, link or next step.
-    LaunchedEffect(selected) {
-        val index = LookSection.entries.indexOf(selected)
-        if (index >= 0) runCatching { state.animateScrollToItem(index) }
-    }
-    LazyRow(
-        Modifier.fillMaxWidth(), state = state,
-        horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically
-    ) {
-        items(LookSection.entries, key = { it.name }) { s ->
-            val sel = s == selected
-            Surface(
-                onClick = {
-                    if (!sel) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    onSelect(s)
-                },
-                shape = RoundedCornerShape(14.dp),
-                color = if (sel) Green.copy(alpha = 0.15f) else Surf,
-                border = BorderStroke(1.dp, if (sel) Green.copy(alpha = 0.45f) else Line),
-                modifier = Modifier.testTag("look_tab_${s.name.lowercase()}")
-            ) {
-                Row(
-                    Modifier.padding(horizontal = 11.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)
-                ) {
-                    Icon(s.icon, null, tint = if (sel) Green else Muted, modifier = Modifier.size(16.dp))
-                    Text(
-                        stringResource(s.labelRes), fontSize = 12.5.sp, maxLines = 1,
-                        fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
-                        color = if (sel) Green else Muted
-                    )
-                }
-            }
-        }
-    }
+    STYLE(R.string.look_tab_style, Icons.Filled.Palette),
+    CHAT(R.string.look_tab_chat, Icons.Filled.AutoAwesome)
 }
 
 // Plain labels with no friendly wording: 50 is average, below 35 is clearly weak.
