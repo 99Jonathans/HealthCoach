@@ -41,8 +41,9 @@ Pflege-Regel: Bei jeder Änderung am Code wird diese Datei im selben Arbeitsschr
 **Tests/Lauf (VM-Toolchain):**
 - `:app:testDebugUnitTest :app:assembleDebug :app:compileDebugAndroidTestKotlin -Pkotlin.incremental=false`: **BUILD SUCCESSFUL in 2m 4s**, **999 Tests, 131 Klassen, 0 Fehler/übersprungen**; APK 130.388.357 Bytes; AndroidTests kompiliert.
 - Fokussiert zuvor: `TodayNextTest`, `LookTest`, `LookAiTest`, `MainViewModelLookTest`, `StringParityTest` (117 Tests, ein alter Fehlertest nach Anpassung der Fehlerblasen-Handhabung grün).
+- Lint-Nachlauf: `:app:lintDebug` (9m 57s) → **0 Fehler, 389 Warnungen**; 3 neue Warnungen aus 1aw behoben (`look_today_streak` → `<plurals>` EN/DE mit `pluralStringResource`, ungenutzte Strings `look_overview_profile`/`look_metric_profile_sub` entfernt, ungenutzte Imports in `LookCommon.kt`/`LookScreen.kt`); `StringParityTest` grün.
 
-**Bekannte Grenzen:** kein Emulator/Gerät (Compose-UI nicht sichtgeprüft), kein echter KI-Live-Call, Lint nicht neu gelaufen.
+**Bekannte Grenzen:** kein Emulator/Gerät (Compose-UI nicht sichtgeprüft), kein echter KI-Live-Call.
 
 ## 1av) BESTÄTIGUNGSKARTE ZUVERLÄSSIG, STRENGERE PRODUKTSUCHE & SCHNELLE KI-NÄHRWERTPRÜFUNG (31.12.2026)
 

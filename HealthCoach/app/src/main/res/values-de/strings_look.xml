@@ -44,7 +44,6 @@
     <string name="look_overview_delta_same">Gleich wie letzte Analyse</string>
     <string name="look_overview_strongest">Läuft gut</string>
     <string name="look_overview_focus">Meiste Luft</string>
-    <string name="look_overview_profile">Dein Profil</string>
     <string name="look_overview_disclaimer">Alle Werte sind Orientierung, kein Urteil über deinen Wert. Aussehen ist subjektiv, und manche Faktoren (Schlaf, Licht, Ausdruck) ändern sich täglich. Die App kann keine Haut- oder Gesundheitserkrankungen diagnostizieren.</string>
     <string name="look_start_face">Gesichtscheck starten</string>
     <string name="look_comp_face">Gesicht</string>
@@ -564,11 +563,13 @@
     <string name="look_metric_hair">Frisur</string>
     <string name="look_metric_style">Stil</string>
     <string name="look_metric_profile">Profil</string>
-    <string name="look_metric_profile_sub">%1$d %% ausgefüllt</string>
     <string name="look_metric_hair_none">Profil ausfüllen</string>
     <string name="look_metric_hair_best">Top: %1$s</string>
     <string name="look_metric_style_none">Noch kein Stilziel</string>
-    <string name="look_today_streak">Serie: %1$d Tage</string>
+    <plurals name="look_today_streak">
+        <item quantity="one">Serie: %1$d Tag</item>
+        <item quantity="other">Serie: %1$d Tage</item>
+    </plurals>
     <string name="look_chat_prompts_title">SCHNELLE FRAGEN</string>
     <string name="look_chat_context">Sieht Profil, Checks, Routine, Form, Frisur und Stil</string>
     <string name="look_chat_starter_next">Was soll ich bei meinem Aussehen als Nächstes angehen?</string>

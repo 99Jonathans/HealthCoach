@@ -9,7 +9,8 @@
 - **Heute-Tab überarbeitet (`ui/Dashboard.kt`, `data/TodayNext.kt`):** neue Karte „Nächster Schritt“ direkt nach dem Ernährung-Hero mit lokaler Logik (`todayNextAction`: Ziele setzen → erstes Essen → Wasser → geplantes Training → Proteinlücke → alles gut) und passendem Ein-Klick-Knopf; Training, Schlaf und Schnellstatistik (Schritte/Gewicht/Readiness) stehen jetzt vor „Mehr für heute“; der aufklappbare Bereich ist in „Fortschritt“, „Woche & Ziele“ und „KI & Berichte“ gruppiert, „Karten anpassen“ ans Ende verschoben; Ziel-Anpassungskarte bleibt sichtbar.
 - **Strings EN/DE:** neue Look- und Heute-Texte in `strings_look.xml` und `strings_today2.xml`, Paritätstest grün.
 - **Tests:** 10 neue Tests → **999 Tests/131 Klassen, 0 Fehler/übersprungen**; `TodayNextTest` (3), `LookTest` (+3: Chat-Speicher, Profilvollständigkeit, Routine-Serie), `LookAiTest` (+2: neue Aktionen/Followups, vollständiger Snapshot), `MainViewModelLookTest` (+2: neue Aktionen + Persistenz/Neustart, Retry ohne Doppel-Nachricht). `:app:assembleDebug` grün (130.388.357 Bytes), `:app:compileDebugAndroidTestKotlin` grün (Lauf mit `-Pkotlin.incremental=false`).
-- **Grenzen:** keine Sichtprüfung der Compose-UI in der VM (kein Emulator/Gerät), kein echter KI-Live-Call, Lint nicht neu gelaufen.
+- **Lint-Nachlauf (31.12.2026):** `:app:lintDebug` auf Runde 1aw: 0 Fehler, 392 Warnungen. Die 3 neuen Warnungen behoben: `look_today_streak` als `<plurals>` (EN/DE, `pluralStringResource`), die ungenutzten Strings `look_overview_profile` und `look_metric_profile_sub` (EN/DE) entfernt und ungenutzte Imports in `LookCommon.kt`/`LookScreen.kt` entfernt. Neuer Stand: **0 Fehler, 389 Warnungen** (alle restlichen bestehen seit vor 1aw); `StringParityTest` grün.
+- **Grenzen:** keine Sichtprüfung der Compose-UI in der VM (kein Emulator/Gerät), kein echter KI-Live-Call.
 
 ## Unreleased — Runde 1av: Bestätigungskarte zuverlässig, strengere Produktsuche, schnelle KI-Nährwertprüfung (31.12.2026)
 
