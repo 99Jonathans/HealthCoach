@@ -7,9 +7,9 @@
 - [x] **P1 Backup (erledigt §1ao):** `ai_image_model` und `hc_sync_enabled` fehlten in den Device-Keep-Listen → Replace-Restore verlor die Geräteeinstellungen.
 - [x] **P2 Backup/Diagnose (erledigt §1ao):** `AutoBackup.run` (manuelles Backup) löschte `auto_backup_error` nach Erfolg nicht.
 - [x] **P4 Update (erledigt §1ao):** `AppUpdate.sha256` formatierte Hex ohne `Locale.ROOT`.
-- [ ] **P2 Feature:** Haupt-Coach-Chat (alle Personas) sah Gesichts-/Physique-Checks nicht.
-- [ ] **P4 L10n:** `ui/LookForm.kt` formatierte Dezimalzahlen mit eigenem `BigDecimal.toPlainString()` (immer Punkt statt Dezimalkomma).
-- [ ] **P4 Fehlermeldung:** „Could not save the photo“ fiel auf den englischen Rohtext in `data_ai_generic`.
+- [x] **P2 Feature (erledigt §1ap):** Haupt-Coach-Chat (alle Personas) sah Gesichts-/Physique-Checks nicht → `lookCheckContextLines` + Sektion im `completeChatContext`.
+- [x] **P4 L10n (erledigt §1ap):** `ui/LookForm.kt` formatierte Dezimalzahlen mit eigenem `BigDecimal.toPlainString()` (immer Punkt statt Dezimalkomma) → `fmt1`/`signedFmt1`.
+- [x] **P4 Fehlermeldung (erledigt §1ap):** „Could not save the photo“ fiel auf den englischen Rohtext in `data_ai_generic` → `look_error_save_photo` EN/DE.
 - [ ] **P2 Feature:** Fortschrittsfoto-Datum/Notiz nicht nachträglich änderbar (nur neu aufnehmen oder löschen).
 - [ ] **P4/A11y:** `look_physique_history_count` ist ein String statt Plural; Lint-/A11y-Prüfung (u. a. 30-dp-IconButtons) noch offen.
 - [ ] **P3 Performance:** Diagnose-Karte liest SAF-/Backup-Infos in der Composition (mögliche Main-Thread-IO).

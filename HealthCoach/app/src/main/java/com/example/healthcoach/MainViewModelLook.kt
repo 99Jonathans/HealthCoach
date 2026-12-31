@@ -124,6 +124,7 @@ private fun MainViewModel.lookErrorMessage(e: Exception): String {
     if (m.contains("no face analysis") || m.contains("no usable face scores") || m.contains("no advice")) {
         return ctx.getString(if (m.contains("advice")) R.string.look_error_no_advice else R.string.look_error_no_analysis)
     }
+    if (m.contains("save the photo")) return ctx.getString(R.string.look_error_save_photo)
     if (m.contains("no image model")) return ctx.getString(R.string.look_tryon_error_model)
     if (m.contains("no image")) return ctx.getString(R.string.look_tryon_error_no_image)
     return coach.friendly(e)

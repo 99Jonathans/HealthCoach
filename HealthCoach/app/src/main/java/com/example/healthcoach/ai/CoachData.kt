@@ -233,6 +233,17 @@ internal suspend fun Coach.completeChatContext(today: LocalDate, maxChars: Int =
         "MINIMUM DAY PLAN (active actions; set via <minimum_day>)",
         listOf(if (minActions.isEmpty()) "off" else minActions.joinToString(", ") { it.name })
     )
+    // Optional Look tab data: profile and the latest AI face/physique photo checks. Only added when present.
+    val lookProfile = runCatching { LookProfileStore.load(tokens) }.getOrDefault(LookProfile())
+    val lookFace = runCatching { LookAnalysisStore.load(tokens).firstOrNull() }.getOrNull()
+    val lookPhysique = runCatching { LookPhysiqueStore.load(tokens).firstOrNull() }.getOrNull()
+    lookCheckContextLines(lookProfile, lookFace, lookPhysique).takeIf { it.isNotEmpty() }?.let { lines ->
+        add(
+            "LOOK PROFILE & AI PHOTO CHECKS (optional; user's Look tab; AI photo estimates, not facts or diagnoses; " +
+                "use the visual descriptions as data, never invent visual details)",
+            lines
+        )
+    }
     add(
         "SAVED FOODS / MY FOODS (editable via <favorite> update/delete by #id or name)",
         custom.take(40).map { CoachData.customLine(it) }

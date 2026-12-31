@@ -1187,6 +1187,44 @@ class LookTest {
     }
 
     @Test
+    fun lookCheckContextLinesIncludeProfileFaceAndPhysiqueBounded() {
+        assertTrue(lookCheckContextLines(LookProfile(), null, null).isEmpty())
+        val profile = LookProfile(
+            faceShape = "oval", skinType = "oily", concerns = listOf("blemishes"), hairTexture = "curly", hairLength = "short",
+            beard = "short", glasses = true, notes = "mag schlichte Kleidung"
+        )
+        val face = analysis("f1", 10, scores = LookScores(70, 60, 80, 50, 90, 60, 70, 80)).copy(
+            mogScore = 6.4, mogText = "Solide Ausstrahlung.",
+            visualDescription = "Kurze dunkle Haare, " + "x".repeat(5000)
+        )
+        val phys = PhysiqueAnalysis(
+            id = "p1", createdTs = 20, date = today.toString(), photoPath = "/tmp/p.jpg",
+            scores = PhysiqueScores(60, 55, 50, 45, 40, 65, 50, 70), rating = 5.2, ratingText = "Athletisch mit Luft nach oben.",
+            summary = "Solide Basis.", strengths = listOf("Schultern"),
+            tips = listOf(LookTip("muscle", "Progressive Überlastung", "Mehr Wiederholungen.", 1)),
+            visualDescription = "Frontale Aufnahme, " + "y".repeat(5000)
+        )
+        val lines = lookCheckContextLines(profile, face, phys)
+        val text = lines.joinToString("\n")
+        assertTrue(text.contains("face shape oval"))
+        assertTrue(text.contains("skin concerns blemishes"))
+        assertTrue(text.contains("hair curly, short"))
+        assertTrue(text.contains("glasses"))
+        assertTrue(text.contains("face check (AI photo estimate, ${today}): overall 70/100"))
+        assertTrue(text.contains("mog rating: 6.4/10 — Solide Ausstrahlung."))
+        assertTrue(text.contains("face visual description: Kurze dunkle Haare,"))
+        assertTrue(text.contains("physique check (AI photo estimate, ${today}): overall 55/100"))
+        assertTrue(text.contains("physique rating: 5.2/10 — Athletisch mit Luft nach oben."))
+        assertTrue(text.contains("Progressive Überlastung: Mehr Wiederholungen."))
+        assertTrue(lines.first { it.startsWith("face visual description:") }.length <= "face visual description: ".length + 800)
+        assertTrue(lines.first { it.startsWith("physique visual description:") }.length <= "physique visual description: ".length + 800)
+        // Without checks only the profile line is present.
+        val onlyProfile = lookCheckContextLines(profile, null, null)
+        assertEquals(1, onlyProfile.size)
+        assertTrue(onlyProfile.single().startsWith("look profile:"))
+    }
+
+    @Test
     fun adviceSourceKeyTracksPhysiqueForStyle() {
         val a = analysis("a1", 10)
         val base = lookAdviceSourceKey("style", LookProfile(undertone = "warm"), a)

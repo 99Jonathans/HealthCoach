@@ -62,24 +62,14 @@ import com.example.healthcoach.addProgressPhoto
 import com.example.healthcoach.data.Measurement
 import com.example.healthcoach.data.ProgressPhoto
 import com.example.healthcoach.data.ProgressPhotos
+import com.example.healthcoach.data.fmt1
 import com.example.healthcoach.data.lookFormCheck
 import com.example.healthcoach.data.parseLookMeasureInput
 import com.example.healthcoach.data.progressPhotoNewestAvailable
 import com.example.healthcoach.data.progressPhotoOldest
+import com.example.healthcoach.data.signedFmt1
 import com.example.healthcoach.deleteProgressPhoto
-import java.math.BigDecimal
-import java.math.RoundingMode
 import java.time.LocalDate
-import kotlin.math.abs
-
-private fun fmt1(v: Double): String =
-    BigDecimal(v).setScale(if (abs(v - Math.round(v)) < 0.05) 0 else 1, RoundingMode.HALF_UP).stripTrailingZeros().toPlainString()
-
-private fun signed1(v: Double): String = when {
-    v > 0.0 -> "+" + fmt1(v)
-    v < 0.0 -> "−" + fmt1(abs(v))
-    else -> "±0"
-}
 
 private val METRIC_KEYS = listOf("waist", "hip", "chest", "neck", "arm")
 
@@ -189,7 +179,7 @@ fun LookFormSection(vm: MainViewModel) {
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                             METRIC_KEYS.forEach { key ->
                                 val d = form.measurementDeltas[key] ?: return@forEach
-                                LookTag(stringResource(R.string.look_form_delta_cm, stringResource(metricLabelRes(key)), signed1(d.delta)), Blue)
+                                LookTag(stringResource(R.string.look_form_delta_cm, stringResource(metricLabelRes(key)), d.delta.signedFmt1()), Blue)
                             }
                         }
                         Text(stringResource(R.string.look_form_measure_changes_note), color = Muted, fontSize = 10.5.sp, lineHeight = 15.sp)
@@ -198,7 +188,7 @@ fun LookFormSection(vm: MainViewModel) {
                     if (latest != null) {
                         val vals = METRIC_KEYS.mapNotNull { key ->
                             val v = com.example.healthcoach.data.measurementValue(latest, key)
-                            if (v > 0.0) stringResource(metricLabelRes(key)) + " " + fmt1(v) + " cm" else null
+                            if (v > 0.0) stringResource(metricLabelRes(key)) + " " + v.fmt1() + " cm" else null
                         }
                         if (vals.isNotEmpty()) {
                             Surface(shape = RoundedCornerShape(12.dp), color = Blue.copy(alpha = 0.08f), modifier = Modifier.fillMaxWidth()) {
@@ -217,7 +207,7 @@ fun LookFormSection(vm: MainViewModel) {
                                 Text(formatIsoDate(m.date, "yMMMd"), color = Muted, fontSize = 11.sp)
                                 val text = METRIC_KEYS.mapNotNull { key ->
                                     val v = com.example.healthcoach.data.measurementValue(m, key)
-                                    if (v > 0.0) stringResource(metricLabelRes(key)) + " " + fmt1(v) + " cm" else null
+                                    if (v > 0.0) stringResource(metricLabelRes(key)) + " " + v.fmt1() + " cm" else null
                                 }.joinToString(" · ")
                                 Text(text, fontSize = 12.5.sp)
                             }
@@ -252,11 +242,11 @@ fun LookFormSection(vm: MainViewModel) {
                 } else {
                     Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
-                            stringResource(R.string.look_form_weight_value, fmt1(latestW)), fontFamily = androidx.compose.ui.text.font.FontFamily.Serif,
+                            stringResource(R.string.look_form_weight_value, latestW.fmt1()), fontFamily = androidx.compose.ui.text.font.FontFamily.Serif,
                             fontSize = 30.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary
                         )
                         form.weightChange30d?.let { d ->
-                            LookTag(stringResource(R.string.look_form_weight_change_30d, signed1(d) + " kg"), Blue)
+                            LookTag(stringResource(R.string.look_form_weight_change_30d, d.signedFmt1() + " kg"), Blue)
                         }
                     }
                     if (weights.size >= 2) {

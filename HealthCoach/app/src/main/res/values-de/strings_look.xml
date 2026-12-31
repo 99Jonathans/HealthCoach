@@ -206,6 +206,7 @@
     <string name="look_photo_unusable_hint">Gesicht nicht klar erkennbar. Nutze ein scharfes, gut beleuchtetes Frontfoto ohne Sonnenbrille oder Maske.</string>
     <string name="look_error_no_analysis">Die KI-Antwort enthielt keine nutzbaren Werte. Bitte versuche es mit einem anderen Foto erneut.</string>
     <string name="look_error_no_advice">Die KI-Antwort konnte nicht genutzt werden. Bitte versuche es erneut.</string>
+    <string name="look_error_save_photo">Das Foto konnte nicht auf dem Handy gespeichert werden. Bitte prüfe den freien Speicher und versuche es erneut.</string>
     <string name="look_diary_saved">Hauttagebuch gespeichert</string>
     <string name="look_advice_saved">KI-Beratung gespeichert</string>
 

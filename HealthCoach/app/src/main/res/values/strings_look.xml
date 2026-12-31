@@ -206,6 +206,7 @@
     <string name="look_photo_unusable_hint">Face not clearly visible. Use a sharp, well-lit front photo without sunglasses or mask.</string>
     <string name="look_error_no_analysis">The AI reply did not contain usable scores. Please try again with another photo.</string>
     <string name="look_error_no_advice">The AI reply could not be used. Please try again.</string>
+    <string name="look_error_save_photo">The photo could not be saved on the phone. Please check the free storage and try again.</string>
     <string name="look_diary_saved">Skin diary saved</string>
     <string name="look_advice_saved">AI advice saved</string>
 

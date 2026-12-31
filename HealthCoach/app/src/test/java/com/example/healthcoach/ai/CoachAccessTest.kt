@@ -546,6 +546,38 @@ class CoachAccessTest {
     }
 
     @Test
+    fun completeChatContextIncludesLookProfileAndChecks() = runBlocking {
+        val faceDesc = "Kurze Haare, leichter Bart, Rötung an den Wangen."
+        val physDesc = "Frontale Aufnahme in Jacke, runde Schultern."
+        LookProfileStore.save(tokens, LookProfile(faceShape = "oval", skinType = "oily", notes = "mag schlichte Kleidung"))
+        LookAnalysisStore.add(tokens, LookAnalysis(
+            id = "look1", createdTs = ts(1), date = today.minusDays(1).toString(), frontPath = "/tmp/f.jpg",
+            scores = LookScores(70, 60, 80, 50, 90, 60, 70, 80), summary = "Gute Basis.", mogScore = 6.4,
+            mogText = "Solide.", visualDescription = faceDesc
+        ))
+        LookPhysiqueStore.add(tokens, PhysiqueAnalysis(
+            id = "phys1", createdTs = ts(0), date = today.toString(), photoPath = "/tmp/p.jpg",
+            scores = PhysiqueScores(60, 55, 50, 45, 40, 65, 50, 70), rating = 5.2, ratingText = "Solide.",
+            summary = "Solide Basis.", strengths = listOf("Schultern"),
+            tips = listOf(LookTip("muscle", "Mehr Volumen", "Progressive Überlastung")), visualDescription = physDesc
+        ))
+        val context = coach.completeChatContext(today)
+        assertTrue(context.contains("LOOK PROFILE & AI PHOTO CHECKS"))
+        assertTrue(context.contains("face shape oval"))
+        assertTrue(context.contains("mog rating: 6.4/10"))
+        assertTrue(context.contains(faceDesc))
+        assertTrue(context.contains("physique rating: 5.2/10"))
+        assertTrue(context.contains(physDesc))
+        assertTrue(context.contains("Mehr Volumen: Progressive Überlastung"))
+        assertTrue(context.length <= CHAT_CONTEXT_BUDGET_CHARS)
+        // Without Look data the section is omitted instead of wasting prompt budget.
+        LookProfileStore.save(tokens, LookProfile())
+        LookAnalysisStore.remove(tokens, "look1")
+        LookPhysiqueStore.clear(tokens)
+        assertFalse(coach.completeChatContext(today).contains("LOOK PROFILE & AI PHOTO CHECKS"))
+    }
+
+    @Test
     fun appSettingsAreEditableAndUndoable() = runBlocking {
         tokens.put("theme_mode", "system")
         tokens.put("coach_mode", "copilot")

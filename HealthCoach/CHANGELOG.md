@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased — Runde 1ap: Finalisierung Phase 2 (Coach sieht Look-Checks, Dezimalkomma, Fehlermeldung) (31.12.2026)
+
+- **Haupt-Coach-Chat sieht Look-Daten:** `data/Look.kt`: neues `lookCheckContextLines(profile, analysis, physique, maxText)` (kompakte Prompt-Zeilen: Profilfelder, letzter Gesichts-Check mit Werten/Mog-Rating/Zusammenfassung/Stärken/Detailbeschreibung, letzter Physique-Check mit Werten/Rating/Zusammenfassung/Stärken/Tipps/Detailbeschreibung; Freitext auf 800 Zeichen begrenzt, Hinweis „KI-Foto-Schätzung, keine Tatsache/Diagnose“). `ai/CoachData.kt`: `completeChatContext` nimmt die Sektion „LOOK PROFILE & AI PHOTO CHECKS“ nach dem Minimum-Day-Plan auf — nur wenn Profil oder Checks vorhanden sind (kein Budget-Verbrauch ohne Look-Daten); damit sehen alle Personas (Coach/Nutrition/Training/Health) die Checks im Vollkontext.
+- **Locale-korrekte Zahlen im Form-Tab:** `data/NumberFmt.kt`: neues `Double.signedFmt1()` („+1,5“, „−0,5“, „±0“, Locale-abhängig, Minuszeichen U+2212). `ui/LookForm.kt`: private `fmt1`/`signed1` mit `BigDecimal.toPlainString()` entfernt; Umfang/Delta/Gewicht nutzen jetzt `fmt1()`/`signedFmt1()` (Dezimalkomma in Deutsch).
+- **Lokalisierte Foto-Fehlermeldung:** `MainViewModelLook.kt`: „Could not save the photo“ wird auf den neuen String `look_error_save_photo` (EN/DE) abgebildet statt auf englischen Rohtext in `data_ai_generic`.
+- **Tests:** `LookTest.lookCheckContextLinesIncludeProfileFaceAndPhysiqueBounded`, `CoachAccessTest.completeChatContextIncludesLookProfileAndChecks` (inkl. Weglassen ohne Look-Daten und Budgetgrenze), `NumberFmtFinalTest` um `signedFmt1` (DE/US) erweitert; `StringParityTest` grün. Fokussierter Lauf: 4 Klassen EXIT=0 (29 s).
+- **Grenzen:** Prompt-Änderung nur per Unit-Test (Fake/Textprüfung) geprüft, kein echter KI-Aufruf; Compose-Zahlenformat nur per Unit-Test, nicht visuell geprüft.
+
 ## Unreleased — Runde 1ao: Finalisierung Phase 1 (Backup-/Update-Härtung) (31.12.2026)
 
 - **Gerätelokale Einstellungen überleben Replace-Restore:** `data/Backup.kt`: `ai_image_model` (eigenes Bildmodell aus `AiConfig`) steht jetzt in `DEVICE_STRING_KEYS`, `hc_sync_enabled` (Cloud-Sync-Schalter) in `DEVICE_LONG_KEYS`. Beide bleiben weiterhin aus jedem Backup/Export heraus (weder JSON noch `.hcb`); vorher gingen sie bei „Ersetzen“-Restore verloren, weil `clear()` sie löschte und die Keep-Liste sie nicht kannte.

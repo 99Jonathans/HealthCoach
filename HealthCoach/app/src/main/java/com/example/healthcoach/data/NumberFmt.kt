@@ -50,6 +50,16 @@ fun Double.fmt1(): String = if (abs(this) < 0.05) "0" else FMT.get()!!.one().for
 /** Text of a body value with up to two decimals ("82.45", "82.5", "82"). */
 fun Double.fmt2(): String = if (abs(this) < 0.005) "0" else FMT.get()!!.two().format(round2())
 
+/** Signed one-decimal text with typographic minus ("+1.5", "−0.5", "±0"); follows the phone locale. */
+fun Double.signedFmt1(): String {
+    val r = round1()
+    return when {
+        r > 0.0 -> "+" + fmt1()
+        r < 0.0 -> "−" + (-this).fmt1()
+        else -> "±0"
+    }
+}
+
 /** Parses user input like "82,5", "82.5" or " 1.234,5" into a finite number, or null. */
 fun parseDecimal(raw: String): Double? {
     val t = raw.trim().replace(" ", "").replace('\u00A0', ' ')

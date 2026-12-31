@@ -1941,6 +1941,66 @@ fun lookStyleRules(p: LookProfile): List<StyleRule> {
 }
 
 // ---------------------------------------------------------------------------
+// Compact context lines for the main coach chat (Look profile and photo checks)
+// ---------------------------------------------------------------------------
+
+/**
+ * Prompt lines about the optional Look profile and the latest AI face/physique checks for the main
+ * coach chat. Photo checks are AI estimates, not facts or diagnoses; all free text is bounded.
+ */
+fun lookCheckContextLines(
+    profile: LookProfile,
+    analysis: LookAnalysis?,
+    physique: PhysiqueAnalysis?,
+    maxText: Int = 800
+): List<String> {
+    val cut = maxText.coerceIn(100, 2000)
+    val lines = mutableListOf<String>()
+    val bits = buildList {
+        if (profile.faceShape.isNotBlank()) add("face shape ${profile.faceShape}")
+        if (profile.skinType.isNotBlank()) add("skin type ${profile.skinType}")
+        if (profile.concerns.isNotEmpty()) add("skin concerns ${profile.concerns.joinToString(", ")}")
+        if (profile.hairTexture.isNotBlank()) {
+            add("hair ${profile.hairTexture}" + if (profile.hairLength.isNotBlank()) ", ${profile.hairLength}" else "")
+        }
+        if (profile.hairEffort.isNotBlank()) add("hair effort ${profile.hairEffort}")
+        if (profile.styleGoal.isNotBlank()) add("style goal ${profile.styleGoal}")
+        if (profile.undertone.isNotBlank()) add("undertone ${profile.undertone}")
+        if (profile.beard.isNotBlank()) add("beard ${profile.beard}")
+        if (profile.glasses) add("glasses")
+        if (profile.notes.isNotBlank()) add("notes: ${profile.notes.take(200)}")
+    }
+    if (bits.isNotEmpty()) lines += "look profile: " + bits.joinToString("; ")
+    if (analysis != null) {
+        val parts = analysis.scores.parts().joinToString(", ") { "${it.id} ${it.value}" }
+        lines += "face check (AI photo estimate, ${analysis.date}): overall ${analysis.scores.overall}/100 ($parts)"
+        if (analysis.mogScore != null) {
+            lines += "face mog rating: ${analysis.mogScore.pnum()}/10" +
+                (if (analysis.mogText.isNotBlank()) " — ${analysis.mogText.take(300)}" else "")
+        }
+        if (analysis.summary.isNotBlank()) lines += "face summary: ${analysis.summary.take(400)}"
+        if (analysis.strengths.isNotEmpty()) lines += "face strengths: " + analysis.strengths.joinToString("; ").take(300)
+        if (analysis.visualDescription.isNotBlank()) lines += "face visual description: ${analysis.visualDescription.take(cut)}"
+    }
+    if (physique != null) {
+        val parts = physique.scores.parts().joinToString(", ") { "${it.id} ${it.value}" }
+        lines += "physique check (AI photo estimate, ${physique.date}): overall ${physique.overall}/100 ($parts)"
+        if (physique.rating != null) {
+            lines += "physique rating: ${physique.rating.pnum()}/10" +
+                (if (physique.ratingText.isNotBlank()) " — ${physique.ratingText.take(300)}" else "")
+        }
+        if (physique.summary.isNotBlank()) lines += "physique summary: ${physique.summary.take(400)}"
+        if (physique.strengths.isNotEmpty()) lines += "physique strengths: " + physique.strengths.joinToString("; ").take(300)
+        if (physique.tips.isNotEmpty()) {
+            lines += "physique tips: " + physique.tips.sortedBy { it.priority }
+                .joinToString("; ") { "${it.title}: ${it.text}" }.take(600)
+        }
+        if (physique.visualDescription.isNotBlank()) lines += "physique visual description: ${physique.visualDescription.take(cut)}"
+    }
+    return lines
+}
+
+// ---------------------------------------------------------------------------
 // Localization helpers for data-driven content
 // ---------------------------------------------------------------------------
 
