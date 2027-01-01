@@ -788,9 +788,11 @@ object Backup {
                 origCanon.path.contains("/chat_files/") -> dirOf("chat_files")
                 else -> dirOf("chat_images")
             }
-            // Unique fallback name: two archives can carry different files with the same display name.
+            // Unique fallback name: two archives (or two devices) can carry different files with the
+            // same display name; the content hash keeps repeated restores idempotent without collisions.
+            val hash = Integer.toHexString(data.contentHashCode())
             val target = if (origCanon.path.startsWith(filesDir.path + File.separator)) origCanon
-                else File(fallbackDir, "r${index}_${BackupArchive.safeName(origCanon.name)}")
+                else File(fallbackDir, "r${index}_${hash}_${BackupArchive.safeName(origCanon.name)}")
             val canon = runCatching { target.canonicalFile }.getOrNull() ?: return@forEachIndexed
             if (!canon.path.startsWith(filesDir.path + File.separator)) return@forEachIndexed
             map[orig] = canon.path
