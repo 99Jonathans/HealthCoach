@@ -731,7 +731,7 @@ fun lookAdviceSourceKey(
     } ?: "-"
     val digest = java.security.MessageDigest.getInstance("SHA-256")
         .digest((profilePart + "||" + analysisPart + "||" + physiquePart).toByteArray(Charsets.UTF_8))
-    return digest.take(12).joinToString("") { "%02x".format(it.toInt() and 0xFF) }
+    return digest.take(12).joinToString("") { String.format(Locale.ROOT, "%02x", it.toInt() and 0xFF) }
 }
 
 /** Personalized one-shot AI advice per topic, stored locally in `look_advice`. */

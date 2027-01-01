@@ -5,6 +5,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDate
+import java.util.Locale
 
 class ExerciseStatsTest {
     private fun w(id: Long, date: String, desc: String, start: Long? = null) = Workout(
@@ -87,6 +88,25 @@ class ExerciseStatsTest {
         assertEquals(listOf("Pull-up", "Squat"), progress.exercises.map { it.name }.sorted())
         assertEquals(10, progress.exercises.first { it.name == "Pull-up" }.bestReps)
         assertEquals(1000, progress.exercises.first { it.name == "Squat" }.bestVolume)
+    }
+
+    @Test
+    fun exerciseNamesMergeCaseInsensitivelyUnderTurkishLocale() {
+        val saved = Locale.getDefault()
+        try {
+            Locale.setDefault(Locale.forLanguageTag("tr-TR"))
+            val progress = ExerciseStats.build(
+                listOf(
+                    w(1, "2026-12-01", "Incline Press: 60x8"),
+                    w(2, "2026-12-08", "incline press: 62.5x8")
+                )
+            )
+            val h = progress.exercises.single()
+            assertEquals(2, h.sessions.size)
+            assertEquals(62.5, h.bestWeight, 0.001)
+        } finally {
+            Locale.setDefault(saved)
+        }
     }
 
     @Test

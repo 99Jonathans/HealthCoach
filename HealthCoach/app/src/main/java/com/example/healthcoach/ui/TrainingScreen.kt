@@ -119,6 +119,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.temporal.TemporalAdjusters
+import java.util.Locale
 import kotlin.math.roundToInt
 
 private val DAY_FMT = DateTimeFormatter.ofPattern("EEE d MMM")
@@ -267,9 +268,9 @@ fun TrainingScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: (
         workouts.groupBy { weekStart(it.date) }.toSortedMap(compareByDescending<LocalDate> { it })
     }
     val shownByWeek = remember(workouts, query, sort, sourceFilter) {
-        val q = query.trim().lowercase()
+        val q = query.trim().lowercase(Locale.ROOT)
         val filtered = workouts.filter {
-            (q.isEmpty() || it.name.lowercase().contains(q) || it.description.lowercase().contains(q) || it.date.contains(q)) &&
+            (q.isEmpty() || it.name.lowercase(Locale.ROOT).contains(q) || it.description.lowercase(Locale.ROOT).contains(q) || it.date.contains(q)) &&
                 workoutMatchesSource(it, sourceFilter)
         }
         val weekOrder = if (sort == WorkoutSort.OLDEST) compareBy<LocalDate> { it } else compareByDescending<LocalDate> { it }

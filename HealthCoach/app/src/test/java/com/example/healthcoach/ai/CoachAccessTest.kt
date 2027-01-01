@@ -31,6 +31,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.time.LocalDate
 import java.time.ZoneId
+import java.util.Locale
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33], application = Application::class)
@@ -695,5 +696,39 @@ class CoachAccessTest {
         val plain = coach.buildSystemPrompt("general", null, actions = true)
         assertFalse(plain.contains("DIET PROFILE (respect strictly"))
         assertFalse(coach.estimationContext(today).contains("Diet profile"))
+    }
+
+    @Test
+    fun promptWeekdayReadDataAndActionTagsUseRootLocaleUnderTurkishLocale() = runBlocking {
+        val saved = Locale.getDefault()
+        try {
+            Locale.setDefault(Locale.forLanguageTag("tr-TR"))
+            val prompt = coach.buildSystemPrompt(
+                "general", null, actions = false, nowDate = LocalDate.of(2026, 12, 18)
+            )
+            assertTrue(prompt.contains("Today is 2026-12-18 (friday)"))
+            assertFalse(prompt.contains("fr\u0131day"))
+
+            dao.upsertDaily(Daily(date = "2026-12-18", steps = 5000))
+            val read = coach.readData(Json.parseToJsonElement("""{"what":"WELLBEING"}""").jsonObject, today)
+            assertTrue(read.contains("== WELLBEING =="))
+            assertFalse(read.contains("== WELLBE\u0131NG =="))
+
+            val focus = coach.readData(Json.parseToJsonElement("""{"what":"focus"}""").jsonObject, today)
+            assertTrue(focus.contains("current: none"))
+            coach.applyActions(
+                """<weekly_focus>{"items":[{"kind":"protein_days","target":5}]}</weekly_focus>""", "x", null
+            )
+            val afterFocus = coach.readData(Json.parseToJsonElement("""{"what":"focus"}""").jsonObject, today)
+            assertTrue(afterFocus.contains("protein_days=5"))
+            assertFalse(afterFocus.contains("prote\u0131n_days"))
+
+            coach.applyActions("""<minimum_day>{"actions":["meal","move_10"]}</minimum_day>""", "x", null)
+            val minDay = coach.readData(Json.parseToJsonElement("""{"what":"min_day"}""").jsonObject, today)
+            assertTrue(minDay.contains("MEAL"))
+            assertTrue(minDay.contains("MOVE_10"))
+        } finally {
+            Locale.setDefault(saved)
+        }
     }
 }

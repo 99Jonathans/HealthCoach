@@ -120,6 +120,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.time.LocalDate
+import java.util.Locale
 import kotlin.math.roundToInt
 
 private class Persona(val id: String, val chip: String, val title: String, val intro: String, val suggestions: List<String>)
@@ -410,9 +411,9 @@ fun ChatScreen(vm: MainViewModel, fixedContext: String? = null, onClose: (() -> 
                             threadQuery, { threadQuery = it.take(40) }, Modifier.padding(horizontal = 12.dp).width(240.dp),
                             singleLine = true, label = { Text(stringResource(R.string.chat_search_chats)) }
                         )
-                        val q = threadQuery.trim().lowercase()
+                        val q = threadQuery.trim().lowercase(Locale.ROOT)
                         val shown = threads.filter { t ->
-                            q.isEmpty() || t.title.lowercase().contains(q) || t.id in searchHits
+                            q.isEmpty() || t.title.lowercase(Locale.ROOT).contains(q) || t.id in searchHits
                         }
                         if (q.isNotEmpty() && q.length >= 2 && shown.isEmpty()) {
                             DropdownMenuItem(

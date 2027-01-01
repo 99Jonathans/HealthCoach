@@ -118,7 +118,7 @@ internal object CoachData {
     }
 
     fun focusText(f: WeeklyFocus?): String =
-        f?.let { "week ${it.weekStart}: " + it.items.joinToString(", ") { item -> "${item.kind.name.lowercase()}=${item.target}" } }
+        f?.let { "week ${it.weekStart}: " + it.items.joinToString(", ") { item -> "${item.kind.name.lowercase(Locale.ROOT)}=${item.target}" } }
             ?: "none"
 }
 
@@ -127,7 +127,7 @@ internal object CoachData {
  * otherwise the newest matching user messages (search filters by display name or message text). Up to 4 photos.
  */
 internal suspend fun Coach.attachmentImages(query: JsonObject): List<String> {
-    val what = query.s("what")?.trim()?.lowercase().orEmpty()
+    val what = query.s("what")?.trim()?.lowercase(Locale.ROOT).orEmpty()
     if (what != "attachment" && what != "attachments") return emptyList()
     val search = query.s("search")?.trim().orEmpty()
     val id = query.lng("id") ?: 0L
@@ -173,8 +173,8 @@ private fun Coach.settingsSummary(): String {
         "structured profile: sex ${t.str("sex")?.takeIf { it == "m" || it == "f" } ?: "not set"}, " +
             "birth year ${t.long("birth_year").takeIf { it in 1900..2100 } ?: "not set"}, " +
             "height ${heightCentimeters(ctx)?.let { "$it cm" } ?: "not set"}, " +
-            "activity level $activityIdx (${ActivityLevel.fromIndex(activityIdx).name.lowercase()}), " +
-            "energy goal $energyIdx (${EnergyGoal.entries[energyIdx].name.lowercase()})",
+            "activity level $activityIdx (${ActivityLevel.fromIndex(activityIdx).name.lowercase(Locale.ROOT)}), " +
+            "energy goal $energyIdx (${EnergyGoal.entries[energyIdx].name.lowercase(Locale.ROOT)})",
         "coach memory: ${t.str("coach_facts")?.takeIf { it.isNotBlank() } ?: "(empty)"}",
         "height: ${heightCentimeters(ctx)?.let { "$it cm" } ?: "not set"}",
         "targets: ${targets.kcal} kcal, P${targets.protein} C${targets.carbs} F${targets.fat} fiber${targets.fiber} sugar${targets.sugar} sodium${targets.sodium}",
@@ -416,7 +416,7 @@ internal suspend fun Coach.estimationContext(today: LocalDate): String {
  * date ranges, text search, an exact id and a row limit (1..500). Nothing is changed here.
  */
 internal suspend fun Coach.readData(query: JsonObject, today: LocalDate): String {
-    val what = query.s("what")?.trim()?.lowercase().orEmpty().ifBlank { "all" }
+    val what = query.s("what")?.trim()?.lowercase(Locale.ROOT).orEmpty().ifBlank { "all" }
     val from = AiActions.parseDate(query.s("from"), today) ?: LocalDate.of(2000, 1, 1)
     val to = AiActions.parseDate(query.s("to"), today) ?: today.plusDays(30)
     val search = query.s("search")?.trim().orEmpty()
@@ -439,7 +439,7 @@ internal suspend fun Coach.readData(query: JsonObject, today: LocalDate): String
     val perSection = if (allQuery) (((READ_RESULT_BUDGET_CHARS - 120) / parts.size) - 32).coerceAtLeast(180) else 0
     val sectionLimit = if (allQuery) minOf(limit, 20) else limit
     parts.forEach { part ->
-        sb.append("\n== ${part.uppercase()} ==\n")
+        sb.append("\n== ${part.uppercase(Locale.ROOT)} ==\n")
         val body = renderReadSection(part, fromS, toS, search, sectionLimit, id, idText)
         if (allQuery && body.length > perSection) {
             val note = "\n[... shortened; request this section directly]\n"
@@ -555,7 +555,7 @@ private suspend fun Coach.renderReadSection(
         }
         "custom", "favorites" -> {
             val rows = runCatching { dao.allCustom() }.getOrDefault(emptyList())
-                .filter { (id <= 0 || it.id == id) && matchSearch(it.name) }.sortedBy { it.name.lowercase() }
+                .filter { (id <= 0 || it.id == id) && matchSearch(it.name) }.sortedBy { it.name.lowercase(Locale.ROOT) }
             limited(rows) { CoachData.customLine(it) }
         }
         "templates" -> {

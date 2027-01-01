@@ -8,6 +8,7 @@ import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.util.Locale
 import kotlin.math.roundToInt
 
 /** Compact prompt for greetings and short acknowledgements: no health data, no tools, no actions. */
@@ -24,9 +25,10 @@ internal fun Coach.buildLightSystemPrompt(context: String): String {
 
 suspend fun Coach.buildSystemPrompt(
     context: String, meal: String?, actions: Boolean = true, style: String = "normal", memory: String? = null,
-    dateOverride: String? = null, dataDays: Int = 14, bodyDays: Int = 45, readTools: Boolean = actions
+    dateOverride: String? = null, dataDays: Int = 14, bodyDays: Int = 45, readTools: Boolean = actions,
+    nowDate: LocalDate = LocalDate.now()
 ): String {
-    val today = LocalDate.now()
+    val today = nowDate
     val now = LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm"))
     // Day the user is viewing in the app (Nutrition tab on a past day). Today or future values are no override.
     val viewDay = dateOverride?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
@@ -248,7 +250,7 @@ A budgeted overview is included at the end of this prompt. Use <read> for anythi
     sb.append("""
 ${persona(context)}$focusNote
 $languageRule
-${if (!memory.isNullOrBlank()) "EARLIER CONVERSATION MEMORY (compact summary of older messages in this thread):\n$memory\n" else ""}Today is $today (${today.dayOfWeek.name.lowercase()}), the time is $now. Use the user's real data below; cite specific numbers.
+${if (!memory.isNullOrBlank()) "EARLIER CONVERSATION MEMORY (compact summary of older messages in this thread):\n$memory\n" else ""}Today is $today (${today.dayOfWeek.name.lowercase(Locale.ROOT)}), the time is $now. Use the user's real data below; cite specific numbers.
 $styleRule
 
 HOW TO UNDERSTAND THE USER (important):

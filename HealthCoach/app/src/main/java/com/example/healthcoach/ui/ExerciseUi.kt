@@ -32,6 +32,7 @@ import com.example.healthcoach.data.oneRepMax
 import com.example.healthcoach.data.recentPrDays
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
+import java.util.Locale
 import kotlin.math.roundToInt
 
 private val SHORT = DateTimeFormatter.ofPattern("d MMM")
@@ -93,7 +94,7 @@ fun RecordsCard(progress: Progress, unit: String, onOpen: (ExerciseHistory) -> U
         .sortedWith(
             compareByDescending<ExerciseHistory> { it.bestE1rm }
                 .thenByDescending { it.bestReps }
-                .thenBy { it.name.lowercase() }
+                .thenBy { it.name.lowercase(Locale.ROOT) }
         )
     if (records.isEmpty()) return
     AppCard(stringResource(R.string.ex_records_title), Gold) {

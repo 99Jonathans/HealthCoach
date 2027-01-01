@@ -78,7 +78,7 @@ object AppUpdate {
         if (code <= currentVersionCode) return null
         val name = obj["versionName"].str()?.takeIf { it.isNotBlank() }.orEmpty()
         val size = obj["apkSize"].str()?.toLongOrNull()?.takeIf { it > 0 } ?: 0L
-        val sha = obj["sha256"].str()?.trim()?.lowercase()?.takeIf { it.matches(Regex("[0-9a-f]{64}")) }.orEmpty()
+        val sha = obj["sha256"].str()?.trim()?.lowercase(Locale.ROOT)?.takeIf { it.matches(Regex("[0-9a-f]{64}")) }.orEmpty()
         val notes = listOf("releaseNotes", "notes", "changelog", "whatsNew", "whats_new")
             .firstNotNullOfOrNull { k -> obj[k].str()?.trim()?.takeIf { it.isNotEmpty() } }
             ?.take(2000).orEmpty()

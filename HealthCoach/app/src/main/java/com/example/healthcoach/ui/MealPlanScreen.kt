@@ -296,7 +296,7 @@ fun MealPlanScreen(vm: MainViewModel, onBack: () -> Unit) {
     }
 
     addFor?.let { (dateStr, meal) ->
-        val recentPlanFoods = statsFood.filter { !it.planned }.sortedByDescending { it.id }.distinctBy { it.text.trim().lowercase() }.take(8)
+        val recentPlanFoods = statsFood.filter { !it.planned }.sortedByDescending { it.id }.distinctBy { it.text.trim().lowercase(Locale.ROOT) }.take(8)
         AddPlanDialog(vm, LocalDate.parse(dateStr), meal, recipes, custom, recentPlanFoods) { addFor = null }
     }
     if (copyDayOpen) {

@@ -1675,7 +1675,7 @@ internal suspend fun Coach.applyActions(
             } else {
                 val items = (j["items"]?.jsonArray)?.mapNotNull { e ->
                     val o = runCatching { e.jsonObject }.getOrNull() ?: return@mapNotNull null
-                    val kind = o["kind"].str()?.trim()?.uppercase()?.let { k -> runCatching { FocusKind.valueOf(k) }.getOrNull() } ?: return@mapNotNull null
+                    val kind = o["kind"].str()?.trim()?.uppercase(Locale.ROOT)?.let { k -> runCatching { FocusKind.valueOf(k) }.getOrNull() } ?: return@mapNotNull null
                     val target = o["target"].dbl()?.roundToInt() ?: o["target"].str()?.toIntOrNull() ?: 0
                     if (target > 0) FocusItem(kind, target) else null
                 }.orEmpty()
@@ -1699,7 +1699,7 @@ internal suspend fun Coach.applyActions(
                 notes += ctx.getString(R.string.data_coach_min_day_updated)
             } else {
                 val picked = (j["actions"]?.jsonArray)?.mapNotNull { e ->
-                    val raw = (e as? JsonPrimitive)?.contentOrNull?.trim()?.uppercase().orEmpty()
+                    val raw = (e as? JsonPrimitive)?.contentOrNull?.trim()?.uppercase(Locale.ROOT).orEmpty()
                     runCatching { MinAction.valueOf(raw) }.getOrNull()
                 }.orEmpty().toSet()
                 if (picked.isNotEmpty()) {

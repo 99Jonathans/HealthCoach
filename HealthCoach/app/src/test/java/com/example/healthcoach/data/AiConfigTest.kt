@@ -16,6 +16,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.io.File
+import java.util.Locale
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33], application = Application::class)
@@ -102,5 +103,18 @@ class AiConfigTest {
         AiConfig.reset(ctx)
         assertEquals("", AiConfig.read(ctx).imageModel)
         assertEquals("gemini-2.5-flash-image", AiConfig.read(ctx).effectiveImageModel)
+    }
+
+    @Test
+    fun providerDefaultsAndHttpsCheckUseRootLocaleUnderTurkishLocale() {
+        val saved = Locale.getDefault()
+        try {
+            Locale.setDefault(Locale.forLanguageTag("tr-TR"))
+            assertEquals("gpt-image-1", AiConfig.defaultImageModel("https://API.OPENAI.COM/v1"))
+            assertEquals("", AiConfig.defaultImageModel("https://API.GROQ.COM/openai/v1"))
+            assertTrue(AiConfig.isValidBaseUrl("HTTPS://API.EXAMPLE.COM/v1"))
+        } finally {
+            Locale.setDefault(saved)
+        }
     }
 }

@@ -63,6 +63,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.coroutines.CancellationException
 import java.time.LocalDate
+import java.util.Locale
 import kotlin.math.roundToInt
 
 /** The AI could not find a clear face in the photo; [reason] is a short text in the app language. */
@@ -99,7 +100,7 @@ private fun firstJsonObject(raw: String): JsonObject? {
 }
 
 private fun mapEnum(raw: String, allowed: List<String>, aliases: Map<String, String>): String {
-    val t = raw.trim().lowercase()
+    val t = raw.trim().lowercase(Locale.ROOT)
     if (t.isEmpty()) return ""
     if (t in allowed) return t
     aliases.forEach { (needle, id) -> if (id in allowed && t.contains(needle)) return id }
@@ -192,7 +193,7 @@ internal fun parseLookAnalysis(
                 val title = cleanText(o.text("title").ifBlank { o.text("name") }, 120)
                 val text = cleanText(o.text("text").ifBlank { o.text("advice").ifBlank { o.text("description") } }, 420)
                 if (title.isNotBlank() || text.isNotBlank()) {
-                    val cat = o.text("category").lowercase().trim().takeIf { it in setOf("skin", "hair", "grooming", "style", "face") } ?: "style"
+                    val cat = o.text("category").lowercase(Locale.ROOT).trim().takeIf { it in setOf("skin", "hair", "grooming", "style", "face") } ?: "style"
                     tips += LookTip(cat, title.ifBlank { text.take(60) }, text, (o.number("priority") ?: 2).coerceIn(1, 3))
                 }
             } else {
@@ -305,7 +306,7 @@ internal fun parseLookPhysique(
                 val title = cleanText(o.text("title").ifBlank { o.text("name") }, 120)
                 val text = cleanText(o.text("text").ifBlank { o.text("advice").ifBlank { o.text("description") } }, 420)
                 if (title.isNotBlank() || text.isNotBlank()) {
-                    val cat = o.text("category").lowercase().trim().takeIf { it in PHYSIQUE_TIP_CATEGORIES } ?: "training"
+                    val cat = o.text("category").lowercase(Locale.ROOT).trim().takeIf { it in PHYSIQUE_TIP_CATEGORIES } ?: "training"
                     tips += LookTip(cat, title.ifBlank { text.take(60) }, text, (o.number("priority") ?: 2).coerceIn(1, 3))
                 }
             } else {
@@ -410,7 +411,7 @@ private fun parseProfileAction(o: JsonObject): LookAssistantAction.Profile? {
             "faceShape" -> normalizeFaceShape(raw)
             "skinType" -> normalizeSkinType(raw)
             "undertone" -> normalizeUndertone(raw)
-            else -> raw.lowercase().takeIf { it in allowed }.orEmpty()
+            else -> raw.lowercase(Locale.ROOT).takeIf { it in allowed }.orEmpty()
         }
         if (norm.isNotEmpty()) fields[key] = norm
     }
@@ -441,7 +442,7 @@ internal fun parseLookAssistant(raw: String, maxActions: Int = 8): LookAssistant
     j.arrOrNull("actions")?.forEach { el ->
         if (actions.size >= maxActions) return@forEach
         val o = runCatching { el.jsonObject }.getOrNull() ?: return@forEach
-        val type = o.text("type").ifBlank { o.text("action") }.trim().lowercase()
+        val type = o.text("type").ifBlank { o.text("action") }.trim().lowercase(Locale.ROOT)
         val action: LookAssistantAction? = when (type) {
             "profile" -> parseProfileAction(o)
             "skin_diary", "diary" -> {
@@ -457,7 +458,7 @@ internal fun parseLookAssistant(raw: String, maxActions: Int = 8): LookAssistant
             }
             "custom_step", "custom_routine_step" -> {
                 val title = cleanText(o.text("title").ifBlank { o.text("name") }, 60)
-                val period = o.text("period").trim().lowercase().let { p ->
+                val period = o.text("period").trim().lowercase(Locale.ROOT).let { p ->
                     when (p) {
                         "pm", "evening", "abend", "abends" -> "pm"
                         else -> "am"
@@ -466,24 +467,24 @@ internal fun parseLookAssistant(raw: String, maxActions: Int = 8): LookAssistant
                 if (title.isNotBlank()) LookAssistantAction.CustomStep(period, title, cleanText(o.text("note"), 140)) else null
             }
             "habit" -> {
-                val id = o.text("id").trim().lowercase()
+                val id = o.text("id").trim().lowercase(Locale.ROOT)
                 if (id.isNotEmpty() && id.length <= 32) {
                     LookAssistantAction.Habit(id, o.text("date").trim(), o.bool("done") ?: true)
                 } else null
             }
             "habits" -> {
                 val ids = (o.arrOrNull("ids")?.strings().orEmpty() + listOfNotNull(o.text("id").takeIf { it.isNotBlank() }))
-                    .map { it.trim().lowercase().take(32) }.filter { it.isNotEmpty() }.distinct().take(12)
+                    .map { it.trim().lowercase(Locale.ROOT).take(32) }.filter { it.isNotEmpty() }.distinct().take(12)
                 if (ids.isNotEmpty()) LookAssistantAction.Habits(ids, o.text("date").trim(), o.bool("done") ?: true) else null
             }
             "delete_skin_diary", "delete_diary" -> LookAssistantAction.DeleteDiary(o.text("date").trim())
             "delete_custom_step", "remove_custom_step" -> {
-                val id = o.text("id").trim().lowercase().take(40)
+                val id = o.text("id").trim().lowercase(Locale.ROOT).take(40)
                 val title = cleanText(o.text("title").ifBlank { o.text("name") }, 60)
                 if (id.isNotEmpty() || title.isNotBlank()) LookAssistantAction.DeleteCustomStep(id, title) else null
             }
             "favorite_hair", "hair_favorite" -> {
-                val styleId = o.text("styleId").ifBlank { o.text("id") }.trim().lowercase()
+                val styleId = o.text("styleId").ifBlank { o.text("id") }.trim().lowercase(Locale.ROOT)
                 if (LOOK_HAIR_STYLES.any { it.id == styleId }) {
                     LookAssistantAction.FavoriteHair(styleId, o.bool("favorite") ?: true)
                 } else null
@@ -570,7 +571,7 @@ suspend fun Coach.lookAssistant(
     val recentMeasurements = measurements.sortedWith(compareByDescending<Measurement> { it.ts }.thenBy { it.id }).take(5)
     val recentWorkouts = workouts.filter { it.date in today.minusDays(27).toString()..today.toString() }
     val snapshot = buildString {
-        append("today: $today (${today.dayOfWeek.name.lowercase()})\n")
+        append("today: $today (${today.dayOfWeek.name.lowercase(Locale.ROOT)})\n")
         append("profile:\n").append(profileLines(profile, german)).append("\n")
         append("profile_completeness_percent: ${lookProfileCompleteness(profile)}\n")
         append("latest_face_analysis (AI estimate, data only):\n")
@@ -933,7 +934,7 @@ private fun decodeImageBase64(mimeRaw: String, data: String): LookTryOnImage? {
     if (b64.isEmpty()) return null
     val bytes = runCatching { java.util.Base64.getDecoder().decode(b64) }.getOrNull() ?: return null
     if (bytes.isEmpty() || bytes.size > LOOK_TRYON_MAX_BYTES) return null
-    val mime = mimeRaw.lowercase().substringBefore(';').takeIf { it.startsWith("image/") } ?: "image/png"
+    val mime = mimeRaw.lowercase(Locale.ROOT).substringBefore(';').takeIf { it.startsWith("image/") } ?: "image/png"
     return LookTryOnImage(mime, bytes)
 }
 
@@ -998,7 +999,7 @@ internal fun parseChatImageResponse(res: JsonElement): LookTryOnImage? {
 
 /** Which request shape the configured base URL needs: Google native, OpenAI images/edits or chat with image output. */
 internal fun tryOnRoute(baseUrl: String): String {
-    val h = baseUrl.lowercase()
+    val h = baseUrl.lowercase(Locale.ROOT)
     return when {
         h.contains("generativelanguage.googleapis.com") -> "gemini"
         h.contains("api.openai.com") -> "openai"

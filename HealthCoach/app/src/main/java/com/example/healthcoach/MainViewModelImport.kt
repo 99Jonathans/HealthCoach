@@ -13,6 +13,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
+import java.util.Locale
 
 /** Result of the last applied import batch, kept for the immediate "Undo" action (in memory only). */
 internal object LastImportUndo {
@@ -51,7 +52,7 @@ fun MainViewModel.importHistoryUris(uris: List<Uri>) = viewModelScope.launch {
                     continue
                 }
                 // Unknown CSV/TSV tables get a column mapping instead of an AI guess.
-                val csvLike = name.lowercase().let { it.endsWith(".csv") || it.endsWith(".tsv") }
+                val csvLike = name.lowercase(Locale.ROOT).let { it.endsWith(".csv") || it.endsWith(".tsv") }
                 val table = if (csvLike) CsvImport.rawTable(text) else null
                 if (table != null) {
                     unmapped += HistoryImport.Unmapped(name, text, table)
@@ -98,7 +99,7 @@ fun MainViewModel.importHistoryUris(uris: List<Uri>) = viewModelScope.launch {
 }
 
 private fun MainViewModel.readImportText(name: String, uri: Uri): String? {
-    val lower = name.lowercase()
+    val lower = name.lowercase(Locale.ROOT)
     val mime = runCatching { ctx.contentResolver.getType(uri) }.getOrNull()
     val document = lower.endsWith(".pdf") || lower.endsWith(".docx") || mime == "application/pdf" ||
         mime == "application/vnd.openxmlformats-officedocument.wordprocessingml.document"

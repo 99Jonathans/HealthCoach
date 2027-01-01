@@ -26,6 +26,17 @@ Pflege-Regel: Bei jeder Änderung am Code wird diese Datei im selben Arbeitsschr
 
 ---
 
+## 1ax) REVIEW-DURCHLAUF 3, TEIL 1 — LOCALE.ROOT FÜR KI, PROMPTS UND SUCHE, DREH-ERHALT GEWICHTS-DIALOGE (01.01.2027)
+
+**Ziel:** Verbleibende Locale-Fallen nach den Runden 1as/1at schließen und UI-Eingaben drehsicher machen.
+
+1. **Locale.ROOT (türkisches Locale):** Alle verbliebenen `lowercase()`/`uppercase()`-Aufrufe für Maschinenlogik umgestellt: `ai/LookAi.kt` (Aktionsnamen, Profil-/Tipp-Kategorien, Zeitraum, IDs, Wochentag im Snapshot, MIME, Bild-Route), `ai/CoachPrompt.kt` (Wochentag; neuer optionaler Testparameter `nowDate: LocalDate = LocalDate.now()`), `ai/CoachData.kt` (Read-Sektionen, Fokus-/Aktivitätsnamen, Sortierung), `ai/CoachActions.kt` (`FocusKind`/`MinAction`), `data/AiConfig.kt`, `data/WorkoutStats.kt`, `data/ExerciseStats.kt`, `data/Repo.kt` (HC-Übungstyp), `data/TrainingPremium.kt`, `data/AppUpdate.kt`, `data/Look.kt` (Hex), `MainViewModelImport.kt`; UI-Suche/Sortierung/Dedupe in `ui/ChatScreen.kt`, `ui/TrainingScreen.kt`, `ui/ExerciseUi.kt`, `ui/MealPlanScreen.kt`. Nur Anzeige-`uppercase()` (Label-Optik) und `AppDb`-Spaltenvergleich (beide Seiten gleich normalisiert) bleiben absichtlich unverändert.
+2. **Dreh-Erhalt:** `ui/WeightDialog.kt` nutzt `rememberSaveable` für Gewicht/Körperfett/Muskelmasse bzw. Zielgewicht.
+3. **Tests:** +4 (`LookAiTest`, `CoachAccessTest`, `AiConfigTest`, `ExerciseStatsTest`); fokussiert 5 Klassen (69 Tests) grün.
+4. **Doku-Drift in `README.md`:** `Known limitations` an den Code angeglichen (In-App-Sprachumschalter vorhanden; Theme um Auto/Black, Akzent, Design, Schriftgröße, Kontrast ergänzt; kg/lb in Training/Live-Workout; `.hcb` enthält Chat-Dateien und Fortschrittsfotos, nur mit Passwort/Geräteschlüssel verschlüsselt).
+
+**Bekannte Grenzen:** kein Emulator/Gerät, kein echter KI-Live-Call; kein voller Lauf in dieser Teilrunde (fokussierte Tests grün, voller Lauf folgt am Rundenende).
+
 ## 1aw) LOOK-UMBAU MIT VOLLEM KI-CHAT, NEUE AUSSEHEN-FUNKTIONEN & ÜBERARBEITETER HEUTE-TAB (31.12.2026)
 
 **Auftrag:** KI-Chat für alles bei Aussehen, Aussehen übersichtlicher neu strukturieren, weitere/missing Funktionen und Verbesserungen ausbauen und testen, Heute-Tab überarbeiten.

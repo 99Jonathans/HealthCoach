@@ -116,7 +116,7 @@ object ExerciseStats {
         for (w in ordered) {
             val seen = LinkedHashMap<String, MutableList<SetEntry>>()
             for (ex in exercisesFor(w, setsByWorkout[w.id].orEmpty())) {
-                val key = ex.name.trim().lowercase()
+                val key = ex.name.trim().lowercase(Locale.ROOT)
                 if (key.isEmpty()) continue
                 // Warm-up sets stay visible in the session but never produce PRs, 1RM or volume.
                 val working = ex.sets.filter { !it.warmup && it.reps > 0 }
@@ -161,7 +161,7 @@ object ExerciseStats {
                 names[k] ?: k, v, best[k] ?: 0.0, bestW[k] ?: 0.0, prs[k] ?: emptySet(),
                 bestVolume = bestVol[k] ?: 0, bestReps = bestReps[k] ?: 0
             )
-        }.sortedWith(compareByDescending<ExerciseHistory> { it.last.date }.thenBy { it.name.lowercase() })
+        }.sortedWith(compareByDescending<ExerciseHistory> { it.last.date }.thenBy { it.name.lowercase(Locale.ROOT) })
         return Progress(list, prByWorkout)
     }
 

@@ -18,6 +18,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZoneOffset
+import java.util.Locale
 
 /** Best-effort export of food + water to Health Connect (only when enabled in Settings and permitted). */
 object HcExport {
@@ -127,7 +128,7 @@ object HcExport {
 
     /** Maps a workout type/name to a Health Connect exercise type (pure helper). */
     fun exerciseTypeFor(w: Workout): Int {
-        val key = (w.type + " " + w.name).lowercase()
+        val key = (w.type + " " + w.name).lowercase(Locale.ROOT)
         return when {
             listOf("weight", "strength", "kraft", "push", "pull", "legs", "gym", "bench", "squat", "deadlift").any { it in key } ->
                 ExerciseSessionRecord.EXERCISE_TYPE_STRENGTH_TRAINING

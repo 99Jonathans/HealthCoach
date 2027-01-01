@@ -50,6 +50,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.io.File
 import java.time.LocalDate
+import java.util.Locale
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33], application = Application::class)
@@ -1208,5 +1209,56 @@ class LookAiTest {
         assertTrue(user.contains("progress_previews: face/routine/3m"))
         assertTrue(user.contains("saved_advice: skin"))
         assertTrue(user.contains("next_steps_open:"))
+    }
+
+    @Test
+    fun assistantActionsAndWeekdayUseRootLocaleUnderTurkishLocale() {
+        val saved = Locale.getDefault()
+        try {
+            Locale.setDefault(Locale.forLanguageTag("tr-TR"))
+            val reply = parseLookAssistant(
+                """
+                {"answer":"Ok","actions":[
+                  {"type":"FAVORITE_HAIR","styleId":"TEXTURED_CROP","favorite":true},
+                  {"type":"SKIN_DIARY","condition":4,"note":"ok"},
+                  {"type":"HABITS","ids":["AM_SPF","PM_CLEANSE"],"done":true},
+                  {"type":"PROFILE","set":{"skinType":"SENSITIVE","undertone":"OLIVE","faceShape":"DIAMOND"}},
+                  {"type":"CUSTOM_STEP","period":"EVENING","title":"Retinol"},
+                  {"type":"DELETE_SKIN_DIARY","date":"2026-12-29"},
+                  {"type":"DELETE_CUSTOM_STEP","id":"CUSTOM_1"},
+                  {"type":"MEASUREMENT","waistCm":80},
+                  {"type":"WEIGHT","kg":75}
+                ]}
+                """.trimIndent(),
+                maxActions = 12
+            )
+            assertEquals("Ok", reply.answer)
+            assertEquals(9, reply.actions.size)
+            assertEquals("textured_crop", reply.actions.filterIsInstance<LookAssistantAction.FavoriteHair>().single().styleId)
+            assertEquals(4, reply.actions.filterIsInstance<LookAssistantAction.Diary>().single().condition)
+            assertEquals(listOf("am_spf", "pm_cleanse"), reply.actions.filterIsInstance<LookAssistantAction.Habits>().single().ids)
+            val profile = reply.actions.filterIsInstance<LookAssistantAction.Profile>().single()
+            assertEquals("sensitive", profile.fields["skinType"])
+            assertEquals("olive", profile.fields["undertone"])
+            assertEquals("diamond", profile.fields["faceShape"])
+            assertEquals("pm", reply.actions.filterIsInstance<LookAssistantAction.CustomStep>().single().period)
+            assertEquals("2026-12-29", reply.actions.filterIsInstance<LookAssistantAction.DeleteDiary>().single().date)
+            assertEquals("custom_1", reply.actions.filterIsInstance<LookAssistantAction.DeleteCustomStep>().single().id)
+            assertEquals(80.0, reply.actions.filterIsInstance<LookAssistantAction.Measure>().single().values["waist"]!!, 0.001)
+            assertEquals(75.0, reply.actions.filterIsInstance<LookAssistantAction.Weight>().single().kg, 0.001)
+
+            // The English prompt weekday must stay "friday" (not the Turkish dotless "frıday").
+            answer = """{"answer":"Ok","actions":[]}"""
+            runBlocking {
+                coach.lookAssistant(
+                    "Hi", emptyList(), LookProfile(), emptyList(), emptyList(), emptyMap(), emptyList(),
+                    emptyList(), emptyList(), false, LocalDate.of(2026, 12, 18)
+                )
+            }
+            val user = capturedBody!!["messages"]!!.jsonArray.last().jsonObject["content"]!!.jsonPrimitive.content
+            assertTrue(user.contains("today: 2026-12-18 (friday)"))
+        } finally {
+            Locale.setDefault(saved)
+        }
     }
 }

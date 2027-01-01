@@ -7,6 +7,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
@@ -15,9 +16,9 @@ import com.example.healthcoach.R
 
 @Composable
 fun WeightDialog(onDismiss: () -> Unit, onSave: (Double, Double?, Double?) -> Unit) {
-    var w by remember { mutableStateOf("") }
-    var f by remember { mutableStateOf("") }
-    var m by remember { mutableStateOf("") }
+    var w by rememberSaveable { mutableStateOf("") }
+    var f by rememberSaveable { mutableStateOf("") }
+    var m by rememberSaveable { mutableStateOf("") }
     fun num(s: String) = s.replace(',', '.').toDoubleOrNull()
     val kg = num(w)
     val fat = num(f)
@@ -47,7 +48,7 @@ fun WeightDialog(onDismiss: () -> Unit, onSave: (Double, Double?, Double?) -> Un
 /** Set or clear a goal weight (kg). */
 @Composable
 fun WeightGoalDialog(initial: Double?, onDismiss: () -> Unit, onSave: (Double?) -> Unit) {
-    var w by remember { mutableStateOf(initial?.let { "%.1f".format(it) } ?: "") }
+    var w by rememberSaveable { mutableStateOf(initial?.let { "%.1f".format(it) } ?: "") }
     fun num(s: String) = s.replace(',', '.').toDoubleOrNull()
     val kg = num(w)
     val valid = kg != null && kg in 30.0..400.0

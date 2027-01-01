@@ -35,7 +35,7 @@ object AiConfig {
 
     /** Suggested image model for the hair try-on per provider (empty when the provider has none). */
     fun defaultImageModel(baseUrl: String): String {
-        val h = baseUrl.lowercase()
+        val h = baseUrl.lowercase(java.util.Locale.ROOT)
         return when {
             h.contains("api.groq.com") -> ""
             h.contains("api.openai.com") -> "gpt-image-1"

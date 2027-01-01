@@ -388,7 +388,7 @@ fun recentPrDays(workouts: List<Workout>, progress: Progress, limit: Int = 5): L
     val byId = workouts.associateBy { it.id }
     return progress.prByWorkout.entries.mapNotNull { (id, names) ->
         val w = byId[id] ?: return@mapNotNull null
-        val clean = names.map { it.trim() }.filter { it.isNotEmpty() }.distinctBy { it.lowercase() }
+        val clean = names.map { it.trim() }.filter { it.isNotEmpty() }.distinctBy { it.lowercase(Locale.ROOT) }
         if (clean.isEmpty()) null else RecentPrDay(w.date, id, clean)
     }.sortedWith(compareByDescending<RecentPrDay> { it.date }.thenByDescending { it.workoutId }).take(limit)
 }
