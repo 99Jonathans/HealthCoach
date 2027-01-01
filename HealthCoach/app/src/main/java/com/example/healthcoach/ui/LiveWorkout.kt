@@ -245,7 +245,7 @@ fun LiveWorkoutDialog(
     var name by remember { mutableStateOf(saved?.name?.takeIf { it.isNotBlank() } ?: prefillName.ifBlank { defaultName }) }
     var kcal by remember { mutableStateOf(saved?.kcal ?: "") }
     var notes by remember { mutableStateOf(saved?.notes.orEmpty()) }
-    var newName by remember { mutableStateOf("") }
+    var newName by rememberSaveable { mutableStateOf("") }
     var restSec by remember {
         mutableStateOf(
             saved?.restSec ?: prefs.getInt("rest", DEFAULT_REST_SEC).takeIf { it in 15..600 } ?: DEFAULT_REST_SEC
@@ -260,7 +260,7 @@ fun LiveWorkoutDialog(
     var setMenu by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     var restDone by remember { mutableStateOf(false) }
     var noteExercise by remember { mutableStateOf<String?>(null) }
-    var noteDraft by remember { mutableStateOf("") }
+    var noteDraft by rememberSaveable { mutableStateOf("") }
     var confirmRemoveEx by remember { mutableStateOf<Int?>(null) }
 
     // A saved session from an earlier day starts its timer fresh today instead of counting overnight hours.
@@ -1355,8 +1355,8 @@ private fun AddExerciseSheet(
     onAdd: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
-    var query by remember { mutableStateOf("") }
-    var group by remember { mutableStateOf(0) }
+    var query by rememberSaveable { mutableStateOf("") }
+    var group by rememberSaveable { mutableStateOf(0) }
     val q = query.trim()
     val libraryAll = remember { EXERCISE_LIBRARY.flatMap { it.exercises }.distinct() }
     val results = remember(q) {

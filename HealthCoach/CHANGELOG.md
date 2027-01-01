@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased — Runde 1az: Datei-Checks und Rezeptimport ohne Main-Thread-Last, weitere Dreh-Erhalte (01.01.2027)
+
+- **Datei-Prüfungen aus der Komposition:** `tokenFallbackUsed` in `ui/SettingsScreen.kt` (Haupt- und Diagnose-Ansicht), die Foto-Verfügbarkeit in `ui/LookForm.kt`, die Chat-Foto-Prüfung in `ui/LookAssistant.kt` und der Vorher-Foto-Check in `ui/LookForecast.kt` laufen jetzt per `produceState` + `Dispatchers.IO` statt bei jedem Recompose auf dem Main-Thread.
+- **Weitere drehsichere Eingaben:** `ui/LiveWorkout.kt` (neuer Übungsname, Notiz-Entwurf, Übungsbibliothek-Suche/Filter) und `ui/NutritionScreen.kt` (`aiLogPrefill`) nutzen `rememberSaveable`.
+- **Rezeptimport effizienter:** `Backup.importRecipesJson` liest und schreibt `recipes_json` nur noch einmal statt pro Rezept (keine O(n²)-JSON-Roundtrips, weniger Risiko für Teilstände).
+
 ## Unreleased — Runde 1ay: Backup-Listen und Update-Signatur gehärtet, Abendgrenze für Heute-Vorschlag, Eingaben drehsicher (01.01.2027)
 
 - **Kein SAF-Listing auf dem Main-Thread:** `AutoBackup.lastMs` ist jetzt `suspend` und läuft immer auf `Dispatchers.IO` (ein Cloud-Ordner kann dort blockieren). `reloadFromTokens`, `runAutoBackupNow`, `exportBackup` und die automatischen Backup-Listen in `ui/SettingsBackup.kt` (`localAutoBackups`, `safetySnapshots`) laden jetzt per `launch(IO)`/`produceState` außerhalb des Main-Threads; vorher konnte das Öffnen von Einstellungen/Heute oder ein Backup-Export dort hängen.

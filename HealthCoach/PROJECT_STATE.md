@@ -26,6 +26,14 @@ Pflege-Regel: Bei jeder Änderung am Code wird diese Datei im selben Arbeitsschr
 
 ---
 
+## 1az) REVIEW-DURCHLAUF 3, TEIL 3 — DATEI-CHECKS AUF IO, DREH-ERHALT, REZEPTIMPORT (01.01.2027)
+
+1. **Main-Thread-Entlastung:** `tokenFallbackUsed` (2 Stellen in `SettingsScreen`), Foto-Existenzprüfungen in `LookForm`, `LookAssistant`, `LookForecast` laufen per `produceState` + `Dispatchers.IO`.
+2. **rememberSaveable:** `LiveWorkout` (newName, noteDraft, Bibliotheks-Suche/Filter) und `NutritionScreen` (aiLogPrefill).
+3. **Import:** `Backup.importRecipesJson` lädt/speichert `recipes_json` einmal statt pro Rezept.
+
+**Tests:** `BackupTest` grün, `:app:compileDebugKotlin` grün; voller Lauf am Rundenende.
+
 ## 1ay) REVIEW-DURCHLAUF 3, TEIL 2 — MAIN-THREAD-IO, UPDATE-SIGNATUR, ABENDGRENZE, DREHSICHERE EINGABEN (01.01.2027)
 
 1. **Backup-Listen ohne Main-Thread-IO:** `AutoBackup.lastMs` ist `suspend` + `withContext(Dispatchers.IO)`; Aufrufer in `MainViewModelBackup.kt` (reloadFromTokens per launch(IO), runAutoBackupNow/exportBackup) und `ui/SettingsBackup.kt` (`localAutoBackups`, `safetySnapshots` per `produceState` + IO) angepasst. `SettingsScreen`/`MainViewModel.init` waren bereits IO.

@@ -856,21 +856,20 @@ object Backup {
             addedTemplates++
         }
         // Saved recipes (with servings and full text) are stored in Tokens; merge by name.
+        // Parse and store the list once instead of rewriting the whole JSON for every recipe.
+        val recipes = recipesGet(Tokens(ctx).str("recipes_json")).toMutableList()
         arr(root, "savedRecipes").forEach { o ->
             val name = o.s("name").trim()
-            if (name.isBlank()) { skipped++; return@forEach }
-            val list = recipesGet(Tokens(ctx).str("recipes_json"))
-            if (list.none { it.name.equals(name, ignoreCase = true) }) {
-                val r = SavedRecipe(
-                    name = name, servings = o.i("servings").takeIf { it > 0 } ?: 1, kcal = o.d("kcal"), protein = o.d("protein"),
-                    carbs = o.d("carbs"), fat = o.d("fat"), fiber = o.d("fiber"), text = o.s("text"),
-                    createdTs = o.l("createdTs").takeIf { it > 0 } ?: System.currentTimeMillis(),
-                    sugar = o.d("sugar"), sodium = o.d("sodium")
-                )
-                Tokens(ctx).put("recipes_json", recipesPut(list + r))
-                addedRecipes++
-            } else skipped++
+            if (name.isBlank() || recipes.any { it.name.equals(name, ignoreCase = true) }) { skipped++; return@forEach }
+            recipes += SavedRecipe(
+                name = name, servings = o.i("servings").takeIf { it > 0 } ?: 1, kcal = o.d("kcal"), protein = o.d("protein"),
+                carbs = o.d("carbs"), fat = o.d("fat"), fiber = o.d("fiber"), text = o.s("text"),
+                createdTs = o.l("createdTs").takeIf { it > 0 } ?: System.currentTimeMillis(),
+                sugar = o.d("sugar"), sodium = o.d("sodium")
+            )
+            addedRecipes++
         }
+        if (addedRecipes > 0) Tokens(ctx).put("recipes_json", recipesPut(recipes))
         ctx.getString(R.string.backup2_recipes_imported, addedFoods, addedTemplates, addedRecipes, skipped)
     }
 

@@ -31,6 +31,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -38,6 +39,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -200,7 +203,9 @@ fun LookForecastCard(vm: MainViewModel, kind: String, hasPhoto: Boolean, sourceL
                     Modifier.heightIn(max = 470.dp).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    val showBefore = open.sourcePath.isNotBlank() && java.io.File(open.sourcePath).isFile
+                    val showBefore by produceState(initialValue = false, open.sourcePath) {
+                        value = withContext(Dispatchers.IO) { open.sourcePath.isNotBlank() && java.io.File(open.sourcePath).isFile }
+                    }
                     val previewDesc = stringResource(R.string.look_forecast_a11y_item, openMonths, openGoal)
                     if (showBefore) {
                         val beforeLabel = stringResource(R.string.look_form_before)

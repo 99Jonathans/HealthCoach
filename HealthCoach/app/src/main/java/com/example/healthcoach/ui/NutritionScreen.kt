@@ -198,7 +198,7 @@ fun NutritionScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: 
     var editRecipe by remember { mutableStateOf<SavedRecipe?>(null) }
     var showRecipeAi by remember { mutableStateOf(false) }
     var aiLogOpen by remember { mutableStateOf(false) }
-    var aiLogPrefill by remember { mutableStateOf("") }
+    var aiLogPrefill by rememberSaveable { mutableStateOf("") }
     val storedMeal by vm.lastMeal.collectAsStateWithLifecycle()
     var lastMeal by remember { mutableStateOf(storedMeal) } // keeps the meal preset while logging several foods
     LaunchedEffect(storedMeal) { if (storedMeal != lastMeal) lastMeal = storedMeal }

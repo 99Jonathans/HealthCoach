@@ -372,7 +372,9 @@ fun SettingsScreen(vm: MainViewModel) {
 
     val qWords = settingSearchWords(query)
     fun SettingsEntry.matches(groupTitle: String): Boolean = settingEntryMatches(query, title, keywords, id, groupTitle)
-    val fallbackUsed = remember { tokenFallbackUsed(ctx) }
+    val fallbackUsed by produceState(initialValue = false) {
+        value = withContext(Dispatchers.IO) { tokenFallbackUsed(ctx) }
+    }
 
     Column(Modifier.fillMaxSize().imePadding()) {
         OutlinedTextField(
@@ -709,7 +711,9 @@ private fun DiagnosticsCard(vm: MainViewModel) {
         ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
     }.getOrDefault(false)
     val aiReady = AiConfig.read(ctx).hasKey
-    val fallbackPrefs = remember(refresh) { tokenFallbackUsed(ctx) }
+    val fallbackPrefs by produceState(initialValue = false, refresh) {
+        value = withContext(Dispatchers.IO) { tokenFallbackUsed(ctx) }
+    }
     val exactOk = remember(refresh) {
         if (Build.VERSION.SDK_INT < 31) true else runCatching {
             (ctx.getSystemService(Context.ALARM_SERVICE) as AlarmManager).canScheduleExactAlarms()

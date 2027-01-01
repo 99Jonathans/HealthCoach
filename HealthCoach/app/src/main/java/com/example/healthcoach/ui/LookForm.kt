@@ -41,6 +41,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -53,6 +54,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -88,8 +91,10 @@ fun LookFormSection(vm: MainViewModel) {
     val form = remember(measurements, body, workouts, photos, today, workoutGoal) {
         lookFormCheck(measurements, body, workouts, photos, today, workoutGoal)
     }
-    // Only photos whose local file still exists can be compared or sent to the AI provider.
-    val availablePhotos = remember(photos) { photos.filter { java.io.File(it.path).isFile } }
+    // Only photos whose local file still exists can be compared or sent to the AI provider (disk check on IO).
+    val availablePhotos by produceState(initialValue = emptyList<com.example.healthcoach.data.ProgressPhoto>(), photos) {
+        value = withContext(Dispatchers.IO) { photos.filter { java.io.File(it.path).isFile } }
+    }
     val newestAvailable = remember(availablePhotos) { progressPhotoNewestAvailable(availablePhotos) }
     val weights = remember(body) {
         body.filter { it.weightKg != null && it.weightKg > 0.0 }.sortedBy { it.ts }.map { it.weightKg!!.toFloat() }
