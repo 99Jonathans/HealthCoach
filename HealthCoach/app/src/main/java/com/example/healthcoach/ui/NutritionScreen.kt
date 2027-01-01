@@ -152,6 +152,7 @@ fun NutritionScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: 
     val food by vm.dayFood.collectAsStateWithLifecycle()
     val dishes by vm.dayDishes.collectAsStateWithLifecycle()
     val date by vm.selectedDate.collectAsStateWithLifecycle()
+    val todayKey by vm.todayKey.collectAsStateWithLifecycle()
     val targets by vm.targets.collectAsStateWithLifecycle()
     val recent by vm.recentFoods.collectAsStateWithLifecycle()
     val water by vm.water.collectAsStateWithLifecycle()
@@ -295,7 +296,7 @@ fun NutritionScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: 
         }
     }
 
-    val today = LocalDate.now()
+    val today = remember(todayKey) { runCatching { LocalDate.parse(todayKey) }.getOrDefault(LocalDate.now()) }
     val eatenFood = food.filter { !it.planned }
     val plannedFood = food.filter { it.planned }
     val kcal = eatenFood.sumOf { it.kcal }
@@ -1135,7 +1136,7 @@ private fun NutrientCell(label: String, value: String, progress: Float, accent: 
         modifier.background(accent.copy(alpha = 0.08f), RoundedCornerShape(12.dp)).padding(horizontal = 8.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        Text(label.uppercase(), color = accent, fontSize = 8.5.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.5.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+        Text(label.uppercase(Locale.ROOT), color = accent, fontSize = 8.5.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.5.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
         Text(value, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
         LinearProgressIndicator(
             progress = { progress.coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth().height(3.5.dp),

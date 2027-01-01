@@ -255,7 +255,7 @@ fun PortionDialog(
             color = Muted, fontSize = 11.sp
         )
         val quality = listOfNotNull(
-            p.nutriscore.takeIf { it.isNotBlank() }?.let { stringResource(R.string.r2_off_nutriscore, it.uppercase()) },
+            p.nutriscore.takeIf { it.isNotBlank() }?.let { stringResource(R.string.r2_off_nutriscore, it.uppercase(Locale.ROOT)) },
             p.novaGroup?.let { stringResource(R.string.r2_off_nova, it) },
             p.allergens.takeIf { it.isNotEmpty() }?.let { stringResource(R.string.r2_off_allergens, it.joinToString(", ")) },
             p.servingText.takeIf { it.isNotBlank() }

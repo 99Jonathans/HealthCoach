@@ -46,6 +46,7 @@ class Tokens(ctx: Context) {
     fun put(k: String, v: Long) = sp.edit().putLong(k, v).apply()
     /** Deletes one stored key (used when an undone AI action restores "not set"). */
     fun remove(k: String) { sp.edit().remove(k).apply() }
-    /** Removes every stored setting (used by "delete all data"). */
+    /** Removes every stored setting (used by "delete all data"); synchronous so a crash cannot keep old keys. */
+    @android.annotation.SuppressLint("ApplySharedPref")
     fun clear() { sp.edit().clear().commit() }
 }

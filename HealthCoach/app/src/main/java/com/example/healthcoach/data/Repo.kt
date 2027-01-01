@@ -11,6 +11,7 @@ import androidx.health.connect.client.records.NutritionRecord
 import androidx.health.connect.client.units.Energy
 import androidx.health.connect.client.units.Mass
 import androidx.health.connect.client.units.Volume
+import androidx.room.withTransaction
 import com.example.healthcoach.tile.WaterTileService
 import com.example.healthcoach.widget.HealthWidget
 import kotlinx.coroutines.CancellationException
@@ -348,34 +349,44 @@ object Repo {
         }
     }
 
-    /** Adds a local workout row and its structured sets. Health Connect write-back stays explicit, as for food. */
+    /** Adds a local workout row and its structured sets atomically. Health Connect write-back stays explicit, as for food. */
     suspend fun addWorkout(ctx: Context, w: Workout, exercises: List<WorkoutExercise>? = null) {
-        val dao = AppDb.get(ctx).dao()
-        dao.upsertWorkouts(listOf(w))
-        setWorkoutSets(dao, w, exercises)
+        val db = AppDb.get(ctx)
+        val dao = db.dao()
+        db.withTransaction {
+            dao.upsertWorkouts(listOf(w))
+            setWorkoutSets(dao, w, exercises)
+        }
         refreshWidget(ctx)
         syncLiftOff(ctx, dao)
     }
 
-    /** Updates a workout and its structured sets, and keeps its exported Health Connect record in sync. */
+    /** Updates a workout and its structured sets atomically, and keeps its exported Health Connect record in sync. */
     suspend fun updateWorkout(ctx: Context, w: Workout, exercises: List<WorkoutExercise>? = null) {
-        val dao = AppDb.get(ctx).dao()
-        val old = dao.workoutById(w.id)
-        val merged = w.copy(hcId = old?.hcId)
-        dao.upsertWorkouts(listOf(merged))
-        setWorkoutSets(dao, merged, exercises)
-        old?.hcId?.let { oldHc -> HcExport.replaceWorkout(ctx, dao, oldHc, merged) }
+        val db = AppDb.get(ctx)
+        val dao = db.dao()
+        val merged = db.withTransaction {
+            val old = dao.workoutById(w.id)
+            val next = w.copy(hcId = old?.hcId)
+            dao.upsertWorkouts(listOf(next))
+            setWorkoutSets(dao, next, exercises)
+            next
+        }
+        merged.hcId?.let { oldHc -> HcExport.replaceWorkout(ctx, dao, oldHc, merged) }
         refreshWidget(ctx)
         syncLiftOff(ctx, dao)
     }
 
     /** Deletes a workout and its structured sets and removes its exported Health Connect record (if any). */
     suspend fun deleteWorkout(ctx: Context, w: Workout) {
-        val dao = AppDb.get(ctx).dao()
+        val db = AppDb.get(ctx)
+        val dao = db.dao()
         val old = dao.workoutById(w.id) ?: w
         HcExport.removeWorkout(ctx, old)
-        dao.deleteWorkout(w.id)
-        dao.deleteSetsFor(w.id)
+        db.withTransaction {
+            dao.deleteWorkout(w.id)
+            dao.deleteSetsFor(w.id)
+        }
         refreshWidget(ctx)
         syncLiftOff(ctx, dao)
     }
@@ -385,21 +396,27 @@ object Repo {
      * exact structured sets of the snapshot, an empty list derives them from the description.
      */
     suspend fun restoreWorkout(ctx: Context, w: Workout, sets: List<WorkoutSet> = emptyList()) {
-        val dao = AppDb.get(ctx).dao()
-        dao.upsertWorkouts(listOf(w.copy(hcId = null)))
-        if (sets.isNotEmpty()) {
-            dao.deleteSetsFor(w.id)
-            dao.upsertSets(sets.map { it.copy(id = 0, workoutId = w.id) })
-        } else setWorkoutSets(dao, w, null)
+        val db = AppDb.get(ctx)
+        val dao = db.dao()
+        db.withTransaction {
+            dao.upsertWorkouts(listOf(w.copy(hcId = null)))
+            if (sets.isNotEmpty()) {
+                dao.deleteSetsFor(w.id)
+                dao.upsertSets(sets.map { it.copy(id = 0, workoutId = w.id) })
+            } else setWorkoutSets(dao, w, null)
+        }
         syncLiftOff(ctx, dao)
     }
 
-    /** Writes imported workouts (CSV, shared files) and refreshes their structured sets from the descriptions. */
+    /** Writes imported workouts (CSV, shared files) and refreshes their structured sets atomically from the descriptions. */
     suspend fun saveWorkouts(ctx: Context, workouts: List<Workout>) {
         if (workouts.isEmpty()) return
-        val dao = AppDb.get(ctx).dao()
-        dao.upsertWorkouts(workouts)
-        workouts.forEach { w -> setWorkoutSets(dao, w, null) }
+        val db = AppDb.get(ctx)
+        val dao = db.dao()
+        db.withTransaction {
+            dao.upsertWorkouts(workouts)
+            workouts.forEach { w -> setWorkoutSets(dao, w, null) }
+        }
         runCatching { LiftOffExport.autoExport(ctx, dao.allWorkoutsList(), dao.allSets().groupBy { it.workoutId }) }
         refreshWidget(ctx)
     }

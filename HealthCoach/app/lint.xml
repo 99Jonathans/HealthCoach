@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Targeted lint configuration. Only issue categories with a documented reason are listed here;
+     all other Android lint checks keep their default severity. Checked by :app:lintDebug. -->
+<lint>
+    <!-- 199 generic strings with counts use plain text instead of <plurals>; converting all of them
+         would touch hundreds of EN/DE strings for little benefit. Real plural forms stay in <plurals>. -->
+    <issue id="PluralsCandidate" severity="ignore" />
+
+    <!-- The app is published as a single APK through GitHub Actions, not as a Play App Bundle with
+         language splits; the in-app language switch (AppCompat per-app locales) needs no Play Core download. -->
+    <issue id="AppBundleLocaleChanges" severity="ignore" />
+
+    <!-- The battery-optimization button opens the system dialog only after an explicit tap in Settings on
+         HyperOS/Xiaomi phones; Health Coach is sideloaded and not distributed through Google Play. -->
+    <issue id="BatteryLife" severity="ignore" />
+
+    <!-- "in Folge" (e.g. "3 Tage in Folge") and "seit dem letzten Mal" are correct German phrases here. -->
+    <issue id="Typos">
+        <ignore path="src/main/res/values-de/strings_nutrition.xml" />
+        <ignore path="src/main/res/values-de/strings_training.xml" />
+    </issue>
+
+    <!-- TrustAllX509TrustManager is reported 3x inside the third-party BouncyCastle bcpkix jar
+         (encrypted backups). A path filter in lint.xml does not match external jar paths, so the
+         warnings stay visible on purpose; no trust manager of this app is affected. -->
+</lint>

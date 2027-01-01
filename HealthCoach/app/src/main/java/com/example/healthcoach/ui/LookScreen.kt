@@ -1,5 +1,7 @@
 package com.example.healthcoach.ui
 
+import java.util.Locale
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
@@ -376,7 +378,7 @@ private fun LookAreaTile(
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 Icon(icon, null, tint = color, modifier = Modifier.size(14.dp))
                 Text(
-                    label.uppercase(), color = Muted, fontSize = 9.sp, fontWeight = FontWeight.SemiBold,
+                    label.uppercase(Locale.ROOT), color = Muted, fontSize = 9.sp, fontWeight = FontWeight.SemiBold,
                     maxLines = 1, letterSpacing = 0.7.sp, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f)
                 )
                 Icon(Icons.Filled.ChevronRight, null, tint = Muted, modifier = Modifier.size(14.dp))

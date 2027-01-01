@@ -231,7 +231,7 @@ fun DashboardScreen(vm: MainViewModel, onNavigate: (Int) -> Unit, onOpenSettings
             setsByWorkout = setsByWorkout
         )
     }
-    var hiddenProactive by rememberSaveable { mutableStateOf(ArrayList<String>()) }
+    var hiddenProactive by rememberSaveable { mutableStateOf(listOf<String>()) }
     val shownProactive = proactive.filter { s ->
         s.id !in hiddenProactive && tokens.str("proactive_hide_${s.id}") != todayStr
     }
@@ -555,7 +555,7 @@ fun DashboardScreen(vm: MainViewModel, onNavigate: (Int) -> Unit, onOpenSettings
                             TextButton(
                                 onClick = {
                                     tokens.put("proactive_hide_${s.id}", todayStr)
-                                    hiddenProactive = ArrayList(hiddenProactive + s.id)
+                                    hiddenProactive = hiddenProactive + s.id
                                 },
                                 contentPadding = PaddingValues(horizontal = 4.dp)
                             ) { Text(stringResource(R.string.t2_proactive_hide), color = Muted, fontSize = 11.sp) }
@@ -1092,7 +1092,7 @@ private fun NutrientMini(label: String, value: String, progress: Float, color: C
         modifier.background(Surf2.copy(alpha = 0.5f), RoundedCornerShape(12.dp)).padding(horizontal = 9.dp, vertical = 7.dp),
         verticalArrangement = Arrangement.spacedBy(3.dp)
     ) {
-        Text(label.uppercase(), color = color, fontSize = 8.5.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.6.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(label.uppercase(Locale.ROOT), color = color, fontSize = 8.5.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.6.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(value, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
         LinearProgressIndicator(
             progress = { progress.coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth().height(3.dp),
@@ -1167,7 +1167,7 @@ private fun QuickStat(icon: ImageVector, label: String, value: String, accent: C
                 Box(Modifier.size(24.dp).background(accent.copy(alpha = 0.14f), CircleShape), contentAlignment = Alignment.Center) {
                     Icon(icon, null, tint = accent, modifier = Modifier.size(14.dp))
                 }
-                Text(label.uppercase(), color = accent, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(label.uppercase(Locale.ROOT), color = accent, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Text(value, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
         }
@@ -1177,7 +1177,7 @@ private fun QuickStat(icon: ImageVector, label: String, value: String, accent: C
 @Composable
 private fun RecapCell(label: String, value: String, accent: Color, modifier: Modifier) {
     Column(modifier) {
-        Text(label.uppercase(), color = accent, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(label.uppercase(Locale.ROOT), color = accent, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Spacer(Modifier.height(2.dp))
         Text(value, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
     }

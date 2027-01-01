@@ -1,5 +1,7 @@
 package com.example.healthcoach.ui
 
+import java.util.Locale
+
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -306,7 +308,7 @@ fun DishBuilderDialog(
         // ---- ingredients ----
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                stringResource(R.string.dish_ingredients_title).uppercase() + if (rows.isNotEmpty()) " (${rows.size})" else "",
+                stringResource(R.string.dish_ingredients_title).uppercase(Locale.ROOT) + if (rows.isNotEmpty()) " (${rows.size})" else "",
                 Modifier.weight(1f), color = Muted, style = MaterialTheme.typography.labelSmall
             )
             if (rows.isNotEmpty()) Text(stringResource(R.string.dish_ingredient_edit_hint), color = Muted, fontSize = 10.sp, maxLines = 1)

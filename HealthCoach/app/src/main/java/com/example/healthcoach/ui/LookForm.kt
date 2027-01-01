@@ -41,7 +41,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -92,8 +92,9 @@ fun LookFormSection(vm: MainViewModel) {
         lookFormCheck(measurements, body, workouts, photos, today, workoutGoal)
     }
     // Only photos whose local file still exists can be compared or sent to the AI provider (disk check on IO).
-    val availablePhotos by produceState(initialValue = emptyList<com.example.healthcoach.data.ProgressPhoto>(), photos) {
-        value = withContext(Dispatchers.IO) { photos.filter { java.io.File(it.path).isFile } }
+    var availablePhotos by remember(photos) { mutableStateOf(emptyList<com.example.healthcoach.data.ProgressPhoto>()) }
+    LaunchedEffect(photos) {
+        availablePhotos = withContext(Dispatchers.IO) { photos.filter { java.io.File(it.path).isFile } }
     }
     val newestAvailable = remember(availablePhotos) { progressPhotoNewestAvailable(availablePhotos) }
     val weights = remember(body) {

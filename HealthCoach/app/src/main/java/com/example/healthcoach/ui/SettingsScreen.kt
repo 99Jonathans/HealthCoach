@@ -372,8 +372,9 @@ fun SettingsScreen(vm: MainViewModel) {
 
     val qWords = settingSearchWords(query)
     fun SettingsEntry.matches(groupTitle: String): Boolean = settingEntryMatches(query, title, keywords, id, groupTitle)
-    val fallbackUsed by produceState(initialValue = false) {
-        value = withContext(Dispatchers.IO) { tokenFallbackUsed(ctx) }
+    var fallbackUsed by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        fallbackUsed = withContext(Dispatchers.IO) { tokenFallbackUsed(ctx) }
     }
 
     Column(Modifier.fillMaxSize().imePadding()) {
@@ -711,8 +712,9 @@ private fun DiagnosticsCard(vm: MainViewModel) {
         ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
     }.getOrDefault(false)
     val aiReady = AiConfig.read(ctx).hasKey
-    val fallbackPrefs by produceState(initialValue = false, refresh) {
-        value = withContext(Dispatchers.IO) { tokenFallbackUsed(ctx) }
+    var fallbackPrefs by remember(refresh) { mutableStateOf(false) }
+    LaunchedEffect(refresh) {
+        fallbackPrefs = withContext(Dispatchers.IO) { tokenFallbackUsed(ctx) }
     }
     val exactOk = remember(refresh) {
         if (Build.VERSION.SDK_INT < 31) true else runCatching {

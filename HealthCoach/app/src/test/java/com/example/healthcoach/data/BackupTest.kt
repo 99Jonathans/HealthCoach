@@ -661,6 +661,32 @@ class BackupTest {
     }
 
     @Test
+    fun foreignProgressPhotoPathRestoresIntoProgressFolder() = runBlocking {
+        val bytes = byteArrayOf(4, 5, 6, 7)
+        val dir = File(ctx.filesDir, ProgressPhotos.DIR).apply { mkdirs() }
+        val photo = File(dir, "pp_foreign.jpg").apply { writeBytes(bytes) }
+        dao.addProgressPhoto(ProgressPhoto(date = "2026-12-21", ts = 1700000010000L, path = photo.absolutePath, note = "foreign"))
+        val archive = File(ctx.cacheDir, "backup-foreign.hcb").also { it.delete() }
+        Backup.exportAny(ctx, Uri.fromFile(archive))
+        // Simulate an archive from another app id / user profile: its paths are outside this filesDir.
+        val (json, entries) = requireNotNull(BackupArchive.readZip(archive.readBytes()))
+        val patched = json.replace(photo.absolutePath, "/foreign/profile/progress_photos/pp_foreign.jpg")
+        assertTrue(patched != json)
+        val rebuilt = BackupArchive.buildZip(patched, entries.map { it.key to it.value })
+        archive.writeBytes(rebuilt)
+        photo.delete()
+        runBlocking(Dispatchers.IO) { AppDb.get(ctx).clearAllTables() }
+        clearPrefs()
+        Backup.restoreAny(ctx, Uri.fromFile(archive), replace = true, password = null)
+        val restored = dao.allProgressPhotos().single()
+        val restoredFile = File(restored.path)
+        assertTrue(restoredFile.exists())
+        assertTrue(restoredFile.canonicalPath.startsWith(File(ctx.filesDir, ProgressPhotos.DIR).canonicalPath))
+        assertTrue(restoredFile.name.startsWith("r0_"))
+        assertArrayEquals(bytes, restoredFile.readBytes())
+    }
+
+    @Test
     fun replaceRestoreKeepsAppLockAndPreviewCountsPhotosOnlyInArchives() = runBlocking {
         Tokens(ctx).put("app_lock", 1L)
         val dir = File(ctx.filesDir, ProgressPhotos.DIR).apply { mkdirs() }

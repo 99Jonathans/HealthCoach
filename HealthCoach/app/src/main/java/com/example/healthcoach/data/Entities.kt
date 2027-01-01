@@ -195,7 +195,7 @@ data class Measurement(
     val neckCm: Double = 0.0, val armCm: Double = 0.0
 )
 
-/** Optional progress photo (e.g. body check-in). The file lives in app-private filesDir/progress_photos and is backed up only in encrypted .hcb archives. */
+/** Optional progress photo (e.g. body check-in). The file lives in app-private filesDir/progress_photos and is backed up only in .hcb archives (encrypted when a backup password is set). */
 @Entity(tableName = "progress_photo", indices = [Index("date")])
 data class ProgressPhoto(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,

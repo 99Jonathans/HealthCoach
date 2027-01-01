@@ -1,5 +1,7 @@
 package com.example.healthcoach.ui
 
+import java.util.Locale
+
 import android.Manifest
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
@@ -646,7 +648,7 @@ fun LookPhotoSlot(
 ) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(title.uppercase(), color = Muted, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            Text(title.uppercase(Locale.ROOT), color = Muted, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
             if (optional) Text(stringResource(R.string.look_face_optional), color = Muted, fontSize = 9.5.sp)
         }
         Box(Modifier.fillMaxWidth().aspectRatio(0.82f)) {

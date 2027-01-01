@@ -90,7 +90,7 @@ class PendingFoodCardTest {
         }
         val saved = runBlocking { AppDb.get(ctx).dao().allFood().single() }
         assertEquals("Oats", saved.text)
-        assertEquals(300, saved.kcal)
+        assertEquals(300.0, saved.kcal, 0.001)
         // The confirmation card is gone and the queue is empty.
         await { compose.onAllNodesWithText(ctx.getString(R.string.items_dialog_title)).fetchSemanticsNodes().isEmpty() }
         assertEquals(0, PendingFoodStore.load(Tokens(ctx)).size)

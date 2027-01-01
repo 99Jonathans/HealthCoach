@@ -140,7 +140,7 @@ fun ScreenHeader(title: String, subtitle: String? = null, actions: @Composable R
 
 @Composable
 fun SectionTitle(text: String, modifier: Modifier = Modifier) {
-    Text(text.uppercase(), modifier = modifier, color = Muted, style = MaterialTheme.typography.labelSmall)
+    Text(text.uppercase(Locale.ROOT), modifier = modifier, color = Muted, style = MaterialTheme.typography.labelSmall)
 }
 
 enum class CardStyle { Flat, Outlined, Elevated }
@@ -167,10 +167,6 @@ fun AppCard(
             modifier.fillMaxWidth()
                 .graphicsLayer { alpha = enter.value; translationY = (1f - enter.value) * 24f }
                 .clip(CardShape)
-                .background(
-                    if (elevated) Brush.verticalGradient(listOf(Surf2, SurfTop, Surf)) else CardGradient,
-                    CardShape
-                )
                 .then(
                     if (onClick != null) Modifier.clickable {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -182,16 +178,25 @@ fun AppCard(
             border = if (style == CardStyle.Outlined) BorderStroke(1.dp, Line.copy(alpha = if (currentColors.dark) 0.9f else 1f)) else null,
             elevation = CardDefaults.cardElevation(defaultElevation = if (elevated) Elevation.mid else Elevation.flat)
         ) {
-            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (title != null || trailing != null) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.width(3.dp).height(12.dp).background(accent, RoundedCornerShape(2.dp)))
-                        Spacer(Modifier.width(8.dp))
-                        Text(title.orEmpty().uppercase(), Modifier.weight(1f), color = accent, style = MaterialTheme.typography.labelSmall)
-                        trailing?.invoke()
+            // Draw the gradient inside the card so it covers the full card including the 20 dp padding
+            // (on top of the transparent Card surface with elevation).
+            Box(
+                Modifier.background(
+                    if (elevated) Brush.verticalGradient(listOf(Surf2, SurfTop, Surf)) else CardGradient,
+                    CardShape
+                )
+            ) {
+                Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (title != null || trailing != null) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.width(3.dp).height(12.dp).background(accent, RoundedCornerShape(2.dp)))
+                            Spacer(Modifier.width(8.dp))
+                            Text(title.orEmpty().uppercase(Locale.ROOT), Modifier.weight(1f), color = accent, style = MaterialTheme.typography.labelSmall)
+                            trailing?.invoke()
+                        }
                     }
+                    content()
                 }
-                content()
             }
         }
     }

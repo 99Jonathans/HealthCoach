@@ -638,7 +638,7 @@ fun TrainingScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: (
                             }
                         }
                         // Android 14+ often blocks exact alarms: the rest end may ring late without this permission.
-                        if (exactAlarmBlocked) {
+                        if (Build.VERSION.SDK_INT >= 31 && exactAlarmBlocked) {
                             Text(stringResource(R.string.t2_exact_alarm_hint), color = Warn, fontSize = 11.sp)
                             TextButton(
                                 onClick = {
@@ -955,7 +955,7 @@ private fun WorkoutCard(
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(day?.dayOfMonth?.toString() ?: "–", color = Orange, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                    Text(day?.format(MONTH_FMT)?.uppercase() ?: "", color = Orange, fontSize = 8.5.sp, fontWeight = FontWeight.SemiBold)
+                    Text(day?.format(MONTH_FMT)?.uppercase(Locale.ROOT) ?: "", color = Orange, fontSize = 8.5.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
             Column(Modifier.weight(1f)) {

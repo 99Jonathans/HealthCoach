@@ -204,8 +204,9 @@ fun BackupCard(vm: MainViewModel) {
         }
         Text(stringResource(R.string.set_auto_backup_keep_note), color = Muted, fontSize = 11.sp)
         // Restore directly from one of the automatic backups stored on this phone (listing runs off the main thread).
-        val localAuto by produceState(initialValue = emptyList<File>(), lastMs, keepCount, epoch) {
-            value = withContext(Dispatchers.IO) { vm.localAutoBackups() }
+        var localAuto by remember(lastMs, keepCount, epoch) { mutableStateOf(emptyList<File>()) }
+        LaunchedEffect(lastMs, keepCount, epoch) {
+            localAuto = withContext(Dispatchers.IO) { vm.localAutoBackups() }
         }
         if (localAuto.isNotEmpty()) {
             Text(stringResource(R.string.set_auto_backup_list_title), fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
@@ -219,8 +220,9 @@ fun BackupCard(vm: MainViewModel) {
             }
         }
         // Protected copies written before earlier restores (listing runs off the main thread).
-        val safety by produceState(initialValue = emptyList<File>(), lastMs, epoch, previewState) {
-            value = withContext(Dispatchers.IO) { vm.safetySnapshots() }
+        var safety by remember(lastMs, epoch, previewState) { mutableStateOf(emptyList<File>()) }
+        LaunchedEffect(lastMs, epoch, previewState) {
+            safety = withContext(Dispatchers.IO) { vm.safetySnapshots() }
         }
         if (safety.isNotEmpty()) {
             Text(stringResource(R.string.x_restore_safety_title), fontWeight = FontWeight.SemiBold, fontSize = 13.sp)

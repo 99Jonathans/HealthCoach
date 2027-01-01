@@ -44,7 +44,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -101,8 +100,9 @@ private fun LookChatPanel(
     val sendPhotos by vm.lookAiSendPhotos.collectAsStateWithLifecycle()
     val analyses by vm.lookAnalyses.collectAsStateWithLifecycle()
     val progressPhotos by vm.progressPhotos.collectAsStateWithLifecycle()
-    val hasChatPhotos by produceState(initialValue = false, analyses, progressPhotos) {
-        value = withContext(Dispatchers.IO) {
+    var hasChatPhotos by remember { mutableStateOf(false) }
+    LaunchedEffect(analyses, progressPhotos) {
+        hasChatPhotos = withContext(Dispatchers.IO) {
             analyses.any { it.frontPath.isNotBlank() && java.io.File(it.frontPath).isFile } ||
                 progressPhotos.any { java.io.File(it.path).isFile }
         }

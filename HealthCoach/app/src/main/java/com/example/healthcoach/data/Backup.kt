@@ -773,17 +773,26 @@ object Backup {
         if (photos.isEmpty()) return map to writes
         val refs = root["photoFiles"]?.jsonArray?.mapNotNull { runCatching { it.jsonObject }.getOrNull() } ?: return map to writes
         val filesDir = runCatching { ctx.filesDir.canonicalFile }.getOrElse { ctx.filesDir }
-        for (r in refs) {
-            val entry = BackupArchive.safeEntry(r.s("entry")) ?: continue
+        refs.forEachIndexed { index, r ->
+            val entry = BackupArchive.safeEntry(r.s("entry")) ?: return@forEachIndexed
             val orig = r.s("path")
-            val data = photos[entry] ?: continue
-            if (orig.isBlank()) continue
-            val origCanon = runCatching { File(orig).canonicalFile }.getOrNull() ?: continue
-            val fallbackDir = if (origCanon.path.contains("/${LookPhotos.DIR}/")) File(ctx.filesDir, LookPhotos.DIR) else File(ctx.filesDir, "chat_images")
+            val data = photos[entry] ?: return@forEachIndexed
+            if (orig.isBlank()) return@forEachIndexed
+            val origCanon = runCatching { File(orig).canonicalFile }.getOrNull() ?: return@forEachIndexed
+            fun dirOf(name: String) = File(ctx.filesDir, name)
+            // A restore from another app id / user profile has paths outside this filesDir. Keep each kind of
+            // photo in its own folder so cleanup never deletes restored progress or Look photos.
+            val fallbackDir = when {
+                origCanon.path.contains("/${LookPhotos.DIR}/") -> dirOf(LookPhotos.DIR)
+                origCanon.path.contains("/${ProgressPhotos.DIR}/") -> dirOf(ProgressPhotos.DIR)
+                origCanon.path.contains("/chat_files/") -> dirOf("chat_files")
+                else -> dirOf("chat_images")
+            }
+            // Unique fallback name: two archives can carry different files with the same display name.
             val target = if (origCanon.path.startsWith(filesDir.path + File.separator)) origCanon
-                else File(fallbackDir, BackupArchive.safeName(origCanon.name))
-            val canon = runCatching { target.canonicalFile }.getOrNull() ?: continue
-            if (!canon.path.startsWith(filesDir.path + File.separator)) continue
+                else File(fallbackDir, "r${index}_${BackupArchive.safeName(origCanon.name)}")
+            val canon = runCatching { target.canonicalFile }.getOrNull() ?: return@forEachIndexed
+            if (!canon.path.startsWith(filesDir.path + File.separator)) return@forEachIndexed
             map[orig] = canon.path
             writes += PhotoWrite(canon, data)
         }

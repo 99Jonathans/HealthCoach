@@ -31,7 +31,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -203,8 +203,9 @@ fun LookForecastCard(vm: MainViewModel, kind: String, hasPhoto: Boolean, sourceL
                     Modifier.heightIn(max = 470.dp).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    val showBefore by produceState(initialValue = false, open.sourcePath) {
-                        value = withContext(Dispatchers.IO) { open.sourcePath.isNotBlank() && java.io.File(open.sourcePath).isFile }
+                    var showBefore by remember(open.sourcePath) { mutableStateOf(false) }
+                    LaunchedEffect(open.sourcePath) {
+                        showBefore = withContext(Dispatchers.IO) { open.sourcePath.isNotBlank() && java.io.File(open.sourcePath).isFile }
                     }
                     val previewDesc = stringResource(R.string.look_forecast_a11y_item, openMonths, openGoal)
                     if (showBefore) {

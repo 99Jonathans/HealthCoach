@@ -268,15 +268,15 @@ internal fun msUntilNextAutoThemeSwitch(now: LocalTime): Long {
     return (nextMinute * 60_000L - nowMs).coerceAtLeast(1_000L)
 }
 
-private class TabDef(@StringRes val labelRes: Int, val icon: ImageVector)
+private class TabDef(val key: String, @StringRes val labelRes: Int, val icon: ImageVector)
 
 private val TABS = listOf(
-    TabDef(R.string.ui_tab_today, Icons.Filled.Home),
-    TabDef(R.string.ui_tab_nutrition, Icons.Filled.Restaurant),
-    TabDef(R.string.ui_tab_training, Icons.Filled.FitnessCenter),
-    TabDef(R.string.ui_tab_health, Icons.Filled.Favorite),
-    TabDef(R.string.ui_tab_look, Icons.Filled.Face),
-    TabDef(R.string.ui_tab_coach, Icons.Filled.AutoAwesome)
+    TabDef("today", R.string.ui_tab_today, Icons.Filled.Home),
+    TabDef("nutrition", R.string.ui_tab_nutrition, Icons.Filled.Restaurant),
+    TabDef("training", R.string.ui_tab_training, Icons.Filled.FitnessCenter),
+    TabDef("health", R.string.ui_tab_health, Icons.Filled.Favorite),
+    TabDef("look", R.string.ui_tab_look, Icons.Filled.Face),
+    TabDef("coach", R.string.ui_tab_coach, Icons.Filled.AutoAwesome)
 )
 
 private const val TAB_COACH = 5
@@ -526,7 +526,7 @@ fun Root(vm: MainViewModel) {
                     Spacer(Modifier.height(8.dp))
                     TABS.forEachIndexed { i, t ->
                         NavigationRailItem(
-                            modifier = Modifier.testTag("tab_$i"),
+                            modifier = Modifier.testTag("tab_${t.key}"),
                             selected = !showSettings && tab == i,
                             onClick = {
                                 if (showSettings || tab != i || tabChat) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -560,7 +560,7 @@ fun Root(vm: MainViewModel) {
                             NavigationBar(containerColor = Surf, tonalElevation = 0.dp) {
                                 TABS.forEachIndexed { i, t ->
                                     NavigationBarItem(
-                                        modifier = Modifier.testTag("tab_$i"),
+                                        modifier = Modifier.testTag("tab_${t.key}"),
                                         selected = !showSettings && tab == i,
                                         onClick = {
                                             if (showSettings || tab != i || tabChat) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)

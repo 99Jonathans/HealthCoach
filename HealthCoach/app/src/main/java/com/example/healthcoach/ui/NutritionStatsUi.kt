@@ -28,9 +28,9 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 @Composable
-private fun NutStat(label: String, value: String, sub: String = "", modifier: Modifier = Modifier) {
+private fun NutStat(label: String, value: String, modifier: Modifier = Modifier, sub: String = "") {
     Column(modifier) {
-        Text(label.uppercase(), color = Muted, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(label.uppercase(Locale.ROOT), color = Muted, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(value, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
         if (sub.isNotEmpty()) Text(sub, color = Muted, fontSize = 11.sp, maxLines = 1)
     }
@@ -143,20 +143,20 @@ fun NutritionStatsDialog(food: List<Food>, water: List<WaterEntry>, targets: Tar
                         NutStat(
                             stringResource(R.string.nut_stats_high),
                             s.highKcalDay?.let { "${num(it.kcal)?.fmt1() ?: "0"} kcal" } ?: "—",
-                            s.highKcalDay?.let { runCatching { LocalDate.parse(it.date).format(dayFmt) }.getOrDefault(it.date) } ?: "",
-                            Modifier.weight(1f)
+                            modifier = Modifier.weight(1f),
+                            sub = s.highKcalDay?.let { runCatching { LocalDate.parse(it.date).format(dayFmt) }.getOrDefault(it.date) } ?: ""
                         )
                         NutStat(
                             stringResource(R.string.nut_stats_low),
                             s.lowKcalDay?.let { "${num(it.kcal)?.fmt1() ?: "0"} kcal" } ?: "—",
-                            s.lowKcalDay?.let { runCatching { LocalDate.parse(it.date).format(dayFmt) }.getOrDefault(it.date) } ?: "",
-                            Modifier.weight(1f)
+                            modifier = Modifier.weight(1f),
+                            sub = s.lowKcalDay?.let { runCatching { LocalDate.parse(it.date).format(dayFmt) }.getOrDefault(it.date) } ?: ""
                         )
                     }
                     NutStat(
                         stringResource(R.string.nut_stats_top_meal),
                         s.topMeal?.let { mealLabel(ctx, it.meal) } ?: "—",
-                        s.topMeal?.let { stringResource(R.string.nut_stats_meal_total, (num(it.kcal) ?: 0.0).roundToInt()) } ?: ""
+                        sub = s.topMeal?.let { stringResource(R.string.nut_stats_meal_total, (num(it.kcal) ?: 0.0).roundToInt()) } ?: ""
                     )
                     HorizontalDivider(color = Line.copy(alpha = 0.6f))
                     SectionTitle(stringResource(R.string.nut_stats_balance))

@@ -3,6 +3,8 @@ package com.example.healthcoach
 import android.app.Application
 import android.content.Context
 import android.content.res.Configuration
+import android.os.UserManager
+import androidx.work.Configuration as WorkConfiguration
 import androidx.work.WorkManager
 import com.example.healthcoach.data.Tokens
 import com.example.healthcoach.data.WorkoutSetBackfill
@@ -62,24 +64,37 @@ object AppLanguage {
     }
 }
 
-class HealthApp : Application() {
+class HealthApp : Application(), WorkConfiguration.Provider {
+    /**
+     * On-demand WorkManager initialization. Normally androidx.startup initializes WorkManager before
+     * Application.onCreate; instrumentation tests create the Application before content providers run,
+     * so the schedule calls below would otherwise crash with "WorkManager is not initialized properly".
+     */
+    override val workManagerConfiguration: WorkConfiguration
+        get() = WorkConfiguration.Builder().build()
+
     override fun attachBaseContext(base: Context) {
         super.attachBaseContext(runCatching { AppLanguage.wrap(base) }.getOrDefault(base))
     }
 
     override fun onCreate() {
         super.onCreate()
-        SyncManager.schedule(this)   // 2-hourly Health Connect sync (only while connected)
-        HealthWidget.schedule(this)  // hourly widget refresh
-        Reminders.reschedule(this)   // re-arm exact reminder alarms (BootReceiver restores them after reboot)
-        ProactiveNotify.schedule(this) // hourly local co-pilot suggestions (when autopilot is on)
+        // Direct boot: before the first unlock, credential-encrypted storage (and therefore Tokens) is not
+        // available. The schedules run again as soon as the UI process starts after unlocking.
+        val unlocked = runCatching { getSystemService(UserManager::class.java)?.isUserUnlocked ?: true }.getOrDefault(true)
+        if (unlocked) {
+            runCatching { SyncManager.schedule(this) }   // 2-hourly Health Connect sync (only while connected)
+            runCatching { HealthWidget.schedule(this) }  // hourly widget refresh
+            runCatching { Reminders.reschedule(this) }   // re-arm exact reminder alarms (BootReceiver restores them after reboot)
+            runCatching { ProactiveNotify.schedule(this) } // hourly local co-pilot suggestions (when autopilot is on)
+            // The old periodic LiftOff folder watch is gone: files are imported only on the button in Settings.
+            runCatching { WorkManager.getInstance(this).cancelUniqueWork("liftoff_watch") }
+            // One-time backfill of structured workout sets from old text descriptions.
+            CoroutineScope(Dispatchers.IO).launch {
+                runCatching { WorkoutSetBackfill.ensure(this@HealthApp) }
+            }
+        }
         // A rest timer that survived a process death is restored on app start (not only on the Training tab).
         runCatching { com.example.healthcoach.notify.RestTimer.restore(this) }
-        // The old periodic LiftOff folder watch is gone: files are imported only on the button in Settings.
-        runCatching { WorkManager.getInstance(this).cancelUniqueWork("liftoff_watch") }
-        // One-time backfill of structured workout sets from old text descriptions.
-        CoroutineScope(Dispatchers.IO).launch {
-            runCatching { WorkoutSetBackfill.ensure(this@HealthApp) }
-        }
     }
 }

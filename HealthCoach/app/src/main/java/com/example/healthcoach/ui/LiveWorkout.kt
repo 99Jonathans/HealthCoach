@@ -1,5 +1,7 @@
 package com.example.healthcoach.ui
 
+import java.util.Locale
+
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -426,7 +428,7 @@ fun LiveWorkoutDialog(
                     }
                     Column(Modifier.weight(1f)) {
                         Text(
-                            stringResource(R.string.live_title).uppercase(),
+                            stringResource(R.string.live_title).uppercase(Locale.ROOT),
                             color = Orange, fontSize = 10.5.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.6.sp
                         )
                         Text(
@@ -1061,7 +1063,7 @@ fun LiveWorkoutDialog(
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Text(
-                                stringResource(R.string.live_add_exercise).uppercase(),
+                                stringResource(R.string.live_add_exercise).uppercase(Locale.ROOT),
                                 color = Purple, style = MaterialTheme.typography.labelSmall
                             )
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {

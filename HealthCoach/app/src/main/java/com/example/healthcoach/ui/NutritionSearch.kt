@@ -1,5 +1,7 @@
 package com.example.healthcoach.ui
 
+import java.util.Locale
+
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -138,7 +140,7 @@ fun FoodSearchDialog(
                     results.isEmpty() -> Text(stringResource(R.string.nut_search_no_results), color = Muted, fontSize = 13.sp)
                     else -> results.forEach { p ->
                         val quality = listOfNotNull(
-                            p.nutriscore.takeIf { it.isNotBlank() }?.let { stringResource(R.string.r2_off_nutriscore, it.uppercase()) },
+                            p.nutriscore.takeIf { it.isNotBlank() }?.let { stringResource(R.string.r2_off_nutriscore, it.uppercase(Locale.ROOT)) },
                             p.novaGroup?.let { stringResource(R.string.r2_off_nova, it) }
                         ).joinToString(" · ")
                         ResultRow(

@@ -1,5 +1,6 @@
 package com.example.healthcoach
 
+import android.annotation.SuppressLint
 import android.app.Application
 import android.content.Context
 import android.net.Uri
@@ -62,6 +63,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Last time the stale-sync permission check ran, so an unconnected app is not checked on every resume. */
     private var lastSyncCheckMs = 0L
 
+    // applicationContext lives for the whole process; a ViewModel may hold it without leaking an Activity.
+    @SuppressLint("StaticFieldLeak")
     internal val ctx: Context = app.applicationContext
     internal val dao = AppDb.get(ctx).dao()
     internal val tokens = Tokens(ctx)
@@ -176,7 +179,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val previousFocus = MutableStateFlow(WeeklyFocusStore.loadPrevious(tokens))
     val trainingFlags = MutableStateFlow(TrainingFlags.load(tokens))
     val dataIssues = MutableStateFlow<List<DataIssue>>(emptyList())
-    /** Optional local progress photos (filesDir/progress_photos; only inside encrypted .hcb backups). */
+    /** Optional local progress photos (filesDir/progress_photos; only inside .hcb backups, encrypted with a backup password). */
     val progressPhotos = dao.progressPhotos().state(emptyList())
     /** Look tab (appearance): profile, face analyses, skin routine habits/diary, hair favorites and AI advice. */
     val lookProfile = MutableStateFlow(LookProfileStore.load(tokens))

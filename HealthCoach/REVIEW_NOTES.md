@@ -4,6 +4,21 @@
 
 > Arbeitsliste der laufenden Mehrphasen-Runde (Details/Commits in `CHANGELOG.md`, `PROJECT_STATE.md` §1ao ff.).
 
+### Emulator-/Lint-Runde 01.01.2027 (Details §1bd)
+
+- [x] **P0 Lint:** `:app:lintDebug` erstmals vollständig ausgewertet: 6 Fehler (`ProduceStateDoesNotAssignValue`, 8 Stellen) → `remember` + `LaunchedEffect`; 0 Fehler im Nachlauf (Zwischenlauf brach wegen Gradle-Daemon-Absturz ab, kein Codefehler).
+- [x] **P0 Emulator:** API-34-Emulator eingerichtet (SDK-Pakete + lokale X11-Libs, AVD `hc34`), App installiert und geprüft: Upgrade-Installation mit erhaltenen Daten + Update-Banner, Dreh-Erhalt im Gewichts-Dialog (`77.5`), App-Sperre inkl. Abbruch ohne Endlosschleife, DE/EN-Umschaltung, Dark/Light, Start ohne Fatal Exception.
+- [x] **P1 Emulator-Fund:** `AppCard` (Elevated) zeigte dunklen Rechteck-Artefakt hinter Look-Hero/Form → Gradient in innere `Box`; per Screenshot bestätigt.
+- [x] **P1 Emulator-Fund:** Datenschutztext behauptete „Fotos nie im Backup“ → EN/DE-Strings, README, KDoc korrigiert (Fotos nur im `.hcb`, mit Passwort verschlüsselt).
+- [x] **P1 Reaktivität:** `NutritionScreen`/`MealPlanScreen` blieben nach Tageswechsel auf gestern → `todayKey` gesammelt, `today` per `remember(todayKey)`.
+- [x] **P1 Lokalisierung:** `.uppercase()`/`.lowercase()` in 16 Dateien auf `Locale.ROOT` (türkisches „i“).
+- [x] **P0 Datenverlust beim Restore:** Fremde Fortschrittsfoto-/Dokumentpfade fielen auf `chat_images` (Cleanup-Gefahr) → typgerechte Fallback-Ordner + eindeutige Namen, neuer `BackupTest`.
+- [x] **P1 Lint-Konfiguration:** `app/lint.xml` begründet pro Kategorie (PluralsCandidate, AppBundleLocaleChanges, BatteryLife, Typos nur DE-Dateien, TrustAllX509TrustManager nur BouncyCastle); Data-Extraction-Rules ergänzt (kein Cloud-Backup/Geräte-Transfer).
+- [x] **P2 Doku-Drift:** README Database-Abschnitt war Room v18/Schema 18 → auf v19/Migration 18->19/Schema 19 aktualisiert; Emulator-Ergebnisse, Grenzen und Logcat-/dumpsys-Befehle ergänzt.
+- [ ] **Offen (nur echtes Gerät):** echter KI-Call, Health-Connect-Sync/Export, Widget auf Launcher, Quick-Settings-Tile (adb-Befehl hing), echte Alarme/Benachrichtigungen nach Boot, SAF-Backup/Restore, Kamera, GitHub-APK-Download, HyperOS-Autostart/Akku.
+- [x] **Instrumentiert (erledigt §1bd):** `:app:connectedDebugAndroidTest` auf dem API-34-Emulator: 5 Tests in 4 Klassen, 0 Fehler/übersprungen. Dabei gefunden und behoben: WorkManager-Initialisierung im Testprozess (`Configuration.Provider` + Initializer entfernt), Direct-Boot-Crash vor dem ersten Entsperren (`UserManager.isUserUnlocked`-Guard), nicht-atomare Workout-/Satz-Transaktionen in `Repo`, veraltete Test-Assertion (Int vs. Double) und Tab-Testtags.
+
+
 - [x] **P1 Backup (erledigt §1ao):** `ai_image_model` und `hc_sync_enabled` fehlten in den Device-Keep-Listen → Replace-Restore verlor die Geräteeinstellungen.
 - [x] **P2 Backup/Diagnose (erledigt §1ao):** `AutoBackup.run` (manuelles Backup) löschte `auto_backup_error` nach Erfolg nicht.
 - [x] **P4 Update (erledigt §1ao):** `AppUpdate.sha256` formatierte Hex ohne `Locale.ROOT`.
@@ -28,7 +43,10 @@
 ---
 
 
-> **Status 27.12.2026: umgesetzt.** Alle drei Pakete und die aufgeführten Ideen sind im Code umgesetzt und getestet (Details in `CHANGELOG.md` und `README.md`, Abschnitt „Review pass 27.12.2026“). Offen bleiben nur Dinge, die eine neue DB-Spalte/AppCompat oder ein echtes Gerät brauchen; siehe Risiken in `PROJECT_STATE.md`.
+> **Status 27.12.2026: umgesetzt.** Alle drei Pakete und die aufgeführten Ideen sind im Code umgesetzt und getestet (Details in `CHANGELOG.md` und `README.md`, Abschnitt „Review pass 27.12.2026“)
+>
+> **Nachtrag 01.01.2027:** Die `- [ ]`-Kästchen unten sind das historische Protokoll vom 27.12.2026 und keine aktuelle Todo-Liste. Der Umsetzungsstand jedes Punktes steht in `PROJECT_STATE.md` (§§1x–1bd) und `CHANGELOG.md`; die aktuelle Arbeitsliste mit offenen Punkten steht oben unter „Finalisierungsrunde“ und „Emulator-/Lint-Runde“. Offen ist dort nur noch die echte Geräteprüfung (KI, Health Connect, Widget/Tile, Alarme, SAF, Kamera, HyperOS).
+. Offen bleiben nur Dinge, die eine neue DB-Spalte/AppCompat oder ein echtes Gerät brauchen; siehe Risiken in `PROJECT_STATE.md`.
 
 Stand des Codes: `51e931a` (Branch `feature/daily-companion-v2`). Pfade unten sind relativ zu
 `HealthCoach/app/src/main/java/com/example/healthcoach/`, sofern nicht anders angegeben.

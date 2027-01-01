@@ -242,6 +242,16 @@ fun dynamicPreviewPalette(dark: Boolean): AppColors? {
 }
 
 /**
+ * System accent colors have no public resource IDs; resolving android:color/system_accent* by name is the
+ * documented way to read the wallpaper palette on Android 12+ (only used by [widgetPalette]).
+ */
+@android.annotation.SuppressLint("DiscouragedApi")
+private fun systemAccentColor(context: Context, name: String, fallback: Color): Color = runCatching {
+    val resId = context.resources.getIdentifier(name, "color", "android")
+    if (resId != 0) Color(ContextCompat.getColor(context, resId)) else fallback
+}.getOrDefault(fallback)
+
+/**
  * Palette for the home-screen widget (Glance cannot use Compose Material colors). On Android 12+ the
  * "system" accent reads the wallpaper-based system accent colors; older versions fall back to Jade.
  */
@@ -249,10 +259,7 @@ fun widgetPalette(context: Context, accentId: String, dark: Boolean): AppColors 
     val id = normalizeAccentId(accentId)
     if (id != SYSTEM_ACCENT || Build.VERSION.SDK_INT < 31) return paletteFor(if (id == SYSTEM_ACCENT) "jade" else id, dark)
     val base = paletteFor("jade", dark)
-    fun sys(name: String, fallback: Color): Color = runCatching {
-        val resId = context.resources.getIdentifier(name, "color", "android")
-        if (resId != 0) Color(ContextCompat.getColor(context, resId)) else fallback
-    }.getOrDefault(fallback)
+    fun sys(name: String, fallback: Color): Color = systemAccentColor(context, name, fallback)
     val tone = if (dark) "200" else "600"
     val primary = sys("system_accent1_$tone", base.green)
     val secondary = sys("system_accent2_$tone", base.blue)

@@ -158,7 +158,7 @@ fun TrainingSectionHeader(
         Box(Modifier.width(3.dp).height(13.dp).background(accent, RoundedCornerShape(2.dp)))
         Spacer(Modifier.width(8.dp))
         Text(
-            title.uppercase(),
+            title.uppercase(Locale.ROOT),
             Modifier.weight(1f),
             color = accent,
             style = MaterialTheme.typography.labelSmall

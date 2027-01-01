@@ -1,5 +1,7 @@
 package com.example.healthcoach.data
 
+import java.util.Locale
+
 import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
@@ -80,14 +82,14 @@ private fun rebuildV1Table(db: SupportSQLiteDatabase, table: String, createSql: 
     val oldColumns = HashSet<String>()
     db.query("PRAGMA table_info(`$table`)").use { c ->
         val nameIndex = c.getColumnIndex("name")
-        while (c.moveToNext()) if (nameIndex >= 0) c.getString(nameIndex)?.lowercase()?.let { oldColumns += it }
+        while (c.moveToNext()) if (nameIndex >= 0) c.getString(nameIndex)?.lowercase(Locale.ROOT)?.let { oldColumns += it }
     }
     val temp = "_hc_v1_$table"
     db.execSQL("DROP TABLE IF EXISTS `$temp`")
     db.execSQL(createSql.replace("{t}", temp))
     val into = columns.joinToString(", ") { "`${it.name}`" }
     val from = columns.joinToString(", ") { col ->
-        if (col.name.lowercase() in oldColumns) {
+        if (col.name.lowercase(Locale.ROOT) in oldColumns) {
             if (col.nullable) "`${col.name}`" else "COALESCE(`${col.name}`, ${col.fallback})"
         } else col.fallback
     }
@@ -279,7 +281,7 @@ val MIGRATION_15_16 = object : Migration(15, 16) {
     }
 }
 
-/** v16 -> v17: optional progress photos (local files, backed up only inside encrypted .hcb archives). Keeps all data. */
+/** v16 -> v17: optional progress photos (local files, backed up only inside .hcb archives; encrypted when a backup password is set). Keeps all data. */
 val MIGRATION_16_17 = object : Migration(16, 17) {
     override fun migrate(db: SupportSQLiteDatabase) {
         db.execSQL(

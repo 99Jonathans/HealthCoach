@@ -87,6 +87,7 @@ import kotlin.math.roundToInt
 @Composable
 fun MealPlanScreen(vm: MainViewModel, onBack: () -> Unit) {
     val weekStart by vm.planWeekStart.collectAsStateWithLifecycle()
+    val todayKey by vm.todayKey.collectAsStateWithLifecycle()
     val entries by vm.planEntries.collectAsStateWithLifecycle()
     val shopping by vm.shopping.collectAsStateWithLifecycle()
     val recipes by vm.recipes.collectAsStateWithLifecycle()
@@ -101,7 +102,7 @@ fun MealPlanScreen(vm: MainViewModel, onBack: () -> Unit) {
     var copyDayOpen by remember { mutableStateOf(false) }
     var servingsFor by remember { mutableStateOf<PlanEntry?>(null) }
     var batchFor by remember { mutableStateOf<PlanEntry?>(null) }
-    val today = LocalDate.now()
+    val today = remember(todayKey) { runCatching { LocalDate.parse(todayKey) }.getOrDefault(LocalDate.now()) }
     val weekDays = remember(weekStart) { (0..6).map { weekStart.plusDays(it.toLong()) } }
     // When switching weeks keep a day inside the shown week selected.
     LaunchedEffect(weekStart) {
@@ -565,7 +566,7 @@ private fun ShoppingTab(vm: MainViewModel, shopping: List<ShoppingItem>, onShare
         groups.forEach { (cat, list) ->
             item(key = "shop-head-$cat") {
                 Text(
-                    shopGroupLabel(cat).uppercase(), color = Gold, fontSize = 10.5.sp, fontWeight = FontWeight.Bold,
+                    shopGroupLabel(cat).uppercase(Locale.ROOT), color = Gold, fontSize = 10.5.sp, fontWeight = FontWeight.Bold,
                     modifier = Modifier.padding(start = 4.dp, top = 4.dp)
                 )
             }
@@ -659,7 +660,7 @@ private fun AddPlanDialog(
         text = {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (recipes.isNotEmpty()) {
-                    Text(stringResource(R.string.plan_pick_recipes).uppercase(), color = Gold, style = MaterialTheme.typography.labelSmall)
+                    Text(stringResource(R.string.plan_pick_recipes).uppercase(Locale.ROOT), color = Gold, style = MaterialTheme.typography.labelSmall)
                     recipes.forEach { r ->
                         Row(
                             Modifier.fillMaxWidth().background(Surf2.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
@@ -683,7 +684,7 @@ private fun AddPlanDialog(
                     }
                 }
                 if (custom.isNotEmpty()) {
-                    Text(stringResource(R.string.plan_pick_favorites).uppercase(), color = Gold, style = MaterialTheme.typography.labelSmall)
+                    Text(stringResource(R.string.plan_pick_favorites).uppercase(Locale.ROOT), color = Gold, style = MaterialTheme.typography.labelSmall)
                     custom.take(12).forEach { c ->
                         Row(
                             Modifier.fillMaxWidth().clickable { vm.addPlanEntry(c.name, c.kcal, c.protein, c.carbs, c.fat, fiber = c.fiber, date = date, meal = meal, sugar = c.sugar, sodium = c.sodium); onDismiss() }
@@ -696,7 +697,7 @@ private fun AddPlanDialog(
                     }
                 }
                 if (recent.isNotEmpty()) {
-                    Text(stringResource(R.string.n2_plan_pick_recent).uppercase(), color = Gold, style = MaterialTheme.typography.labelSmall)
+                    Text(stringResource(R.string.n2_plan_pick_recent).uppercase(Locale.ROOT), color = Gold, style = MaterialTheme.typography.labelSmall)
                     recent.forEach { f ->
                         Row(
                             Modifier.fillMaxWidth().clickable { vm.addPlanFromFood(f, date, meal); onDismiss() }
@@ -712,7 +713,7 @@ private fun AddPlanDialog(
                     Text(stringResource(R.string.plan_pick_empty), color = Muted, fontSize = 12.sp)
                 }
                 HorizontalDivider(color = Line)
-                Text(stringResource(R.string.plan_pick_manual).uppercase(), color = Gold, style = MaterialTheme.typography.labelSmall)
+                Text(stringResource(R.string.plan_pick_manual).uppercase(Locale.ROOT), color = Gold, style = MaterialTheme.typography.labelSmall)
                 OutlinedTextField(
                     value = name, { name = it.take(60) }, Modifier.fillMaxWidth(),
                     label = { Text(stringResource(R.string.plan_pick_name), fontSize = 12.sp) }, singleLine = true

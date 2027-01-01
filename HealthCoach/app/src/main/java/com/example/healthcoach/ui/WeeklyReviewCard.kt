@@ -154,7 +154,7 @@ private fun ReviewMetric(label: String, value: String, accent: Color, modifier: 
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.width(3.dp).height(10.dp).background(accent, RoundedCornerShape(2.dp)))
             Box(Modifier.width(6.dp))
-            Text(label.uppercase(), color = Muted, style = MaterialTheme.typography.labelSmall, maxLines = 1, fontSize = 9.5.sp)
+            Text(label.uppercase(Locale.ROOT), color = Muted, style = MaterialTheme.typography.labelSmall, maxLines = 1, fontSize = 9.5.sp)
         }
         Text(value, style = MaterialTheme.typography.titleMedium, color = TextPrimary, maxLines = 1)
     }

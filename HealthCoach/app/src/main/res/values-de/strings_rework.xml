@@ -30,7 +30,7 @@
     <string name="health_section_more">Weitere Gesundheitsdaten</string>
     <string name="health_progress_photos">Fortschrittsfotos</string>
     <string name="health_progress_add">Foto hinzufügen</string>
-    <string name="health_progress_note">Nur auf diesem Telefon gespeichert. Nur in verschlüsselten .hcb-Sicherungen enthalten.</string>
+    <string name="health_progress_note">Nur auf diesem Telefon gespeichert. Nur in .hcb-Sicherungen enthalten, mit Backup-Passwort verschlüsselt.</string>
     <string name="health_progress_empty">Noch keine Fortschrittsfotos.</string>
     <string name="health_progress_delete">Foto löschen</string>
     <string name="health_progress_date">Datum (JJJJ-MM-TT)</string>

@@ -55,7 +55,7 @@ internal fun MacroTile(label: String, value: String, accent: Color, modifier: Mo
         modifier.background(accent.copy(alpha = 0.09f), RoundedCornerShape(12.dp)).padding(horizontal = 8.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
-        Text(label.uppercase(), color = accent, fontSize = 8.5.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(label.uppercase(Locale.ROOT), color = accent, fontSize = 8.5.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(value, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
     }
 }
