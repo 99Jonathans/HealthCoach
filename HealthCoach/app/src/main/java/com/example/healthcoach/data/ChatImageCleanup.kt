@@ -17,7 +17,7 @@ object ChatImageCleanup {
 
     /** Canonical paths of all photos/documents still referenced by a chat row (a message may carry several). */
     suspend fun referencedPaths(dao: HealthDao): Set<String> =
-        dao.allChats().flatMap { splitImagePaths(it.imagePath) }
+        dao.allImagePaths().flatMap { splitImagePaths(it) }
             .map { runCatching { File(it).canonicalPath }.getOrDefault(it) }
             .toSet()
 

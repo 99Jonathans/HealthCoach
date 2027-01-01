@@ -682,13 +682,13 @@ private suspend fun Coach.renderReadSection(
         }
         "counts" -> {
             val counts = listOf(
-                "food" to runCatching { dao.allFood().size }.getOrDefault(0),
-                "water" to runCatching { dao.allWater().size }.getOrDefault(0),
-                "workouts" to runCatching { dao.allWorkoutsList().size }.getOrDefault(0),
-                "body" to runCatching { dao.allBody().size }.getOrDefault(0),
-                "measurements" to runCatching { dao.allMeasurements().size }.getOrDefault(0),
-                "daily" to runCatching { dao.allDaily().size }.getOrDefault(0),
-                "meal_plan" to runCatching { dao.allPlan().size }.getOrDefault(0),
+                "food" to runCatching { dao.foodCount() }.getOrDefault(0),
+                "water" to runCatching { dao.waterCount() }.getOrDefault(0),
+                "workouts" to runCatching { dao.workoutCount() }.getOrDefault(0),
+                "body" to runCatching { dao.bodyCount() }.getOrDefault(0),
+                "measurements" to runCatching { dao.measurementCount() }.getOrDefault(0),
+                "daily" to runCatching { dao.dailyCount() }.getOrDefault(0),
+                "meal_plan" to runCatching { dao.planCount() }.getOrDefault(0),
                 "shopping" to runCatching { dao.allShopping().size }.getOrDefault(0),
                 "fasts" to runCatching { dao.allFasts().size }.getOrDefault(0),
                 "reports" to runCatching { dao.allReports().size }.getOrDefault(0),
@@ -696,9 +696,9 @@ private suspend fun Coach.renderReadSection(
                 "templates" to runCatching { dao.allTemplates().size }.getOrDefault(0),
                 "routines" to runCatching { dao.allRoutines().size }.getOrDefault(0),
                 "portions" to runCatching { dao.allPortions().size }.getOrDefault(0),
-                "cached_products" to runCatching { dao.allCachedProducts().size }.getOrDefault(0),
-                "chats" to runCatching { dao.allChats().size }.getOrDefault(0),
-                "threads" to runCatching { dao.allThreads().size }.getOrDefault(0),
+                "cached_products" to runCatching { dao.cachedProductCount() }.getOrDefault(0),
+                "chats" to runCatching { dao.chatCount() }.getOrDefault(0),
+                "threads" to runCatching { dao.threadCount() }.getOrDefault(0),
                 "wellbeing" to runCatching { WellbeingStore.load(tokens).size }.getOrDefault(0)
             )
             counts.joinToString(", ") { (k, v) -> "$k=$v" } + "\n"

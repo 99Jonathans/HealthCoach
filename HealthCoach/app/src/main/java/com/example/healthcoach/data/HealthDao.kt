@@ -95,6 +95,19 @@ interface HealthDao {
     @Query("DELETE FROM chat WHERE threadId = :thread AND id > :afterId") suspend fun deleteChatsAfter(thread: Long, afterId: Long)
     @Query("DELETE FROM chat WHERE threadId = :thread") suspend fun deleteChatsOf(thread: Long)
     @Query("SELECT imagePath FROM chat WHERE threadId = :thread AND imagePath IS NOT NULL") suspend fun imagePathsOf(thread: Long): List<String>
+    @Query("SELECT imagePath FROM chat WHERE imagePath IS NOT NULL") suspend fun allImagePaths(): List<String>
+
+    // ---- light COUNT(*) queries for summaries and the AI data check (no full row loads) ----
+    @Query("SELECT COUNT(*) FROM chat") suspend fun chatCount(): Int
+    @Query("SELECT COUNT(*) FROM chat_thread") suspend fun threadCount(): Int
+    @Query("SELECT COUNT(*) FROM food") suspend fun foodCount(): Int
+    @Query("SELECT COUNT(*) FROM water") suspend fun waterCount(): Int
+    @Query("SELECT COUNT(*) FROM workout") suspend fun workoutCount(): Int
+    @Query("SELECT COUNT(*) FROM daily") suspend fun dailyCount(): Int
+    @Query("SELECT COUNT(*) FROM body") suspend fun bodyCount(): Int
+    @Query("SELECT COUNT(*) FROM measurement") suspend fun measurementCount(): Int
+    @Query("SELECT COUNT(*) FROM meal_plan") suspend fun planCount(): Int
+    @Query("SELECT COUNT(*) FROM product_cache") suspend fun cachedProductCount(): Int
 
     // ---- chat threads ----
     @Insert suspend fun addThread(t: ChatThread): Long

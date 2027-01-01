@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased — Runde 1bc: Leichtgewichtige COUNT-Abfragen, Anhangspfade ohne Voll-Chat-Laden (01.01.2027)
+
+- **Performance (Room):** `HealthDao` hat neue `COUNT(*)`-Queries für Gespräche, Threads, Essen, Wasser, Workouts, Tage, Körper, Maße, Mahlplan und Produkt-Cache. Die Backup-Zusammenfassung (`Backup.savedMessage`) und die KI-Datenübersicht (`CoachData` `counts`) laden dafür keine kompletten Tabellen mehr (vor allem bei Essen/Workouts/Chats relevant).
+- **Anhangspfade:** `ChatImageCleanup` und `Backup.collectPhotos` holen Chat-Anhangspfade jetzt über `allImagePaths()` (nur die Spalte `imagePath`, ohne Chat-Inhalt/Rollen/Zeitstempel) statt über `allChats()`.
+- **Tests:** `BackupTest`, `DataSafetyTest`, `MainViewModelReworkTest`, `CoachAccessTest` fokussiert grün; voller Lauf **1008 Tests in 132 Klassen, 0 Fehler/übersprungen**, `:app:assembleDebug` und `:app:compileDebugAndroidTestKotlin` grün; Room-Schema unverändert (nur Queries).
+
 ## Unreleased — Runde 1bb: Tokens-Cache, Backup-Vorschau/Restore ohne Main-Thread-IO, Chat-Löschen aufgeräumt (01.01.2027)
 
 - **Performance (Tokens):** `Tokens(ctx)` erzeugte bisher bei jedem der ~107 Aufrufe ein neues `EncryptedSharedPreferences` (Keystore-Zugriff). Der Store wird jetzt pro App-Kontext einmal erstellt und prozessweit geteilt (`WeakHashMap`, `Tokens.clearCache()` für Tests); ein Test prüft gemeinsame Sicht und `clear`.

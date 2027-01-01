@@ -168,8 +168,8 @@ object Backup {
     suspend fun savedMessage(ctx: Context): String {
         val dao = AppDb.get(ctx).dao()
         return ctx.getString(
-            R.string.data_backup_saved, dao.allDaily().size, dao.allFood().size,
-            dao.allWorkoutsList().size, dao.allWater().size, dao.allThreads().size
+            R.string.data_backup_saved, dao.dailyCount(), dao.foodCount(),
+            dao.workoutCount(), dao.waterCount(), dao.threadCount()
         )
     }
 
@@ -177,9 +177,9 @@ object Backup {
     private suspend fun collectPhotos(ctx: Context): List<PhotoRef> {
         val files = LinkedHashMap<String, File>()
         val dao = AppDb.get(ctx).dao()
-        dao.allChats().forEach { c ->
+        dao.allImagePaths().forEach { raw ->
             // A message can reference several local files (newline-separated paths).
-            splitImagePaths(c.imagePath).forEach { p ->
+            splitImagePaths(raw).forEach { p ->
                 File(p).takeIf { it.isFile }?.let { files.putIfAbsent(it.absolutePath, it) }
             }
         }
