@@ -13,6 +13,7 @@ import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -99,7 +100,7 @@ fun MyFoodsDialog(
     onNewRecipe: () -> Unit, onNewRecipeAi: () -> Unit, onDismiss: () -> Unit
 ) {
     val ctx = LocalContext.current
-    var query by remember { mutableStateOf("") }
+    var query by rememberSaveable { mutableStateOf("") }
     var undoC by remember { mutableStateOf<CustomFood?>(null) }
     var undoT by remember { mutableStateOf<MealTemplate?>(null) }
     var undoR by remember { mutableStateOf<SavedRecipe?>(null) }
@@ -416,7 +417,7 @@ fun RecipeAiDialog(vm: MainViewModel, onDismiss: () -> Unit) {
     val draft by vm.recipeDraft.collectAsStateWithLifecycle()
     val loading by vm.recipeLoading.collectAsStateWithLifecycle()
     val error by vm.recipeError.collectAsStateWithLifecycle()
-    var input by remember { mutableStateOf("") }
+    var input by rememberSaveable { mutableStateOf("") }
     fun close() { vm.clearRecipeDraft(); onDismiss() }
     AlertDialog(
         onDismissRequest = { if (!loading) close() },

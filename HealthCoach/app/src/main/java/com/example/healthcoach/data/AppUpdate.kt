@@ -183,18 +183,22 @@ object AppUpdate {
             // The update must be signed with the same key as the installed app, otherwise the installer fails late.
             val newSigners = archive.signingInfo?.let { si ->
                 if (si.hasMultipleSigners()) si.apkContentsSigners else si.signingCertificateHistory
-            }?.map { it.toByteArray().contentHashCode() }?.toSet().orEmpty()
+            }?.let { signerKeys(it.map { sig -> sig.toByteArray() }) }.orEmpty()
             val own = runCatching {
                 val pi = ctx.packageManager.getPackageInfo(ctx.packageName, flag)
                 pi.signingInfo?.let { si ->
                     if (si.hasMultipleSigners()) si.apkContentsSigners else si.signingCertificateHistory
-                }?.map { it.toByteArray().contentHashCode() }?.toSet().orEmpty()
+                }?.let { signerKeys(it.map { sig -> sig.toByteArray() }) }.orEmpty()
             }.getOrDefault(emptySet())
             if (newSigners.isNotEmpty() && own.isNotEmpty() && newSigners != own) {
                 throw UpdateValidationException("APK signature mismatch")
             }
         }
     }
+
+    /** Full certificate bytes as Base64 keys; a 32-bit hashCode could collide and accept a foreign signer. */
+    internal fun signerKeys(certs: List<ByteArray>): Set<String> =
+        certs.map { java.util.Base64.getEncoder().encodeToString(it) }.toSet()
 
     /** Human-readable file size, e.g. "112 MB" or "4.2 MB". */
     fun formatSize(bytes: Long): String {

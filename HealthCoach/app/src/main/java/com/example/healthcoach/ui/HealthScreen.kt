@@ -478,11 +478,11 @@ private fun MeasurementsCard(
 
 @Composable
 private fun MeasurementSheet(vm: MainViewModel, onDismiss: () -> Unit) {
-    var waist by remember { mutableStateOf("") }
-    var hip by remember { mutableStateOf("") }
-    var chest by remember { mutableStateOf("") }
-    var neck by remember { mutableStateOf("") }
-    var arm by remember { mutableStateOf("") }
+    var waist by rememberSaveable { mutableStateOf("") }
+    var hip by rememberSaveable { mutableStateOf("") }
+    var chest by rememberSaveable { mutableStateOf("") }
+    var neck by rememberSaveable { mutableStateOf("") }
+    var arm by rememberSaveable { mutableStateOf("") }
     val anyValid = listOf(waist, hip, chest, neck, arm).any { parseCm(it) != null }
     AppSheet(
         title = stringResource(R.string.health_measurement_sheet_title), onDismiss = onDismiss, confirmEnabled = anyValid,

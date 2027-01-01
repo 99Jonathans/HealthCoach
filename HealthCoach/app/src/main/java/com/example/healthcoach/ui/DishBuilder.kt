@@ -16,6 +16,7 @@ import androidx.compose.material.icons.filled.LunchDining
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.Modifier
@@ -152,8 +153,8 @@ fun DishBuilderDialog(
     var seq by remember { mutableStateOf(1L) }
     var rows by remember { mutableStateOf(initialItems.map { ingFromFood(it, seq++) }) }
     var expandedKey by remember { mutableStateOf<Long?>(null) }
-    var input by remember { mutableStateOf("") }
-    var inputGrams by remember { mutableStateOf("") }
+    var input by rememberSaveable { mutableStateOf("") }
+    var inputGrams by rememberSaveable { mutableStateOf("") }
     var looking by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
 

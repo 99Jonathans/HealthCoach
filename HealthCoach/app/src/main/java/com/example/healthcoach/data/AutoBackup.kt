@@ -284,7 +284,8 @@ object AutoBackup {
     fun latest(ctx: Context): File? = listLocal(ctx).maxByOrNull { it.lastModified() }
 
     /** Time of the newest backup in any location (0 = none yet). */
-    fun lastMs(ctx: Context): Long {
+    /** Last backup time from tokens, local backups and the chosen SAF folder. The SAF listing can block (cloud provider), so it always runs on IO. */
+    suspend fun lastMs(ctx: Context): Long = withContext(Dispatchers.IO) {
         var ms = Tokens(ctx).long("auto_backup_last")
         latest(ctx)?.lastModified()?.let { if (it > ms) ms = it }
         folderUri(ctx)?.let { u ->
@@ -295,7 +296,7 @@ object AutoBackup {
             }.getOrDefault(0L)
             if (t > ms) ms = t
         }
-        return ms
+        ms
     }
 }
 

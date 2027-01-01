@@ -182,7 +182,7 @@ fun TrainingScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: (
     var editRoutine by remember { mutableStateOf<Routine?>(null) }
     var showLive by remember { mutableStateOf(false) }
     var liveRoutine by remember { mutableStateOf<Routine?>(null) }
-    var liveName by remember { mutableStateOf("") }
+    var liveName by rememberSaveable { mutableStateOf("") }
     var livePrefillLive by remember { mutableStateOf<List<LiveExercise>>(emptyList()) }
     var liveSupersets by remember { mutableStateOf<List<List<String>>>(emptyList()) }
     var liveResume by remember { mutableStateOf(false) }

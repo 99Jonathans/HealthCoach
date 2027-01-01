@@ -50,4 +50,27 @@ class TodayNextTest {
             todayNextAction(20, true, 1900.0, 2000, 160.0, 160, 3, 2000, 2000, false, 0).kind
         )
     }
+
+    @Test
+    fun noWaterOrProteinNudgeLateInTheEvening() {
+        // 23:00 with little water and a protein gap: wind down instead of pushing another glass or shake.
+        assertEquals(
+            TodayNextKind.ON_TRACK,
+            todayNextAction(23, true, 1200.0, 2000, 80.0, 160, 3, 400, 2000, false, 0).kind
+        )
+        assertEquals(
+            TodayNextKind.ON_TRACK,
+            todayNextAction(22, true, 1900.0, 2000, 160.0, 160, 3, 400, 2000, true, 0, "Push").kind
+        )
+        // At 21:00 a water top-up is still suggested.
+        assertEquals(
+            TodayNextKind.DRINK_WATER,
+            todayNextAction(21, true, 1900.0, 2000, 160.0, 160, 3, 500, 2000, false, 0).kind
+        )
+        // An empty diary still gets the first-meal hint, even late.
+        assertEquals(
+            TodayNextKind.LOG_FOOD,
+            todayNextAction(23, true, 0.0, 2000, 0.0, 160, 0, 500, 2000, false, 0).kind
+        )
+    }
 }

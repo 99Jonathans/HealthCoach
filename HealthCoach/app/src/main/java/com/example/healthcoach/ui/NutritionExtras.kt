@@ -18,6 +18,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -180,7 +181,7 @@ fun WaterCard(
         }
     }
     if (customAmount) {
-        var v by remember { mutableStateOf("") }
+        var v by rememberSaveable { mutableStateOf("") }
         val amount = v.toIntOrNull() ?: 0
         AppSheet(
             title = stringResource(R.string.plan_custom_amount_title), onDismiss = { customAmount = false },
@@ -205,7 +206,7 @@ fun PortionDialog(
     val ctx = LocalContext.current
     var grams by remember(p, initialGrams) { mutableStateOf((initialGrams ?: p.servingG ?: 100).toString()) }
     var meal by remember(p, defaultMeal) { mutableStateOf(normalizeMeal(defaultMeal) ?: suggestedMeal()) }
-    var portionLabel by remember { mutableStateOf("") }
+    var portionLabel by rememberSaveable { mutableStateOf("") }
     // Editable per-100 g values keep the raw decimal value (no rounding before the portion is calculated).
     var editValues by remember { mutableStateOf(false) }
     var kcal100 by remember(p) { mutableStateOf(p.kcal100.input1()) }

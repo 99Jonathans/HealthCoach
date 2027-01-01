@@ -503,8 +503,8 @@ private fun shopGroupLabel(cat: Int): String = stringResource(
 
 @Composable
 private fun ShoppingTab(vm: MainViewModel, shopping: List<ShoppingItem>, onShare: () -> Unit) {
-    var name by remember { mutableStateOf("") }
-    var amount by remember { mutableStateOf("") }
+    var name by rememberSaveable { mutableStateOf("") }
+    var amount by rememberSaveable { mutableStateOf("") }
     var editItem by remember { mutableStateOf<ShoppingItem?>(null) }
     val groups = (0..5).map { cat -> cat to shopping.filter { shopCategory(it.name) == cat } }.filter { it.second.isNotEmpty() }
     LazyColumn(
@@ -647,12 +647,12 @@ private fun AddPlanDialog(
     custom: List<com.example.healthcoach.data.CustomFood>, recent: List<Food> = emptyList(), onDismiss: () -> Unit
 ) {
     val ctx = LocalContext.current
-    var name by remember { mutableStateOf("") }
-    var kcal by remember { mutableStateOf("") }
-    var protein by remember { mutableStateOf("") }
-    var carbs by remember { mutableStateOf("") }
-    var fat by remember { mutableStateOf("") }
-    var fiber by remember { mutableStateOf("") }
+    var name by rememberSaveable { mutableStateOf("") }
+    var kcal by rememberSaveable { mutableStateOf("") }
+    var protein by rememberSaveable { mutableStateOf("") }
+    var carbs by rememberSaveable { mutableStateOf("") }
+    var fat by rememberSaveable { mutableStateOf("") }
+    var fiber by rememberSaveable { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.plan_pick_title, mealLabel(ctx, meal))) },

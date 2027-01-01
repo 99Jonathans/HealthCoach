@@ -26,6 +26,16 @@ Pflege-Regel: Bei jeder Änderung am Code wird diese Datei im selben Arbeitsschr
 
 ---
 
+## 1ay) REVIEW-DURCHLAUF 3, TEIL 2 — MAIN-THREAD-IO, UPDATE-SIGNATUR, ABENDGRENZE, DREHSICHERE EINGABEN (01.01.2027)
+
+1. **Backup-Listen ohne Main-Thread-IO:** `AutoBackup.lastMs` ist `suspend` + `withContext(Dispatchers.IO)`; Aufrufer in `MainViewModelBackup.kt` (reloadFromTokens per launch(IO), runAutoBackupNow/exportBackup) und `ui/SettingsBackup.kt` (`localAutoBackups`, `safetySnapshots` per `produceState` + IO) angepasst. `SettingsScreen`/`MainViewModel.init` waren bereits IO.
+2. **Update-Signatur:** `AppUpdate.signerKeys` vergleicht volle Zertifikatsbytes (Base64-Set) statt 32-Bit-Hash; Test mit kollidierenden Arrays.
+3. **TodayNext:** ab 22:00 `ON_TRACK` (außer erstes Essen bei leerem Tagebuch); Test `noWaterOrProteinNudgeLateInTheEvening`.
+4. **rememberSaveable:** Textfelder in 13 UI-Dateien umgestellt (Training, Barcode, NutritionLibrary/Search/Extras, HealthScreen/Extras, Onboarding, SettingsBackup, DishBuilder, ChatScreen, MealPlanScreen, FastingCard).
+5. **README:** Aussage zur Verschlüsselung manueller `.hcb` korrigiert (automatische Backups immer verschlüsselt; manuelles `.hcb` ohne Passwort = ZIP, Einstellungen warnen).
+
+**Tests:** fokussiert `TodayNextTest`, `AppUpdateTest`, `AutoBackupTest` grün; `:app:compileDebugKotlin` grün.
+
 ## 1ax) REVIEW-DURCHLAUF 3, TEIL 1 — LOCALE.ROOT FÜR KI, PROMPTS UND SUCHE, DREH-ERHALT GEWICHTS-DIALOGE (01.01.2027)
 
 **Ziel:** Verbleibende Locale-Fallen nach den Runden 1as/1at schließen und UI-Eingaben drehsicher machen.

@@ -12,8 +12,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.File
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -67,8 +69,8 @@ fun BackupCard(vm: MainViewModel) {
     val keepCount by vm.autoBackupKeep.collectAsStateWithLifecycle()
     val epoch by vm.dataEpoch.collectAsStateWithLifecycle()
     val previewState by vm.restorePreview.collectAsStateWithLifecycle()
-    var pwInput by remember { mutableStateOf("") }
-    var restorePw by remember { mutableStateOf("") }
+    var pwInput by rememberSaveable { mutableStateOf("") }
+    var restorePw by rememberSaveable { mutableStateOf("") }
     var showPwDialog by remember { mutableStateOf(false) }
     var pwWrong by remember { mutableStateOf(false) }
     // New password waiting for the "old backups keep the old password" confirmation; "" = remove password.
@@ -201,8 +203,10 @@ fun BackupCard(vm: MainViewModel) {
             }
         }
         Text(stringResource(R.string.set_auto_backup_keep_note), color = Muted, fontSize = 11.sp)
-        // Restore directly from one of the automatic backups stored on this phone.
-        val localAuto = remember(lastMs, keepCount, epoch) { vm.localAutoBackups() }
+        // Restore directly from one of the automatic backups stored on this phone (listing runs off the main thread).
+        val localAuto by produceState(initialValue = emptyList<File>(), lastMs, keepCount, epoch) {
+            value = withContext(Dispatchers.IO) { vm.localAutoBackups() }
+        }
         if (localAuto.isNotEmpty()) {
             Text(stringResource(R.string.set_auto_backup_list_title), fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
             localAuto.forEach { file ->
@@ -214,8 +218,10 @@ fun BackupCard(vm: MainViewModel) {
                 }
             }
         }
-        // Protected copies written before earlier restores.
-        val safety = remember(lastMs, epoch, previewState) { vm.safetySnapshots() }
+        // Protected copies written before earlier restores (listing runs off the main thread).
+        val safety by produceState(initialValue = emptyList<File>(), lastMs, epoch, previewState) {
+            value = withContext(Dispatchers.IO) { vm.safetySnapshots() }
+        }
         if (safety.isNotEmpty()) {
             Text(stringResource(R.string.x_restore_safety_title), fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
             Text(stringResource(R.string.x_restore_safety_note), color = Muted, fontSize = 11.sp)

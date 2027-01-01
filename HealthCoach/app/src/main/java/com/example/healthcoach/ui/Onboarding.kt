@@ -93,7 +93,7 @@ fun OnboardingScreen(vm: MainViewModel) {
     var stepsGoal by rememberSaveable { mutableStateOf(stepGoal.toString()) }
     var workoutsGoal by rememberSaveable { mutableStateOf(workoutGoal.toString()) }
     // The API key stays in memory only and is never written into the saved instance state.
-    var aiKey by remember { mutableStateOf("") }
+    var aiKey by rememberSaveable { mutableStateOf("") }
     var aiSaved by rememberSaveable { mutableStateOf(false) }
     var showKey by rememberSaveable { mutableStateOf(false) }
     val tokens = remember(ctx) { Tokens(ctx) }
@@ -539,7 +539,7 @@ fun OnboardingScreen(vm: MainViewModel) {
 /** Compact restore flow for new phones: preview, optional password and merge restore into the empty app. */
 @Composable
 private fun OnboardingRestoreDialog(vm: MainViewModel, state: RestorePreviewState) {
-    var pw by remember { mutableStateOf("") }
+    var pw by rememberSaveable { mutableStateOf("") }
     when (state) {
         is RestorePreviewState.Loading -> AlertDialog(
             onDismissRequest = { vm.clearRestorePreview() },

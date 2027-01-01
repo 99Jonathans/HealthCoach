@@ -237,7 +237,7 @@ fun ChatScreen(vm: MainViewModel, fixedContext: String? = null, onClose: (() -> 
     var memoryOpen by remember { mutableStateOf(false) }
     var optionsOpen by rememberSaveable { mutableStateOf(false) }
     var gapOpen by rememberSaveable { mutableStateOf(false) }
-    var threadQuery by remember { mutableStateOf("") }
+    var threadQuery by rememberSaveable { mutableStateOf("") }
     var searchHits by remember { mutableStateOf<Map<Long, String>>(emptyMap()) }
     val state = rememberLazyListState()
     val imeVisible = WindowInsets.isImeVisible

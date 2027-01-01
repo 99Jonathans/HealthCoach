@@ -24,6 +24,8 @@ fun todayNextAction(
 ): TodayNextAction {
     if (!hasTargets || kcalTarget <= 0) return TodayNextAction(TodayNextKind.SET_TARGETS)
     if (hour >= 11 && foodEntries == 0) return TodayNextAction(TodayNextKind.LOG_FOOD, proteinGap = proteinTarget)
+    // Winding down: no water, workout or protein nudges right before bed.
+    if (hour >= 22) return TodayNextAction(TodayNextKind.ON_TRACK)
     val waterLeft = if (waterGoalMl > 0) (waterGoalMl - waterMl).coerceAtLeast(0) else 0
     if (hour >= 11 && waterGoalMl > 0 && waterMl < waterGoalMl / 2) {
         return TodayNextAction(TodayNextKind.DRINK_WATER, waterMl = 250)

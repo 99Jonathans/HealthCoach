@@ -25,6 +25,16 @@ class AppUpdateTest {
     fun tearDown() = AppUpdate.resetHooks()
 
     @Test
+    fun signerKeysCompareFullCertificateBytesNotHashCodes() {
+        // These two arrays collide in Arrays.hashCode() (31*0+31 == 31*1+0), which used to accept a foreign signer.
+        val a = byteArrayOf(0, 31)
+        val b = byteArrayOf(1, 0)
+        assertEquals(a.contentHashCode(), b.contentHashCode())
+        assertFalse(AppUpdate.signerKeys(listOf(a)) == AppUpdate.signerKeys(listOf(b)))
+        assertTrue(AppUpdate.signerKeys(listOf(a, b)) == AppUpdate.signerKeys(listOf(b, a)))
+    }
+
+    @Test
     fun defaultUrlsPointToTheRollingRelease() {
         assertEquals(
             "https://github.com/99Jonathans/HealthCoach/releases/download/apk-latest/version.json",

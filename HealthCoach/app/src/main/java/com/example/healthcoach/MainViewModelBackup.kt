@@ -12,6 +12,7 @@ import com.example.healthcoach.notify.FastReminder
 import com.example.healthcoach.notify.ProactiveNotify
 import com.example.healthcoach.notify.Reminders
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.File
@@ -28,18 +29,17 @@ sealed class RestorePreviewState {
 /** Writes a backup (ZIP with photos when the target ends in .hcb/.zip, encrypted when a backup password is set). */
 fun MainViewModel.exportBackup(uri: Uri) = viewModelScope.launch {
     val msg = try {
-        Backup.exportAny(ctx, uri).also {
-            // A manual export counts as a backup: clears the "no backup yet" hint on Today and Settings.
-            tokens.put("auto_backup_last", System.currentTimeMillis())
-            lastBackupMs.value = AutoBackup.lastMs(ctx)
-        }
+        val saved = Backup.exportAny(ctx, uri)
+        // A manual export counts as a backup: clears the "no backup yet" hint on Today and Settings.
+        tokens.put("auto_backup_last", System.currentTimeMillis())
+        lastBackupMs.value = AutoBackup.lastMs(ctx)
+        saved
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
         ctx.getString(R.string.data_backup_failed, e.message?.take(100).orEmpty())
     }
     messages.tryEmit(msg)
-    lastBackupMs.value = AutoBackup.lastMs(ctx)
 }
 fun MainViewModel.setBackupFolder(uri: Uri) {
     try { AutoBackup.setFolder(ctx, uri) } catch (e: Exception) { messages.tryEmit(ctx.getString(R.string.data_backup_failed, e.message?.take(100).orEmpty())) }
@@ -301,7 +301,10 @@ internal fun MainViewModel.reloadFromTokens() {
     chatStyles.value = listOf("general", "nutrition", "training", "health").associateWith { tokens.str("style_$it") ?: "normal" }
     backupFolder.value = tokens.str("backup_tree")?.takeIf { it.isNotBlank() }
     backupPasswordSet.value = !tokens.str("backup_pw").isNullOrBlank()
-    lastBackupMs.value = AutoBackup.lastMs(ctx)
+    // Listing a SAF backup folder can block (cloud provider): refresh the timestamp off the main thread.
+    viewModelScope.launch(Dispatchers.IO) {
+        runCatching { lastBackupMs.value = AutoBackup.lastMs(ctx) }
+    }
     foodShortcuts.value = FoodShortcuts.load(tokens)
     wellbeing.value = WellbeingStore.load(tokens)
     minimumDay.value = MinimumDayStore.load(tokens)
@@ -349,12 +352,13 @@ fun MainViewModel.saveAutoBackupKeep(n: Int) {
 /** Local automatic backup files (newest first) for the "Restore from auto backup" list in Settings. */
 fun MainViewModel.localAutoBackups(): List<File> = AutoBackup.listLocal(ctx)
 fun MainViewModel.runAutoBackupNow() = viewModelScope.launch {
-    messages.tryEmit(
-        try {
-            AutoBackup.run(ctx).also { lastBackupMs.value = AutoBackup.lastMs(ctx) }
-        } catch (e: Exception) {
-            ctx.getString(R.string.data_backup_failed, e.message?.take(100).orEmpty())
-        }
-    )
+    val msg = try {
+        AutoBackup.run(ctx)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        ctx.getString(R.string.data_backup_failed, e.message?.take(100).orEmpty())
+    }
+    messages.tryEmit(msg)
     lastBackupMs.value = AutoBackup.lastMs(ctx)
 }

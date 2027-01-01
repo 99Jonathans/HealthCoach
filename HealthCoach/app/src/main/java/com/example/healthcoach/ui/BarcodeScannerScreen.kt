@@ -34,6 +34,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -118,7 +119,7 @@ fun BarcodeScannerScreen(onCode: (String) -> Unit, onClose: () -> Unit) {
     LaunchedEffect(torchOn) { runCatching { camera?.cameraControl?.enableTorch(torchOn && hasTorch) } }
     val canAskAgain = activity == null || ActivityCompat.shouldShowRequestPermissionRationale(activity, Manifest.permission.CAMERA)
     // Manual entry fallback: camera missing/denied or a damaged barcode label.
-    var manual by remember { mutableStateOf("") }
+    var manual by rememberSaveable { mutableStateOf("") }
     var manualError by remember { mutableStateOf(false) }
     fun submitManual() {
         val code = manual.filter { it.isDigit() }

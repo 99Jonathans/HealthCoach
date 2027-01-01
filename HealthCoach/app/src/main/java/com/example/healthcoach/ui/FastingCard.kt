@@ -9,6 +9,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -222,9 +223,9 @@ fun FastingCard(
         val yesterday = LocalDate.now().minusDays(1).toString()
         val todayDate = LocalDate.now().toString()
         var startDate by remember { mutableStateOf(yesterday) }
-        var startTime by remember { mutableStateOf("20:00") }
+        var startTime by rememberSaveable { mutableStateOf("20:00") }
         var endDate by remember { mutableStateOf(todayDate) }
-        var endTime by remember { mutableStateOf("12:00") }
+        var endTime by rememberSaveable { mutableStateOf("12:00") }
         val startTs = parseFastDateTime(startDate, startTime)
         val endBlank = endDate.isBlank() && endTime.isBlank()
         val endTs = if (endBlank) null else parseFastDateTime(endDate, endTime)

@@ -16,6 +16,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -77,7 +78,7 @@ fun TargetCalculatorCard(vm: MainViewModel) {
     var age by remember { mutableStateOf(EnergyProfile.ageFromBirthYear(tokens.long("birth_year"), year)?.toString() ?: "") }
     var height by remember(heightCm) { mutableStateOf(heightCm?.toString() ?: "") }
     // Filled from the latest weight once, but never overwritten after the user starts typing.
-    var weight by remember { mutableStateOf("") }
+    var weight by rememberSaveable { mutableStateOf("") }
     var weightTouched by remember { mutableStateOf(false) }
     var activityIdx by remember { mutableStateOf(tokens.long("activity_level").toInt().coerceIn(0, ActivityLevel.entries.size - 1)) }
     var goalIdx by remember { mutableStateOf(tokens.long("energy_goal").toInt().coerceIn(0, EnergyGoal.entries.size - 1)) }
