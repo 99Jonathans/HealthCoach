@@ -328,6 +328,74 @@ class BackupTest {
     }
 
     @Test
+    fun backupKeepsLookDataAndPhotosAndPlainJsonDropsLookPhotoPaths() = runBlocking {
+        val dir = File(ctx.filesDir, LookPhotos.DIR).apply { mkdirs() }
+        val photo = File(dir, "face1.jpg").apply { writeBytes(byteArrayOf(4, 5, 6)) }
+        val t = Tokens(ctx)
+        t.put(LookProfileStore.KEY, """{"faceShape":"oval","skinType":"oily"}""")
+        t.put(LookAnalysisStore.KEY, """[{"id":"a1","date":"2026-12-20","ts":5,"frontPath":"${photo.absolutePath}","sidePath":""}]""")
+        t.put(LookAiChatStore.KEY, """[{"role":"user","text":"hi","ts":7}]""")
+
+        // Plain JSON keeps the Look data but never exports dead photo paths.
+        val json = File(ctx.cacheDir, "look-nophoto.json").apply { delete() }
+        Backup.exportJson(ctx, Uri.fromFile(json))
+        val plain = json.readText()
+        assertTrue(plain.contains("look_profile"))
+        assertFalse(plain.contains(photo.absolutePath))
+
+        // The .hcb archive packs the appearance photo; restore brings data and the file back.
+        val hcb = File(ctx.cacheDir, "look-photo.hcb").apply { delete() }
+        Backup.exportAny(ctx, Uri.fromFile(hcb))
+        runBlocking(Dispatchers.IO) { AppDb.get(ctx).clearAllTables() }
+        t.clear()
+        assertTrue(photo.delete())
+        Backup.restoreAny(ctx, Uri.fromFile(hcb), replace = true)
+        val after = Tokens(ctx)
+        assertTrue(after.str(LookProfileStore.KEY).orEmpty().contains("oval"))
+        assertTrue(after.str(LookAiChatStore.KEY).orEmpty().contains("hi"))
+        assertTrue(after.str(LookAnalysisStore.KEY).orEmpty().contains(photo.absolutePath))
+        assertTrue(photo.isFile)
+        assertEquals(3, photo.readBytes().size)
+
+        // Plain JSON restore keeps Look metadata but clears references to missing photos.
+        runBlocking(Dispatchers.IO) { AppDb.get(ctx).clearAllTables() }
+        Tokens(ctx).clear()
+        photo.delete()
+        Backup.restoreAny(ctx, Uri.fromFile(json), replace = true)
+        val fromPlain = Tokens(ctx)
+        assertTrue(fromPlain.str(LookProfileStore.KEY).orEmpty().contains("oval"))
+        val analyses = fromPlain.str(LookAnalysisStore.KEY).orEmpty()
+        assertTrue(analyses.contains("a1"))
+        assertFalse(analyses.contains(photo.absolutePath))
+    }
+
+    @Test
+    fun importRecipesJsonDeduplicatesAndKeepsExistingRecipes() = runBlocking {
+        Tokens(ctx).put("recipes_json", """[{"name":"Oats bowl","servings":2,"kcal":350,"text":"Mix"}]""")
+        val file = File(ctx.cacheDir, "recipes-import.json")
+        file.writeText(
+            """
+            {"app":"HealthCoachRecipes","schema":2,
+             "customFoods":[{"name":"Pasta","kcal":350},{"name":"pasta","kcal":350}],
+             "templates":[{"name":"Breakfast","meal":"breakfast","items":"Oats|50|5|8|2|2"},{"name":"breakfast","items":"x"},{"name":"Empty","items":""}],
+             "savedRecipes":[{"name":"Oats bowl","servings":2},{"name":"New soup","servings":2,"kcal":300,"text":"Boil"},{"name":"new soup","text":"dup"},{"name":"  ","text":"blank"}]}
+            """.trimIndent()
+        )
+        Backup.importRecipesJson(ctx, Uri.fromFile(file))
+        assertEquals(1, dao.allCustom().size)
+        assertEquals("Pasta", dao.allCustom().single().name)
+        assertEquals(1, dao.allTemplates().size)
+        val recipes = recipesGet(Tokens(ctx).str("recipes_json"))
+        assertEquals(listOf("Oats bowl", "New soup"), recipes.map { it.name })
+
+        // A second import adds nothing and keeps the recipe list untouched.
+        Backup.importRecipesJson(ctx, Uri.fromFile(file))
+        assertEquals(1, dao.allCustom().size)
+        assertEquals(1, dao.allTemplates().size)
+        assertEquals(listOf("Oats bowl", "New soup"), recipesGet(Tokens(ctx).str("recipes_json")).map { it.name })
+    }
+
+    @Test
     fun newerBackupSchemaIsRejectedWithClearError() = runBlocking {
         val file = File(ctx.cacheDir, "future.json")
         file.writeText("{\"app\":\"HealthCoach\",\"schema\":${Backup.SCHEMA + 1}}")

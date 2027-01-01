@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased — Runde 1ba: Look-Daten und Aussehen-Fotos im Backup, Rezeptimport-Test (01.01.2027)
+
+- **Look-Tab war nicht im Backup (Datenverlust beim Gerätewechsel):** Profil, Gesichts-/Physique-Checks, Frisuren-Anproben, Fortschrittsvorschauen, Hautroutinen-Häkchen, Hauttagebuch, Frisuren-Favoriten, Look-KI-Chatverlauf, gespeicherte Ratschläge und eigene Routineschritte liegen als JSON in Tokens und fehlten in `Backup.STRING_SETTINGS`. Sie werden jetzt in JSON- und `.hcb`-Backups geschrieben und zurückgespielt; `previewSettingChanges` zählt sie nicht als Einstellungsänderung. `Backup.collectPhotos` packt `filesDir/appearance_photos` in `.hcb`-Archive; `planPhotos` ordnet erscheinungsbezogene Fotos beim Restore wieder unter `appearance_photos` ein. In reinen JSON-Backups werden tote Look-Fotopfade geleert (wie bei Chat-Fotos), damit nichts auf fehlende Dateien zeigt.
+- **Tests:** `BackupTest.backupKeepsLookDataAndPhotosAndPlainJsonDropsLookPhotoPaths` (Archiv-Roundtrip inkl. Foto-Datei, JSON ohne Pfad, Restore ohne Foto) und `BackupTest.importRecipesJsonDeduplicatesAndKeepsExistingRecipes` (Dubletten, bestehende Rezepte, zweiter Import).
+- **Doku:** `README.md` nennt Look-Daten und Aussehen-Fotos jetzt in Backup/Archiv.
+- **Tests:** voller Lauf **1007 Tests in 131 Klassen, 0 Fehler/übersprungen**, `:app:assembleDebug` und `:app:compileDebugAndroidTestKotlin` grün (`-Pkotlin.incremental=false`); `BackupTest` fokussiert 27 Tests grün.
+
 ## Unreleased — Runde 1az: Datei-Checks und Rezeptimport ohne Main-Thread-Last, weitere Dreh-Erhalte (01.01.2027)
 
 - **Datei-Prüfungen aus der Komposition:** `tokenFallbackUsed` in `ui/SettingsScreen.kt` (Haupt- und Diagnose-Ansicht), die Foto-Verfügbarkeit in `ui/LookForm.kt`, die Chat-Foto-Prüfung in `ui/LookAssistant.kt` und der Vorher-Foto-Check in `ui/LookForecast.kt` laufen jetzt per `produceState` + `Dispatchers.IO` statt bei jedem Recompose auf dem Main-Thread.

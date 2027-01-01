@@ -72,6 +72,28 @@ object Backup {
         "plate_bar_kg", "plate_plates_kg"
     )
 
+    /** Look/Aussehen data stored as JSON in tokens (photos live in [LookPhotos.DIR]). */
+    private val LOOK_SETTINGS = listOf(
+        LookProfileStore.KEY, LookAnalysisStore.KEY, LookTryOnStore.KEY, LookForecastStore.KEY, LookHabitStore.KEY,
+        SkinDiaryStore.KEY, LookFavoriteStore.KEY, LookAiChatStore.KEY, LookAdviceStore.KEY, LookCustomStepStore.KEY,
+        LookPhysiqueStore.KEY
+    )
+
+    private fun isLookPhotoPath(s: String): Boolean =
+        s.startsWith("/") && s.contains("/${LookPhotos.DIR}/")
+
+    /** Replaces Look photo paths in stored JSON with restored paths (archive) or empty strings (plain JSON). */
+    private fun remapLookPhotoPaths(raw: String, photoMap: Map<String, String>): String {
+        val root = runCatching { Json.parseToJsonElement(raw) }.getOrNull() ?: return raw
+        fun walk(el: JsonElement): JsonElement = when (el) {
+            is JsonObject -> JsonObject(el.mapValues { walk(it.value) })
+            is JsonArray -> JsonArray(el.map { walk(it) })
+            is JsonPrimitive -> if (el.isString && isLookPhotoPath(el.content)) JsonPrimitive(photoMap[el.content] ?: "") else el
+            else -> el
+        }
+        return runCatching { walk(root).toString() }.getOrDefault(raw)
+    }
+
     private fun JsonObject.s(k: String) = this[k].str().orEmpty()
     private fun JsonObject.l(k: String) = this[k].lng()
     private fun JsonObject.i(k: String) = this[k].lng().toInt()
@@ -167,6 +189,8 @@ object Backup {
             File(p.path).takeIf { it.isFile }?.let { files.putIfAbsent(it.absolutePath, it) }
         }
         File(ctx.filesDir, ProgressPhotos.DIR).walkTopDown().filter { it.isFile }.forEach { files.putIfAbsent(it.absolutePath, it) }
+        // Look (appearance) photos: face/physique checks, try-ons, forecasts.
+        File(ctx.filesDir, LookPhotos.DIR).walkTopDown().filter { it.isFile }.forEach { files.putIfAbsent(it.absolutePath, it) }
         return files.values.mapIndexed { i, f -> PhotoRef("photos/${i}_${BackupArchive.safeName(f.name)}", f) }
     }
 
@@ -189,7 +213,9 @@ object Backup {
             put("settings", buildJsonObject {
                 // Include zero values so a restore can switch reminders/goals off again.
                 LONG_SETTINGS.forEach { k -> put(k, effectiveLong(t, k)) }
-                STRING_SETTINGS.forEach { k -> t.str(k)?.let { put(k, it) } }
+                (STRING_SETTINGS + LOOK_SETTINGS).forEach { k ->
+                    t.str(k)?.let { v -> put(k, if (k in LOOK_SETTINGS && photoFiles == null) remapLookPhotoPaths(v, emptyMap()) else v) }
+                }
             })
             put("daily", buildJsonArray {
                 daily.forEach { x ->
@@ -479,7 +505,7 @@ object Backup {
             val skipStrings = setOf(
                 "profile", "recipes_json", "food_shortcuts", "weekly_focus_current", "weekly_focus_prev",
                 "min_day_actions", "training_flags", "data_check_hidden"
-            )
+            ) + LOOK_SETTINGS
             for (k in STRING_SETTINGS) {
                 if (k in skipStrings) continue
                 val backupVal = jsonStr(settings, k) ?: continue
@@ -722,7 +748,9 @@ object Backup {
                 }
             }
             root["settings"]?.jsonObject?.let { o ->
-                STRING_SETTINGS.forEach { k -> o[k].str()?.let { v -> t.put(k, v) } }
+                (STRING_SETTINGS + LOOK_SETTINGS).forEach { k ->
+                    o[k].str()?.let { v -> t.put(k, if (k in LOOK_SETTINGS) remapLookPhotoPaths(v, photoMap) else v) }
+                }
                 LONG_SETTINGS.forEach { k -> (o[k] as? JsonPrimitive)?.longOrNull?.let { v -> t.put(k, v) } }
             }
         }
@@ -745,13 +773,13 @@ object Backup {
         if (photos.isEmpty()) return map to writes
         val refs = root["photoFiles"]?.jsonArray?.mapNotNull { runCatching { it.jsonObject }.getOrNull() } ?: return map to writes
         val filesDir = runCatching { ctx.filesDir.canonicalFile }.getOrElse { ctx.filesDir }
-        val fallbackDir = File(ctx.filesDir, "chat_images")
         for (r in refs) {
             val entry = BackupArchive.safeEntry(r.s("entry")) ?: continue
             val orig = r.s("path")
             val data = photos[entry] ?: continue
             if (orig.isBlank()) continue
             val origCanon = runCatching { File(orig).canonicalFile }.getOrNull() ?: continue
+            val fallbackDir = if (origCanon.path.contains("/${LookPhotos.DIR}/")) File(ctx.filesDir, LookPhotos.DIR) else File(ctx.filesDir, "chat_images")
             val target = if (origCanon.path.startsWith(filesDir.path + File.separator)) origCanon
                 else File(fallbackDir, BackupArchive.safeName(origCanon.name))
             val canon = runCatching { target.canonicalFile }.getOrNull() ?: continue
