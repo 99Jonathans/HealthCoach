@@ -4,6 +4,15 @@
 
 > Arbeitsliste der laufenden Mehrphasen-Runde (Details/Commits in `CHANGELOG.md`, `PROJECT_STATE.md` §1ao ff.).
 
+### Runde 1be 01.01.2027 (Details §1be, Commits `660fbc1` / `d0c7a09` / `6579c84`)
+
+- [x] **P2 Lint (Rest):** `mipmap-anydpi-v26` → `mipmap-anydpi` (früheres Resource-Linking-Problem war veralteter inkrementeller Merge; Clean-Build grün), 52 `AutoboxingStateCreation` → primitive State-Holder, 144 ungenutzte Ressourcen entfernt; 8 kompatible Dependency-Updates separat (`6579c84`); `health.connect 1.1.0` verworfen (compileSdk 36/AGP 8.9.1 nötig). Lint **0 Fehler / 23 Warnungen** (von 0/228): 16 `GradleDependency`, 3 `UnusedAttribute`, 3 BouncyCastle-TrustManager, 1 `ExifInterface`.
+- [x] **P1 Tagesgrenze/Drehung:** Food-/Dish-Detaildialoge über `rememberSaveable`-IDs + Live-DB-Auflösung, `today`-Parameter, `foodMoveDate`/`dishAgainDate`, Schließen beim Tageswechsel; `PendingItemsDialog`/`FastingCard` reaktiv; Mahlplan folgt heute nach Mitternacht (`mealPlanDayAfterRollover`), `LogWorkoutDialog` mit `today`-Parameter; `fastGoalText`/Rest-Timer `Locale.ROOT`; neuer `FoodDialogDayTest` (3 Tests).
+- [x] **P1 Emulator-Tests:** Backup/Restore 2 Tests (JSON + `.hcb` mit Foto), App-Sperre 3 Tests (Kaltstart, PIN-Entsperren + Hintergrund/Return, Prompt ohne Anmeldung geschlossen ohne Loop), Erinnerungs-Alarm 1 Test (`AlarmManager`/`dumpsys alarm`, zweites Reschedule); Test-Reihenfolge-Fix (wartet auf Credential-Fenster). **11 Tests in 7 Klassen grün** auf API 34.
+- [x] **P2 Emulator-Tiefe:** Kaltstart 3,8 s / Hot 0,41 s, PSS 136 MB, gfxinfo 49/49 Frames über Budget (Headless-Software-GPU ohne KVM, kein Release-Maßstab), Query-Pläne mit Indizes (`index_food_date`, `index_water_date`, `index_workout_date`); Reboot: WorkManager-Jobs per `RescheduleReceiver` wiederhergestellt, kein `FATAL EXCEPTION`, Direct-Boot-Guard ok; ohne Erinnerungen 0 Alarme, aktivierter Pfad per Test.
+- [x] **P2 Doku:** README-Geräte-Checkliste mit 9 Pfaden (Erwartung, Fehlerbild, `adb`/`dumpsys`/Logcat), klarer Emulator-vs-Gerät-Trennung, Testzahl 11/7; CHANGELOG/PROJECT_STATE/REVIEW_NOTES aktualisiert.
+- [x] **Review-Durchlauf 1be:** Funde umgesetzt (oben); zweiter Durchlauf ohne neue sinnvolle Code-Funde – bewusst belassen: Default-Dateiname im Backup-Sheet nutzt den Tag beim Öffnen des Settings-Screens (nur Dateinamensvorschlag), `android.media.ExifInterface` (AndroidX-Migration wäre neue Abhängigkeit). Offen bleiben nur die echten Geräte-Pfade.
+
 ### Emulator-/Lint-Runde 01.01.2027 (Details §1bd)
 
 - [x] **P0 Lint:** `:app:lintDebug` erstmals vollständig ausgewertet: 6 Fehler (`ProduceStateDoesNotAssignValue`, 8 Stellen) → `remember` + `LaunchedEffect`; 0 Fehler im Nachlauf (Zwischenlauf brach wegen Gradle-Daemon-Absturz ab, kein Codefehler).
