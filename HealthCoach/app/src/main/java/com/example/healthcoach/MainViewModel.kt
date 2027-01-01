@@ -686,11 +686,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         cancelReply(); sendJob?.join()
         // Cards waiting for confirmation belong to the deleted chats and must not be confirmable later.
         clearPending(); clearPendingActions()
-        dao.allThreads().forEach { runCatching { tokens.put("thread_mem_${it.id}", "") } }
+        dao.allThreads().forEach {
+            runCatching {
+                tokens.put("thread_mem_${it.id}", "")
+                tokens.put("thread_mem_reset_${it.id}", 0L)
+            }
+        }
         dao.clearChat()
         dao.clearThreads()
-        File(ctx.filesDir, "chat_images").deleteRecursively()
-        File(ctx.filesDir, "chat_files").deleteRecursively()
+        // Deleting attachment folders can take a while with many files: never on the main thread.
+        withContext(Dispatchers.IO) {
+            File(ctx.filesDir, "chat_images").deleteRecursively()
+            File(ctx.filesDir, "chat_files").deleteRecursively()
+        }
         selectThread(ensureThread(coachContext.value))
     }
 }

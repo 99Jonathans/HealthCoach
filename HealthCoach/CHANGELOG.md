@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased — Runde 1bb: Tokens-Cache, Backup-Vorschau/Restore ohne Main-Thread-IO, Chat-Löschen aufgeräumt (01.01.2027)
+
+- **Performance (Tokens):** `Tokens(ctx)` erzeugte bisher bei jedem der ~107 Aufrufe ein neues `EncryptedSharedPreferences` (Keystore-Zugriff). Der Store wird jetzt pro App-Kontext einmal erstellt und prozessweit geteilt (`WeakHashMap`, `Tokens.clearCache()` für Tests); ein Test prüft gemeinsame Sicht und `clear`.
+- **Backup-Vorschau/Restore ohne Main-Thread-IO:** `previewRestore` und `restoreBackup` ermitteln lokalen Auto-Backup-Pfad und Geräteschlüssel jetzt in `withContext(Dispatchers.IO)` statt auf dem Main-Thread (Ordnermigration, Keystore/`SecureRandom`, Token-Schreiben).
+- **Chats löschen:** `MainViewModel.clearChat` entfernt die Anhangsordner (`chat_images`, `chat_files`) auf IO statt im Main-Thread und setzt zusätzlich `thread_mem_reset_<id>` zurück, damit keine verwaisten Schlüssel bleiben.
+- **Tests:** neuer `TokensCacheTest`; voller Lauf **1008 Tests in 132 Klassen, 0 Fehler/übersprungen**, `:app:assembleDebug` und `:app:compileDebugAndroidTestKotlin` grün (`-Pkotlin.incremental=false`).
+
 ## Unreleased — Runde 1ba: Look-Daten und Aussehen-Fotos im Backup, Rezeptimport-Test (01.01.2027)
 
 - **Look-Tab war nicht im Backup (Datenverlust beim Gerätewechsel):** Profil, Gesichts-/Physique-Checks, Frisuren-Anproben, Fortschrittsvorschauen, Hautroutinen-Häkchen, Hauttagebuch, Frisuren-Favoriten, Look-KI-Chatverlauf, gespeicherte Ratschläge und eigene Routineschritte liegen als JSON in Tokens und fehlten in `Backup.STRING_SETTINGS`. Sie werden jetzt in JSON- und `.hcb`-Backups geschrieben und zurückgespielt; `previewSettingChanges` zählt sie nicht als Einstellungsänderung. `Backup.collectPhotos` packt `filesDir/appearance_photos` in `.hcb`-Archive; `planPhotos` ordnet erscheinungsbezogene Fotos beim Restore wieder unter `appearance_photos` ein. In reinen JSON-Backups werden tote Look-Fotopfade geleert (wie bei Chat-Fotos), damit nichts auf fehlende Dateien zeigt.

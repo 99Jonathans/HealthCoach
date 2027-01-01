@@ -15,6 +15,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.time.LocalDate
 
@@ -71,10 +72,13 @@ fun MainViewModel.previewRestore(uri: Uri, password: String? = null) {
         restorePreview.value = RestorePreviewState.Loading(uri)
         val typed = password?.takeIf { it.isNotBlank() }
         val stored = tokens.str("backup_pw")?.takeIf { it.isNotBlank() }
-        val local = runCatching { AutoBackup.isLocal(ctx, uri) }.getOrDefault(false)
-        // Cloud archives without a user password are encrypted with the device key; try it so they open without typing.
-        val deviceKey = runCatching { AutoBackup.storedLocalKey(ctx) }.getOrNull()
-            ?: if (local) runCatching { AutoBackup.localKey(ctx) }.getOrNull() else null
+        // Checking/creating the device key and resolving the local backup folder touches disk/Keystore: keep it off the main thread.
+        val (local, deviceKey) = withContext(Dispatchers.IO) {
+            val isLocal = runCatching { AutoBackup.isLocal(ctx, uri) }.getOrDefault(false)
+            val key = runCatching { AutoBackup.storedLocalKey(ctx) }.getOrNull()
+                ?: if (isLocal) runCatching { AutoBackup.localKey(ctx) }.getOrNull() else null
+            isLocal to key
+        }
         val keys = buildList {
             if (typed != null) add(typed)
             if (stored != null) add(stored)
@@ -164,11 +168,14 @@ fun MainViewModel.restoreBackup(
     // Capture the password that opened the preview before the dialog state is cleared.
     val previewKey = previewRestorePassword?.takeIf { it.isNotBlank() }
     val userPw = password?.takeIf { it.isNotBlank() } ?: previewKey ?: tokens.str("backup_pw")?.takeIf { it.isNotBlank() }
-    val localAuto = runCatching { AutoBackup.isLocal(ctx, uri) }.getOrDefault(false)
-    val sourceFile = AutoBackup.localFile(ctx, uri)
-    // Device-key encrypted backups (auto backups without a user password) open without typing that key.
-    val deviceKey = runCatching { AutoBackup.storedLocalKey(ctx) }.getOrNull()
-        ?: if (localAuto) runCatching { AutoBackup.localKey(ctx) }.getOrNull() else null
+    // Resolving the local backup file and device key touches disk/Keystore: keep it off the main thread.
+    val (localAuto, sourceFile, deviceKey) = withContext(Dispatchers.IO) {
+        val local = runCatching { AutoBackup.isLocal(ctx, uri) }.getOrDefault(false)
+        val file = AutoBackup.localFile(ctx, uri)
+        val key = runCatching { AutoBackup.storedLocalKey(ctx) }.getOrNull()
+            ?: if (local) runCatching { AutoBackup.localKey(ctx) }.getOrNull() else null
+        Triple(local, file, key)
+    }
     restorePreviewJob?.cancel()
     restorePreviewJob = null
     restorePreview.value = null

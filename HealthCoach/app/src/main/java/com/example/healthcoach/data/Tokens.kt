@@ -11,15 +11,30 @@ import androidx.security.crypto.MasterKey
  * (for example in JVM unit tests with Robolectric).
  */
 class Tokens(ctx: Context) {
-    private val sp: SharedPreferences = try {
-        EncryptedSharedPreferences.create(
-            ctx, "secure_prefs",
-            MasterKey.Builder(ctx).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build(),
-            EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-            EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
-        )
-    } catch (e: Exception) {
-        ctx.getSharedPreferences("secure_prefs_fallback", Context.MODE_PRIVATE)
+    // Creating EncryptedSharedPreferences opens the Android Keystore; keep one store per app process
+    // instead of repeating that on every Tokens(ctx) call (107 call sites).
+    private val sp: SharedPreferences = prefsFor(ctx.applicationContext ?: ctx)
+
+    companion object {
+        private val cache = java.util.WeakHashMap<Context, SharedPreferences>()
+
+        @Synchronized
+        private fun prefsFor(app: Context): SharedPreferences = cache[app] ?: create(app).also { cache[app] = it }
+
+        private fun create(ctx: Context): SharedPreferences = try {
+            EncryptedSharedPreferences.create(
+                ctx, "secure_prefs",
+                MasterKey.Builder(ctx).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build(),
+                EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+                EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
+            )
+        } catch (e: Exception) {
+            ctx.getSharedPreferences("secure_prefs_fallback", Context.MODE_PRIVATE)
+        }
+
+        /** Forgets cached stores (tests that swap the app context or clear the preference files). */
+        @Synchronized
+        fun clearCache() { cache.clear() }
     }
 
     // SharedPreferences throws ClassCastException when a key holds another type; treat that as "not set".
