@@ -5,13 +5,7 @@
     <string name="t2_set_warmup">Warm-up</string>
     <string name="t2_live_unit">Weight unit</string>
     <string name="t2_live_rest_running">Rest timer</string>
-    <string name="t2_plate_title">Plate calculator (20 kg bar)</string>
-    <string name="t2_plate_target">Target weight (kg)</string>
-    <string name="t2_plate_bar_only">Only the bar (20 kg).</string>
     <string name="t2_plate_none">No plates needed on each side.</string>
-    <string name="t2_plate_result">Per side: %1$s kg</string>
-    <string name="t2_plate_result_left">Per side: %1$s kg · rest %2$s kg not possible</string>
-    <string name="t2_plate_note">Plates: 25, 20, 15, 10, 5, 2.5 and 1.25 kg.</string>
     <string name="t2_live_conflict_title">Another workout is open</string>
     <string name="t2_live_conflict_note">The unfinished workout \"%1$s\" is saved. Do you want to continue it, or start \"%2$s\" fresh?</string>
     <string name="t2_live_conflict_continue">Continue saved</string>
@@ -20,7 +14,6 @@
     <string name="t2_live_unchecked_note">%1$d filled sets are not ticked and will not be saved. Save anyway?</string>
     <string name="t2_live_unchecked_save">Save anyway</string>
     <string name="t2_live_unchecked_back">Go back</string>
-    <string name="t2_repeat_last">Repeat: %1$s</string>
     <string name="t2_repeat">Repeat</string>
     <string name="t2_exact_alarm_hint">Exact alarms are off. The rest timer can ring late.</string>
     <string name="t2_exact_alarm_open">Allow exact alarms</string>

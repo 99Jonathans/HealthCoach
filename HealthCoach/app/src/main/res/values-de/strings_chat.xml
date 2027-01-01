@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="chat_subtitle">Kontextbezogen · jede Rolle hat eigene Chats</string>
 
     <string name="chat_persona_general_chip">Allgemein</string>
     <string name="chat_persona_general_title">Dein Coach</string>
@@ -48,7 +47,6 @@
     <string name="chat_log_to">Eintragen in</string>
     <string name="chat_auto">Auto</string>
     <string name="chat_remove_photo">Foto entfernen</string>
-    <string name="chat_attach_photo">Foto anhängen</string>
     <string name="chat_take_photo">Foto aufnehmen</string>
     <string name="chat_choose_gallery">Aus Galerie wählen</string>
     <string name="chat_placeholder_food">Was hast du gegessen?</string>
@@ -102,8 +100,6 @@
     <string name="chat_mode_copilot">Co-Pilot</string>
 
     <!-- Bestätigung für löschende KI-Aktionen -->
-    <string name="actions_dialog_title">Coach-Aktionen bestätigen</string>
-    <string name="actions_dialog_note">Diese Aktionen löschen oder beenden etwas. Prüfe sie, bevor die App sie ausführt.</string>
     <string name="actions_confirm">Ausführen</string>
     <string name="chat_date_note">Neue Einträge gehen auf %1$s</string>
 </resources>

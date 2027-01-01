@@ -93,7 +93,7 @@ fun LiftOffCard(vm: MainViewModel) {
     var folder by remember(epoch) { mutableStateOf(t.str("watch_folder")?.takeIf { it.isNotBlank() }) }
     var last by remember(epoch) { mutableStateOf(t.str("wf_last")) }
     var auto by remember(epoch) { mutableStateOf(LiftOffExport.isAutoEnabled(t)) }
-    var lastExport by remember(epoch) { mutableStateOf(t.long(LiftOffExport.LAST_AT_TOKEN)) }
+    var lastExport by remember(epoch) { mutableLongStateOf(t.long(LiftOffExport.LAST_AT_TOKEN)) }
     var checking by remember { mutableStateOf(false) }
     var exportMsg by remember { mutableStateOf<String?>(null) }
     var exportOk by remember { mutableStateOf(true) }
@@ -327,25 +327,25 @@ fun ReminderCard(vm: MainViewModel) {
     val epoch by vm.dataEpoch.collectAsStateWithLifecycle()
     var meals by remember(epoch) { mutableStateOf(t.long("rem_meals") == 1L) }
     var water by remember(epoch) { mutableStateOf(t.long("rem_water") == 1L) }
-    var m1 by remember(epoch) { mutableStateOf(t.intOr("rem_m1", 720)) }
-    var m2 by remember(epoch) { mutableStateOf(t.intOr("rem_m2", 1080)) }
-    var ws by remember(epoch) { mutableStateOf(t.intOr("rem_ws", 540)) }
-    var we by remember(epoch) { mutableStateOf(t.intOr("rem_we", 1260)) }
-    var wi by remember(epoch) { mutableStateOf(t.intOr("rem_wi", 2)) }
+    var m1 by remember(epoch) { mutableIntStateOf(t.intOr("rem_m1", 720)) }
+    var m2 by remember(epoch) { mutableIntStateOf(t.intOr("rem_m2", 1080)) }
+    var ws by remember(epoch) { mutableIntStateOf(t.intOr("rem_ws", 540)) }
+    var we by remember(epoch) { mutableIntStateOf(t.intOr("rem_we", 1260)) }
+    var wi by remember(epoch) { mutableIntStateOf(t.intOr("rem_wi", 2)) }
     var evening by remember(epoch) { mutableStateOf(t.long("rem_evening") == 1L) }
-    var et by remember(epoch) { mutableStateOf(t.intOr("rem_et", 1230)) }
+    var et by remember(epoch) { mutableIntStateOf(t.intOr("rem_et", 1230)) }
     var planned by remember(epoch) { mutableStateOf(t.long("rem_planned") == 1L) }
-    var pt by remember(epoch) { mutableStateOf(t.intOr("rem_pt", 1020)) }
+    var pt by remember(epoch) { mutableIntStateOf(t.intOr("rem_pt", 1020)) }
     var workout by remember(epoch) { mutableStateOf(t.long("rem_workout") == 1L) }
-    var wt by remember(epoch) { mutableStateOf(t.intOr("rem_wt", 1020)) }
+    var wt by remember(epoch) { mutableIntStateOf(t.intOr("rem_wt", 1020)) }
     var sleepRem by remember(epoch) { mutableStateOf(t.long("rem_sleep") == 1L) }
-    var st by remember(epoch) { mutableStateOf(t.intOr("rem_st", 1350)) }
-    var wd by remember(epoch) { mutableStateOf(if (!t.has("rem_wd")) 0x1F else t.long("rem_wd").toInt()) }
-    var pausedUntil by remember(epoch) { mutableStateOf(t.long(ReminderControls.PAUSE_UNTIL)) }
+    var st by remember(epoch) { mutableIntStateOf(t.intOr("rem_st", 1350)) }
+    var wd by remember(epoch) { mutableIntStateOf(if (!t.has("rem_wd")) 0x1F else t.long("rem_wd").toInt()) }
+    var pausedUntil by remember(epoch) { mutableLongStateOf(t.long(ReminderControls.PAUSE_UNTIL)) }
     var quiet by remember(epoch) { mutableStateOf(ReminderControls.quietEnabled(t)) }
-    var qs by remember(epoch) { mutableStateOf(ReminderControls.quietStart(t)) }
-    var qe by remember(epoch) { mutableStateOf(ReminderControls.quietEnd(t)) }
-    var cap by remember(epoch) { mutableStateOf(ReminderControls.dailyCap(t)) }
+    var qs by remember(epoch) { mutableIntStateOf(ReminderControls.quietStart(t)) }
+    var qe by remember(epoch) { mutableIntStateOf(ReminderControls.quietEnd(t)) }
+    var cap by remember(epoch) { mutableIntStateOf(ReminderControls.dailyCap(t)) }
     val dayNames = remember { java.text.DateFormatSymbols.getInstance().shortWeekdays }
     var picking by rememberSaveable { mutableStateOf<String?>(null) }
     val notifPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
@@ -531,7 +531,7 @@ fun CachedProductsCard(vm: MainViewModel) {
     val dao = remember { AppDb.get(ctx).dao() }
     val scope = rememberCoroutineScope()
     val epoch by vm.dataEpoch.collectAsStateWithLifecycle()
-    var tick by remember { mutableStateOf(0) }
+    var tick by remember { mutableIntStateOf(0) }
     var items by remember { mutableStateOf<List<CachedProduct>>(emptyList()) }
     LaunchedEffect(tick, epoch) { items = runCatching { dao.allCachedProducts() }.getOrDefault(emptyList()) }
     AppCard(stringResource(R.string.set_cache_title), Blue) {

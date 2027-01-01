@@ -676,7 +676,7 @@ private fun DiagnosticsCard(vm: MainViewModel) {
     val ctx = LocalContext.current
     val c by vm.connections.collectAsStateWithLifecycle()
     val status by vm.status.collectAsStateWithLifecycle()
-    var refresh by remember { mutableStateOf(0) }
+    var refresh by remember { mutableIntStateOf(0) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { refresh++ }
     val tokens = remember { Tokens(ctx) }
     val widgetPlaced = remember(refresh) {

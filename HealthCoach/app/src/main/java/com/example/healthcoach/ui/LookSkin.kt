@@ -40,6 +40,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -131,7 +132,7 @@ fun LookSkinSection(vm: MainViewModel, onEditProfile: () -> Unit, onOpenSection:
     val isToday = editDate == todayKey
     val editEntry = diary.firstOrNull { it.date == editDate }
     var condition by rememberSaveable(todayKey) {
-        mutableStateOf((initialDraft?.condition ?: editEntry?.condition ?: 0).coerceIn(0, 5))
+        mutableIntStateOf((initialDraft?.condition ?: editEntry?.condition ?: 0).coerceIn(0, 5))
     }
     var note by rememberSaveable(todayKey) { mutableStateOf(initialDraft?.note ?: editEntry?.note.orEmpty()) }
     fun keepDraft(date: String = editDate, cond: Int = condition, text: String = note) {

@@ -32,7 +32,6 @@
     <string name="n2_plan_copy_day">Tag kopieren</string>
     <string name="n2_plan_copy_meal">Mahlzeit kopieren</string>
     <string name="n2_plan_copy_to_date">Zieltag</string>
-    <string name="n2_plan_copy_to_meal">Zielmahlzeit</string>
     <string name="n2_plan_copy_start">Kopieren</string>
     <string name="n2_plan_copy_none">Nichts zum Kopieren.</string>
     <string name="n2_plan_copied">%1$d Einträge kopiert.</string>

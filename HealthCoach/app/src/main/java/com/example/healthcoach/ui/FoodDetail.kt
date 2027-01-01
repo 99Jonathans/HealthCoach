@@ -64,23 +64,31 @@ internal fun MacroTile(label: String, value: String, accent: Color, modifier: Mo
  * Detail card for a single diary entry: every macro value, per-100 g values, meal and portion (with
  * quick scale chips). The portion is rescaled live; "Save changes" writes grams, meal and planned flag.
  */
+/** The newest day an entry may be moved to: never later than the current day (re-evaluated when the day rolls over). */
+internal fun foodMoveDate(picked: LocalDate, today: LocalDate): LocalDate = if (picked.isAfter(today)) today else picked
+
+/** Date for "Log again": offsets 0 and -1 follow the current day across midnight. */
+internal fun dishAgainDate(today: LocalDate, dayOffset: Int): LocalDate = today.plusDays(dayOffset.toLong())
+
 @Composable
 fun FoodDetailDialog(
     f: Food, dish: Dish?, onDismiss: () -> Unit, onSave: (Food) -> Unit,
     onEdit: () -> Unit, onDelete: () -> Unit, onEaten: () -> Unit,
     onSwap: (() -> Unit)? = null,
     onMove: ((Food) -> Unit)? = null,
-    onSaveShortcut: ((Food, String) -> Unit)? = null
+    onSaveShortcut: ((Food, String) -> Unit)? = null,
+    today: LocalDate = LocalDate.now()
 ) {
     val ctx = LocalContext.current
     var gramsText by remember(f.id) { mutableStateOf(f.grams.takeIf { it > 0 }?.toString() ?: "") }
     var meal by remember(f.id) { mutableStateOf(normalizeMeal(f.meal) ?: f.meal) }
     var planned by remember(f.id) { mutableStateOf(f.planned) }
-    val today = LocalDate.now()
     var moveOpen by remember(f.id) { mutableStateOf(false) }
     var moveDate by remember(f.id) {
-        mutableStateOf(runCatching { LocalDate.parse(f.date) }.getOrElse { today })
+        mutableStateOf(foodMoveDate(runCatching { LocalDate.parse(f.date) }.getOrElse { today }, today))
     }
+    // A day change (or a time zone move backwards) must never leave the move picker on a future day.
+    LaunchedEffect(today) { moveDate = foodMoveDate(moveDate, today) }
     var shortcutOpen by remember(f.id) { mutableStateOf(false) }
     var phrase by remember(f.id) { mutableStateOf(FoodShortcuts.normalizePhrase(f.text).take(40)) }
     val current = remember(f, gramsText, meal, planned) {
@@ -151,7 +159,7 @@ fun FoodDetailDialog(
         if (onMove != null) {
             OutlinedButton(
                 onClick = {
-                    moveDate = runCatching { LocalDate.parse(f.date) }.getOrElse { today }
+                    moveDate = foodMoveDate(runCatching { LocalDate.parse(f.date) }.getOrElse { today }, today)
                     moveOpen = !moveOpen
                 },
                 modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
@@ -173,7 +181,7 @@ fun FoodDetailDialog(
                                 Modifier.weight(1f), fontSize = 13.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center
                             )
                             IconButton(
-                                onClick = { if (moveDate.isBefore(today)) moveDate = moveDate.plusDays(1) },
+                                onClick = { moveDate = foodMoveDate(moveDate.plusDays(1), today) },
                                 enabled = moveDate.isBefore(today), modifier = Modifier.size(48.dp)
                             ) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, stringResource(R.string.nut_next_day)) }
                         }
@@ -239,19 +247,21 @@ fun FoodDetailDialog(
 fun DishDetailDialog(
     dish: Dish, items: List<Food>, onDismiss: () -> Unit, onEdit: () -> Unit, onDelete: () -> Unit,
     onEaten: () -> Unit, onAgain: (LocalDate, String, Double) -> Unit, onIngredient: (Food) -> Unit,
-    onSaveRecipe: () -> Unit = {}
+    onSaveRecipe: () -> Unit = {},
+    today: LocalDate = LocalDate.now()
 ) {
     val ctx = LocalContext.current
     val t = remember(items) { dishTotals(items) }
     val plannedState = remember(items) { dishPlannedState(items) }
     val planned = plannedState == 1
     val anyPlanned = plannedState != 0
-    val today = LocalDate.now()
     var confirmDelete by remember { mutableStateOf(false) }
     var againOpen by remember { mutableStateOf(false) }
-    var againDate by remember { mutableStateOf(today) }
+    // Offset instead of a fixed date: a dialog left open over midnight still logs to the new "today".
+    var againOffset by remember { mutableIntStateOf(0) }
+    val againDate = dishAgainDate(today, againOffset)
     var againMeal by remember(dish.meal) { mutableStateOf(normalizeMeal(dish.meal) ?: dish.meal) }
-    var againPortions by remember { mutableStateOf(1.0) }
+    var againPortions by remember { mutableDoubleStateOf(1.0) }
     if (confirmDelete) {
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
@@ -344,8 +354,8 @@ fun DishDetailDialog(
                             Text(stringResource(R.string.dish_again_details), fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
                             Text(stringResource(R.string.dish_again_date), color = Muted, fontSize = 10.5.sp)
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                FilterChip(selected = againDate == today, onClick = { againDate = today }, label = { Text(stringResource(R.string.nut_today), fontSize = 11.5.sp) })
-                                FilterChip(selected = againDate == today.minusDays(1), onClick = { againDate = today.minusDays(1) }, label = { Text(stringResource(R.string.nut_yesterday), fontSize = 11.5.sp) })
+                                FilterChip(selected = againOffset == 0, onClick = { againOffset = 0 }, label = { Text(stringResource(R.string.nut_today), fontSize = 11.5.sp) })
+                                FilterChip(selected = againOffset == -1, onClick = { againOffset = -1 }, label = { Text(stringResource(R.string.nut_yesterday), fontSize = 11.5.sp) })
                             }
                             Text(stringResource(R.string.dish_again_meal), color = Muted, fontSize = 10.5.sp)
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(0.dp)) {

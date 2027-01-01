@@ -19,8 +19,6 @@
     <!-- Scores -->
     <string name="look_score_excellent">Stark</string>
     <string name="look_score_good">Gut</string>
-    <string name="look_score_solid">Solide Basis</string>
-    <string name="look_score_open">Luft nach oben</string>
     <string name="look_score_average">Durchschnitt</string>
     <string name="look_score_weak">Schwach</string>
     <string name="look_score_poor">Mangelhaft</string>
@@ -315,7 +313,6 @@
     <string name="look_hair_empty_filter">Keine Frisuren in diesem Filter. Probiere „Alle“.</string>
     <string name="look_hair_fav_add">Zu Favoriten hinzufügen</string>
     <string name="look_hair_fav_remove">Favorit entfernen</string>
-    <string name="look_hair_details">Details</string>
     <string name="look_hair_less_suited">Weniger geeignet für</string>
     <string name="look_hair_care_title">Pflege &amp; Styling</string>
     <string name="look_hair_detail_note">Frag deinen Friseur oder Barbier um eine ehrliche Einschätzung — Haarlinie, Wuchsrichtung, Haarqualität und tägliche Zeit zählen auch.</string>

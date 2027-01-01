@@ -10,10 +10,6 @@
     <string name="muscle_group_shoulders">Shoulders</string>
     <string name="muscle_group_arms">Arms</string>
     <string name="muscle_group_core">Core</string>
-    <plurals name="muscle_sets">
-        <item quantity="one">%1$d set</item>
-        <item quantity="other">%1$d sets</item>
-    </plurals>
     <string name="muscle_hint_balanced">Balanced across all muscle groups.</string>
     <string name="muscle_hint_untrained">No sets yet: %1$s</string>
     <string name="muscle_hint_high">High volume: %1$s</string>

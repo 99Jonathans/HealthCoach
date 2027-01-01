@@ -60,6 +60,7 @@ private fun isEstimate(c: com.example.healthcoach.data.LookupCandidate): Boolean
 fun PendingItemsDialog(vm: MainViewModel) {
     val items by vm.pendingItems.collectAsStateWithLifecycle()
     val profile by vm.dietProfile.collectAsStateWithLifecycle()
+    val todayKey by vm.todayKey.collectAsStateWithLifecycle()
     val list = items ?: return
     if (list.isEmpty()) return
     // Keep the displayed grams and date text in the dialog so invalid/blank input cannot silently save an old value.
@@ -83,7 +84,8 @@ fun PendingItemsDialog(vm: MainViewModel) {
         if (list.isEmpty()) conflictAck = false
     }
     val parsed = texts.map { it.toIntOrNull() }
-    val today = LocalDate.now()
+    // Keep date validation in sync when the confirmation card stays open over midnight.
+    val today = remember(todayKey) { runCatching { LocalDate.parse(todayKey) }.getOrDefault(LocalDate.now()) }
     val datesValid = list.indices.map { i ->
         val planned = list[i].planned
         val d = runCatching { LocalDate.parse(dateTexts.getOrElse(i) { list[i].date }.trim()) }.getOrNull()

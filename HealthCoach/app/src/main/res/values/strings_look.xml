@@ -19,8 +19,6 @@
     <!-- Scores -->
     <string name="look_score_excellent">Strong</string>
     <string name="look_score_good">Good</string>
-    <string name="look_score_solid">Solid base</string>
-    <string name="look_score_open">Room to grow</string>
     <string name="look_score_average">Average</string>
     <string name="look_score_weak">Weak</string>
     <string name="look_score_poor">Poor</string>
@@ -315,7 +313,6 @@
     <string name="look_hair_empty_filter">No styles in this filter. Try “All”.</string>
     <string name="look_hair_fav_add">Add to favorites</string>
     <string name="look_hair_fav_remove">Remove favorite</string>
-    <string name="look_hair_details">Details</string>
     <string name="look_hair_less_suited">Less suited for</string>
     <string name="look_hair_care_title">Care &amp; styling</string>
     <string name="look_hair_detail_note">Ask your barber or stylist for an honest check — hairline, growth direction, hair quality and daily time matter too.</string>

@@ -167,7 +167,7 @@ private fun VitalsCard(vm: MainViewModel, daily: List<Daily>) {
     val c by vm.connections.collectAsStateWithLifecycle()
     val workouts by vm.allWorkouts.collectAsStateWithLifecycle()
     val tokens = remember { Tokens(ctx) }
-    var pushedTick by remember { mutableStateOf(0) }
+    var pushedTick by remember { mutableIntStateOf(0) }
     val hrvDay = daily.firstOrNull { it.hrvMs > 0.0 }
     val spo2Day = daily.firstOrNull { it.spo2 > 0.0 }
     val respDay = daily.firstOrNull { it.respRate > 0.0 }
@@ -723,7 +723,7 @@ fun HealthScreen(vm: MainViewModel, onAskCoach: () -> Unit, onOpenSettings: () -
     val recentWater by vm.statsWater.collectAsStateWithLifecycle()
     val waterGoal by vm.waterGoal.collectAsStateWithLifecycle()
     val wellbeing by vm.wellbeing.collectAsStateWithLifecycle()
-    var range by rememberSaveable { mutableStateOf(7) }
+    var range by rememberSaveable { mutableIntStateOf(7) }
     var showWeight by remember { mutableStateOf(false) }
     var showGoal by remember { mutableStateOf(false) }
     var showHeight by remember { mutableStateOf(false) }

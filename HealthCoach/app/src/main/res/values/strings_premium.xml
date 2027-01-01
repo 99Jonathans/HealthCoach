@@ -11,7 +11,6 @@
     <string name="plan_empty_day">Nothing planned yet.</string>
     <string name="plan_add_meal">Add meal</string>
     <string name="plan_delete">Delete</string>
-    <string name="plan_servings">%1$s servings</string>
     <string name="plan_share_title">Share shopping list</string>
     <string name="plan_entry_button">Weekly plan &amp; shopping list</string>
     <string name="plan_added">%1$s added to the plan.</string>
@@ -57,12 +56,10 @@
     <string name="items_confirm">Log %1$d</string>
     <string name="items_grams">Portion (g)</string>
     <string name="items_other">Other product</string>
-    <string name="items_macros">%1$d kcal · P %2$d g · C %3$d g · F %4$d g</string>
     <string name="items_source_history">Your history</string>
     <string name="items_source_cache">Confirmed before</string>
     <string name="items_source_off">Open Food Facts</string>
     <string name="items_source_web">Web page</string>
-    <string name="items_source_estimate">AI estimate</string>
     <string name="items_estimate_hint">No well-matching product found – this is an AI estimate based on standard food values. Check the packaging if possible.</string>
     <string name="items_ai_check_note">AI check: %1$s</string>
     <string name="items_ai_check_corrected">AI check: %1$s. Corrected with an AI estimate – the original product is still available as Other product.</string>
@@ -77,7 +74,6 @@
 
     <!-- AI key help -->
     <string name="ai_get_key">Get a free key (Google AI Studio)</string>
-    <string name="onb_ai_open_settings">You can also enter the key later in Settings → AI connection.</string>
 
     <!-- Shortcuts -->
     <string name="shortcut_plan">Weekly plan</string>

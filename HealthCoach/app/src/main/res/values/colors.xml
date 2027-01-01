@@ -2,9 +2,4 @@
 <resources>
     <color name="ic_launcher_background">#0B0F14</color>
     <!-- Glance widget palette in light mode; values-night/colors.xml overrides it in dark mode. -->
-    <color name="widget_bg">#FFFFFF</color>
-    <color name="widget_text">#11161D</color>
-    <color name="widget_muted">#5B6676</color>
-    <color name="widget_chip">#EEF2F6</color>
-    <color name="widget_planned">#8A6500</color>
 </resources>

@@ -84,7 +84,7 @@ fun OnboardingScreen(vm: MainViewModel) {
     val ctx = LocalContext.current
     val haptic = LocalHapticFeedback.current
 
-    var step by rememberSaveable { mutableStateOf(0) }
+    var step by rememberSaveable { mutableIntStateOf(0) }
     var name by rememberSaveable { mutableStateOf(profile) }
     var kcal by rememberSaveable { mutableStateOf(targets.kcal.takeIf { it > 0 }?.toString() ?: "") }
     var protein by rememberSaveable { mutableStateOf(targets.protein.takeIf { it > 0 }?.toString() ?: "") }
@@ -103,8 +103,8 @@ fun OnboardingScreen(vm: MainViewModel) {
     var calcAge by rememberSaveable { mutableStateOf("") }
     var calcHeight by rememberSaveable { mutableStateOf("") }
     var calcWeight by rememberSaveable { mutableStateOf("") }
-    var calcActivity by rememberSaveable { mutableStateOf(ActivityLevel.MODERATE.ordinal) }
-    var calcGoal by rememberSaveable { mutableStateOf(EnergyGoal.MAINTAIN.ordinal) }
+    var calcActivity by rememberSaveable { mutableIntStateOf(ActivityLevel.MODERATE.ordinal) }
+    var calcGoal by rememberSaveable { mutableIntStateOf(EnergyGoal.MAINTAIN.ordinal) }
     // Saved across rotation (and process recreation) as seven integers.
     var calcResult by rememberSaveable(
         stateSaver = androidx.compose.runtime.saveable.listSaver<EnergyResult?, Any>(

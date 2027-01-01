@@ -300,7 +300,7 @@ private fun tabForPersona(context: String): Int = when (context) {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun Root(vm: MainViewModel) {
-    var tab by rememberSaveable { mutableStateOf(0) }
+    var tab by rememberSaveable { mutableIntStateOf(0) }
     /** True while the persona chat of Nutrition/Training/Health is open as an overlay inside its tab. */
     var tabChat by rememberSaveable { mutableStateOf(false) }
     var showSettings by rememberSaveable { mutableStateOf(false) }
@@ -376,7 +376,7 @@ fun Root(vm: MainViewModel) {
     fun setUnlocked(v: Boolean) { unlocked = v; AppLockSession.unlocked = v }
     var unlocking by remember { mutableStateOf(false) }
     // Time the app went to the background (0 = in foreground), used for the lock delay.
-    var leftAtMs by remember { mutableStateOf(0L) }
+    var leftAtMs by remember { mutableLongStateOf(0L) }
     val unlockLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
         unlocking = false
         // Returning from the credential prompt is never a background absence that locks again.

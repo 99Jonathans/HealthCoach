@@ -8,7 +8,6 @@
     <string name="h2_readiness_history">Readiness history</string>
     <string name="h2_chart_weight">Weight</string>
     <string name="h2_chart_waist">Waist</string>
-    <string name="h2_chart_muscle">Muscle mass</string>
     <string name="h2_muscle_trend">Muscle mass trend</string>
     <string name="h2_photos_compare">Before / after</string>
     <string name="h2_photos_before">Before</string>
@@ -30,7 +29,6 @@
     <string name="h2_hc_auto_export_title">Automatically write workouts to Health Connect</string>
     <string name="h2_hc_auto_export_note">New manual workouts are written after the next sync. Write permission is required.</string>
     <string name="h2_hc_body_export_title">Write weight and body fat to Health Connect</string>
-    <string name="h2_hc_body_export_note">Sends manual weight and body fat values that were not sent yet.</string>
     <string name="h2_hc_body_done">%1$d body values written to Health Connect.</string>
     <string name="h2_hc_body_none">Nothing new to write or Health Connect is not available.</string>
     <string name="h2_widget_ready">Readiness %1$d / 100</string>

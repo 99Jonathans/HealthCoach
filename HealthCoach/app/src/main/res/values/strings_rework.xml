@@ -3,14 +3,10 @@
     <!-- Rework round: chats in tabs, daily chats, multi attachments, undo bar, app lock -->
     <string name="data_photos_body">%1$d photos</string>
     <string name="chat_daily_title">Nutrition · %1$s</string>
-    <string name="chat_open_history">Chat history</string>
     <string name="chat_search_no_results">No chats or messages found</string>
     <string name="chat_message_hit">Message</string>
-    <string name="chat_from_thread">from this chat</string>
-    <string name="chat_multi_photo">Take photo</string>
     <string name="chat_multi_gallery">Choose photos</string>
     <string name="chat_multi_file">Choose files</string>
-    <string name="chat_attachments_count">%1$d attached</string>
     <string name="chat_remove_attachment">Remove</string>
     <string name="data_ai_undo_ready">Changes saved</string>
     <string name="app_lock_title">App lock</string>
@@ -24,8 +20,6 @@
     <string name="dash_more_show">More for today</string>
     <string name="dash_more_hide">Show less</string>
     <string name="dash_more_note">Focus, minimum day, briefing, reports, plan, review and weekly recap</string>
-    <string name="train_section_tools">Routines, rest timer, safety</string>
-    <string name="train_section_stats">Statistics, exercises, records</string>
     <string name="nut_section_week">Week, plan and suggestions</string>
     <string name="health_section_more">More health data</string>
     <string name="health_progress_photos">Progress photos</string>

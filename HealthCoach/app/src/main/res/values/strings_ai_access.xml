@@ -21,7 +21,6 @@
     <string name="data_coach_template_logged">Logged template %1$s (%2$d items)</string>
     <string name="data_coach_shortcut_logged">Logged shortcut: %1$s</string>
     <string name="data_coach_recipe_logged">Logged recipe %1$s (%2$s servings)</string>
-    <string name="data_coach_dish_logged">Logged dish %1$s (%2$d ingredients)</string>
     <string name="data_coach_recipe_saved">Recipe saved: %1$s</string>
     <string name="data_coach_recipe_updated">Recipe updated: %1$s</string>
     <string name="data_coach_recipe_deleted">Recipe deleted: %1$s</string>

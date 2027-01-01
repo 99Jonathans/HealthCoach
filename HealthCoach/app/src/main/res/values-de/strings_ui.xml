@@ -39,7 +39,6 @@
     <string name="onb_protein">Protein g</string>
     <string name="onb_water_goal">Wasserziel (ml)</string>
     <string name="onb_empty_hint">Lass Felder leer, um sie später in der App zu setzen.</string>
-    <string name="onb_start">Health Coach starten</string>
     <string name="onb_skip">Vorerst überspringen — ich stelle das in den Einstellungen ein</string>
     <string name="onb_hyperos_hint">Du nutzt ein Xiaomi-/Poco-Telefon (HyperOS)? Erlaube nach der Einrichtung Autostart und deaktiviere die Akku-Optimierung in „Quellen &amp; Einstellungen“, damit Synchronisierung, Erinnerungen und der Pausen-Timer weiter funktionieren.</string>
 
@@ -68,7 +67,6 @@
     <string name="dash_weekly">Woche</string>
     <string name="dash_monthly">Monat</string>
     <string name="dash_all_reports">Alle (%1$d)</string>
-    <string name="dash_calories_title">KALORIEN</string>
     <string name="dash_of_kcal">von %1$s</string>
     <string name="dash_kcal">kcal</string>
     <string name="dash_protein">Protein</string>
@@ -179,7 +177,6 @@
     <string name="dash_adapt_apply">Übernehmen</string>
     <string name="dash_adapt_later">Später</string>
     <string name="dash_adapt_applied">Kalorienziel auf %1$d kcal gesetzt</string>
-    <string name="onb_ai_inapp_hint">Du kannst einen Schlüssel auch später in der App eintragen und testen: Einstellungen → KI-Verbindung.</string>
     <string name="dash_sleep_old">LETZTER SCHLAF · %1$s</string>
     <string name="dash_more_workouts">+%1$d weitere heute</string>
     <string name="insight_no_stage_data">(keine Phasendaten)</string>

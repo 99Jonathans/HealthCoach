@@ -31,7 +31,7 @@ private val FAST_PRESETS = listOf(720 to "12:12", 840 to "14:10", 960 to "16:8",
 
 private fun hms(ms: Long): String {
     val s = (ms / 1000).coerceAtLeast(0)
-    return "%02d:%02d:%02d".format(s / 3600, (s % 3600) / 60, s % 60)
+    return String.format(Locale.ROOT, "%02d:%02d:%02d", s / 3600, (s % 3600) / 60, s % 60)
 }
 
 @Composable
@@ -52,7 +52,8 @@ fun FastingCard(
     active: Fast?, history: List<Fast>, goalMin: Int,
     onStart: () -> Unit, onEnd: () -> Unit, onGoal: (Int) -> Unit, onDelete: (Fast) -> Unit,
     onEdit: ((Fast, Long, Long?) -> Unit)? = null,
-    onAddManual: ((Long, Long?) -> Unit)? = null
+    onAddManual: ((Long, Long?) -> Unit)? = null,
+    today: LocalDate = LocalDate.now()
 ) {
     // Ticks once per second only while a fast is running and the card is on screen in the foreground.
     val now = rememberStartedClock(1000L, active != null)
@@ -60,7 +61,7 @@ fun FastingCard(
     var showCustom by remember { mutableStateOf(false) }
     var deleteFor by remember { mutableStateOf<Fast?>(null) }
     var editFor by remember { mutableStateOf<Fast?>(null) }
-    var statsDays by remember { mutableStateOf(30) }
+    var statsDays by remember { mutableIntStateOf(30) }
     var addManual by remember { mutableStateOf(false) }
     val isCustomGoal = FAST_PRESETS.none { it.first == goalMin }
     AppCard(stringResource(R.string.nut_fast_title), Purple) {
@@ -76,7 +77,7 @@ fun FastingCard(
                         FilterChip(
                             selected = isCustomGoal,
                             onClick = { showCustom = true },
-                            label = { Text(if (isCustomGoal) "%d:%02d".format(goalMin / 60, goalMin % 60) else stringResource(R.string.nut_fast_custom)) }
+                            label = { Text(if (isCustomGoal) String.format(Locale.ROOT, "%d:%02d", goalMin / 60, goalMin % 60) else stringResource(R.string.nut_fast_custom)) }
                         )
                     }
                 }
@@ -168,8 +169,8 @@ fun FastingCard(
     }
     editFor?.let { f ->
         if (onEdit != null) {
-            var startShift by remember(f.id) { mutableStateOf(0L) }
-            var endShift by remember(f.id) { mutableStateOf(0L) }
+            var startShift by remember(f.id) { mutableLongStateOf(0L) }
+            var endShift by remember(f.id) { mutableLongStateOf(0L) }
             val running = f.endTs == null
             val start = f.startTs + startShift * 60000L
             val end = if (running) null else (f.endTs ?: f.startTs) + endShift * 60000L
@@ -220,11 +221,12 @@ fun FastingCard(
         }
     }
     if (addManual && onAddManual != null) {
-        val yesterday = LocalDate.now().minusDays(1).toString()
-        val todayDate = LocalDate.now().toString()
-        var startDate by remember { mutableStateOf(yesterday) }
+        val yesterday = today.minusDays(1).toString()
+        val todayDate = today.toString()
+        // Defaults follow midnight while the manual-entry dialog is open.
+        var startDate by remember(todayDate) { mutableStateOf(yesterday) }
         var startTime by rememberSaveable { mutableStateOf("20:00") }
-        var endDate by remember { mutableStateOf(todayDate) }
+        var endDate by remember(todayDate) { mutableStateOf(todayDate) }
         var endTime by rememberSaveable { mutableStateOf("12:00") }
         val startTs = parseFastDateTime(startDate, startTime)
         val endBlank = endDate.isBlank() && endTime.isBlank()

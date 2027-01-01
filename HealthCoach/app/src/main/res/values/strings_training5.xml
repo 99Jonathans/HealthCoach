@@ -6,10 +6,8 @@
     <string name="t5_tab_analytics">Progress</string>
     <string name="t5_tab_tools">Tools</string>
 
-    <string name="t5_section_overview">Overview</string>
     <string name="t5_section_routines">Routines</string>
     <string name="t5_section_tools">Training tools</string>
-    <string name="t5_section_insights">Your progress</string>
 
     <string name="t5_active_title">Workout in progress</string>
     <string name="t5_active_resume">Continue</string>
@@ -37,10 +35,7 @@
     <string name="t5_routine_more">More actions</string>
     <string name="t5_routine_start">Start</string>
     <string name="t5_routine_sets">%1$d working sets</string>
-    <string name="t5_routine_days">%1$s</string>
 
-    <string name="t5_first_title">Ready for your first workout?</string>
-    <string name="t5_first_text">Pick a starter plan, create a routine, or start an empty live workout.</string>
 
     <string name="t5_repeat_title">Repeat last workout</string>
     <string name="t5_repeat_sub">%1$s · %2$s</string>
@@ -53,13 +48,11 @@
     <string name="t5_history_details">Show or hide details</string>
     <string name="t5_history_working_sets">%1$d working sets</string>
     <string name="t5_history_avg_rpe">Ø RPE %1$s</string>
-    <string name="t5_history_expanded_sets">Sets</string>
 
     <string name="t5_template_title">Choose a starter plan</string>
     <string name="t5_template_note">Adds the routines and schedules the training days. You can edit everything.</string>
     <string name="t5_template_add">Add plan</string>
     <string name="t5_template_added">%1$d routines added</string>
-    <string name="t5_template_days">%1$d days per week</string>
     <string name="t5_template_routines">%1$d routines</string>
     <string name="t5_plan_ppl_title">Push / Pull / Legs</string>
     <string name="t5_plan_ppl_desc">3 days · classic muscle building split</string>
@@ -86,17 +79,12 @@
     <string name="t5_insights_prs">PRs</string>
     <string name="t5_insights_most_improved">Most improved</string>
     <string name="t5_insights_top_lift">Strongest lift</string>
-    <string name="t5_insights_no_rpe">No RPE</string>
-    <string name="t5_insights_consistency_value">%1$d of %2$d days</string>
     <string name="t5_insights_change">%1$s %% e1RM</string>
     <string name="t5_insights_best_weight">%1$s %2$s</string>
     <string name="t5_insights_none">More sessions will show trends here.</string>
     <string name="t5_insights_sessions_28">%1$d sessions</string>
-    <string name="t5_insights_total_sets">%1$d total sets</string>
     <string name="t5_insights_best_week">Best week: %1$s</string>
     <string name="t5_insights_busiest_day">Favourite day: %1$s</string>
-    <string name="t5_insights_rpe_value">%1$s</string>
-    <string name="t5_insights_sets_value">%1$s</string>
     <string name="t5_insights_duration_value">%1$d min</string>
 
     <string name="t5_tool_ai_plan_desc">Create a plan for your goal</string>
@@ -115,7 +103,6 @@
     <string name="t5_live_notes_hint">How did it feel?</string>
     <string name="t5_live_search_exercise">Search exercise</string>
     <string name="t5_live_recent">Recent</string>
-    <string name="t5_live_prev">Last: %1$s</string>
     <string name="t5_live_rest_done">Rest done – next set</string>
     <string name="t5_live_skip_rest">Skip</string>
     <string name="t5_live_add_rest">+15s</string>
@@ -126,26 +113,15 @@
     <string name="t5_live_mark_warmup">Mark as warm-up</string>
     <string name="t5_live_unmark_warmup">Remove warm-up mark</string>
     <string name="t5_live_exercise_options">Exercise options</string>
-    <string name="t5_live_sets_done">%1$d / %2$d sets</string>
-    <string name="t5_live_progress">%1$d of %2$d sets done</string>
     <string name="t5_live_empty_title">Start strong</string>
     <string name="t5_live_collapse">Show or hide details</string>
     <string name="t5_live_prev_date">Last: %1$s · %2$s</string>
-    <string name="t5_live_added_last">Filled from last time</string>
     <string name="t5_live_set_rpe">RPE</string>
-    <string name="t5_live_no_sets">No sets yet</string>
-    <string name="t5_live_name">Workout name</string>
-    <string name="t5_live_kcal">Calories (optional)</string>
     <string name="t5_live_notes">Notes (optional)</string>
     <string name="t5_live_finish_hint">Mark sets with the circle to start your rest timer.</string>
-    <string name="t5_live_auto_unit">Weight unit</string>
-    <string name="t5_live_plate_short">Plate calculator</string>
     <string name="t5_live_sets_total">Sets</string>
-    <string name="t5_live_rest_ready">Rest timer</string>
     <string name="t5_live_pause_short">Pause</string>
     <string name="t5_live_resume_short">Resume</string>
-    <string name="t5_live_valid_weight">Weight out of range</string>
-    <string name="t5_live_auto_note">New exercise: your last sets are filled in. Adjust them as needed.</string>
     <string name="t5_live_no_results">No exercise found. Type a name and add it.</string>
     <string name="t5_orm_hint">Enter weight and reps to estimate your 1RM.</string>
     <string name="t5_complete_exercise_sets">%1$d sets</string>
@@ -167,7 +143,5 @@
     <string name="t5_complete_warmup">%1$d warm-up sets</string>
     <string name="t5_complete_no_prs">No record today is fine. Consistency wins.</string>
     <string name="t5_complete_minutes">%1$d min</string>
-    <string name="t5_complete_sets_value">%1$d</string>
     <string name="t5_complete_volume_value">%1$,d %2$s</string>
-    <string name="t5_complete_reps_value">%1$d</string>
 </resources>

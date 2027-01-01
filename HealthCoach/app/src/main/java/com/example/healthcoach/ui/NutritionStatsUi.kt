@@ -58,7 +58,7 @@ private fun mgText(v: Any?) = num(v)?.let { "${it.fmt1()} mg" } ?: "—"
 fun NutritionStatsDialog(food: List<Food>, water: List<WaterEntry>, targets: Targets, onDismiss: () -> Unit, today: LocalDate = LocalDate.now()) {
     val ctx = LocalContext.current
     val loc = Locale.getDefault()
-    var days by remember { mutableStateOf(7) }
+    var days by remember { mutableIntStateOf(7) }
     val s = remember(food, water, targets.protein, days, today) { nutritionStats(today, food, water, targets.protein, days) }
     val bal = remember(food, targets, days, today) { nutrientBalance(today, food, targets, days) }
     val eatenFood = remember(food) { food.filter { !it.planned } }

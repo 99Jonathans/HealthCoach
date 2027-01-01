@@ -21,7 +21,6 @@
     <string name="data_coach_template_logged">Vorlage %1$s eingetragen (%2$d Einträge)</string>
     <string name="data_coach_shortcut_logged">Kürzel eingetragen: %1$s</string>
     <string name="data_coach_recipe_logged">Rezept %1$s eingetragen (%2$s Portionen)</string>
-    <string name="data_coach_dish_logged">Gericht %1$s eingetragen (%2$d Zutaten)</string>
     <string name="data_coach_recipe_saved">Rezept gespeichert: %1$s</string>
     <string name="data_coach_recipe_updated">Rezept aktualisiert: %1$s</string>
     <string name="data_coach_recipe_deleted">Rezept gelöscht: %1$s</string>

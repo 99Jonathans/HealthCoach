@@ -35,6 +35,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -84,7 +85,7 @@ fun LookForecastCard(vm: MainViewModel, kind: String, hasPhoto: Boolean, sourceL
     val busy by vm.lookBusy.collectAsStateWithLifecycle()
     val mine = remember(forecasts, kind) { forecasts.filter { it.kind == kind } }
     val goals = remember(kind) { LOOK_FORECAST_GOALS[kind].orEmpty() }
-    var months by rememberSaveable(kind) { mutableStateOf(3) }
+    var months by rememberSaveable(kind) { mutableIntStateOf(3) }
     var goal by rememberSaveable(kind) { mutableStateOf(goals.firstOrNull() ?: "routine") }
     var note by rememberSaveable(kind) { mutableStateOf("") }
     var openId by remember { mutableStateOf<String?>(null) }

@@ -28,6 +28,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CalendarMonth
@@ -37,7 +38,6 @@ import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.LunchDining
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.QrCodeScanner
-import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
@@ -177,18 +177,22 @@ fun NutritionScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: 
     val ctx = LocalContext.current
 
     var editor by remember { mutableStateOf<Editor?>(null) }
-    var detailFood by remember { mutableStateOf<Food?>(null) }
-    var detailDish by remember { mutableStateOf<Dish?>(null) }
+    // IDs (not objects) keep an open detail card across rotation and always resolve the live database row.
+    var detailFoodId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var detailDishId by rememberSaveable { mutableStateOf<Long?>(null) }
+    val detailFood = detailFoodId?.let { id -> food.firstOrNull { it.id == id } }
+    val detailDish = detailDishId?.let { id ->
+        dishes.firstOrNull { it.id == id } ?: food.filter { it.dishId == id }.takeIf { it.isNotEmpty() }?.let { items ->
+            Dish(id = id, date = items.first().date, meal = items.first().meal, name = items.first().text, grams = items.sumOf { it.grams })
+        }
+    }
+    // Changing the viewed day closes the card; a past day's row can never pop back on another day.
+    LaunchedEffect(date) { detailFoodId = null; detailDishId = null }
     // Swap flow: [swapTarget] is the logged entry waiting for a replacement; [swapSheet] shows the source picker.
     var swapTarget by remember { mutableStateOf<Food?>(null) }
     var swapSheet by remember { mutableStateOf(false) }
     /** null = new dish (value = default meal), else the dish being edited and its meal */
     var dishEditor by remember { mutableStateOf<Pair<Dish?, String>?>(null) }
-    // Keep an open detail card in sync with the database (e.g. after deleting or marking eaten elsewhere).
-    LaunchedEffect(food, dishes) {
-        detailFood = detailFood?.let { cur -> food.firstOrNull { it.id == cur.id } }
-        detailDish = detailDish?.let { cur -> dishes.firstOrNull { it.id == cur.id } }
-    }
     var showTargets by remember { mutableStateOf(false) }
     var showStats by remember { mutableStateOf(false) }
     var fabSheet by remember { mutableStateOf(false) }
@@ -490,13 +494,8 @@ fun NutritionScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: 
                     meal, food.filter { (normalizeMeal(it.meal) ?: "snack") == meal }, dishes,
                     onAdd = { lastMeal = meal; fabSheet = true },
                     onAddDish = { lastMeal = meal; dishEditor = null to meal },
-                    onOpenFood = { detailFood = it },
-                    onOpenDish = { g ->
-                        detailDish = g.dish ?: Dish(
-                            id = g.dishId, date = date.toString(), meal = meal, name = g.name,
-                            grams = g.items.sumOf { it.grams }
-                        )
-                    },
+                    onOpenFood = { detailFoodId = it.id },
+                    onOpenDish = { g -> detailDishId = g.dishId },
                     onEdit = { editor = Editor(it, meal) },
                     onDelete = { delete(it) },
                     onEaten = { vm.setFoodPlanned(it, false) },
@@ -560,7 +559,7 @@ fun NutritionScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: 
             item {
                 if (activeFast != null || fastingOpen) {
                     FastingCard(
-                        activeFast, fastHistory, fastGoalMin,
+                        activeFast, fastHistory, fastGoalMin, today = today,
                         onStart = {
                             if (Build.VERSION.SDK_INT >= 33 &&
                                 ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
@@ -629,7 +628,7 @@ fun NutritionScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: 
                     SheetAction(Icons.Filled.Search, stringResource(R.string.nut_action_search), Green) { showSearch = true },
                     SheetAction(Icons.Filled.QrCodeScanner, stringResource(R.string.nut_action_scan), Blue) { scanning = true },
                     SheetAction(Icons.Filled.PhotoCamera, stringResource(R.string.nut_action_photo), Orange) { photoMenu = true },
-                    SheetAction(Icons.Filled.ReceiptLong, stringResource(R.string.nut_action_label), Blue) { labelMenu = true },
+                    SheetAction(Icons.AutoMirrored.Filled.ReceiptLong, stringResource(R.string.nut_action_label), Blue) { labelMenu = true },
                     SheetAction(Icons.Filled.Mic, stringResource(R.string.nut_fab_voice), Pink) { startVoice() },
                     SheetAction(Icons.Filled.Star, stringResource(R.string.nut_fab_library), Purple) { showLibrary = true },
                     SheetAction(Icons.Filled.LunchDining, stringResource(R.string.nut_action_dish), Gold) { dishEditor = null to lastMeal },
@@ -834,7 +833,7 @@ fun NutritionScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: 
                     val actions = listOf(
                         SheetAction(Icons.Filled.Search, stringResource(R.string.food_swap_search), Green) { swapSheet = false; showSearch = true },
                         SheetAction(Icons.Filled.QrCodeScanner, stringResource(R.string.nut_action_scan), Blue) { swapSheet = false; scanning = true },
-                        SheetAction(Icons.Filled.ReceiptLong, stringResource(R.string.food_swap_label), Blue) { swapSheet = false; labelMenu = true },
+                        SheetAction(Icons.AutoMirrored.Filled.ReceiptLong, stringResource(R.string.food_swap_label), Blue) { swapSheet = false; labelMenu = true },
                         SheetAction(Icons.Filled.Edit, stringResource(R.string.food_swap_manual), Green) {
                             swapSheet = false; swapTarget = null
                             editor = Editor(target, normalizeMeal(target.meal) ?: "snack")
@@ -881,37 +880,39 @@ fun NutritionScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: 
     detailFood?.let { f ->
         FoodDetailDialog(
             f = f, dish = dishes.firstOrNull { it.id == f.dishId && it.id > 0 },
-            onDismiss = { detailFood = null },
+            onDismiss = { detailFoodId = null },
             onSave = { n -> vm.updateFood(n); savedHint() },
-            onEdit = { detailFood = null; editor = Editor(f, normalizeMeal(f.meal) ?: "snack") },
-            onDelete = { detailFood = null; delete(f) },
-            onEaten = { detailFood = null; vm.setFoodPlanned(f, false) },
-            onSwap = { detailFood = null; swapTarget = f; swapSheet = true },
+            onEdit = { detailFoodId = null; editor = Editor(f, normalizeMeal(f.meal) ?: "snack") },
+            onDelete = { detailFoodId = null; delete(f) },
+            onEaten = { detailFoodId = null; vm.setFoodPlanned(f, false) },
+            onSwap = { detailFoodId = null; swapTarget = f; swapSheet = true },
             // A dish ingredient may not move alone: it would split the dish across two days.
             onMove = if (f.dishId > 0) null else ({ moved: Food ->
-                detailFood = null
+                detailFoodId = null
                 vm.updateFood(moved)
                 val label = runCatching {
                     LocalDate.parse(moved.date).format(DateTimeFormatter.ofPattern("EEE, d. MMM", Locale.getDefault()))
                 }.getOrDefault(moved.date)
                 vm.say(ctx.getString(R.string.fn_food_moved, moved.text, label))
             }),
-            onSaveShortcut = { food, phrase -> vm.saveFoodShortcut(phrase, food) }
+            onSaveShortcut = { food, phrase -> vm.saveFoodShortcut(phrase, food) },
+            today = today
         )
     }
     detailDish?.let { d ->
         DishDetailDialog(
             dish = d, items = food.filter { it.dishId == d.id },
-            onDismiss = { detailDish = null },
-            onEdit = { detailDish = null; dishEditor = d to (normalizeMeal(d.meal) ?: "snack") },
-            onDelete = { detailDish = null; vm.deleteDish(d) },
-            onEaten = { detailDish = null; vm.setDishPlanned(d, false) },
+            onDismiss = { detailDishId = null },
+            onEdit = { detailDishId = null; dishEditor = d to (normalizeMeal(d.meal) ?: "snack") },
+            onDelete = { detailDishId = null; vm.deleteDish(d) },
+            onEaten = { detailDishId = null; vm.setDishPlanned(d, false) },
             onAgain = { pickDate, pickMeal, pickPortions ->
-                detailDish = null; lastMeal = pickMeal
+                detailDishId = null; lastMeal = pickMeal
                 vm.logDishAgain(d, pickDate, pickMeal, pickPortions); savedHint()
             },
-            onIngredient = { f -> detailDish = null; detailFood = f },
-            onSaveRecipe = { detailDish = null; vm.saveDishAsRecipe(d) }
+            onIngredient = { f -> detailDishId = null; detailFoodId = f.id },
+            onSaveRecipe = { detailDishId = null; vm.saveDishAsRecipe(d) },
+            today = today
         )
     }
     dishEditor?.let { (d, meal) ->

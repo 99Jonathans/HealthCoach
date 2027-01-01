@@ -83,11 +83,16 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.roundToInt
 
+/** Selected plan day after a day rollover: follows today only when today was selected before. */
+internal fun mealPlanDayAfterRollover(selectedDay: String, previousToday: String, newToday: String): String =
+    if (selectedDay == previousToday) newToday else selectedDay
+
 /** Full-screen weekly meal plan (Mon-Sun) with recipe/food picker, auto-fill and a checkable shopping list. */
 @Composable
 fun MealPlanScreen(vm: MainViewModel, onBack: () -> Unit) {
     val weekStart by vm.planWeekStart.collectAsStateWithLifecycle()
     val todayKey by vm.todayKey.collectAsStateWithLifecycle()
+    val today = remember(todayKey) { runCatching { LocalDate.parse(todayKey) }.getOrDefault(LocalDate.now()) }
     val entries by vm.planEntries.collectAsStateWithLifecycle()
     val shopping by vm.shopping.collectAsStateWithLifecycle()
     val recipes by vm.recipes.collectAsStateWithLifecycle()
@@ -95,15 +100,20 @@ fun MealPlanScreen(vm: MainViewModel, onBack: () -> Unit) {
     val statsFood by vm.dayStatsFood.collectAsStateWithLifecycle()
     val targets by vm.targets.collectAsStateWithLifecycle()
     val ctx = LocalContext.current
-    var tab by rememberSaveable { mutableStateOf(0) }
-    var selectedDay by rememberSaveable { mutableStateOf(LocalDate.now().toString()) }
+    var tab by rememberSaveable { mutableIntStateOf(0) }
+    var selectedDay by rememberSaveable { mutableStateOf(todayKey) }
+    var lastTodayKey by rememberSaveable { mutableStateOf(todayKey) }
     var addFor by remember { mutableStateOf<Pair<String, String>?>(null) }
     var confirmClear by remember { mutableStateOf(false) }
     var copyDayOpen by remember { mutableStateOf(false) }
     var servingsFor by remember { mutableStateOf<PlanEntry?>(null) }
     var batchFor by remember { mutableStateOf<PlanEntry?>(null) }
-    val today = remember(todayKey) { runCatching { LocalDate.parse(todayKey) }.getOrDefault(LocalDate.now()) }
     val weekDays = remember(weekStart) { (0..6).map { weekStart.plusDays(it.toLong()) } }
+    // Keep "today" selected across midnight; a day the user picked on purpose stays put.
+    LaunchedEffect(todayKey) {
+        selectedDay = mealPlanDayAfterRollover(selectedDay, lastTodayKey, todayKey)
+        lastTodayKey = todayKey
+    }
     // When switching weeks keep a day inside the shown week selected.
     LaunchedEffect(weekStart) {
         if (selectedDay < weekStart.toString() || selectedDay > weekStart.plusDays(6).toString()) {
@@ -342,7 +352,7 @@ fun MealPlanScreen(vm: MainViewModel, onBack: () -> Unit) {
         )
     }
     batchFor?.let { p ->
-        var portions by remember(p.id) { mutableStateOf(2) }
+        var portions by remember(p.id) { mutableIntStateOf(2) }
         AlertDialog(
             onDismissRequest = { batchFor = null },
             title = { Text(stringResource(R.string.x_plan_batch_dialog_title, p.name), maxLines = 2, overflow = TextOverflow.Ellipsis) },

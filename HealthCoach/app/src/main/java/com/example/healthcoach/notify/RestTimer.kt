@@ -266,7 +266,7 @@ object RestTimerNotifier {
             Intent(ctx, RestTimerReceiver::class.java).setAction(ACTION_SKIP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
-        val total = "%d:%02d".format(totalSec / 60, totalSec % 60)
+        val total = String.format(java.util.Locale.ROOT, "%d:%02d", totalSec / 60, totalSec % 60)
         val notification = NotificationCompat.Builder(ctx, CHANNEL)
             .setSmallIcon(R.drawable.ic_tile_water)
             .setContentTitle(ctx.getString(R.string.notify_rest_title))

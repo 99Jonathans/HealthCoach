@@ -249,7 +249,7 @@ fun LiveWorkoutDialog(
     var notes by remember { mutableStateOf(saved?.notes.orEmpty()) }
     var newName by rememberSaveable { mutableStateOf("") }
     var restSec by remember {
-        mutableStateOf(
+        mutableIntStateOf(
             saved?.restSec ?: prefs.getInt("rest", DEFAULT_REST_SEC).takeIf { it in 15..600 } ?: DEFAULT_REST_SEC
         )
     }
@@ -268,7 +268,7 @@ fun LiveWorkoutDialog(
     // A saved session from an earlier day starts its timer fresh today instead of counting overnight hours.
     val dayStartMs = remember { LocalDate.now().atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli() }
     var startMs by remember {
-        mutableStateOf(saved?.startMs?.takeIf { it > 0L && it >= dayStartMs } ?: System.currentTimeMillis())
+        mutableLongStateOf(saved?.startMs?.takeIf { it > 0L && it >= dayStartMs } ?: System.currentTimeMillis())
     }
     // Ticks once per second only while the workout dialog is in the foreground.
     val now = rememberStartedClock(1000L)
@@ -1358,7 +1358,7 @@ private fun AddExerciseSheet(
     onDismiss: () -> Unit
 ) {
     var query by rememberSaveable { mutableStateOf("") }
-    var group by rememberSaveable { mutableStateOf(0) }
+    var group by rememberSaveable { mutableIntStateOf(0) }
     val q = query.trim()
     val libraryAll = remember { EXERCISE_LIBRARY.flatMap { it.exercises }.distinct() }
     val results = remember(q) {

@@ -1,9 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="live_title">Live-Training</string>
-    <string name="live_start">Live</string>
     <string name="live_default_name">Training</string>
-    <string name="live_elapsed">Dauer: %1$s</string>
     <string name="live_exercise">Übung</string>
     <string name="live_weight_kg">kg</string>
     <string name="live_reps">Wdh.</string>
@@ -22,13 +20,11 @@
     <string name="live_kcal">Kalorien (optional)</string>
     <string name="live_name">Name des Trainings</string>
     <string name="live_need_exercise">Füge mindestens eine Übung mit Wiederholungen hinzu.</string>
-    <string name="live_stat_sets">Sätze</string>
     <string name="live_stat_volume">Volumen</string>
     <string name="live_stat_time">Zeit</string>
     <string name="live_empty_hint">Füge unten deine Übungen hinzu. Tippe nach einem Satz auf den Kreis, um ihn als erledigt zu markieren. Dann startet die Pause.</string>
     <string name="live_close">Schließen</string>
     <string name="live_remove_set">Satz entfernen</string>
-    <string name="live_last_time">Letztes Mal: %1$s · %2$s</string>
     <string name="live_use_last">Übernehmen</string>
     <string name="live_restored">Laufendes Training wiederhergestellt</string>
     <string name="live_library">Übungsbibliothek</string>

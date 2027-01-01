@@ -50,7 +50,6 @@
     <string name="dish_eaten_action">Als gegessen markieren</string>
     <string name="dish_ingredient_field_name">Zutat</string>
     <string name="dish_ingredient_grams">Gramm</string>
-    <string name="dish_ingredient_values">Werte</string>
     <string name="dish_ingredient_edit_hint">Tippe eine Zutat an, um Name, Portion oder Werte zu ändern.</string>
     <string name="dish_value_missing">Werte fehlen – tippe zum Bearbeiten</string>
     <string name="dish_manual_add">Manuell hinzufügen</string>
@@ -60,9 +59,7 @@
         <item quantity="other">%1$d Zutaten · %2$d kcal gesamt</item>
     </plurals>
     <string name="pending_remove_item">Zutat entfernen</string>
-    <string name="pending_per100">pro 100 g: %1$d kcal · P %2$d · C %3$d · F %4$d</string>
     <string name="food_detail_title">Lebensmittel-Details</string>
-    <string name="food_detail_per100">Pro 100 g: %1$d kcal · P %2$d g · C %3$d g · F %4$d g</string>
     <string name="food_detail_per100_unknown">Gib die Portion in Gramm an, um Werte pro 100 g zu sehen.</string>
     <string name="food_detail_meal">Mahlzeit</string>
     <string name="food_detail_portion">Portion (g)</string>

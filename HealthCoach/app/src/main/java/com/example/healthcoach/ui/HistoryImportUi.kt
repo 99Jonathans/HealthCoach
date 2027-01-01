@@ -325,7 +325,7 @@ private fun historyKindLabel(kind: String): String = when (kind) {
 @Composable
 fun ImportHistorySection(modifier: Modifier = Modifier) {
     val ctx = LocalContext.current
-    var version by remember { mutableStateOf(0) }
+    var version by remember { mutableIntStateOf(0) }
     val entries = remember(version) { ImportHistoryStore.load(ctx) }
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {

@@ -8,7 +8,6 @@
     <string name="h2_readiness_history">Regeneration Verlauf</string>
     <string name="h2_chart_weight">Gewicht</string>
     <string name="h2_chart_waist">Taille</string>
-    <string name="h2_chart_muscle">Muskelmasse</string>
     <string name="h2_muscle_trend">Muskelmasse-Verlauf</string>
     <string name="h2_photos_compare">Vorher / Nachher</string>
     <string name="h2_photos_before">Vorher</string>
@@ -30,7 +29,6 @@
     <string name="h2_hc_auto_export_title">Workouts automatisch nach Health Connect schreiben</string>
     <string name="h2_hc_auto_export_note">Neue manuelle Workouts werden nach dem nächsten Sync geschrieben. Schreibberechtigung ist nötig.</string>
     <string name="h2_hc_body_export_title">Gewicht und Körperfett nach Health Connect schreiben</string>
-    <string name="h2_hc_body_export_note">Sendet manuelle Gewichts- und Körperfettwerte, die noch nicht gesendet wurden.</string>
     <string name="h2_hc_body_done">%1$d Körperwerte nach Health Connect geschrieben.</string>
     <string name="h2_hc_body_none">Nichts Neues zu schreiben oder Health Connect ist nicht verfügbar.</string>
     <string name="h2_widget_ready">Regeneration %1$d / 100</string>

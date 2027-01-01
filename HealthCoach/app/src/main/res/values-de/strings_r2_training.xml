@@ -24,5 +24,4 @@
     <string name="r2_orm_brzycki">Brzycki</string>
     <string name="r2_orm_result">Geschätztes 1RM: %1$s %2$s</string>
     <string name="r2_orm_invalid">Gewicht und Wdh. eingeben (1–36 für Brzycki).</string>
-    <string name="r2_live_last_set">Zuletzt: %1$s</string>
 </resources>

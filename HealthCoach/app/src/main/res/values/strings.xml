@@ -18,9 +18,7 @@
     <string name="common_edit">Edit</string>
     <string name="common_retry">Retry</string>
     <string name="common_ok">OK</string>
-    <string name="common_back">Back</string>
     <string name="common_name">Name</string>
-    <string name="common_save_short">Saved</string>
 
     <!-- meals -->
     <string name="meal_breakfast">Breakfast</string>

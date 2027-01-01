@@ -816,12 +816,12 @@ fun TrainingScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: (
         }
     }
 
-    if (showLog) LogWorkoutDialog(onDismiss = { showLog = false }, knownExercises = knownExercises) { n, m, k, notes, dist, date, ex ->
+    if (showLog) LogWorkoutDialog(onDismiss = { showLog = false }, knownExercises = knownExercises, today = today) { n, m, k, notes, dist, date, ex ->
         vm.logWorkout(n, m, k, notes, daysAgoFor(date), dist, exercises = ex)
     }
     routinePrefill?.let { r ->
         LogWorkoutDialog(
-            onDismiss = { routinePrefill = null }, prefillName = r.name, prefillNotes = r.items, knownExercises = knownExercises
+            onDismiss = { routinePrefill = null }, prefillName = r.name, prefillNotes = r.items, knownExercises = knownExercises, today = today
         ) { n, m, k, notes, dist, date, ex ->
             vm.logWorkout(n, m, k, notes, daysAgoFor(date), dist, exercises = ex)
         }
@@ -829,7 +829,7 @@ fun TrainingScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: (
     editWorkout?.let { w ->
         LogWorkoutDialog(
             onDismiss = { editWorkout = null }, initial = w, prefillName = w.name, prefillNotes = w.description,
-            initialSets = setsByWorkout[w.id].orEmpty(), knownExercises = knownExercises
+            initialSets = setsByWorkout[w.id].orEmpty(), knownExercises = knownExercises, today = today
         ) { n, m, k, notes, dist, date, ex ->
             val dateStr = date.toString()
             // Editing the date moves the start time to the same clock time on the new day.
@@ -849,7 +849,7 @@ fun TrainingScreen(vm: MainViewModel, snackbar: SnackbarHostState, onAskCoach: (
         LogWorkoutDialog(
             onDismiss = { repeatSource = null }, prefillName = src.name, prefillNotes = src.description,
             prefillExercises = exercisesFor(src, setsByWorkout[src.id].orEmpty()),
-            prefillDate = LocalDate.now(), knownExercises = knownExercises
+            prefillDate = today, knownExercises = knownExercises, today = today
         ) { n, m, k, notes, dist, date, ex ->
             vm.logWorkout(n, m, k, notes, daysAgoFor(date), dist, exercises = ex)
         }
@@ -1053,7 +1053,7 @@ private fun stripRpeTokens(text: String): String =
 private fun LogWorkoutDialog(
     onDismiss: () -> Unit, initial: Workout? = null, prefillName: String = "", prefillNotes: String = "",
     prefillExercises: List<WorkoutExercise> = emptyList(), initialSets: List<WorkoutSet> = emptyList(),
-    prefillDate: LocalDate? = null, knownExercises: List<String> = emptyList(),
+    prefillDate: LocalDate? = null, knownExercises: List<String> = emptyList(), today: LocalDate = LocalDate.now(),
     onSave: (String, Int, Int, String, Double, LocalDate, List<WorkoutExercise>) -> Unit
 ) {
     val rpeRegex = remember { Regex("""\bRPE\s*(\d{1,2})\b""", RegexOption.IGNORE_CASE) }
@@ -1090,7 +1090,6 @@ private fun LogWorkoutDialog(
         if (initial != null) editNotesFromDescription(initialDesc) else parseWorkout(initialDesc).notes
     }
     var notes by rememberSaveable(initial?.id) { mutableStateOf(initialNotes) }
-    val today = LocalDate.now()
     var dateText by rememberSaveable(initial?.id) {
         mutableStateOf(
             (initial?.date?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: prefillDate ?: today).toString()

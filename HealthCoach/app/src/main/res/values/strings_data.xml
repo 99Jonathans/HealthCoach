@@ -34,7 +34,6 @@
     <string name="data_backup_failed">Backup failed: %1$s</string>
     <string name="data_export_failed">Export failed: %1$s</string>
     <string name="data_recipe_import_failed">Recipe import failed: %1$s</string>
-    <string name="data_restore_failed">Restore failed: %1$s</string>
     <string name="data_weight_saved">Weight saved</string>
     <string name="data_measurement_saved">Measurements saved</string>
     <string name="data_monthly_report_ready">Monthly report ready</string>
@@ -52,7 +51,6 @@
     <string name="data_food_csv_exported">Food log exported (%1$d entries)</string>
     <string name="data_recipes_exported">Recipes exported (%1$d foods, %2$d templates)</string>
     <string name="data_not_hc_recipe_file">This is not a Health Coach recipe file</string>
-    <string name="data_recipes_imported">Recipes imported: %1$d foods, %2$d templates, %3$d skipped</string>
     <string name="data_workouts_csv_exported">Workouts exported (%1$d entries)</string>
 
     <!-- FoodCsvImporter -->
@@ -91,7 +89,6 @@
     <string name="data_csv_no_valid_rows">CSV import: no valid rows found</string>
 
     <!-- Coach -->
-    <string name="data_coach_logged_food">✅ Logged to %1$s: %2$s (%3$d kcal)</string>
     <string name="data_coach_updated_food">✏️ Updated: %1$s → %2$d kcal (%3$s)</string>
     <string name="data_coach_food_not_found_edit">⚠️ Couldn\'t find that food entry to edit</string>
     <string name="data_coach_removed_food">🗑️ Removed: %1$s</string>
@@ -123,7 +120,6 @@
     <string name="data_hc_permissions_not_granted">Health Connect permissions not granted</string>
 
     <!-- Coach: past data, workouts, weight, files -->
-    <string name="data_coach_logged_food_on">✅ Added to %1$s on %2$s: %3$s (%4$d kcal)</string>
     <string name="data_coach_updated_food_on">✏️ Changed on %4$s: %1$s → %2$d kcal (%3$s)</string>
     <string name="data_coach_water_logged_on">💧 Water logged for %2$s: +%1$d ml</string>
     <string name="data_coach_workout_logged_on">🏋 Workout added on %2$s: %1$s</string>
@@ -152,13 +148,11 @@
     <string name="data_recipe_fetch_failed">Could not load the recipe page. Check the link or paste the recipe text.</string>
     <string name="lookup_source_history">History</string>
     <string name="lookup_source_estimate">Estimate</string>
-    <string name="lookup_source_web">Web</string>
     <string name="widget_add_water">+250 ml</string>
     <string name="data_file_too_large">The file is too large.</string>
     <string name="data_backup_folder_missing">The backup folder is not available.</string>
     <string name="data_backup_folder_not_writable">The backup folder is not writable.</string>
     <string name="data_backup_create_failed">Could not create the backup file.</string>
-    <string name="data_backup_password_empty">The backup password is empty.</string>
     <string name="data_backup_newer">This backup was made by a newer app version. Update the app first.</string>
     <string name="data_undo_done">Undone: %1$s</string>
     <string name="data_undo_nothing">Nothing to undo.</string>

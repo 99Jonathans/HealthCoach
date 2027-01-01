@@ -11,7 +11,6 @@
     <string name="plan_empty_day">Noch nichts geplant.</string>
     <string name="plan_add_meal">Mahlzeit hinzufügen</string>
     <string name="plan_delete">Löschen</string>
-    <string name="plan_servings">%1$s Portionen</string>
     <string name="plan_share_title">Einkaufsliste teilen</string>
     <string name="plan_entry_button">Wochenplan &amp; Einkaufsliste</string>
     <string name="plan_added">%1$s zum Plan hinzugefügt.</string>
@@ -57,12 +56,10 @@
     <string name="items_confirm">%1$d eintragen</string>
     <string name="items_grams">Portion (g)</string>
     <string name="items_other">Anderes Produkt</string>
-    <string name="items_macros">%1$d kcal · P %2$d g · K %3$d g · F %4$d g</string>
     <string name="items_source_history">Dein Verlauf</string>
     <string name="items_source_cache">Schon bestätigt</string>
     <string name="items_source_off">Open Food Facts</string>
     <string name="items_source_web">Webseite</string>
-    <string name="items_source_estimate">KI-Schätzung</string>
     <string name="items_estimate_hint">Kein gut passendes Produkt gefunden – das ist eine KI-Schätzung anhand von Standardwerten. Prüfe sie wenn möglich auf der Packung.</string>
     <string name="items_ai_check_note">KI-Prüfung: %1$s</string>
     <string name="items_ai_check_corrected">KI-Prüfung: %1$s. Mit einer KI-Schätzung korrigiert – das ursprüngliche Produkt steht unter „Anderes Produkt“.</string>
@@ -77,7 +74,6 @@
 
     <!-- AI key help -->
     <string name="ai_get_key">Kostenlosen Schlüssel holen (Google AI Studio)</string>
-    <string name="onb_ai_open_settings">Du kannst den Schlüssel auch später unter Einstellungen → KI-Verbindung eintragen.</string>
 
     <!-- Shortcuts -->
     <string name="shortcut_plan">Wochenplan</string>

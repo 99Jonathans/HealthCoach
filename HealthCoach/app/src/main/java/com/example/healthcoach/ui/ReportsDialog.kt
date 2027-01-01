@@ -53,11 +53,11 @@ fun ReportsDialog(vm: MainViewModel, reports: List<Report>, onDelete: (Long) -> 
     var copied by remember { mutableStateOf<Long?>(null) }
     var askDelete by remember { mutableStateOf<Report?>(null) }
     var doctorOpen by remember { mutableStateOf(false) }
-    var doctorDays by remember { mutableStateOf(30) }
+    var doctorDays by remember { mutableIntStateOf(30) }
     var summary by remember { mutableStateOf<String?>(null) }
     var summaryLoading by remember { mutableStateOf(false) }
     var summaryError by remember { mutableStateOf<String?>(null) }
-    var summaryRequest by remember { mutableStateOf(0) }
+    var summaryRequest by remember { mutableIntStateOf(0) }
     var pdfBusy by remember { mutableStateOf(false) }
     var pdfError by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()

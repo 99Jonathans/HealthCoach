@@ -24,7 +24,6 @@
     <string name="set_ai_preset_openai">OpenAI</string>
     <string name="set_ai_preset_openrouter">OpenRouter</string>
     <string name="set_ai_preset_groq">Groq</string>
-    <string name="set_ai_preset_local">Ollama (lokal)</string>
     <string name="set_ai_show_key">Key anzeigen</string>
     <string name="set_ai_hide_key">Key verbergen</string>
     <string name="set_ai_bad_url">Gib eine gültige URL ein, die mit https:// beginnt</string>
@@ -52,18 +51,12 @@
 
     <!-- Backup, Auto-Backup und Löschen -->
     <string name="set_auto_backup">Tägliches Auto-Backup</string>
-    <string name="set_auto_backup_note">Speichert jeden Tag ein verschlüsseltes JSON-Backup im privaten App-Speicher und behält die neuesten Dateien laut Einstellung (1–30, Standard 7). Chat-Fotos sind nur in .hcb-Archiven in einem gewählten Backup-Ordner enthalten.</string>
     <string name="set_auto_backup_now">Jetzt sichern</string>
     <string name="set_auto_backup_last">Letztes Auto-Backup: %1$s</string>
     <string name="set_auto_backup_never">Noch kein Auto-Backup</string>
-    <string name="set_restore_merge">Zusammenführen</string>
-    <string name="set_restore_replace">Alles ersetzen</string>
-    <string name="set_restore_choice_note">Zusammenführen behält Daten, die nicht im Backup sind. Ersetzen löscht zuerst alle aktuellen Daten und Einstellungen. Der KI-Key wird nie aus einem Backup wiederhergestellt.</string>
     <string name="set_wipe_title">Alle Daten löschen</string>
-    <string name="set_wipe_note">Löscht alle Lebensmittel, Wasser, Trainings, Gesundheitsdaten, Chats, Fotos und Einstellungen von diesem Handy. Das kann nicht rückgängig gemacht werden.</string>
     <string name="set_wipe_button">Alle Daten löschen…</string>
     <string name="set_wipe_confirm">Wirklich alles löschen?</string>
-    <string name="set_wipe_confirm_note">Alle lokalen Daten und Einstellungen werden gelöscht und die Einführung erscheint wieder. Erstelle vorher ein Backup, wenn du unsicher bist.</string>
     <string name="set_wipe_yes">Alles löschen</string>
     <string name="data_wipe_done">Alle Daten gelöscht.</string>
     <string name="data_wipe_failed">Löschen fehlgeschlagen: %1$s</string>
@@ -84,7 +77,6 @@
 
     <!-- Abend-Check Aktionen -->
     <string name="notify_evening_log">%1$s eintragen</string>
-    <string name="notify_evening_log_generic">Snack eintragen</string>
     <string name="notify_evening_snooze">Später (30 Min.)</string>
 
     <!-- Widget -->

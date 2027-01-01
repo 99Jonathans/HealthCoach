@@ -152,7 +152,7 @@ fun DishBuilderDialog(
     var meal by remember { mutableStateOf(com.example.healthcoach.data.normalizeMeal(initialDish?.meal ?: defaultMeal) ?: defaultMeal) }
     // Only a fully planned dish starts checked; a mixed dish keeps eaten ingredients eaten by default.
     var planned by remember { mutableStateOf(initialItems.isNotEmpty() && initialItems.all { it.planned }) }
-    var seq by remember { mutableStateOf(1L) }
+    var seq by remember { mutableLongStateOf(1L) }
     var rows by remember { mutableStateOf(initialItems.map { ingFromFood(it, seq++) }) }
     var expandedKey by remember { mutableStateOf<Long?>(null) }
     var input by rememberSaveable { mutableStateOf("") }

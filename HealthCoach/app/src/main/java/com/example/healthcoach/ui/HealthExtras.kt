@@ -20,6 +20,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -80,8 +81,8 @@ fun TargetCalculatorCard(vm: MainViewModel) {
     // Filled from the latest weight once, but never overwritten after the user starts typing.
     var weight by rememberSaveable { mutableStateOf("") }
     var weightTouched by remember { mutableStateOf(false) }
-    var activityIdx by remember { mutableStateOf(tokens.long("activity_level").toInt().coerceIn(0, ActivityLevel.entries.size - 1)) }
-    var goalIdx by remember { mutableStateOf(tokens.long("energy_goal").toInt().coerceIn(0, EnergyGoal.entries.size - 1)) }
+    var activityIdx by remember { mutableIntStateOf(tokens.long("activity_level").toInt().coerceIn(0, ActivityLevel.entries.size - 1)) }
+    var goalIdx by remember { mutableIntStateOf(tokens.long("energy_goal").toInt().coerceIn(0, EnergyGoal.entries.size - 1)) }
     var result by remember { mutableStateOf<EnergyResult?>(null) }
     var error by remember { mutableStateOf(false) }
     LaunchedEffect(body) {

@@ -59,7 +59,7 @@ fun FoodSearchDialog(
     var results by remember { mutableStateOf<List<Product>>(emptyList()) }
     var loading by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
-    var attempt by remember { mutableStateOf(0) }
+    var attempt by remember { mutableIntStateOf(0) }
     LaunchedEffect(q, attempt) {
         results = emptyList()
         failed = false

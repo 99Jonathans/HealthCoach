@@ -463,10 +463,10 @@ fun AiPlanDialog(vm: MainViewModel, onDismiss: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val hasKey = remember { AiConfig.read(ctx).hasKey }
-    var goal by rememberSaveable { mutableStateOf(0) }
-    var days by rememberSaveable { mutableStateOf(3) }
-    var split by rememberSaveable { mutableStateOf(0) }
-    var equipment by rememberSaveable { mutableStateOf(0) }
+    var goal by rememberSaveable { mutableIntStateOf(0) }
+    var days by rememberSaveable { mutableIntStateOf(3) }
+    var split by rememberSaveable { mutableIntStateOf(0) }
+    var equipment by rememberSaveable { mutableIntStateOf(0) }
     var notes by rememberSaveable { mutableStateOf("") }
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }

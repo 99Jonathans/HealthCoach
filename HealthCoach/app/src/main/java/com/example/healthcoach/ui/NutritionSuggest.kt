@@ -14,6 +14,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -89,7 +90,7 @@ fun NutritionFitCard(
     val suggestions = remember(recent, favorites, history, remKcal, remProtein, remFiber, diet) {
         suggestFoods(buildFoodOptions(favorites, recent, history, diet), remKcal, remProtein, remFiber, snackMode = false, max = 5)
     }
-    var index by remember(suggestions) { mutableStateOf(0) }
+    var index by remember(suggestions) { mutableIntStateOf(0) }
     if (suggestions.isEmpty()) return
     val current = suggestions[index % suggestions.size]
     AppCard(title = stringResource(R.string.sug_fit_title), accent = accent) {
@@ -119,7 +120,7 @@ fun EveningSnackCard(
     val suggestions = remember(recent, favorites, history, remKcal, remProtein, remFiber, diet) {
         suggestFoods(buildFoodOptions(favorites, recent, history, diet), remKcal, remProtein, remFiber, snackMode = true, max = 5)
     }
-    var index by remember(suggestions) { mutableStateOf(0) }
+    var index by remember(suggestions) { mutableIntStateOf(0) }
     if (suggestions.isEmpty()) return
     val current = suggestions[index % suggestions.size]
     AppCard(title = stringResource(R.string.sug_snack_title), accent = accent) {

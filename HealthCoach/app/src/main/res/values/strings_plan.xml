@@ -6,7 +6,6 @@
     <string name="plan_next_suggestion">Another idea</string>
     <string name="plan_recipes_title">My recipes</string>
     <string name="plan_recipes_empty">No recipes yet. Add one by hand or with AI.</string>
-    <string name="plan_recipe_sub">%1$d kcal · P %2$d g · C %3$d g · F %4$d g · %5$d servings</string>
     <string name="plan_half">½ portion</string>
     <string name="plan_one">1 portion</string>
     <string name="plan_two">2 portions</string>
@@ -25,7 +24,6 @@
     <string name="plan_week_totals">Planned per day: %1$d kcal · P %2$d g · C %3$d g · F %4$d g</string>
     <string name="plan_week_totals_day">This day: %1$d kcal · P %2$d g · C %3$d g · F %4$d g</string>
     <string name="plan_edit_portions">Portions: %1$s</string>
-    <string name="plan_set_servings">Change portions</string>
     <string name="plan_servings_pick_title">Portions for %1$s</string>
     <string name="shop_clear_planned">Remove planned</string>
     <string name="shop_clear_planned_done">Planned shopping items removed</string>

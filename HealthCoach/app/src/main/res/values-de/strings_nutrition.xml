@@ -18,14 +18,10 @@
     <string name="nut_quick_add_to">Schnell hinzufügen · zu %1$s</string>
     <string name="nut_swipe_hint">Nach links wischen zum Löschen · nach rechts wischen oder tippen zum Bearbeiten</string>
     <string name="nut_fab_ask_dietitian">Ernährungsberater fragen</string>
-    <string name="nut_fab_photo">Essen fotografieren</string>
-    <string name="nut_fab_scan">Barcode scannen</string>
     <string name="nut_fab_voice">Spracheingabe</string>
     <string name="nut_fab_library">Meine Lebensmittel &amp; Vorlagen</string>
     <string name="nut_fab_manual">Essen manuell eintragen</string>
     <string name="nut_cd_add">Hinzufügen</string>
-    <string name="nut_quick_custom">★ %1$s · %2$s</string>
-    <string name="nut_recipe_saved">Rezept in „Meine Lebensmittel“ gespeichert</string>
     <string name="nut_save_template_title">Als Vorlage speichern</string>
     <string name="nut_template_default_name">Mein übliches %1$s</string>
     <string name="nut_photo_sheet_title">Essensfoto</string>
@@ -39,23 +35,14 @@
     <string name="nut_prev_day">Vorheriger Tag</string>
     <string name="nut_next_day">Nächster Tag</string>
     <string name="nut_tab_title">Ernährung</string>
-    <string name="nut_kcal_over">kcal zu viel</string>
-    <string name="nut_kcal_left">kcal übrig</string>
     <string name="nut_kcal">kcal</string>
-    <string name="nut_calories">Kalorien</string>
     <string name="nut_protein">Protein</string>
     <string name="nut_carbs">Kohlenhydrate</string>
     <string name="nut_fat">Fett</string>
-    <string name="nut_fiber_g">Ballaststoffe %1$d g</string>
-    <string name="nut_set_targets">Tagesziele festlegen</string>
-    <string name="nut_edit_targets">Tagesziele bearbeiten</string>
     <string name="nut_cd_copy_meal">In andere Mahlzeit kopieren</string>
     <string name="nut_cd_save_template">Als Vorlage speichern</string>
     <string name="nut_cd_add_to">Zu %1$s hinzufügen</string>
     <string name="nut_meal_empty">Nichts eingetragen — tippe auf + zum Hinzufügen</string>
-    <string name="nut_macros_short">P %1$d · K %2$d · F %3$d</string>
-    <string name="nut_fiber_suffix">" · Ballaststoffe %1$d"</string>
-    <string name="nut_macros_full">%1$s kcal · P %2$d · K %3$d · F %4$d</string>
     <string name="nut_add_food_title">Essen hinzufügen</string>
     <string name="nut_edit_food_title">Essen bearbeiten</string>
     <string name="nut_calories_kcal">Kalorien (kcal)</string>
@@ -63,12 +50,8 @@
     <string name="nut_carbs_g">Kohlenhydrate g</string>
     <string name="nut_fat_g">Fett g</string>
     <string name="nut_fiber_g_optional">Ballaststoffe g (optional)</string>
-    <string name="nut_sugar_g">Zucker %1$d g</string>
-    <string name="nut_sodium_mg">Natrium %1$d mg</string>
     <string name="nut_sugar_g_optional">Zucker g (optional)</string>
     <string name="nut_sodium_mg_optional">Natrium mg (optional)</string>
-    <string name="nut_sugar_suffix">" · Zucker %1$d g"</string>
-    <string name="nut_sodium_suffix">" · Natrium %1$d mg"</string>
     <string name="nut_save_to_my_foods">In „Meine Lebensmittel“ speichern</string>
     <string name="nut_delete_food">Dieses Essen löschen</string>
     <string name="nut_daily_targets">Tagesziele</string>
@@ -99,9 +82,6 @@
     <string name="nut_new_recipe_title">Neues Rezept</string>
     <string name="nut_recipe_name">Rezeptname</string>
     <string name="nut_servings">Portionen</string>
-    <string name="nut_ingredients_label">Zutaten, eine pro Zeile</string>
-    <string name="nut_ingredients_placeholder">Haferflocken 80 g, 300, 10, 54, 6, 8</string>
-    <string name="nut_ingredients_format">Name, kcal, Protein, Kohlenhydrate, Fett[, Ballaststoffe]</string>
     <string name="nut_per_serving">Pro Portion: %1$s kcal · P %2$s · K %3$s · F %4$s · Ballaststoffe %5$s  (%6$d Zutaten)</string>
 
     <!-- Search -->
@@ -160,7 +140,6 @@
         <item quantity="other">%1$d Tage in Folge</item>
     </plurals>
     <string name="nut_stats_high_value">%1$s kcal</string>
-    <string name="nut_stats_meal_value">%1$s · %2$d kcal</string>
     <string name="nut_stats_meal_total">%1$d kcal gesamt</string>
 
     <!-- Favorites -->
@@ -187,7 +166,6 @@
     <string name="nut_fiber">Ballaststoffe</string>
     <string name="nut_sugar">Zucker</string>
     <string name="nut_sodium">Natrium</string>
-    <string name="nut_search_hint_short">Datenbank</string>
     <string name="nut_fast_open">Öffnen</string>
 
     <!-- Tagebuch im Cronometer-Stil -->
@@ -201,7 +179,6 @@
     <string name="nut_add_to_meal">Essen zu %1$s hinzufügen</string>
     <string name="nut_copy_prev_short">Vortag</string>
     <string name="nut_sheet_title">Essen erfassen</string>
-    <string name="nut_sheet_sub">Wähle, wie du es eintragen möchtest.</string>
     <string name="nut_sheet_sub_meal">Zielmahlzeit: %1$s. Wähle, wie du es eintragen möchtest.</string>
 
     <!-- Vorschläge, Portionen, geplante Mahlzeiten, Etikettfoto -->
@@ -210,7 +187,6 @@
     <string name="nut_label_sheet_text">Fotografiere die Nährwerttabelle auf der Packung. Die KI liest die Werte aus, danach bestätigst du die Portion.</string>
     <string name="nut_label_take">Etikett fotografieren</string>
     <string name="nut_label_gallery">Etikett aus Galerie</string>
-    <string name="nut_quick_kcal_grams">%1$d g · %2$d kcal</string>
     <string name="nut_amount_g_optional">Menge (g, optional)</string>
     <string name="nut_planned_toggle">Nur geplant (noch nicht gegessen)</string>
     <string name="nut_planned_badge">Geplant</string>
@@ -218,7 +194,6 @@
     <string name="nut_planned_free">%1$s kcal geplant · %2$s kcal frei</string>
     <string name="nut_training_bonus">Trainingstag: +%1$d g Proteinziel</string>
     <string name="nut_per_100g_extra">Pro 100 g: Ballaststoffe %1$s g · Zucker %2$s g · Natrium %3$s mg</string>
-    <string name="nut_totals_extra">Ballaststoffe %1$d g · Zucker %2$d g · Natrium %3$d mg</string>
     <string name="nut_portion_name">Portionsname (z. B. 1 Scheibe)</string>
     <string name="nut_portion_save">Merken</string>
     <string name="nut_saved_portions">Gespeicherte Portionen</string>

@@ -3,10 +3,8 @@
     <!-- Training additions: routine order, weekly routine planning -->
     <string name="t3_move_up">Nach oben</string>
     <string name="t3_move_down">Nach unten</string>
-    <string name="t3_plan">Planen</string>
     <string name="t3_plan_title">Routine planen: %1$s</string>
     <string name="t3_plan_note">Wähle die Wochentage für diese Routine. Sie erscheint dann als Hinweis auf Heute.</string>
-    <string name="t3_scheduled_on">Geplant: %1$s</string>
     <string name="t3_day_mo">Mo</string>
     <string name="t3_day_tu">Di</string>
     <string name="t3_day_we">Mi</string>

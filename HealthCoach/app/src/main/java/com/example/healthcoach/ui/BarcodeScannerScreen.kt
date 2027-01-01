@@ -91,8 +91,8 @@ fun BarcodeScannerScreen(onCode: (String) -> Unit, onClose: () -> Unit) {
     var camera by remember { mutableStateOf<Camera?>(null) }
     var hasTorch by remember { mutableStateOf(false) }
     var torchOn by remember { mutableStateOf(false) }
-    var maxZoom by remember { mutableStateOf(1f) }
-    var zoomRatio by remember { mutableStateOf(1f) }
+    var maxZoom by remember { mutableFloatStateOf(1f) }
+    var zoomRatio by remember { mutableFloatStateOf(1f) }
     var cameraError by remember { mutableStateOf(providerFuture == null) }
     fun hit(code: String) {
         if (done.compareAndSet(false, true)) {

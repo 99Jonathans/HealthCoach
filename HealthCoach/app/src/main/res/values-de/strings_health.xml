@@ -34,7 +34,6 @@
     <string name="health_average_weeks">Durchschnitt %1$s über %2$d Wochen</string>
     <string name="health_activity">AKTIVITÄT</string>
     <string name="health_steps_today">Schritte heute</string>
-    <string name="health_burned">Verbraucht</string>
     <string name="health_kcal_value">%1$d kcal</string>
     <string name="health_heart_rate">Herzfrequenz</string>
     <string name="health_hr_avg">Ø %1$d · %2$d–%3$d</string>
@@ -97,7 +96,6 @@
     <string name="health_hc_workout_done">%1$d Trainings nach Health Connect geschrieben.</string>
     <string name="health_hc_workout_no_perm">Die Schreibberechtigung für Health Connect fehlt.</string>
     <string name="health_sleep_old">Letzte Schlafaufzeichnung · %1$s</string>
-    <string name="health_sleep_stale_note">Dieser Schlaf ist älter als die letzte Nacht. Schlaf-Score, Defizit und Regeneration nutzen ihn als neuesten Wert.</string>
     <string name="health_vitals_hrv">HRV</string>
     <string name="health_hr_weekly_avg">" · Wochenmittel"</string>
     <string name="health_measurements">KÖRPERMASSE</string>
@@ -112,7 +110,6 @@
     <string name="health_measurement_arm">Oberarm</string>
     <string name="health_measurement_latest">Zuletzt</string>
     <string name="health_measurement_cm">%1$s cm</string>
-    <string name="health_measurement_error_empty">Gib mindestens einen Wert ein.</string>
     <string name="health_measurement_delete_title">Messung löschen?</string>
     <string name="health_measurement_delete_text">Die Messung vom %1$s wird entfernt.</string>
     <string name="health_measurement_trend">Verlauf · %1$s</string>

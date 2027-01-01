@@ -3,14 +3,10 @@
     <!-- Rework round: chats in tabs, daily chats, multi attachments, undo bar, app lock -->
     <string name="data_photos_body">%1$d Fotos</string>
     <string name="chat_daily_title">Ernährung · %1$s</string>
-    <string name="chat_open_history">Chat-Verlauf</string>
     <string name="chat_search_no_results">Keine Chats oder Nachrichten gefunden</string>
     <string name="chat_message_hit">Nachricht</string>
-    <string name="chat_from_thread">aus diesem Chat</string>
-    <string name="chat_multi_photo">Foto aufnehmen</string>
     <string name="chat_multi_gallery">Fotos wählen</string>
     <string name="chat_multi_file">Dateien wählen</string>
-    <string name="chat_attachments_count">%1$d angehängt</string>
     <string name="chat_remove_attachment">Entfernen</string>
     <string name="data_ai_undo_ready">Änderungen gespeichert</string>
     <string name="app_lock_title">App-Sperre</string>
@@ -24,8 +20,6 @@
     <string name="dash_more_show">Mehr für heute</string>
     <string name="dash_more_hide">Weniger anzeigen</string>
     <string name="dash_more_note">Fokus, Minimaltag, Briefing, Berichte, Plan, Rückblick und Wochenzusammenfassung</string>
-    <string name="train_section_tools">Routinen, Pausen-Timer, Sicherheit</string>
-    <string name="train_section_stats">Statistiken, Übungen, Rekorde</string>
     <string name="nut_section_week">Woche, Plan und Vorschläge</string>
     <string name="health_section_more">Weitere Gesundheitsdaten</string>
     <string name="health_progress_photos">Fortschrittsfotos</string>

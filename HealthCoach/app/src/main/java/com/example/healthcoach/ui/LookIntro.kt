@@ -45,6 +45,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -115,7 +116,7 @@ fun LookIntro(vm: MainViewModel, onDone: () -> Unit = {}) {
     val error by vm.lookError.collectAsStateWithLifecycle()
     val analyses by vm.lookAnalyses.collectAsStateWithLifecycle()
 
-    var step by rememberSaveable { mutableStateOf(0) }
+    var step by rememberSaveable { mutableIntStateOf(0) }
     var draft by rememberSaveable(stateSaver = LookProfileSaver) { mutableStateOf(profile) }
     var awaitingAi by rememberSaveable { mutableStateOf(false) }
     var aiStartId by rememberSaveable { mutableStateOf(analyses.firstOrNull()?.id) }

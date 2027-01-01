@@ -34,7 +34,6 @@
     <string name="data_backup_failed">Backup fehlgeschlagen: %1$s</string>
     <string name="data_export_failed">Export fehlgeschlagen: %1$s</string>
     <string name="data_recipe_import_failed">Rezeptimport fehlgeschlagen: %1$s</string>
-    <string name="data_restore_failed">Wiederherstellung fehlgeschlagen: %1$s</string>
     <string name="data_weight_saved">Gewicht gespeichert</string>
     <string name="data_measurement_saved">Körpermaße gespeichert</string>
     <string name="data_monthly_report_ready">Monatsbericht fertig</string>
@@ -52,7 +51,6 @@
     <string name="data_food_csv_exported">Essensprotokoll exportiert (%1$d Einträge)</string>
     <string name="data_recipes_exported">Rezepte exportiert (%1$d Speisen, %2$d Vorlagen)</string>
     <string name="data_not_hc_recipe_file">Das ist keine Health-Coach-Rezeptdatei</string>
-    <string name="data_recipes_imported">Rezepte importiert: %1$d Speisen, %2$d Vorlagen, %3$d übersprungen</string>
     <string name="data_workouts_csv_exported">Trainings exportiert (%1$d Einträge)</string>
 
     <!-- FoodCsvImporter -->
@@ -91,7 +89,6 @@
     <string name="data_csv_no_valid_rows">CSV-Import: keine gültigen Zeilen gefunden</string>
 
     <!-- Coach -->
-    <string name="data_coach_logged_food">✅ Zu %1$s hinzugefügt: %2$s (%3$d kcal)</string>
     <string name="data_coach_updated_food">✏️ Geändert: %1$s → %2$d kcal (%3$s)</string>
     <string name="data_coach_food_not_found_edit">⚠️ Dieser Essenseintrag zum Bearbeiten wurde nicht gefunden</string>
     <string name="data_coach_removed_food">🗑️ Entfernt: %1$s</string>
@@ -123,7 +120,6 @@
     <string name="data_hc_permissions_not_granted">Health-Connect-Berechtigungen nicht erteilt</string>
 
     <!-- KI: vergangene Daten, Trainings, Gewicht, Dateien -->
-    <string name="data_coach_logged_food_on">✅ Am %2$s zu %1$s hinzugefügt: %3$s (%4$d kcal)</string>
     <string name="data_coach_updated_food_on">✏️ Am %4$s geändert: %1$s → %2$d kcal (%3$s)</string>
     <string name="data_coach_water_logged_on">💧 Wasser für %2$s eingetragen: +%1$d ml</string>
     <string name="data_coach_workout_logged_on">🏋 Training am %2$s eingetragen: %1$s</string>
@@ -152,13 +148,11 @@
     <string name="data_recipe_fetch_failed">Rezeptseite konnte nicht geladen werden. Prüfe den Link oder füge den Rezepttext ein.</string>
     <string name="lookup_source_history">Verlauf</string>
     <string name="lookup_source_estimate">Schätzung</string>
-    <string name="lookup_source_web">Web</string>
     <string name="widget_add_water">+250 ml</string>
     <string name="data_file_too_large">Die Datei ist zu groß.</string>
     <string name="data_backup_folder_missing">Der Backup-Ordner ist nicht verfügbar.</string>
     <string name="data_backup_folder_not_writable">Der Backup-Ordner ist nicht beschreibbar.</string>
     <string name="data_backup_create_failed">Die Backup-Datei konnte nicht erstellt werden.</string>
-    <string name="data_backup_password_empty">Das Backup-Passwort ist leer.</string>
     <string name="data_backup_newer">Dieses Backup stammt aus einer neueren App-Version. Aktualisiere zuerst die App.</string>
     <string name="data_undo_done">Rückgängig gemacht: %1$s</string>
     <string name="data_undo_nothing">Nichts zum Rückgängigmachen.</string>

@@ -34,7 +34,6 @@
     <string name="health_average_weeks">Average %1$s over %2$d weeks</string>
     <string name="health_activity">ACTIVITY</string>
     <string name="health_steps_today">steps today</string>
-    <string name="health_burned">Burned</string>
     <string name="health_kcal_value">%1$d kcal</string>
     <string name="health_heart_rate">Heart rate</string>
     <string name="health_hr_avg">avg %1$d · %2$d–%3$d</string>
@@ -97,7 +96,6 @@
     <string name="health_hc_workout_done">%1$d workouts written to Health Connect.</string>
     <string name="health_hc_workout_no_perm">Health Connect write permission is missing.</string>
     <string name="health_sleep_old">Last recorded sleep · %1$s</string>
-    <string name="health_sleep_stale_note">This sleep is older than last night. Sleep score, sleep debt and readiness use it as the latest value.</string>
     <string name="health_vitals_hrv">HRV</string>
     <string name="health_hr_weekly_avg">" · weekly avg"</string>
     <string name="health_measurements">BODY MEASUREMENTS</string>
@@ -112,7 +110,6 @@
     <string name="health_measurement_arm">Arm</string>
     <string name="health_measurement_latest">Latest</string>
     <string name="health_measurement_cm">%1$s cm</string>
-    <string name="health_measurement_error_empty">Enter at least one value.</string>
     <string name="health_measurement_delete_title">Delete measurement?</string>
     <string name="health_measurement_delete_text">The measurement from %1$s is removed.</string>
     <string name="health_measurement_trend">Trend · %1$s</string>

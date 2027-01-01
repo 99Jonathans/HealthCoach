@@ -6,19 +6,13 @@
     <string name="train_import_csv">Verlauf importieren</string>
     <string name="train_ask_trainer">Trainer fragen</string>
     <string name="train_search_hint">Workouts oder Übungen suchen</string>
-    <string name="train_empty_title">Noch keine Workouts</string>
-    <string name="train_empty_text">Teile einen LiftOff-Export mit Health Coach, importiere eine CSV, lass deine Uhr eine Einheit synchronisieren oder erfasse eine manuell. Du kannst auch eine Routine anlegen und sie mit einem Tipp starten.</string>
-    <string name="train_routines_title">ROUTINEN</string>
-    <string name="train_new">+ Neu</string>
     <string name="train_routines_empty">Speichere deine gewohnten Einheiten als Routine und starte sie mit einem Tipp.</string>
     <plurals name="train_exercises_count">
         <item quantity="one">%1$d Übung</item>
         <item quantity="other">%1$d Übungen</item>
     </plurals>
-    <string name="train_start">Start</string>
     <string name="train_deleted_routine">Routine %1$s gelöscht</string>
     <string name="train_deleted_workout">%1$s gelöscht</string>
-    <string name="train_delete_routine">Routine löschen</string>
     <string name="train_rest_title">PAUSENTIMER</string>
     <string name="train_reset">Zurücksetzen</string>
     <string name="train_pause">Pause</string>
@@ -55,12 +49,8 @@
     <string name="train_minutes">Minuten</string>
     <string name="train_calories">Kalorien</string>
     <string name="train_rpe_opt">RPE (opt.)</string>
-    <string name="train_exercises_hint">Übungen, eine pro Zeile (optional)</string>
-    <string name="train_exercises_placeholder">Bankdrücken: 80x8, 80x8, 82,5x6</string>
     <string name="train_new_routine">Neue Routine</string>
     <string name="train_routine_name">Name der Routine (z. B. Push-Tag)</string>
-    <string name="train_routine_items">Übungen, eine pro Zeile</string>
-    <string name="train_routine_placeholder">Bankdrücken: 80x8, 80x8, 80x8\nSchrägbank KH: 30x10, 30x10</string>
     <string name="train_routine_hint">Beim Starten einer Routine öffnet sich das Workout-Formular mit diesen Übungen.</string>
     <string name="train_source_watch">Uhr</string>
     <string name="train_source_csv">CSV-Import</string>
@@ -77,7 +67,6 @@
     <string name="train_sort_calories">Kalorien</string>
     <string name="train_sort_name">Name</string>
     <string name="train_alltime_title">GESAMT</string>
-    <string name="train_this_month">Dieser Monat</string>
     <plurals name="train_month_value">
         <item quantity="one">%1$d Einheit · %2$s</item>
         <item quantity="other">%1$d Einheiten · %2$s</item>
@@ -120,7 +109,6 @@
     <string name="ex_volume_trend">Volumen pro Einheit</string>
     <string name="ex_reps_trend">Bestes Set · Wdh.</string>
     <string name="train_edit_routine">Routine bearbeiten</string>
-    <string name="train_copy_routine">Routine duplizieren</string>
     <string name="train_distance_km">Distanz km (opt.)</string>
     <string name="train_sets_title">Übungen und Sätze</string>
     <string name="train_notes_label">Notizen (optional)</string>

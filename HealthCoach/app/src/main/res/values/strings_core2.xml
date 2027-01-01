@@ -24,7 +24,6 @@
     <string name="set_ai_preset_openai">OpenAI</string>
     <string name="set_ai_preset_openrouter">OpenRouter</string>
     <string name="set_ai_preset_groq">Groq</string>
-    <string name="set_ai_preset_local">Ollama (local)</string>
     <string name="set_ai_show_key">Show key</string>
     <string name="set_ai_hide_key">Hide key</string>
     <string name="set_ai_bad_url">Enter a valid URL starting with https://</string>
@@ -52,18 +51,12 @@
 
     <!-- Backup, auto backup and wipe -->
     <string name="set_auto_backup">Daily automatic backup</string>
-    <string name="set_auto_backup_note">Saves an encrypted JSON backup every day in the private app storage and keeps the newest files per setting (1–30, default 7). Chat photos are only included in .hcb archives in a chosen backup folder.</string>
     <string name="set_auto_backup_now">Backup now</string>
     <string name="set_auto_backup_last">Last automatic backup: %1$s</string>
     <string name="set_auto_backup_never">No automatic backup yet</string>
-    <string name="set_restore_merge">Merge</string>
-    <string name="set_restore_replace">Replace everything</string>
-    <string name="set_restore_choice_note">Merge keeps data that is not in the backup. Replace deletes all current data and settings first. The AI key is never restored from a backup.</string>
     <string name="set_wipe_title">Delete all data</string>
-    <string name="set_wipe_note">Deletes all food, water, workouts, health data, chats, photos and settings from this phone. This cannot be undone.</string>
     <string name="set_wipe_button">Delete all data…</string>
     <string name="set_wipe_confirm">Delete everything?</string>
-    <string name="set_wipe_confirm_note">All local data and settings will be deleted and the introduction will show again. Create a backup first if you are not sure.</string>
     <string name="set_wipe_yes">Delete everything</string>
     <string name="data_wipe_done">All data deleted.</string>
     <string name="data_wipe_failed">Could not delete all data: %1$s</string>
@@ -84,7 +77,6 @@
 
     <!-- Evening check actions -->
     <string name="notify_evening_log">Log %1$s</string>
-    <string name="notify_evening_log_generic">Log snack</string>
     <string name="notify_evening_snooze">Later (30 min)</string>
 
     <!-- Widget -->

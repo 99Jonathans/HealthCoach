@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="settings_page_title">Settings</string>
-    <string name="set_header">Settings</string>
     <string name="set_bg_title">⚠ Background sync is at risk</string>
     <string name="set_bg_text">HyperOS (Xiaomi / Poco) aggressively kills background apps. Without an exemption the hourly sync will silently stop.</string>
     <string name="set_bg_button">Disable Battery Optimization for Background Sync</string>
@@ -50,7 +49,6 @@
     <string name="set_liftoff_export_done">LiftOff CSV ready. In LiftOff: Settings → Import and pick the file.</string>
     <string name="set_liftoff_export_failed">Export failed. Check storage access and try again.</string>
     <string name="set_choose_folder">Choose watched folder (e.g. Downloads/LiftOff)</string>
-    <string name="set_folder_set">✓ Watched folder is set</string>
     <string name="set_folder_manual">Folder selected. Health Coach reads it only when you tap "Check folder now".</string>
     <string name="set_folder_check">Check folder now</string>
     <string name="set_folder_checking">Checking folder…</string>
@@ -65,15 +63,11 @@
     <string name="set_clear_chat">Clear chat history</string>
     <string name="set_backup_title">BACKUP &amp; RESTORE</string>
     <string name="set_backup_note">Save all your data (food, water, workouts, body, body measurements, health history, reports, chats, routines, favorites, targets and settings) to a file you control, or move it to a new phone.</string>
-    <string name="set_backup_now">Backup now (JSON)</string>
     <string name="set_export_food">Export food log (CSV)</string>
     <string name="set_export_workouts">Export workouts (CSV)</string>
     <string name="set_export_recipes">Export recipes</string>
     <string name="set_import_recipes">Import recipes</string>
     <string name="set_restore_from">Restore from backup…</string>
-    <string name="set_restore_title">Restore backup?</string>
-    <string name="set_restore_note">Entries from the file are merged into your data; entries with the same id are overwritten, nothing else is deleted.</string>
-    <string name="set_restore">Restore</string>
     <string name="set_diag_title">DIAGNOSTICS</string>
     <string name="set_diag_hc_connected">Health Connect: connected</string>
     <string name="set_diag_hc_disconnected">Health Connect: not connected</string>
@@ -123,9 +117,7 @@
     <string name="set_backup_now_zip">Backup now (.hcb, incl. photos)</string>
     <string name="set_backup_stale">Your last backup is missing or older than 7 days. Back up now so a phone change does not lose your data.</string>
     <string name="set_backup_pw_dialog_title">Enter backup password</string>
-    <string name="set_backup_pw_dialog_note">This backup is encrypted. Enter the password you set when you created it.</string>
     <string name="set_backup_saved_archive">Backup saved to the chosen folder (with photos).</string>
-    <string name="data_backup_wrong_password">Wrong backup password. Please try again.</string>
     <string name="set_auto_backup_note_folder">Saves a backup every day: into your chosen folder (.hcb with photos) or encrypted into the private app storage. Keeps the newest files per setting.</string>
     <string name="set_appearance_title">APPEARANCE</string>
     <string name="set_appearance_note">Follow the phone theme, or force light or dark mode. Choose an accent color and a design style for the whole app.</string>
@@ -144,7 +136,6 @@
     <string name="set_privacy_p4">If you set a backup password, the whole backup file is encrypted, including chat photos. Backups without a password are not encrypted.</string>
     <string name="set_privacy_p5">Delete all data removes all database tables, settings, chat photos and automatic backups in the app\'s storage folder. Manual backup files you saved yourself are not touched.</string>
     <string name="set_privacy_p6">There is no cloud account, no cloud sync and no tracking.</string>
-    <string name="set_backup_pw_dialog_wrong">Wrong password. Please try again.</string>
     <string name="set_folder_current">✓ Watched folder: %1$s</string>
     <string name="set_wipe_note_full">Deletes all food, water, workouts, body measurements, health data, chats, photos, settings and automatic backups in the app\'s storage from this phone. This cannot be undone.</string>
     <string name="set_wipe_confirm_note_full">All local data, settings and automatic backups from the app are deleted and the introduction will show again. Manual files you exported yourself stay. Create a backup first if you are not sure.</string>

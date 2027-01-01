@@ -6,7 +6,6 @@
     <string name="x_focus_create">Set focus</string>
     <string name="x_focus_new">New focus</string>
     <string name="x_focus_saved">Weekly focus saved.</string>
-    <string name="x_focus_previous">Last week: %1$d of %2$d done</string>
     <string name="x_focus_progress">%1$d / %2$d</string>
     <string name="x_focus_kind_protein_days">Protein goal on %1$d days</string>
     <string name="x_focus_kind_workouts">Workouts: %1$d</string>

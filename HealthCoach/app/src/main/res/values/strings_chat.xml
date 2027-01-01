@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="chat_subtitle">Context-aware · every persona keeps its own chats</string>
 
     <string name="chat_persona_general_chip">General</string>
     <string name="chat_persona_general_title">Your coach</string>
@@ -48,7 +47,6 @@
     <string name="chat_log_to">Log to</string>
     <string name="chat_auto">Auto</string>
     <string name="chat_remove_photo">Remove photo</string>
-    <string name="chat_attach_photo">Attach photo</string>
     <string name="chat_take_photo">Take photo</string>
     <string name="chat_choose_gallery">Choose from gallery</string>
     <string name="chat_placeholder_food">What did you eat?</string>
@@ -102,8 +100,6 @@
     <string name="chat_mode_copilot">Co-pilot</string>
 
     <!-- Confirmation for destructive AI actions -->
-    <string name="actions_dialog_title">Confirm coach actions</string>
-    <string name="actions_dialog_note">These actions delete or stop something. Check them before the app applies them.</string>
     <string name="actions_confirm">Apply</string>
     <string name="chat_date_note">New entries go to %1$s</string>
 </resources>

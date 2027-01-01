@@ -50,7 +50,6 @@
     <string name="dish_eaten_action">Mark as eaten</string>
     <string name="dish_ingredient_field_name">Ingredient</string>
     <string name="dish_ingredient_grams">Grams</string>
-    <string name="dish_ingredient_values">Values</string>
     <string name="dish_ingredient_edit_hint">Tap an ingredient to change its name, portion or values.</string>
     <string name="dish_value_missing">Values missing – tap to edit</string>
     <string name="dish_manual_add">Add manually</string>
@@ -60,9 +59,7 @@
         <item quantity="other">%1$d ingredients · %2$d kcal total</item>
     </plurals>
     <string name="pending_remove_item">Remove ingredient</string>
-    <string name="pending_per100">per 100 g: %1$d kcal · P %2$d · C %3$d · F %4$d</string>
     <string name="food_detail_title">Food details</string>
-    <string name="food_detail_per100">Per 100 g: %1$d kcal · P %2$d g · C %3$d g · F %4$d g</string>
     <string name="food_detail_per100_unknown">Add the portion in grams to see values per 100 g.</string>
     <string name="food_detail_meal">Meal</string>
     <string name="food_detail_portion">Portion (g)</string>

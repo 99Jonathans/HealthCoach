@@ -24,5 +24,4 @@
     <string name="r2_orm_brzycki">Brzycki</string>
     <string name="r2_orm_result">Estimated 1RM: %1$s %2$s</string>
     <string name="r2_orm_invalid">Enter weight and reps (1–36 for Brzycki).</string>
-    <string name="r2_live_last_set">Last time: %1$s</string>
 </resources>
